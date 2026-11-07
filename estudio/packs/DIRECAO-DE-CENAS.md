@@ -31,7 +31,25 @@ aproximação de detalhes reais, tipografia, painéis, demonstração e transiç
 função. Não manter sempre o mesmo painel trocando apenas a frase. Não inventar
 tela, resultado, depoimento ou dado quando falta captura real do aplicativo.
 
-## Evidência exigida
+## Tela cheia e revisão do enquadramento
+
+O padrão solicitado é mídia ocupando o canvas 9:16 de ponta a ponta, com textos
+e efeitos sobrepostos em áreas seguras. A referência de Sirlene pequena dentro
+de um cartaz claro foi reprovada e não deve orientar novas montagens.
+Não diminuir a filmagem para acomodar o template. Fechamento exclusivo de marca
+e tela dividida explicitamente solicitada são exceções justificadas no plano.
+
+Fontes com proporções diferentes exigem escolha consciente: reenquadrar sem
+cortar a ação importante ou preservar a imagem com fundo ampliado/desfocado da
+própria mídia. Não distorcer pessoas. Interfaces devem ter a função demonstrada
+legível, com controles importantes preservados; evitar miniaturas do app inteiro.
+
+Ver as prévias é obrigatório para aprovar visualmente. Gerar uma imagem ou
+validar o schema não comprova inspeção dos pixels. Sem acesso visual, registrar
+rascunho técnico e revisão pendente. Esta regra orienta o agente; não representa
+um verificador automático de qualidade já implementado.
+
+## Recibos e registros
 
 `scene-plan.json`: intervalos, quadros, funções, frase/ação de origem, templates,
 adaptações e alternativas rejeitadas. `models-used.json`: chamadas nativas,
