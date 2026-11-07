@@ -74,6 +74,13 @@ const nextConfig: NextConfig = {
   },
   reactStrictMode: true,
   poweredByHeader: false,
+  typescript: {
+    // Em `pnpm build` local/CI o typecheck segue ligado (`false`), somado ao
+    // gate estrito `pnpm typecheck` (`tsconfig.typecheck.json`). Dentro do
+    // `Dockerfile` (`SKIP_BUILD_TYPECHECK=1`), evita instanciar um segundo
+    // compilador TS pós-Turbopack em builds self-host/Easypanel na VPS.
+    ignoreBuildErrors: process.env.SKIP_BUILD_TYPECHECK === "1",
+  },
   // typedRoutes moved out of experimental in Next 15.5+
   typedRoutes: true,
   experimental: {
