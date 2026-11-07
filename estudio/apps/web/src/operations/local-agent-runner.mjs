@@ -21,8 +21,10 @@ import {
 	runWithEstudioContext,
 } from "./request-context.mjs";
 import { buildSafeSpawnSpec, findExecutable, spawnSafe } from "./spawn-safe.mjs";
+import { resolveCrmInternalBaseUrl } from "./crm-internal.mjs";
 
 const activeRuns = (globalThis.__estudioLocalAgentRuns ??= new Map());
+const cancelBridgeErrors = (globalThis.__estudioCancelBridgeErrors ??= new Map());
 const cliAuthCache = (globalThis.__estudioCliAuthCache ??= {
 	checkedAt: 0,
 	claudeCliAuthenticated: false,
@@ -234,6 +236,7 @@ export function localAgentDiagnostics() {
 		preferredProvider:
 			settings.localVpsProvider === "openai" ? "openai" : "claude",
 		activeRuns: activeForOrg,
+		lastCancelError: cancelBridgeErrors.get(orgId || "") || null,
 	};
 }
 
@@ -417,13 +420,6 @@ async function notifyBlockedEditRequest({
 export async function notifyCrmCancelEditorAgent(orgId, taskId) {
 	if (!taskId) return;
 	const effectiveOrgId = orgId || currentOrgId();
-	const crmBaseUrl = (
-		process.env.CRM_INTERNAL_URL ||
-		process.env.NEXT_PUBLIC_APP_URL ||
-		"http://127.0.0.1:3000"
-	)
-		.trim()
-		.replace(/\/+$/, "");
 	const headers = {
 		"Content-Type": "application/json",
 		...(effectiveOrgId ? { "x-estudio-org-id": effectiveOrgId } : {}),
@@ -437,7 +433,8 @@ export async function notifyCrmCancelEditorAgent(orgId, taskId) {
 			.digest("hex");
 	}
 	try {
-		await fetch(`${crmBaseUrl}/api/v1/estudio/ai`, {
+		const crmBaseUrl = resolveCrmInternalBaseUrl();
+		const response = await fetch(`${crmBaseUrl}/api/v1/estudio/ai`, {
 			method: "POST",
 			headers,
 			body: JSON.stringify({
@@ -445,9 +442,18 @@ export async function notifyCrmCancelEditorAgent(orgId, taskId) {
 				taskId,
 			}),
 			signal: AbortSignal.timeout(5_000),
-		}).catch(() => {});
+		});
+		await response.body?.cancel().catch(() => {});
+		if (!response.ok) throw new Error("cancel_bridge_failed");
+		cancelBridgeErrors.delete(effectiveOrgId || "");
+		return { ok: true };
 	} catch {
-		// Ignora falhas de rede silenciosamente.
+		const detail = "Não foi possível confirmar a parada do agente no CRM. Confira a conexão interna antes de iniciar outra edição.";
+		if (!cancelBridgeErrors.has(effectiveOrgId || "")) {
+			process.stderr.write(JSON.stringify({ event: "estudio.cancel_bridge_failed", orgId: effectiveOrgId || null }) + "\n");
+		}
+		cancelBridgeErrors.set(effectiveOrgId || "", detail);
+		return { ok: false, error: detail };
 	}
 }
 

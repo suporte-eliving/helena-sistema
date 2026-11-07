@@ -224,6 +224,7 @@ services:
       NEXT_PUBLIC_ESTUDIO_BASE_PATH: /api/v1/estudio/ui
       AI_EDITA_DATA_DIR: /data/workspaces
       HOME: /data/home
+      CRM_INTERNAL_URL: http://app:3000
       ESTUDIO_PROXY_SECRET: ${ESTUDIO_PROXY_SECRET:-${INTERNAL_SECRET}}
       ESTUDIO_REQUIRE_PROXY_SIG: "1"
       ESTUDIO_PUBLIC_MEDIA_BASE_URL: ${NEXT_PUBLIC_APP_URL}/api/v1/estudio/public-media

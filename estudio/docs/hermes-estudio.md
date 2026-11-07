@@ -80,6 +80,64 @@ escolha. Os testes `estudio-openai-selection.test.ts` e
 
 ## Vínculo da organização com o executor
 
+### Contêiner, estabilidade e exportação (07/11/2026)
+
+O vínculo do Windows não é automaticamente levado à VPS. No contêiner ele fica
+em `/data/workspaces/runtime-bindings.json`; preferências e projetos ficam em
+`/data/workspaces/orgs/<UUID>`. Diagnosticar a VPS separadamente do localhost.
+
+Para Hermes já instalado no host, o administrador executa
+`scripts/provision-hermes-ssh.py` no host, fornecendo `--data-root` (raiz do volume
+montado em `/data`), `--organization-id`, `--bridge`, `--ssh-host` e `--host-key`
+(chave pública SSH do próprio servidor). Instalar esse script junto com
+`hermes-estudio-ssh-gate.py`. A organização precisa existir no `runtime.json`.
+O provisionador conserva outros vínculos e faz backup dos arquivos alterados.
+Não inicia gateway, não muda modelos/contas nem preferências de execução.
+
+A chave exclusiva permanece no volume e só pode chamar modos conhecidos do
+bridge para aquela organização. OpenSSH aplica `restrict` e comando forçado;
+o gate recusa shell, PTY, forwarding, SCP/SFTP, outra organização e `--config`.
+A verificação de identidade do servidor SSH permanece obrigatória.
+
+`CRM_INTERNAL_URL` é a origem do CRM vista pelo editor. Apps nativos Easypanel:
+`http://painel-helena:3000`; Compose: `http://app:3000`. O modo integrado recusa
+configuração ausente. Cancelamento sem confirmação retorna erro, emite evento
+`estudio.cancel_bridge_failed` e aparece nas configurações; uma confirmação
+posterior limpa o alerta.
+
+Servidor, fila e edição ao vivo compartilham `editor-liveness.mjs`: heartbeat
+a cada 10s e tolerância de 120s desde a última confirmação. Cancelamento e perda
+explícita da lease continuam imediatos. O worker consulta o mesmo `editingSource`
+do motor para aplicar templates a vídeos brutos elegíveis, preservando restrições
+de locução, split e efeitos.
+
+A imagem executa `link-remotion-runtime.mjs` e `check-runtime-http.mjs` como
+usuário final. O segundo testa 403/403/200 nas rotas compiladas com dados e segredo
+sintéticos, sem render/IA. Canvas continua o caminho para recursos não
+representados pelo snapshot Remotion: seus avisos impedem exportação incompleta.
+O MP4 final usa AAC. Se o navegador não oferece esse codificador, o exportador
+usa Opus intermediário e chama a rota autenticada e isolada por organização
+`/api/workspace/normalize-export-audio` antes de entregar o buffer. FFmpeg copia
+o vídeo e converte o áudio para AAC 48kHz/128kbps, sem criar asset ou publicação.
+Temporários são removidos; cancelamento interrompe a conversão. WebM permanece
+independente dessa normalização.
+
+Preferências de pausa pertencem ao ambiente em que foram salvas. Manter
+`localVpsAutoDispatch: false` e `hermesEnabled: false` enquanto o operador quiser
+conter consumo, mesmo com diagnóstico MCP conectado. Não trocar assinatura/API
+ou modelo durante provisionamento. Catálogo verificado prova conexão; a entrega
+exige recibo de chamada e export real.
+
+Com automático pausado, `start_edit` autoriza somente a tarefa escolhida e o
+worker utiliza a mesma rota nativa do CRM. O clique é idempotente, uma tentativa
+comum não herda autorização e fechar a janela consome a aprovação. A fila não
+inicia importação/transcrição de outros vídeos enquanto estiver pausada.
+
+O laço fecha em pedido → heartbeat → execução → projeto salvo/exportação, ou
+erro visível/cancelamento confirmado. Erro não marca pedido como pronto; a pessoa
+pode revisar o projeto parcial ou repetir explicitamente. A interface existente
+em Configurações permite ver/mudar preferências; não se adiciona tela sem porta.
+
 O administrador instala `runtime-bindings.json` na raiz de dados do Estúdio
 (`baseDataRoot()`). No launcher ERP atual, ela é `estudio/.data`.
 Também é aceito `ESTUDIO_HERMES_RUNTIME_BINDINGS` como JSON completo. Se esse

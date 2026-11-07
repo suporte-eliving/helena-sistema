@@ -273,6 +273,8 @@ export type EditTask = {
 	step?: string;
 	retriedBy?: string;
 	openInEditor?: boolean;
+	/** Explicit approval to run this task while automatic dispatch remains paused. */
+	manualStartRequested?: boolean;
 	engine?: EditEngine;
 	providerChoice?: LocalAgentProvider;
 	maxCredits?: number;
@@ -402,6 +404,7 @@ export type EnginesDiagnostics = {
 		autoDispatch: boolean;
 		preferredProvider: LocalAgentProvider;
 		activeRuns: number;
+		lastCancelError?: string | null;
 	};
 	hermesPicsart: {
 		enabled: boolean;

@@ -38,25 +38,14 @@ export function getBuiltinCaptionStyle({
 		canvasSize !== undefined && canvasSize.height > canvasSize.width * 1.3;
 	const isSpotlight = style === "spotlight";
 	return {
-		fontFamily: "Montserrat",
-		fontSizeRatioOfPlayHeight: isSpotlight ? 0.03125 : 0.04,
-		color: isSpotlight ? "#FFFFFF" : "#ffffff",
-		highlightColor: isSpotlight ? "#FFD60A" : "#B9F443",
+		fontFamily: isSpotlight ? "Arial" : "Montserrat",
+		fontSizeRatioOfPlayHeight: isSpotlight ? 0.055 : 0.04,
+		color: isSpotlight ? "#b9f443" : "#ffffff",
+		highlightColor: "#B9F443",
 		fontWeight: "bold",
 		lineHeight: 1.15,
-		...(isSpotlight
-			? {
-					outlineColor: "#000000",
-					outlineWidth: 0.140625,
-					shadowColor: "#000000",
-					shadowBlur: 0.2,
-					shadowOffsetY: 0.08,
-					shadowOpacity: 0.85,
-					textTransform: "uppercase" as const,
-				}
-			: {}),
 		background: {
-			enabled: style === "boxed",
+			enabled: style === "boxed" || isSpotlight,
 			color: "#101712",
 			paddingX: 10,
 			paddingY: 6,

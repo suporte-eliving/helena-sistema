@@ -24,6 +24,11 @@ import {
 } from "@/integrations/edit-request";
 import { clearOperations, useOperationStore } from "@/integrations/operations";
 import { crmAiPost, workspaceRequest } from "./client";
+import {
+	createEditorHeartbeatGuard,
+	EDITING_HEARTBEAT_MS,
+	editorDispatchEnabled,
+} from "./editor-liveness.mjs";
 import type { EditTask, WorkspaceSnapshot } from "./types";
 
 type LiveState = {
@@ -260,8 +265,16 @@ export function AgentLiveEdit() {
 				if (!stopped) setProviderLabel(providerTitle);
 				const liveMcpToken =
 					useIntegrationStore.getState().connection?.mcpToken || "";
+				const dispatchThisTask = editorDispatchEnabled(task, snap.settings);
+				if (!dispatchThisTask) {
+					await workspaceRequest({ action: "release_edit", input: { taskId, lease } });
+					settled = true;
+					closeEditRequest(taskId);
+					setState({ kind: "waiting", message: "A edição automática está pausada. Na Fila, escolha Iniciar esta edição para executar somente este pedido." });
+					return;
+				}
 
-				if (snap.settings.localVpsAutoDispatch !== false && liveMcpToken) {
+				if (dispatchThisTask && liveMcpToken) {
 					setState({
 						kind: "working",
 						message: `Iniciando edição ao vivo com ${providerTitle} na VPS…`,
@@ -282,15 +295,18 @@ export function AgentLiveEdit() {
 				}
 				await update({
 					stage: "waiting",
-					message: `Projeto pronto no Editor. ${snap.settings.localVpsAutoDispatch !== false ? `Executando com ${providerTitle} na VPS.` : `Esperando ${providerTitle} começar.`}`,
+					message: `Projeto pronto no Editor. ${dispatchThisTask ? `Executando com ${providerTitle} na VPS.` : `Esperando ${providerTitle} começar.`}`,
 				}).catch(() => {});
 				let stage = "";
+				const heartbeatGuard = createEditorHeartbeatGuard();
 				stopHeartbeat = startBackgroundInterval(() => {
-					void update({}).catch(() => {
-						if (stopped) return;
-						abort.abort();
-					});
-				}, 10_000);
+					void update({})
+						.then(() => heartbeatGuard.acknowledge())
+						.catch((error: unknown) => {
+							if (stopped) return;
+							if (heartbeatGuard.shouldAbort(error)) abort.abort();
+						});
+				}, EDITING_HEARTBEAT_MS);
 				const outcome = await waitForAgent({
 					taskId,
 					signal: abort.signal,

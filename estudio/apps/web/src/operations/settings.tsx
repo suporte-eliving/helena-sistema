@@ -3108,6 +3108,9 @@ export function SettingsPanel() {
 								<strong>{engines?.localVps.connectedEditors ?? 0}</strong>
 							</span>
 						</div>
+						{engines?.localVps.lastCancelError && (
+							<p className="ops-error" role="alert">{engines.localVps.lastCancelError}</p>
+						)}
 						{config && (
 							<>
 								<pre className="ops-pre" data-i18n-skip="true">

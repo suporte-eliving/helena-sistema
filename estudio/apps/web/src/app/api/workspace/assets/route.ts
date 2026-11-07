@@ -9,73 +9,8 @@ import {
 	readWorkspace,
 } from "@/operations/store.mjs";
 import { probeMedia } from "@/operations/probe.mjs";
-import { findExecutable, spawnSafe } from "@/operations/spawn-safe.mjs";
+import { remuxExportAudioToReelsAac } from "@/operations/export-audio.mjs";
 
-async function remuxExportAudioToReelsAac(filePath: string): Promise<boolean> {
-	const ffmpegBin = findExecutable("ffmpeg");
-	if (!ffmpegBin) return false;
-	const tempOut = `${filePath}.aac-remux-${randomUUID()}.mp4`;
-	try {
-		await new Promise<void>((resolve, reject) => {
-			const child = spawnSafe(
-				ffmpegBin,
-				[
-					"-y",
-					"-i",
-					filePath,
-					"-map",
-					"0:v:0",
-					"-map",
-					"0:a:0?",
-					"-c:v",
-					"copy",
-					"-c:a",
-					"aac",
-					"-ar",
-					"48000",
-					"-ac",
-					"2",
-					"-b:a",
-					"96k",
-					"-use_editlist",
-					"0",
-					"-movflags",
-					"+faststart",
-					tempOut,
-				],
-				{ stdio: ["ignore", "ignore", "pipe"], windowsHide: true },
-			);
-			const timer = setTimeout(() => {
-				child.kill();
-				reject(new Error("FFmpeg remux timeout"));
-			}, 45_000);
-			child.once("error", (err: Error) => {
-				clearTimeout(timer);
-				reject(err);
-			});
-			child.once("close", (code: number | null) => {
-				clearTimeout(timer);
-				if (code === 0) resolve();
-				else reject(new Error(`FFmpeg remux exit ${code}`));
-			});
-		});
-		const stat = await fs.promises.stat(tempOut);
-		if (stat.size > 64) {
-			try {
-				await fs.promises.rename(tempOut, filePath);
-			} catch {
-				await fs.promises.copyFile(tempOut, filePath);
-				await fs.promises.unlink(tempOut).catch(() => {});
-			}
-			return true;
-		}
-		await fs.promises.unlink(tempOut).catch(() => {});
-		return false;
-	} catch {
-		await fs.promises.unlink(tempOut).catch(() => {});
-		return false;
-	}
-}
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;

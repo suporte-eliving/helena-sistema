@@ -131,7 +131,8 @@ function TaskRow({
 	const [busy, setBusy] = useState(false);
 	const source = data?.assets.find((asset) => asset.id === task.assetId);
 	const exported = data?.assets.find((asset) => asset.id === task.exportAssetId);
-	const act = (action: "cancel_edit" | "retry_edit") => {
+	const manualStart = task.engine !== "hermes_picsart" && data?.settings.localVpsAutoDispatch === false;
+	const act = (action: "cancel_edit" | "retry_edit" | "start_edit") => {
 		setBusy(true);
 		const request =
 			action === "cancel_edit"
@@ -184,14 +185,19 @@ function TaskRow({
 					</p>
 				)}
 				<div className="actions">
+					{manualStart && task.status === "queued" && (
+						<button className="ops-button small primary" disabled={busy} onClick={() => act("start_edit")}>
+							Iniciar esta edição
+						</button>
+					)}
 					{["queued", "editing"].includes(task.status) && (
 						<button className="ops-button small" disabled={busy} onClick={() => act("cancel_edit")}>
 							<X size={13} /> Cancelar
 						</button>
 					)}
 					{["failed", "cancelled"].includes(task.status) && (
-						<button className="ops-button small primary" disabled={busy} onClick={() => act("retry_edit")}>
-							<RotateCcw size={13} /> Tentar de novo
+						<button className="ops-button small primary" disabled={busy} onClick={() => act(manualStart ? "start_edit" : "retry_edit")}>
+							<RotateCcw size={13} /> {manualStart ? "Iniciar novamente esta edição" : "Tentar de novo"}
 						</button>
 					)}
 					{task.projectId &&
@@ -442,7 +448,11 @@ export function QueuePage() {
 						) : (
 							<div className="ops-queue-idle">
 								<Check size={22} />
-								<p>{queued.length ? "Iniciando o próximo vídeo…" : "Nada sendo editado agora."}</p>
+								<p>{queued.length
+									? data?.settings.localVpsAutoDispatch === false
+										? "Edição automática pausada. Escolha Iniciar esta edição no vídeo desejado."
+										: "Iniciando o próximo vídeo…"
+									: "Nada sendo editado agora."}</p>
 							</div>
 						)}
 					</section>

@@ -16,6 +16,7 @@ import {
 	removeAccount,
 	createEditTasks,
 	retryEdit,
+	startEdit,
 	deleteTask,
 	preparePublication,
 	preflightPublications,
@@ -352,6 +353,9 @@ export async function POST(request: Request) {
 				break;
 			case "retry_edit":
 				result = retryEdit(z.string().uuid().parse(body.taskId));
+				break;
+			case "start_edit":
+				result = startEdit(z.string().uuid().parse(body.taskId));
 				break;
 			case "cancel_edit": {
 				const taskId = z.string().uuid().parse(body.taskId);

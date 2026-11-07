@@ -50,6 +50,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxfixes3 \
     libxkbcommon0 \
     libxrandr2 \
+    openssh-client \
     python3 \
     python3-pip \
   && rm -rf /var/lib/apt/lists/*
@@ -71,6 +72,7 @@ ENV ESTUDIO_REQUIRE_PROXY_SIG=1
 ENV AI_EDITA_DATA_DIR=/data/workspaces
 ENV ESTUDIO_PICSART_SKILLS_DIR=/srv/estudio/picsart-skills
 ENV ESTUDIO_OPENCUT_MCP_SCRIPT=/srv/estudio/scripts/opencut-mcp.mjs
+ENV CRM_INTERNAL_URL=http://painel-helena:3000
 ENV HOME=/data/home
 ENV PATH="/data/home/.local/bin:${PATH}"
 
@@ -84,7 +86,8 @@ COPY --from=builder /build/estudio/apps/web/src ./apps/web/src
 COPY --from=builder /build/estudio/scripts ./scripts
 COPY --from=builder /build/estudio/picsart-skills ./picsart-skills
 
-RUN cd /srv/estudio/apps/web \
+RUN node scripts/link-remotion-runtime.mjs apps/web \
+    && cd /srv/estudio/apps/web \
     && AI_EDITA_DATA_DIR=/tmp/estudio-bundle-check node --input-type=module -e 'import { serveUrl } from "./src/operations/remotion-jobs.mjs"; await serveUrl();' \
     && rm -rf /tmp/estudio-bundle-check \
     && node --input-type=module -e 'import { ensureBrowser } from "@remotion/renderer"; await ensureBrowser();' \
@@ -92,6 +95,10 @@ RUN cd /srv/estudio/apps/web \
     && chown -R node:node /srv/estudio /data
 
 USER node
+
+# Check the compiled HTTP entry point as the actual runtime user. A source-only
+# import misses Turbopack's hashed aliases and previously let broken images ship.
+RUN node scripts/check-runtime-http.mjs /srv/estudio
 
 EXPOSE 3030
 

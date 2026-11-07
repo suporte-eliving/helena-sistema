@@ -29,6 +29,8 @@ import {
 	cancelHermesPicsartRun,
 } from "./hermes-picsart-runner.mjs";
 import { currentEstudioContext, currentOrgId } from "./request-context.mjs";
+import { EDITING_LEASE_MS } from "./editor-liveness.mjs";
+export { EDITING_LEASE_MS } from "./editor-liveness.mjs";
 const id = z
 	.string()
 	.min(1)
@@ -313,7 +315,6 @@ export function removeAccount(input) {
 		return { ok: true, accountId };
 	});
 }
-export const EDITING_LEASE_MS = 45000;
 const HERMES_EDITING_LEASE_MS = 20 * 60_000;
 function isStaleEditingTask(candidate, timestamp) {
 	if (candidate.status !== "editing") return false;
@@ -725,10 +726,14 @@ export function releaseEdit(input) {
 		task.status = "queued";
 		task.stage = "queued";
 		task.lease = "";
+		const wasManualStart = task.manualStartRequested === true;
+		delete task.manualStartRequested;
 		delete task.projectId;
 		delete task.engineRunId;
 		delete task.step;
-		task.message = "Retomando edição na fila…";
+		task.message = wasManualStart && readSettings().localVpsAutoDispatch === false
+			? "Edição pausada. Escolha Iniciar esta edição para continuar este pedido."
+			: "Retomando edição na fila…";
 		task.updatedAt = now();
 		return { ok: true, released: true };
 	});
@@ -1193,6 +1198,7 @@ export function retryEdit(taskId) {
 			engineRunId: _engineRunId,
 			message: _message,
 			step: _step,
+			manualStartRequested: _manualStartRequested,
 			...settings
 		} = task;
 		const retry = {
@@ -1215,6 +1221,29 @@ export function retryEdit(taskId) {
 			});
 		}
 		return retry;
+	});
+}
+/** Explicitly starts only the selected native task, preserving the global pause. */
+export function startEdit(taskId) {
+	const parsedId = id.parse(taskId);
+	if (!readSettings().allowEdits) throw new Error("Permita edições nas configurações antes de iniciar esta edição.");
+	const workspace = readWorkspace();
+	const selected = workspace.tasks.find((task) => task.id === parsedId);
+	if (!selected || selected.engine === "hermes_picsart") throw new Error("Selecione uma tarefa do editor nativo.");
+	const existingRetry = selected.retriedBy && workspace.tasks.find((task) => task.id === selected.retriedBy);
+	if (existingRetry?.status === "editing") return existingRetry;
+	if (existingRetry?.status === "queued" && existingRetry.manualStartRequested === true) return existingRetry;
+	if (selected.status === "queued" && selected.manualStartRequested === true) return selected;
+	if (!["queued", "failed", "cancelled"].includes(selected.status)) throw new Error("Esta edição já foi iniciada ou concluída.");
+	const nextId = existingRetry?.status === "queued" ? existingRetry.id
+		: selected.status === "queued" ? selected.id : retryEdit(parsedId).id;
+	return changeWorkspace((state) => {
+		const task = state.tasks.find((item) => item.id === nextId);
+		task.manualStartRequested = true;
+		task.openInEditor = false;
+		task.updatedAt = now();
+		task.message = "Início solicitado para esta edição. As demais continuam pausadas.";
+		return task;
 	});
 }
 export function cancelEdit(taskId) {

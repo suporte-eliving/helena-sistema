@@ -25,6 +25,7 @@ import {
 	uploadSingleFileToHermesPicsart,
 } from "./hermes-media-upload.mjs";
 import { probeMedia } from "./probe.mjs";
+import { resolveCrmInternalBaseUrl } from "./crm-internal.mjs";
 import {
 	currentEstudioContext,
 	currentOrgId,
@@ -1775,25 +1776,6 @@ export async function ensureReelsAndSoundtrackWithFfmpeg({
 
 const UUID_ANY_RE =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function resolveCrmInternalBaseUrl() {
-	const explicitInternal = String(process.env.CRM_INTERNAL_URL || "").trim();
-	if (explicitInternal) return explicitInternal.replace(/\/+$/, "");
-	const publicUrl = String(process.env.NEXT_PUBLIC_APP_URL || "").trim();
-	if (publicUrl) {
-		try {
-			const parsed = new URL(publicUrl);
-			if (parsed.hostname === "localhost" || parsed.hostname === "::1") {
-				parsed.hostname = "127.0.0.1";
-				return parsed.origin;
-			}
-			return parsed.origin;
-		} catch {
-			// Segue para o fallback local padrão.
-		}
-	}
-	return "http://127.0.0.1:3000";
-}
 
 async function synthesizeElevenLabsForHermesTask(
 	organizationId,

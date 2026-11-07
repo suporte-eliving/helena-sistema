@@ -12,6 +12,7 @@ import {
 import { currentOrgId, runWithEstudioContext } from "./request-context.mjs";
 import { dataRoot, listKnownOrgIds } from "./store.mjs";
 import { getDocument } from "./sqlite-store.mjs";
+import { assertFaithfulRemotionSnapshot } from "./remotion-export-policy.mjs";
 
 const globalKey = Symbol.for("ai-edita.remotion-runtime.v2");
 const terminalStatuses = new Set(["succeeded", "failed", "cancelled"]);
@@ -433,6 +434,7 @@ export function enqueueRemotionJob(snapshot) {
 	if (snapshot.schema !== "ai-edita.remotion-snapshot" || snapshot.version !== 1) {
 		throw new Error("Snapshot Remotion incompatível.");
 	}
+	assertFaithfulRemotionSnapshot(snapshot);
 	const projectId = safeId(snapshot.projectId, "Projeto");
 	if (snapshot.audio?.some((element) => element.src && !element.mediaId)) {
 		throw new Error(

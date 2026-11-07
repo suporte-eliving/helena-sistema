@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	changeWorkspace,
 	readWorkspace,
+	readSettings,
+	saveSettings,
 } from "../../estudio/apps/web/src/operations/store.mjs";
 import {
 	EDITING_LEASE_MS,
@@ -15,7 +17,10 @@ import {
 	failOrphanEditFromServer,
 	releaseEdit,
 	updateEdit,
+	startEdit,
+	retryEdit,
 } from "../../estudio/apps/web/src/operations/service.mjs";
+import { createEditorHeartbeatGuard, shouldStartQueuedEdit } from "../../estudio/apps/web/src/operations/editor-liveness.mjs";
 
 const tempDirs = [];
 const originalDataDir = process.env.AI_EDITA_DATA_DIR;
@@ -47,6 +52,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	vi.useRealTimers();
 	vi.unstubAllGlobals();
 	if (originalDataDir === undefined) {
 		delete process.env.AI_EDITA_DATA_DIR;
@@ -73,12 +79,62 @@ function seedSourceAsset(assetId = "asset-source-1") {
 	return assetId;
 }
 
-describe("Estúdio · lease curto de 45s, re-enfileiramento em unload e limpeza de órfãs", () => {
-	it("define EDITING_LEASE_MS igual a 45000 ms (45 segundos)", () => {
-		expect(EDITING_LEASE_MS).toBe(45000);
+describe("Estúdio · tolerância de rede do editor, retomada e limpeza de órfãs", () => {
+	it("inicia apenas a tarefa escolhida e preserva o despacho automático pausado", () => {
+		saveSettings({ ...readSettings(), allowEdits: true, localVpsAutoDispatch: false });
+		const a = seedSourceAsset("source-selected");
+		const b = seedSourceAsset("source-paused");
+		const [selected] = createEditTasks({ assetIds: [a], prompt: "Editar somente este vídeo." });
+		const [other] = createEditTasks({ assetIds: [b], prompt: "Manter este vídeo na fila." });
+		expect(shouldStartQueuedEdit(selected, readSettings())).toBe(false);
+		const started = startEdit(selected.id);
+		expect(startEdit(selected.id).id).toBe(started.id);
+		expect(readWorkspace().tasks).toHaveLength(2);
+		expect(started.manualStartRequested).toBe(true);
+		expect(shouldStartQueuedEdit(started, readSettings())).toBe(true);
+		expect(shouldStartQueuedEdit(readWorkspace().tasks.find((task) => task.id === other.id), readSettings())).toBe(false);
+		expect(readSettings().localVpsAutoDispatch).toBe(false);
+		changeWorkspace((state) => { state.tasks.find((task) => task.id === started.id).status = "failed"; });
+		const unapprovedRetry = retryEdit(started.id);
+		expect(unapprovedRetry.manualStartRequested).toBeUndefined();
+		expect(shouldStartQueuedEdit(unapprovedRetry, readSettings())).toBe(false);
+		const approvedExisting = startEdit(started.id);
+		expect(approvedExisting.id).toBe(unapprovedRetry.id);
+		expect(approvedExisting.manualStartRequested).toBe(true);
+		expect(readWorkspace().tasks).toHaveLength(3);
 	});
 
-	it("expireStaleEditsNow retorna 0 sem reescrever o banco quando não há edições vencidas e expira edições paradas após 45s", () => {
+	it("reinicia uma falha apenas por solicitação explícita e não transmite a aprovação a outros retries", () => {
+		saveSettings({ ...readSettings(), allowEdits: true, localVpsAutoDispatch: false });
+		const assetId = seedSourceAsset();
+		const [created] = createEditTasks({ assetIds: [assetId], prompt: "Editar o vídeo escolhido." });
+		changeWorkspace((state) => { state.tasks[0].status = "failed"; });
+		const retried = startEdit(created.id);
+		expect(retried.id).not.toBe(created.id);
+		expect(retried.manualStartRequested).toBe(true);
+		expect(retried.openInEditor).toBe(false);
+		expect(startEdit(created.id).id).toBe(retried.id);
+		expect(readWorkspace().tasks).toHaveLength(2);
+		expect(readWorkspace().tasks.find((task) => task.id === created.id).retriedBy).toBe(retried.id);
+		expect(readSettings().localVpsAutoDispatch).toBe(false);
+	});
+
+	it("interromper uma execução manual não aprova reinício automático quando a janela é fechada", () => {
+		saveSettings({ ...readSettings(), allowEdits: true, localVpsAutoDispatch: false });
+		const [created] = createEditTasks({ assetIds: [seedSourceAsset()], prompt: "Editar somente este pedido." });
+		startEdit(created.id);
+		const claimed = claimEdit(created.id);
+		releaseEdit({ taskId: created.id, lease: claimed.lease });
+		const paused = readWorkspace().tasks[0];
+		expect(paused.status).toBe("queued");
+		expect(paused.manualStartRequested).toBeUndefined();
+		expect(shouldStartQueuedEdit(paused, readSettings())).toBe(false);
+	});
+	it("mantém os dois minutos de tolerância do editor original", () => {
+		expect(EDITING_LEASE_MS).toBe(120000);
+	});
+
+	it("não reescreve o banco sem edições vencidas e expira a tarefa no prazo compartilhado", () => {
 		const assetId = seedSourceAsset();
 		const [created] = createEditTasks({
 			assetIds: [assetId],
@@ -102,6 +158,41 @@ describe("Estúdio · lease curto de 45s, re-enfileiramento em unload e limpeza 
 		expect(after.status).toBe("failed");
 		expect(after.lease).toBe("");
 		expect(after.message).toContain("interrompida");
+	});
+
+	it.each(["importing", "transcribing"])("preserva a mesma edição após 75s sem heartbeat durante %s e aceita a reconexão", (stage) => {
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date("2026-11-07T12:00:00Z"));
+		const assetId = seedSourceAsset();
+		const [created] = createEditTasks({ assetIds: [assetId], prompt: "Editar os vídeos preservando a fala." });
+		const claimed = claimEdit(created.id);
+		updateEdit({ taskId: created.id, lease: claimed.lease, stage });
+		vi.advanceTimersByTime(75_000);
+		expect(expireStaleEditsNow()).toBe(0);
+		updateEdit({ taskId: created.id, lease: claimed.lease, stage });
+		const recovered = readWorkspace().tasks[0];
+		expect(recovered.status).toBe("editing");
+		expect(recovered.lease).toBe(claimed.lease);
+		vi.advanceTimersByTime(EDITING_LEASE_MS - 1);
+		expect(expireStaleEditsNow()).toBe(0);
+		vi.advanceTimersByTime(1);
+		expect(expireStaleEditsNow()).toBe(1);
+	});
+
+	it("tolera falhas transitórias pelo tempo do lease, reinicia a janela após sucesso e aborta cancelamento imediatamente", () => {
+		let timestamp = 0;
+		const heartbeat = createEditorHeartbeatGuard({ now: () => timestamp });
+		for (timestamp = 10_000; timestamp <= 80_000; timestamp += 10_000) {
+			expect(heartbeat.shouldAbort(new Error("Falha de rede"))).toBe(false);
+		}
+		heartbeat.acknowledge();
+		timestamp += EDITING_LEASE_MS - 1;
+		expect(heartbeat.shouldAbort(new Error("HTTP 503"))).toBe(false);
+		timestamp++;
+		expect(heartbeat.shouldAbort(new Error("Falha de rede"))).toBe(true);
+		heartbeat.acknowledge();
+		expect(heartbeat.shouldAbort(new Error("Edição cancelada pelo usuário."))).toBe(true);
+		expect(heartbeat.shouldAbort(new Error("A edição já foi encerrada ou está em outro navegador."))).toBe(true);
 	});
 
 	it("releaseEdit devolve uma tarefa em edição de volta para queued permitindo retomada imediata na fila", () => {

@@ -179,6 +179,35 @@ export function editingSource(editor: EditorCore) {
 	};
 }
 
+/** Use the template engine's own validation instead of guessing from clip count. */
+export function editingTemplateAvailability({
+	editor,
+	dedicatedVoiceover = false,
+	splitLayout = false,
+}: {
+	editor: EditorCore;
+	dedicatedVoiceover?: boolean;
+	splitLayout?: boolean;
+}): { eligible: boolean; reason: string } {
+	if (dedicatedVoiceover || splitLayout) {
+		return {
+			eligible: false,
+			reason: dedicatedVoiceover
+				? "A locução dedicada usa uma faixa de voz separada."
+				: "O layout de tela dividida precisa preservar suas sobreposições.",
+		};
+	}
+	try {
+		editingSource(editor);
+		return { eligible: true, reason: "" };
+	} catch (error) {
+		return {
+			eligible: false,
+			reason: error instanceof Error ? error.message : "A timeline já possui edições incompatíveis com o template.",
+		};
+	}
+}
+
 export function getEditingTemplateContext({
 	editor,
 	transcriptId,

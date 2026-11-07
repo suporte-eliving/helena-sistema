@@ -20,6 +20,7 @@ import type { RootNode } from "./nodes/root-node";
 import type { ExportFormat, ExportQuality } from "@/export";
 import { CanvasRenderer } from "./canvas-renderer";
 import { VideoCache } from "@/services/video-cache/service";
+import { normalizeExportAudio, selectExportAudioEncoding } from "./audio-encoding";
 
 type ExportParams = {
 	width: number;
@@ -44,8 +45,6 @@ const mp4BitrateFactor: Record<ExportQuality, number> = {
 	high: 0.14,
 	very_high: 0.18,
 };
-
-const REELS_AAC_CANDIDATE_BITRATES = [96_000, 128_000] as const;
 
 async function assertVideoEncoderSupport({
 	format,
@@ -130,6 +129,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 	private audioBuffer?: AudioBuffer;
 
 	private isCancelled = false;
+	private normalizationAbort: AbortController | null = null;
 	private videoFrames = new VideoCache();
 
 	constructor({
@@ -157,6 +157,7 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 
 	cancel(): void {
 		this.isCancelled = true;
+		this.normalizationAbort?.abort();
 	}
 
 	async export({
@@ -209,40 +210,18 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 			output.addVideoTrack(videoSource, { frameRate: fpsFloat });
 
 			let audioSource: AudioBufferSource | null = null;
+			let needsAacNormalization = false;
 			if (this.shouldIncludeAudio && this.audioBuffer) {
-				let audioCodec: "aac" | "opus" =
-					this.format === "webm" ? "opus" : "aac";
-				let resolvedAacBitrate: number = REELS_AAC_CANDIDATE_BITRATES[0];
-
-				if (audioCodec === "aac" && typeof AudioEncoder !== "undefined") {
-					let aacSupported = false;
-					for (const candidateBitrate of REELS_AAC_CANDIDATE_BITRATES) {
-						try {
-							const { supported } = await AudioEncoder.isConfigSupported({
-								codec: "mp4a.40.2",
-								sampleRate: this.audioBuffer.sampleRate,
-								numberOfChannels: this.audioBuffer.numberOfChannels,
-								bitrate: candidateBitrate,
-							});
-							if (supported) {
-								aacSupported = true;
-								resolvedAacBitrate = candidateBitrate;
-								break;
-							}
-						} catch {
-							// Keep trying the next standard MediaFoundation / WebCodecs bitrate.
-						}
-					}
-					if (!aacSupported) {
-						// Fallback to Opus inside MP4; the server asset route remuxes audio to AAC 48kHz (-c:v copy).
-						audioCodec = "opus";
-					}
-				}
+				const encoding = await selectExportAudioEncoding({
+					format: this.format,
+					sampleRate: this.audioBuffer.sampleRate,
+					numberOfChannels: this.audioBuffer.numberOfChannels,
+				});
+				needsAacNormalization = encoding.needsAacNormalization;
 
 				audioSource = new AudioBufferSource({
-					codec: audioCodec,
-					bitrate:
-						audioCodec === "aac" ? resolvedAacBitrate : qualityMap[this.quality],
+					codec: encoding.codec,
+					bitrate: encoding.bitrate,
 				});
 				output.addAudioTrack(audioSource);
 			}
@@ -286,17 +265,29 @@ export class SceneExporter extends EventEmitter<SceneExporterEvents> {
 			videoSource.close();
 			await output.finalize();
 			finalized = true;
-			this.emit("progress", 1);
-
-			const buffer = output.target.buffer;
+			let buffer = output.target.buffer;
 			if (!buffer) {
 				this.emit("error", new Error("Failed to export video"));
 				return null;
 			}
+			if (needsAacNormalization) {
+				this.normalizationAbort = new AbortController();
+				try {
+					buffer = await normalizeExportAudio({ buffer, signal: this.normalizationAbort.signal });
+				} catch (error) {
+					if (!this.isCancelled) throw error;
+				}
+			}
+			if (this.isCancelled) {
+				this.emit("cancelled");
+				return null;
+			}
+			this.emit("progress", 1);
 
 			this.emit("complete", buffer);
 			return buffer;
 		} finally {
+			this.normalizationAbort = null;
 			if (!finalized) await output.cancel().catch(() => {});
 			this.videoFrames.clearAll();
 		}

@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { create } from "zustand";
+import { EDITING_LEASE_MS, shouldStartQueuedEdit } from "./editor-liveness.mjs";
 import {
 	estudioPath,
 	useWorkspace,
 	useWorkspacePolling,
 } from "./client";
 
-const STALE_MS = 45000;
+const STALE_MS = EDITING_LEASE_MS;
 // Um único vídeo enviado ao Editor tem esta janela para ser assumido pela aba antes de a fila pegá-lo.
 const EDITOR_CLAIM_MS = 120000;
 
@@ -81,7 +82,7 @@ function GlobalEditQueueHostInner({ pathname }: { pathname: string }) {
 		const task = data.tasks.find(
 			(candidate) => candidate.id === requestedTaskId,
 		);
-		if (task?.status !== "queued" || !isBrowserEngine(task.engine)) return;
+		if (!task || !shouldStartQueuedEdit(task, data.settings)) return;
 		const timer = setTimeout(() => setWorkerId(task.id), 0);
 		return () => clearTimeout(timer);
 	}, [data, requestedTaskId, workerId, setWorkerId]);
@@ -97,10 +98,9 @@ function GlobalEditQueueHostInner({ pathname }: { pathname: string }) {
 				? undefined
 				: data.tasks.find(
 						(t) =>
-							isBrowserEngine(t.engine) &&
-							t.status === "queued" &&
+							shouldStartQueuedEdit(t, data.settings) &&
 							!(
-								t.openInEditor &&
+								t.openInEditor && !t.manualStartRequested &&
 								t.id !== requestedTaskId &&
 								Date.now() - Date.parse(t.createdAt) < EDITOR_CLAIM_MS
 							),

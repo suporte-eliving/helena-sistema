@@ -78,7 +78,7 @@
       "id": "workspaceapi",
       "lane": "estudio",
       "label": "estudio /api/workspace + store.mjs",
-      "sublabel": "AsyncLocalStorage por x-estudio-org-id · /data/workspaces/tenants/<orgId>"
+      "sublabel": "AsyncLocalStorage por x-estudio-org-id · /data/workspaces/orgs/<orgId> · lease 120s/heartbeat 10s"
     },
     {
       "id": "localrunner",
@@ -91,6 +91,18 @@
       "lane": "motores",
       "label": "Opção 2: hermes-picsart-runner.mjs",
       "sublabel": "Hermes Agent + Picsart GenAI MCP (57 skills e 73 scripts Python) 100% no servidor"
+    },
+    {
+      "id": "hermessshgate",
+      "lane": "motores",
+      "label": "Hermes SSH por organização",
+      "sublabel": "vínculo persistente · chave exclusiva com comando forçado · sem shell ou cópia de credenciais"
+    },
+    {
+      "id": "remotionhttp",
+      "lane": "estudio",
+      "label": "Remotion HTTP na imagem final",
+      "sublabel": "aliases ligados à árvore completa · gate 403/403/200 · rejeita avisos de perda visual"
     },
     {
       "id": "inboxconversa",
@@ -129,7 +141,11 @@
     { "id": "e21", "from": "telaestudio", "to": "contasiaapi", "label": "lê conexões e catálogos; administrador salva assinatura/API e modelo do editor" },
     { "id": "e22", "from": "contasiaapi", "to": "localrunner", "label": "executa as 57 tools MCP da Opção 1 com a conta validada da empresa" },
     { "id": "e23", "from": "contasiaapi", "to": "auditlog", "label": "registra conexão/desconexão, login OAuth e preferência OpenAI do editor" },
-    { "id": "e24", "from": "contasiaapi", "to": "telaestudio", "label": "confirma preferência salva ou falha visível de catálogo/conexão, sem trocar cobrança" }
+    { "id": "e24", "from": "contasiaapi", "to": "telaestudio", "label": "confirma preferência salva ou falha visível de catálogo/conexão, sem trocar cobrança" },
+    { "id": "e25", "from": "hermesrunner", "to": "hermessshgate", "label": "diagnóstico e execução no mesmo vínculo da organização" },
+    { "id": "e26", "from": "hermessshgate", "to": "workspaceapi", "label": "catálogo verificado, export ou falha sem inventar sucesso" },
+    { "id": "e27", "from": "workspaceapi", "to": "remotionhttp", "label": "snapshot validado sem perda de conteúdo" },
+    { "id": "e28", "from": "remotionhttp", "to": "workspaceapi", "label": "job e arquivo ou orientação para Export nativo" }
   ]
 }
 
