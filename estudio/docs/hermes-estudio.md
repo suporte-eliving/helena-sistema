@@ -236,6 +236,26 @@ das ferramentas. A validação desta entrega não executa edições ou publicaç
 
 ## Como validar uma adaptação
 
+### Escopo e contexto das edições (07/11/2026)
+
+O caminho `edit()` de `scripts/hermes-estudio-bridge.py` seleciona somente
+`file`, `skills` e um catálogo MCP Picsart habilitado, preferindo
+`picsart-gen-ai`. As outras contas continuam configuradas; não carregue todos
+os catálogos duplicados nem ferramentas de hospedagem/navegador nesta execução.
+Maton e publicação usam suas rotas próprias, fora deste escopo de edição.
+
+Antes da chamada paga, `prepare_edit_context()` lê o catálogo da própria conta
+OpenAI e usa `context_window` do modelo selecionado. Salva a configuração
+anterior com permissão 0600 e atualiza somente `model.context_length`; não
+altere o modelo, provedor ou credenciais. O catálogo consultado em 07/11/2026
+informou 272000 tokens para Astra. Não transforme esse registro em uma constante:
+uma mudança de modelo deve continuar consultando seu metadado real.
+
+`communicate_edit()` encerra dois ciclos de compressão consecutivamente
+registrados sem mensagens/ferramentas, em vez de aguardar 14 minutos consumindo
+cota. O cancelamento por SIGTERM/SIGHUP também encerra o grupo de processos
+criado para a tarefa. Preserve essas proteções ao adaptar o executor.
+
 1. Conferir a organização e apenas contagens/estados da fila antes de ativar um
    vínculo. `snapshot`/`engines_status` iniciam o runner; tarefas antigas `queued`
    de `hermes_picsart` podem começar após a conexão ficar disponível.

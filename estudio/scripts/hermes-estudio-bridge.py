@@ -19,6 +19,7 @@ import re
 import shutil
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -1982,8 +1983,11 @@ def openai_diagnostic(profile):
             models = response.json().get("models")
             if not isinstance(models, list):
                 return result
+            selected = next((m for m in models if m.get("slug", m.get("id")) == target), None)
             result.update(authenticated=True, catalogVerified=True,
-                          modelAvailable=any(m.get("slug", m.get("id")) == target for m in models))
+                          modelAvailable=selected is not None)
+            if selected and isinstance(selected.get("context_window"), int):
+                result["contextWindow"] = selected["context_window"]
     except Exception:
         pass
     return result
@@ -2072,6 +2076,10 @@ SAFE_BRIDGE_ERROR_CODES = {
     "remote_media_unavailable",
     "invalid_media_url",
     "hermes_timeout",
+    "hermes_context_loop",
+    "hermes_cancelled",
+    "model_context_unavailable",
+    "picsart_edit_tools_unavailable",
     "export_url_missing",
 }
 
@@ -2313,6 +2321,84 @@ def _classify_bridge_error_code(exc):
     return "bridge_internal_error"
 
 
+def edit_toolsets(profile):
+    """Load one authenticated Picsart catalog, never every connected account.
+
+    The account configurations remain intact. Other bridge modes (Maton and
+    social delivery) retain their own explicitly authorized routes.
+    """
+    candidates = sorted(name for name, config in profile.get("mcp_servers", {}).items()
+                        if isinstance(config, dict)
+                        and config.get("url", "").rstrip("/") == PICSART_URL
+                        and not config.get("disabled", False)
+                        and config.get("enabled", True) is not False
+                        and re.fullmatch(r"[a-zA-Z0-9_-]+", name))
+    if not candidates:
+        raise ValueError("picsart_edit_tools_unavailable")
+    preferred = "picsart-gen-ai" if "picsart-gen-ai" in candidates else candidates[0]
+    return ["file", "skills", preferred]
+
+
+def prepare_edit_context(home, profile):
+    """Use the selected account's live model metadata before billable inference.
+
+    Unknown Astra metadata previously left Hermes estimating a small context
+    window, repeatedly compressing schemas that no summary could remove.
+    Never guess the window from the model name or increase the account's limit.
+    """
+    if profile.get("model", {}).get("provider") != "openai-codex":
+        return
+    discovery = openai_diagnostic(profile)
+    window = discovery.get("contextWindow")
+    if not discovery.get("authenticated") or not discovery.get("modelAvailable") or not isinstance(window, int) or window <= 0:
+        raise ValueError("model_context_unavailable")
+    if profile["model"].get("context_length") == window:
+        return
+    import yaml
+    config_path = home / "config.yaml"
+    backup = home / ("config.before-studio-context-" + str(time.time_ns()) + ".yaml")
+    shutil.copy2(config_path, backup)
+    backup.chmod(0o600)
+    profile["model"]["context_length"] = window
+    temporary = home / (".studio-context-" + uuid.uuid4().hex + ".yaml")
+    try:
+        temporary.write_text(yaml.safe_dump(profile, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        temporary.chmod(0o600)
+        os.replace(temporary, config_path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def empty_compression_loop(home, since):
+    """Stop schema-only compression loops before they consume more quota."""
+    database = home / "state.db"
+    if not database.is_file():
+        return False
+    try:
+        with contextlib.closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=1)) as connection:
+            count = connection.execute(
+                "SELECT COUNT(*) FROM sessions WHERE source='cli' AND started_at>=? "
+                "AND end_reason='compression' AND tool_call_count=0 AND message_count=0", (since,),
+            ).fetchone()[0]
+            return count >= 2
+    except sqlite3.Error:
+        return False
+
+
+def communicate_edit(process, home, *, timeout=840):
+    started = time.time()
+    deadline = time.monotonic() + timeout
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(process.args, timeout)
+        try:
+            return process.communicate(timeout=min(5, remaining))
+        except subprocess.TimeoutExpired:
+            if empty_compression_loop(home, started):
+                raise RuntimeError("hermes_context_loop")
+
+
 def edit(org_id, home, command):
     raw = sys.stdin.buffer.read(MAX_INPUT + 1)
     if len(raw) > MAX_INPUT:
@@ -2360,6 +2446,10 @@ def edit(org_id, home, command):
         if music_url:
             verify_https_video(music_url, kind="audio", client=client, resolve_dns=True)
 
+    import yaml
+    profile = yaml.safe_load((home / "config.yaml").read_text(encoding="utf-8"))
+    toolsets = edit_toolsets(profile)
+    prepare_edit_context(home, profile)
     with tempfile.TemporaryDirectory(prefix="estudio-edit-") as directory:
         prompt_file = Path(directory) / "briefing.md"
         prompt_file.write_text(briefing, encoding="utf-8")
@@ -2372,11 +2462,17 @@ def edit(org_id, home, command):
             "Se a mídia não for acessível ou a exportação falhar, relate a falha e não invente URL."
         )
         # argv carries only our small instruction, never shell-interpolated user input.
-        process = subprocess.Popen([str(command), "--oneshot", prompt], cwd=directory,
+        process = subprocess.Popen([str(command), "--toolsets", ",".join(toolsets), "--oneshot", prompt], cwd=directory,
                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                    stderr=subprocess.DEVNULL, text=True, start_new_session=True)
+        previous_handlers = {}
+        def cancel_edit(signum, _frame):
+            raise InterruptedError("hermes_cancelled")
+        for signum in (signal.SIGTERM, getattr(signal, "SIGHUP", signal.SIGTERM)):
+            if signum not in previous_handlers:
+                previous_handlers[signum] = signal.signal(signum, cancel_edit)
         try:
-            stdout, _ = process.communicate(timeout=840)
+            stdout, _ = communicate_edit(process, home)
         except subprocess.TimeoutExpired as exc:
             os.killpg(process.pid, signal.SIGKILL)
             process.communicate()
@@ -2385,6 +2481,9 @@ def edit(org_id, home, command):
             os.killpg(process.pid, signal.SIGKILL)
             process.communicate()
             raise
+        finally:
+            for signum, previous in previous_handlers.items():
+                signal.signal(signum, previous)
         if process.returncode:
             raise RuntimeError(f"hermes_edit_failed exit={process.returncode}")
         exports = _extract_export_urls(stdout)

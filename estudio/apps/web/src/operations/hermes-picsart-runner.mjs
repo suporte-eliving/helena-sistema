@@ -1391,6 +1391,14 @@ export function translateHermesBridgeError(stderrText, exitCode) {
 	const innerExit = match?.[2] || "";
 
 	switch (errCode) {
+		case "hermes_context_loop":
+			return "Hermes interrompido para proteger sua cota: o contexto foi comprimido repetidamente antes de executar ferramentas. Revise o catálogo habilitado e o limite de contexto do modelo antes de tentar novamente.";
+		case "model_context_unavailable":
+			return "Não foi possível confirmar o modelo e seu limite de contexto na conta OpenAI do Hermes. Nenhuma edição paga foi iniciada; confira a conexão antes de tentar novamente.";
+		case "picsart_edit_tools_unavailable":
+			return "Nenhum catálogo MCP Picsart está habilitado no perfil Hermes desta organização.";
+		case "hermes_cancelled":
+			return "Execução Hermes cancelada; o processo remoto foi encerrado.";
 		case "remote_media_unavailable":
 			return "A VPS do Hermes não conseguiu acessar uma ou mais mídias HTTPS enviadas para edição. Verifique se os arquivos estão disponíveis publicamente sem login e tente novamente.";
 		case "export_url_missing":
