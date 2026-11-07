@@ -693,6 +693,11 @@ describe("entrega direta de mídia ao Hermes + Picsart sem URL pública local", 
     expect(briefing).toContain("offset: [0, 515]");
     expect(briefing).toContain("Y = 450..1200");
     expect(briefing).toContain("Montserrat");
+    expect(briefing).toContain("native-scenes-v1");
+    expect(briefing).toContain("kinetic-promo-story");
+    expect(briefing).toContain("primaryRole");
+    expect(briefing).toContain("secondaryRoles");
+    expect(briefing).toContain("models-used.json");
   });
 
   it("executa hermesPicsartTick ponta a ponta em localhost sem URL pública enviando múltiplos vídeos via CDN Picsart para a VPS", async () => {

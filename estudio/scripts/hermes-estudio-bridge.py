@@ -31,6 +31,27 @@ import uuid
 from datetime import datetime, timezone
 
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+def scene_direction_for_hermes():
+    """Shared versioned editorial policy; no account data or model discovery."""
+    candidates = [Path(__file__).resolve().parent.parent / "packs" / "scene-direction.json",
+                  Path(__file__).resolve().parent / "reusable" / "packs" / "scene-direction.json"]
+    policy_file = next((file for file in candidates if file.is_file()), None)
+    if policy_file is None:
+        raise ValueError("studio_scene_direction_missing")
+    policy = json.loads(policy_file.read_text(encoding="utf-8-sig"))
+    return (policy["instruction"] + "\nMatriz por função: " + json.dumps(policy["roles"], ensure_ascii=False, separators=(",", ":"))
+            + "\nÍndice completo disponível em " + str(policy_file.with_name("catalog.compact.json")))
+
+
+def scene_direction_addendum(briefing):
+    direction = scene_direction_for_hermes()
+    body, catalog = direction.rsplit("\nÍndice completo disponível em ", 1)
+    # A version tag supplied in a user brief is not sufficient to skip policy.
+    # Deduplicate only the full current instruction and exact role matrix.
+    return "Índice completo disponível em " + catalog if body in briefing else direction
+
 VOICE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{5,120}$")
 MODEL_ID_RE = re.compile(r"^[a-zA-Z0-9._-]{3,120}$")
 ACCOUNT_ID_RE = re.compile(r"^[a-zA-Z0-9._:/-]{3,220}$")
@@ -2462,6 +2483,9 @@ def edit(org_id, home, command):
             "linha EXPORT_URL: seguida da URL HTTPS de download do resultado. "
             "Se a mídia não for acessível ou a exportação falhar, relate a falha e não invente URL."
         )
+        # This reaches the real remote Hermes entry point, even when the caller
+        # uses an older Studio briefing. The prompt is guidance, not export proof.
+        prompt += "\n\n" + scene_direction_addendum(briefing)
         # argv carries only our small instruction, never shell-interpolated user input.
         process = subprocess.Popen([str(command), "--toolsets", ",".join(toolsets), "--oneshot", prompt], cwd=directory,
                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,

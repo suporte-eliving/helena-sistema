@@ -19,6 +19,7 @@ import {
 	vault,
 } from "./store.mjs";
 import { editingGuideForAgent } from "./editing-guide.mjs";
+import { sceneDirectionForHermes } from "./scene-direction.mjs";
 import {
 	deliverMediaBatchToHermesPicsart,
 	resolveHermesUploadFfmpegBinary,
@@ -1073,6 +1074,8 @@ export function buildHermesBriefing({
 				: ""
 		}`,
 		...zeroCreditsMandatorySection,
+		"",
+		sceneDirectionForHermes(),
 		"",
 		"## ARQUIVOS DE ENTRADA, URLS HTTPS E SAÍDA OBRIGATÓRIA",
 		`- Vídeo principal${remoteRuntime ? "" : ` local: \`${sourceAsset.file}\``}: (${sourceAsset.media?.width || 1080}x${sourceAsset.media?.height || 1920}, ${Number(sourceAsset.media?.duration || 0).toFixed(2)}s, áudio original: ${sourceAsset.media?.hasAudio !== false ? "presente" : "AUSENTE / SEM ÁUDIO"})`,

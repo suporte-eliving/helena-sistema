@@ -16,6 +16,24 @@ SPEC.loader.exec_module(bridge)
 
 
 class StudioExecutionTests(unittest.TestCase):
+    def test_scene_direction_covers_native_choices_and_combined_functions(self):
+        text = bridge.scene_direction_for_hermes()
+        self.assertIn("native-scenes-v1", text)
+        self.assertIn("kinetic-promo-story", text)
+        self.assertIn("primaryRole", text)
+        self.assertIn("secondaryRoles", text)
+        self.assertIn("models-used.json", text)
+        policy = json.loads((Path(__file__).parent.parent / "packs" / "scene-direction.json").read_text(encoding="utf-8"))
+        catalog = json.loads((Path(__file__).parent.parent / "packs" / "catalog.compact.json").read_text(encoding="utf-8"))
+        ids = {item["id"] for item in catalog["templates"]}
+        self.assertTrue(all(candidate in ids for choices in policy["roles"].values() for candidate in choices))
+
+    def test_scene_policy_is_not_skipped_by_a_version_tag(self):
+        self.assertIn("DIREÇÃO OBRIGATÓRIA", bridge.scene_direction_addendum("native-scenes-v1"))
+        current = bridge.scene_direction_for_hermes()
+        self.assertNotIn("DIREÇÃO OBRIGATÓRIA", bridge.scene_direction_addendum(current))
+        self.assertIn("catalog.compact.json", bridge.scene_direction_addendum(current))
+
     def test_one_picsart_catalog_without_unrelated_integrations(self):
         servers = {name: {"url": bridge.PICSART_URL} for name in ["picsart-2", "picsart-gen-ai", "picsart-3"]}
         servers["hostinger"] = {"command": "hostinger"}

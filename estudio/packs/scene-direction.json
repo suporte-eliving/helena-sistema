@@ -1,0 +1,46 @@
+{
+  "version": "native-scenes-v1",
+  "instruction": "DIREÇÃO OBRIGATÓRIA DE CENAS NATIVAS PICSART — native-scenes-v1\nAntes de compor, identifique na transcrição ou ação os momentos: pergunta/gancho, identidade, demonstração, benefício, lista/processo e CTA. Escolha cenas pela função narrativa, duração útil, formato e mídias disponíveis; não pelo nome chamativo. Use a matriz abaixo para selecionar poucos candidatos; consulte somente suas definições reais.\nPara cada trecho, registre em scene-plan.json: início/fim em segundos e quadros, frase/ação que motivou a escolha, templateId, função, adaptação, assets reais e alternativa rejeitada. Em edição criativa, use modelos nativos pertinentes em vez de reduzir tudo a faixas autorais. Pedidos de edição mínima, sem efeitos ou que preservem um estilo explícito prevalecem; justifique qualquer descarte. Não há obrigação de usar todos os modelos nem um número arbitrário de efeitos.\nChame picsart_scene_apply_template com parâmetros reais. Respeite supportedModes; expand-only exige bootstrap/inline. Adapte as camadas expandidas à marca, duração e vertical; preserve a animação nativa e registre a origem. Só declare um template aplicado quando sua instância estiver na cena final. Renderizar pelo Picsart, mencionar um ID ou desenhar um cartão parecido não prova uso do template.\nTempo: alinhe mudanças à entrada da ideia, pausa/fronteira da frase ou ação. Encerre após leitura, antes da próxima ideia. Garanta repouso legível, movimentos agrupados, quadros inteiros e ausência de corte de fala. Não troque cena a cada palavra. Não use os mesmos cartões durante todo o vídeo.\nUse mídia real. Widgets são ilustrações editoriais, não prova de tela ou resultado do app; sem números, depoimentos ou telas inventadas. Preserve logo oficial, fala e limites de créditos. Inspecione rosto, mãos, ação e textos por trecho; coordenadas fixas não comprovam área segura. Não coloque informação essencial na região coberta pela interface social.\nValide o schema e os limites de texto, confira entradas, repousos e transições renderizados e registre models-used.json com IDs, intervalos, camadas finais e recibos das chamadas nativas. Geometria sozinha não aprova pixels. Se faltar mídia ou um modelo não servir, use alternativa adequada e registre a razão, sem alegar homologação inexistente. Reutilize transcrição, assets, definições e recibos; não carregue o catálogo inteiro em cada trabalho. Não publicar automaticamente.\nFUNÇÕES COMBINADAS: cada trecho pode ter função principal e funções de apoio simultâneas. Registre primaryRole e secondaryRoles e as camadas usadas por função. Combine demonstração + benefício + legenda, ou identidade + fala + marca, quando houver espaço e tempo. Uma função não equivale a um único template: um template pode cumprir várias, e vários podem formar a mesma cena. Coordene entrada, repouso e saída; priorize o conteúdo principal se houver conflito. Não limite a edição a um efeito por trecho, nem empilhe efeitos sem função. Varie enquadramento, tipografia, demonstração e composição quando a ideia pedir; não mantenha o mesmo painel com títulos trocados por todo o vídeo.",
+  "roles": {
+    "gancho_pergunta": [
+      "kinetic-promo-story",
+      "centered-word-build",
+      "statement-highlight"
+    ],
+    "identidade_apresentacao": [
+      "lower-third-card",
+      "kinetic-promo-story"
+    ],
+    "demonstracao_funcao": [
+      "ui-chat-message",
+      "split-screen",
+      "product-card",
+      "kinetic-promo-story"
+    ],
+    "lista_processo": [
+      "checklist-card",
+      "process-pipeline",
+      "specs-list"
+    ],
+    "beneficio_conclusao": [
+      "success-check",
+      "statement-highlight",
+      "kinetic-promo-story"
+    ],
+    "varias_midias": [
+      "media-pullback",
+      "closed-media-carousel",
+      "gridreveal",
+      "cell-cycle-grid"
+    ],
+    "comparacao_real": [
+      "before-after-wipe",
+      "comparison"
+    ],
+    "cta": [
+      "end-card",
+      "kinetic-promo-story",
+      "ui-button"
+    ]
+  }
+}
