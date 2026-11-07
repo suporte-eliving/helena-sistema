@@ -587,7 +587,7 @@ por código) e o que é **INFERIDO**.
 
 ## Ambiente de Produção Ativo (VPS + Easypanel)
 
-Ao editar e publicar mudanças na VPS já em produção (`https://helena.d9v63q.easypanel.host`, `root@72.60.159.48`, pasta `/opt/helena-eliving`), leia primeiro [`EASYPANEL.md`](EASYPANEL.md) e [`.agents/rules/deploy-vps-easypanel.md`](.agents/rules/deploy-vps-easypanel.md). Preserve `/opt/helena-eliving/.env`, nunca rode `down -v`, não toque nos demais projetos da VPS (`easypanel`, `helena-automation`, `ids-app`), lembre que `helena-automation_painel-helena` no Easypanel é só a ponte visual de status e rode `/opt/helena-eliving/atualizar-servicos.sh` para reconstruir/subir sempre com os 4 arquivos de Compose obrigatórios (`prod`, `traefik`, `build` e `estudio`).
+Ao editar e publicar mudanças na VPS já em produção (`https://helena.d9v63q.easypanel.host`, `root@72.60.159.48`, projeto **`helena-automation`** no Easypanel), leia primeiro [`EASYPANEL.md`](EASYPANEL.md) e [`.agents/rules/deploy-vps-easypanel.md`](.agents/rules/deploy-vps-easypanel.md). Toda a pilha roda **100% nativamente como serviços `App` do Easypanel** dentro de `helena-automation` (`painel-helena`, `helena-worker`, `helena-estudio`, `helena-scheduler`, `helena-waha`, `helena-redis`, `helena-srh`), alimentados pelo repositório Git `easypanel` (`git push easypanel HEAD:main`) e pelos Gatilhos Oficiais de Implantação do Easypanel. Nunca suba `docker compose` paralelo fora do Easypanel, preserve os volumes nativos do WhatsApp/Estúdio e não toque nos serviços irmãos (`helena-gateway`, `meowcaller-service`, `ids-app`).
 
 <!-- BEGIN:nextjs-agent-rules -->
 

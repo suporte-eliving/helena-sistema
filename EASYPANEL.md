@@ -1,43 +1,60 @@
-# Guia Oficial — Helena - eLiving no Easypanel (Deploy Automático)
+# Guia Oficial — Helena - eLiving Nativo no Easypanel
 
-Este documento descreve a instalação oficial **100% nativa dentro do Easypanel**, com deploy automático via `git push`.
+Este documento descreve a arquitetura **100% nativa no Easypanel** em produção na VPS (`72.60.159.48`), sem contêineres paralelos por fora nem redirecionadores improvisados.
 
 ---
 
-## 1. Mapa da Instalação Ativa em Produção
+## 1. Mapa Real em Produção (`helena-automation`)
 
 | Item | Valor em Produção |
 |---|---|
-| **Domínio público (HTTPS)** | `https://helena.d9v63q.easypanel.host` |
+| **Domínio público principal (HTTPS)** | `https://helena.d9v63q.easypanel.host` |
+| **Domínio automático do card** | `https://helena-automation-painel-helena.d9v63q.easypanel.host` |
 | **Conexões WhatsApp (QR Code)** | `https://helena.d9v63q.easypanel.host/app/connections` |
 | **Estúdio de Conteúdo** | `https://helena.d9v63q.easypanel.host/app/estudio` |
 | **Healthcheck público** | `https://helena.d9v63q.easypanel.host/api/v1/health` |
-| **Painel do Easypanel** | Projeto **`helena-eliving`** → Serviço Compose **`sistema`** |
-| **Compose ativo** | `docker-compose.easypanel.yml` (7 serviços: `app`, `worker`, `scheduler`, `estudio`, `waha`, `redis`, `srh`) |
-| **Remote Git de Deploy Automático** | `easypanel` → `ssh://root@72.60.159.48/etc/easypanel/git/helena-eliving.git` (`branch: main`) |
-| **Volumes persistentes protegidos (`external: true`)** | `helena-eliving_waha-data`, `helena-eliving_waha-media`, `helena-eliving_estudio_data` |
+| **Painel Easypanel** | `http://72.60.159.48:3000` → Projeto **`helena-automation`** |
+| **Servidor VPS / SSH** | `root@72.60.159.48` (chave local `C:\Users\plata\.ssh\id_claude_helena`) |
+| **Remote Git nativo** | `easypanel` → `ssh://root@72.60.159.48/etc/easypanel/git/helena-eliving.git` |
 | **Banco Supabase conectado** | `vgmcbyryyvpgvodeedqp.supabase.co` (organização `eLiving`) |
 
+### Os 7 Serviços Nativos dentro de `helena-automation`
+
+Todos os serviços abaixo são serviços `App` reais gerenciados diretamente pelo Easypanel (Swarm + Traefik + BuildKit + Métricas de CPU/RAM + Logs + Ambiente + Gatilho de Implantação):
+
+1. **`painel-helena`** — Painel Next.js principal e API REST/MCP (`Dockerfile`, porta `3000`).
+   - Gatilho de Implantação: `http://72.60.159.48:3000/api/deploy/e2c982aa5b2a193ce6788c28680878be252e2d48947172f6`
+2. **`helena-worker`** — Motor 24/7 dos agentes de IA e drenagem de eventos (`Dockerfile.worker`).
+3. **`helena-estudio`** — Estúdio de Conteúdo (`Dockerfile.estudio`, porta interna `3030`, volume `/data` em `/etc/easypanel/projects/helena-automation/helena-estudio/volumes/data`).
+4. **`helena-scheduler`** — Agendador de crons (`Dockerfile.scheduler`, chama `http://painel-helena:3000/api/v1/cron/*` via `SCHEDULER_APP_ORIGIN`).
+5. **`helena-waha`** — Servidor WhatsApp WAHA (`devlikeapro/waha:latest-2026.7.2`, volumes `/app/.sessions` e `/app/.media` em `/etc/easypanel/projects/helena-automation/helena-waha/volumes/`).
+6. **`helena-redis`** — Redis em memória (`redis:7-alpine`).
+7. **`helena-srh`** — Ponte HTTP compatível com Upstash (`hiett/serverless-redis-http:latest`, conectada em `redis://helena-redis:6379`).
+
+*(No mesmo projeto `helena-automation` também coexistem `helena-gateway`, `meowcaller-service` e `igreen-portal2`, além do projeto irmão `ids-app` — nunca os altere ou reinicie sem pedido explícito.)*
+
 ---
 
-## 2. Como Funciona o Deploy Automático
+## 2. Como Atualizar o Sistema (Fluxo Oficial Nativo)
 
-1. Ao executar `git push easypanel main` a partir deste repositório:
-   - O código é enviado via SSH para `/etc/easypanel/git/helena-eliving.git`.
-   - O hook `post-receive` aciona automaticamente o webhook oficial do Easypanel (`POST /api/compose/deploy/<token>`).
-   - O Easypanel sincroniza a branch `main`, grava o `.env` configurado na aba **Environment**, reconstrói apenas os serviços que mudaram (aproveitando o cache Docker BuildKit local) e reinicia os contêineres sem desconectar o WhatsApp.
-2. Você pode acompanhar cada atualização em tempo real no painel do Easypanel em **Projetos → `helena-eliving` → `sistema` → Deployments**, além de gerenciar **Environment**, **Domains** e **Logs** direto pela tela do Easypanel.
-3. Caso também conecte um repositório externo no GitHub no futuro, basta adicionar nos **Webhooks** do repositório GitHub (`push`) a **Deploy Webhook URL** exibida nas configurações do serviço `sistema` no Easypanel.
+### Opção A — Pelo Git (`git push` com deploy automático no Easypanel)
+
+```powershell
+$env:GIT_SSH_COMMAND = "ssh -i `"$HOME\.ssh\id_claude_helena`" -o BatchMode=yes -o StrictHostKeyChecking=no"
+git push easypanel HEAD:main
+```
+
+Ao receber o `push` na branch `main`, o hook `post-receive` em `/etc/easypanel/git/helena-eliving.git` aciona automaticamente os **Gatilhos de Implantação oficiais do Easypanel** (`/api/deploy/<token>`) para `painel-helena`, `helena-worker`, `helena-estudio` e `helena-scheduler`.
+
+### Opção B — Pelo Botão "Implantar" na Tela do Easypanel
+
+Entre em `http://72.60.159.48:3000` → projeto **`helena-automation`** → clique em **`painel-helena`** (ou no serviço desejado) → clique no botão verde **Implantar**. O próprio Easypanel baixa o último commit de `main`, executa o build `Dockerfile` e atualiza o serviço com zero downtime, exibindo todo o log na aba **Implantações**.
 
 ---
 
-## 3. Instalação Limpa do Zero em Outra VPS com Easypanel
+## 3. Regras de Ouro para Agentes de IA
 
-1. Crie os 3 volumes externos persistentes na VPS nova:
-   ```bash
-   docker volume create helena-eliving_waha-data
-   docker volume create helena-eliving_waha-media
-   docker volume create helena-eliving_estudio_data
-   ```
-2. Aplique `supabase/baseline.sql` no banco Supabase e configure **Site URL** e **Redirect URLs**.
-3. No Easypanel, crie o projeto `helena-eliving` → **+ Service → Compose**, aponte para `docker-compose.easypanel.yml`, gere as chaves com `node scripts/gerar-env-easypanel.mjs` na aba **Environment** (marcando `Create .env file`), aponte o domínio para `Service: app | Port: 3000` e clique em **Deploy**.
+- **Zero burla / zero pilha paralela:** nunca crie pastas `/opt/helena-eliving` com `docker compose` por fora nem substitua `painel-helena` por proxy/ponte leve.
+- **Proteção de segredos:** nunca imprima nem leia valores de `.env*` ou do campo `Ambiente` no chat/logs.
+- **Proteção do WhatsApp pareado:** nunca remova `/etc/easypanel/projects/helena-automation/helena-waha/volumes/sessions`.
+- **Verificação pós-deploy:** confirme sempre `curl -fsS https://helena.d9v63q.easypanel.host/api/v1/health` → `200 OK` (`"status":"healthy"`).
