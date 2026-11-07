@@ -23,6 +23,26 @@ comercial da organização na interface é independente da identidade do agente.
 
 ## Configuração do modelo e das contas
 
+Em Configurações → Integrações, o painel **OpenAI do Hermes · assinatura ou API
+paga** altera apenas o executor vinculado à organização. A ação
+`hermes_openai_configure` envia a chave por stdin ao adaptador, nunca em argv,
+resposta pública ou configuração do editor nativo. A chave fica no `.env` do
+perfil Hermes com permissão 0600. Um campo vazio reutiliza a chave existente.
+
+O adaptador valida o catálogo oficial antes de salvar. Na versão instalada do
+Hermes, API direta usa `provider: custom` com `base_url:
+https://api.openai.com/v1`; `provider: openai` não é um identificador aceito pelo
+resolver dessa versão. O diagnóstico público normaliza esse caso para `openai`.
+Assinatura usa `openai-codex`. O modo API remove fallbacks de modelo e confere
+provedor, endpoint e chave efetivamente resolvidos antes de editar. Erro de API
+não autoriza retorno à assinatura. Catálogo disponível não prova saldo: validar
+uma chamada pequena separadamente quando necessário.
+
+Teste específico: `python -m unittest estudio/scripts/test_hermes_openai_config.py`
+na raiz do repositório. Novas instalações precisam do adaptador atualizado junto
+com a interface; uma interface nova contra adaptador antigo falha sem trocar a
+conta. Esta troca não inicia tarefas nem modifica a OpenAI do editor nativo.
+
 A fonte de verdade do modelo é o `config.yaml` do `HERMES_HOME` do executor:
 
 ```yaml

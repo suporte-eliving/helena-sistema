@@ -1982,12 +1982,76 @@ def maton_social_publish(org_id, home):
     }
 
 
+def configure_openai(org_id, home, profile):
+    """Tenant-bound credential input travels over stdin, never argv or diagnostics."""
+    data = _read_stdin_json(org_id)
+    mode = data.get("mode")
+    model = data.get("model", "gpt-6-astra")
+    if mode not in ("api", "subscription") or not isinstance(model, str) or not re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", model):
+        raise ValueError("invalid_payload")
+    import yaml
+    updated = dict(profile)
+    updated["model"] = dict(profile.get("model", {}))
+    updated["model"].update(provider="custom" if mode == "api" else "openai-codex", default=model)
+    updated["model"].pop("openai_runtime", None)
+    updated["fallback_model"] = None
+    updated["fallback_models"] = []
+    if mode == "api":
+        key = data.get("apiKey") or _build_hermes_sub_env(home).get("OPENAI_API_KEY", "")
+        if not isinstance(key, str) or not re.fullmatch(r"sk-[A-Za-z0-9_-]{20,500}", key):
+            raise ValueError("invalid_api_key")
+        import httpx
+        with httpx.Client(timeout=20) as client:
+            response = client.get("https://api.openai.com/v1/models", headers={"Authorization": "Bearer " + key})
+        if response.status_code != 200:
+            raise ValueError("openai_api_validation_failed")
+        if model not in [m.get("id") for m in response.json().get("data", [])]:
+            raise ValueError("openai_api_model_unavailable")
+        env_file = home / ".env"
+        lines = env_file.read_text().splitlines() if env_file.exists() else []
+        lines = [line for line in lines if not re.match(r"^\s*(?:export\s+)?OPENAI_API_KEY\s*=", line)]
+        temporary = home / (".studio-env-" + uuid.uuid4().hex)
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as stream:
+            stream.write("\n".join(lines + ["OPENAI_API_KEY=" + key]) + "\n")
+        os.replace(temporary, env_file)
+        updated["model"].update(base_url="https://api.openai.com/v1")
+        for name in ("api_key", "api"):
+            updated["model"].pop(name, None)
+    else:
+        updated["model"].pop("base_url", None)
+        check = openai_diagnostic(updated)
+        if not check.get("authenticated") or not check.get("modelAvailable"):
+            raise ValueError("openai_subscription_validation_failed")
+    temporary = home / (".studio-model-" + uuid.uuid4().hex)
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as stream:
+        yaml.safe_dump(updated, stream, allow_unicode=True, sort_keys=False)
+    os.replace(temporary, home / "config.yaml")
+    return {"mode": mode, "model": model, "validated": True, "fallbackToSubscription": False}
+
+
 def openai_diagnostic(profile):
     model = profile.get("model", {})
     provider = model.get("provider") if isinstance(model, dict) else None
+    if provider == "custom" and model.get("base_url", "").rstrip("/") == "https://api.openai.com/v1":
+        provider = "openai"
     target = model.get("default") if isinstance(model, dict) else None
     result = {"authenticated": False, "catalogVerified": False,
               "provider": provider, "model": target, "modelAvailable": None}
+    if provider == "openai":
+        try:
+            import httpx
+            key = _build_hermes_sub_env(Path(os.environ["HERMES_HOME"])).get("OPENAI_API_KEY", "")
+            with httpx.Client(timeout=8) as client:
+                response = client.get("https://api.openai.com/v1/models", headers={"Authorization": "Bearer " + key})
+            if response.status_code == 200:
+                result.update(authenticated=True, catalogVerified=True, modelAvailable=target in [m.get("id") for m in response.json().get("data", [])])
+            elif response.status_code in (401, 403):
+                result["catalogVerified"] = True
+        except Exception:
+            pass
+        return result
     if provider != "openai-codex":
         return result
     try:
@@ -2470,6 +2534,16 @@ def edit(org_id, home, command):
 
     import yaml
     profile = yaml.safe_load((home / "config.yaml").read_text(encoding="utf-8"))
+    if profile.get("model", {}).get("provider") == "custom" and profile["model"].get("base_url", "").rstrip("/") == "https://api.openai.com/v1":
+        if not openai_diagnostic(profile).get("modelAvailable"):
+            raise ValueError("openai_api_validation_failed")
+        if profile.get("fallback_model") or profile.get("fallback_models"):
+            raise ValueError("openai_api_fallback_forbidden")
+        os.environ["OPENAI_API_KEY"] = _build_hermes_sub_env(home).get("OPENAI_API_KEY", "")
+        from hermes_cli.runtime_provider import resolve_runtime_provider
+        runtime = resolve_runtime_provider(requested="custom", target_model=profile["model"].get("default"))
+        if runtime.get("provider") != "custom" or runtime.get("base_url", "").rstrip("/") != "https://api.openai.com/v1" or runtime.get("api_key") != os.environ["OPENAI_API_KEY"]:
+            raise ValueError("openai_api_runtime_mismatch")
     toolsets = edit_toolsets(profile)
     prepare_edit_context(home, profile)
     with tempfile.TemporaryDirectory(prefix="estudio-edit-") as directory:
@@ -2524,6 +2598,7 @@ def main():
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--estudio-diagnostics", action="store_true")
+    mode.add_argument("--estudio-openai-configure", action="store_true")
     mode.add_argument("--estudio-edit", action="store_true")
     mode.add_argument("--estudio-maton-elevenlabs-status", action="store_true")
     mode.add_argument("--estudio-maton-elevenlabs-tts", action="store_true")
@@ -2546,6 +2621,8 @@ def main():
             result = None
             if args.estudio_diagnostics:
                 result = diagnostics(args.organization_id, home, command, profile)
+            elif args.estudio_openai_configure:
+                result = configure_openai(args.organization_id, home, profile)
             elif args.estudio_maton_elevenlabs_status:
                 result = maton_elevenlabs_status(args.organization_id, home)
             elif args.estudio_maton_elevenlabs_tts:

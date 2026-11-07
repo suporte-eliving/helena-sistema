@@ -331,7 +331,7 @@ function HermesConnectionCards({
 				openai?.detail ||
 				"A conta será conferida no Hermes vinculado a este Estúdio.",
 			facts: [
-				`Provedor: ${openai?.provider || "não informado"}`,
+				(openai?.provider === "openai" ? "API paga · saldo separado" : openai?.provider === "openai-codex" ? "Assinatura ChatGPT" : "Modalidade não verificada"),
 				`Modelo: ${openai?.model || "não informado"}`,
 				openai?.modelAvailable === true
 					? "Modelo disponível no catálogo"
@@ -1476,6 +1476,9 @@ export function SettingsPanel() {
 	const [cloudflaredPath, setCloudflaredPath] = useState("");
 	const [picsartToken, setPicsartToken] = useState("");
 	const [hermesKey, setHermesKey] = useState("");
+    const [hermesOpenAIKey, setHermesOpenAIKey] = useState("");
+    const [hermesOpenAIMode, setHermesOpenAIMode] = useState("api");
+    const [hermesOpenAIModel, setHermesOpenAIModel] = useState("gpt-6-astra");
 	const [checkingEngines, setCheckingEngines] = useState(false);
 	const [enginesError, setEnginesError] = useState("");
 	const [openAiKeyInput, setOpenAiKeyInput] = useState("");
@@ -2424,7 +2427,15 @@ export function SettingsPanel() {
 							checking={checkingEngines}
 							error={enginesError}
 						/>
-						{engines?.hermesPicsart.bindingStatus === "unconfigured" && (
+						<details className="ops-item" style={{ marginTop: 16 }}>
+ <summary>OpenAI do Hermes · assinatura ou API paga</summary>
+ <p>Configura somente o Hermes deste Estúdio. A API usa cobrança separada e não retorna automaticamente à assinatura em caso de falha.</p>
+ <label className="ops-field">Modalidade desejada<select value={hermesOpenAIMode} onChange={e => setHermesOpenAIMode(e.target.value)}><option value="api">API paga</option><option value="subscription">Assinatura ChatGPT já conectada</option></select></label>
+ <label className="ops-field">Modelo do Hermes<input value={hermesOpenAIModel} onChange={e => setHermesOpenAIModel(e.target.value)} placeholder="gpt-6-astra" /></label>
+ {hermesOpenAIMode === "api" && <label className="ops-field">Chave OpenAI para o Hermes<input type="password" autoComplete="new-password" value={hermesOpenAIKey} onChange={e => setHermesOpenAIKey(e.target.value)} placeholder="Nova chave; vazio mantém a já guardada no Hermes" /></label>}
+ <button className="ops-button primary" disabled={busy} onClick={() => void run(async () => { await workspaceRequest({action: "hermes_openai_configure", input: {mode: hermesOpenAIMode, model: hermesOpenAIModel.trim(), ...(hermesOpenAIKey.trim() ? {apiKey: hermesOpenAIKey.trim()} : {})}}); setHermesOpenAIKey(""); await checkEngines(); })}>Validar e salvar OpenAI do Hermes</button>
+ </details>
+ {engines?.hermesPicsart.bindingStatus === "unconfigured" && (
 							<div className="ops-alert" role="status">
 								O vínculo deste Estúdio com o Hermes ainda não foi confirmado.
 								Use “Verificar conexões” para conferir a configuração do

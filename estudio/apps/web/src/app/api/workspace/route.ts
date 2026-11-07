@@ -47,6 +47,7 @@ import {
 } from "@/operations/request-context.mjs";
 import {
 	completePicsartOauthFlow,
+	configureHermesOpenAI,
 	diagnoseHermesPicsart,
 	pollPicsartDeviceLogin,
 	saveEngineSecrets,
@@ -244,7 +245,10 @@ export async function POST(request: Request) {
 					hermesPicsart: await diagnoseHermesPicsart({ force: true }),
 				};
 				break;
-			case "save_engine_secrets":
+			case "hermes_openai_configure":
+                result = await configureHermesOpenAI(z.object({mode: z.enum(["api", "subscription"]), model: z.string().regex(/^[a-zA-Z0-9._-]{1,100}$/), apiKey: z.string().max(512).optional()}).strict().parse(body.input));
+                break;
+            case "save_engine_secrets":
 				result = saveEngineSecrets(
 					z
 						.object({

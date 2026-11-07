@@ -255,6 +255,25 @@ function hermesRuntimeBinding(settings) {
 	});
 }
 
+export async function configureHermesOpenAI(input) {
+	const binding = hermesRuntimeBinding(readSettings());
+	if (binding.status !== "bound") throw new Error("Vincule o executor Hermes desta organização primeiro.");
+	if (readWorkspace().tasks.some(t => t.engine === "hermes_picsart" && t.status === "editing")) throw new Error("Aguarde a edição atual terminar antes de trocar a conta.");
+	const result = await new Promise((resolve, reject) => {
+		const child = spawnSafe(binding.command, [...binding.args, "--estudio-openai-configure", "--organization-id", binding.orgId], {env: hermesRuntimeEnvironment(binding), stdio: ["pipe", "pipe", "pipe"], windowsHide: true});
+		let output = "";
+		const timer = setTimeout(() => { child.kill(); reject(new Error("Tempo esgotado ao validar a OpenAI do Hermes.")); }, 45000);
+		child.stdout.on("data", chunk => { output += chunk.toString(); if (output.length > 65536) child.kill(); });
+		child.stderr.on("data", () => {});
+		child.on("error", () => { clearTimeout(timer); reject(new Error("Não foi possível alcançar o executor Hermes.")); });
+		child.on("close", code => { clearTimeout(timer); if(code !== 0) return reject(new Error("Não foi possível validar a chave e o modelo no Hermes. A modalidade anterior foi preservada.")); try { const value = JSON.parse(output); if(value.validated !== true) throw Error(); resolve(value); } catch { reject(new Error("Resposta inválida do executor Hermes.")); } });
+		child.stdin.on("error", () => {});
+		child.stdin.end(JSON.stringify({schemaVersion: 1, organizationId: binding.orgId, ...input}));
+	});
+	runnerState.diagCache.clear();
+	return result;
+}
+
 function resolveHermesHeaders() {
 	const secrets = vault();
 	const key = (
