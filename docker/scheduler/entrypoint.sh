@@ -18,12 +18,10 @@ if [ -z "${INTERNAL_SECRET:-}" ]; then
   exit 1
 fi
 
-# Constante, não configuração: `app` é o nome do serviço na rede interna do
-# compose, e o scheduler não fala com mais nada. A primeira versão disto lia um
-# `SCHEDULER_APP_ORIGIN` que o compose nunca repassava e nenhum template
-# documentava — controle decorativo, que é pior que controle nenhum: quem o
-# encontrasse no código o definiria no `.env` e não veria efeito.
-APP_ORIGIN="http://app:3000"
+# No compose padrão é `http://app:3000`; em ambientes onde o serviço principal
+# tem outro hostname na rede interna (ex.: serviços App nativos no Easypanel,
+# como `http://painel-helena:3000`), `SCHEDULER_APP_ORIGIN` define a origem.
+APP_ORIGIN="${SCHEDULER_APP_ORIGIN:-http://app:3000}"
 
 # minuto|timeout|caminho — uma linha por cron. O caminho vai COMPLETO de
 # propósito: o literal `api/v1/cron/<rota>` é o contrato que
