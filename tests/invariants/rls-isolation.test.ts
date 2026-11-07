@@ -489,6 +489,37 @@ beforeAll(() => {
             values (v_org, 'RLS Invariant Aluguel', v_account, 'out', 100000, 5);
         end if;
 
+        if not exists (select 1 from public.financial_budgets where organization_id = v_org) then
+          insert into public.financial_budgets
+            (organization_id, account_plan_id, period_month, currency, budget_cents)
+          select v_org, id, '2026-11', 'BRL', 50000
+          from public.account_plans where organization_id = v_org limit 1;
+        end if;
+
+        if not exists (select 1 from public.organization_brand_identities where organization_id = v_org) then
+          insert into public.organization_brand_identities
+            (organization_id, purpose)
+          values (v_org, 'RLS Invariant Purpose');
+        end if;
+
+        if not exists (select 1 from public.brand_characters where organization_id = v_org) then
+          insert into public.brand_characters
+            (organization_id, code, name, role_title, pillar, tone_voice)
+          values (v_org, 'RLS_CHAR', 'Personagem RLS', 'Consultor', 'Pilar RLS', 'Sereno');
+        end if;
+
+        if not exists (select 1 from public.holding_group_organizations where organization_id = v_org) then
+          with hg as (
+            insert into public.holding_groups (name, slug, owner_user_id)
+            values ('RLS Holding ' || v_org::text, 'rls-holding-' || v_org::text, v_attendant)
+            on conflict (slug) do update set updated_at = now()
+            returning id
+          )
+          insert into public.holding_group_organizations
+            (holding_id, organization_id, unit_code, unit_label)
+          select id, v_org, 'BIZ-RLS', 'Unidade RLS' from hg;
+        end if;
+
         -- A comanda e o que pende dela. Inserida DIRETO, e não por
         -- fn_finalizar_comanda: o que se prova aqui é a cerca da LINHA, e
         -- passar pela função amarraria esta semente ao comportamento dela.
@@ -879,6 +910,11 @@ export const TABLES = [
   // migration 9043 — o segundo telefone da ficha (Spec 31 B1). Leitura por
   // organização; a escrita exige `agent`, o papel semeado aqui.
   "contact_phones",
+  // migrations 9222/9223 — Orçamento mensal, Holding multi-empresa e Dossiê/Personagens.
+  "financial_budgets",
+  "holding_group_organizations",
+  "organization_brand_identities",
+  "brand_characters",
   // ⚠️ `cobranca_assinaturas` (migration 0583) NÃO entra nesta lista, pelo mesmo
   // motivo de `webhook_lead_captures`: a leitura é só do `admin` e o usuário
   // semeado aqui é `agent`, então o controle positivo falharia por ACERTO. A

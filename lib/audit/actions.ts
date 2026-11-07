@@ -1460,6 +1460,41 @@ export const AUDIT_ACTIONS = [
   // 9096), na organização NOVA, com o id do molde e as contagens no metadata;
   // quem lê é Painel › Empresas › [empresa] ("IA copiada do molde").
   "ai.molde_de_ia_aplicado",
+  "estudio.whatsapp_sent",
+  "estudio.service_started",
+  "estudio.picsart_connected",
+  "estudio.picsart_oauth_failed",
+  // Onda 1 — Financeiro Gerencial (DRE, Orçamento e Fluxo Projetado)
+  "financeiro.lancamento_classificado",
+  "financeiro.orcamento_definido",
+  "financeiro.orcamento_copiado",
+  "financeiro.orcamento_removido",
+  // Onda 2 — Dossiê Estratégico de Marca, Personagens DEC-023 e Holding Multi-Empresa
+  "brand.dossie_updated",
+  "brand.dossie_approved",
+  "brand.character_saved",
+  "brand.character_deleted",
+  "holding.group_saved",
+  "holding.organization_linked",
+  "holding.organization_unlinked",
+  // Onda 3 — Módulo Oficial erp_operacoes (Retaguarda & Operações)
+  "operacoes.supplier_saved",
+  "operacoes.supplier_deleted",
+  "operacoes.tax_obligation_saved",
+  "operacoes.tax_obligation_settled",
+  "operacoes.tax_obligation_deleted",
+  "operacoes.contract_saved",
+  "operacoes.contract_deleted",
+  "operacoes.asset_saved",
+  "operacoes.asset_deleted",
+  "operacoes.delivery_saved",
+  "operacoes.delivery_deleted",
+  "operacoes.corporate_partner_saved",
+  "operacoes.corporate_partner_deleted",
+  "operacoes.corporate_act_saved",
+  "operacoes.corporate_act_deleted",
+  /** Autenticação e modelo da OpenAI direta do editor escolhidos pela organização. */
+  "ai.estudio_openai_editor_settings_updated",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

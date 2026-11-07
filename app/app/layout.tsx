@@ -33,6 +33,7 @@ import {
 import { ConexaoCaidaBanner } from "@/components/app/ConexaoCaidaBanner";
 import { FaixaDaCobranca } from "@/components/cobranca/FaixaDaCobranca";
 import { FaixasDeCima } from "@/components/shell/FaixasDeCima";
+import { MaestroFloatingBubble } from "@/components/shell/MaestroFloatingBubble";
 import { faixaDaCobranca, type FaixaDaCobranca as Faixa } from "@/lib/cobranca/faixa";
 import { logger } from "@/lib/logger";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
@@ -303,6 +304,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         >
           {children}
         </AppShell>
+        {activeOrg && roleAtLeast(activeOrg.role, "agent") ? (
+          <MaestroFloatingBubble />
+        ) : null}
       </VoiceCallProvider>
     </ProvedorDaOcupacaoDoRodape>
   );

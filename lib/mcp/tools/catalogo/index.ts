@@ -24,6 +24,15 @@ import { TOOLS_ESCALACAO } from "./escalacao";
 import { TOOLS_FUNIL } from "./funil";
 import { TOOLS_GOVERNANCA } from "./governanca";
 import { TOOLS_HONORARIOS } from "./honorarios";
+import { TOOLS_MAESTRO_AGENDA_TAREFAS } from "./maestro-agenda-tarefas";
+import { TOOLS_MAESTRO_ARQUITETURA_IA } from "./maestro-arquitetura-ia";
+import { TOOLS_MAESTRO_ATENDIMENTO } from "./maestro-atendimento";
+import { TOOLS_MAESTRO_COMERCIAL_B2B } from "./maestro-comercial-b2b";
+import { TOOLS_MAESTRO_CRESCIMENTO_MARKETING } from "./maestro-crescimento-marketing";
+import { TOOLS_MAESTRO_ERP_HOLDING } from "./maestro-erp-holding";
+import { TOOLS_MAESTRO_GOVERNANCA_MODULOS } from "./maestro-governanca-modulos";
+import { TOOLS_MAESTRO_PLATAFORMA_SAAS } from "./maestro-plataforma-saas";
+import { TOOLS_MAESTRO_RECEITA_FINANCEIRO } from "./maestro-receita-financeiro";
 import { TOOLS_OPERACAO } from "./operacao";
 import { TOOLS_RECEITAS_EXTERNAS } from "./receitas-externas";
 import { TOOLS_RETENCAO } from "./retencao";
@@ -45,6 +54,15 @@ export const TOOL_CATALOG: ReadonlyArray<McpToolCatalogEntry> = [
   ...TOOLS_HONORARIOS,
   ...TOOLS_OPERACAO,
   ...TOOLS_RETENCAO,
+  ...TOOLS_MAESTRO_ATENDIMENTO,
+  ...TOOLS_MAESTRO_COMERCIAL_B2B,
+  ...TOOLS_MAESTRO_AGENDA_TAREFAS,
+  ...TOOLS_MAESTRO_RECEITA_FINANCEIRO,
+  ...TOOLS_MAESTRO_ERP_HOLDING,
+  ...TOOLS_MAESTRO_CRESCIMENTO_MARKETING,
+  ...TOOLS_MAESTRO_ARQUITETURA_IA,
+  ...TOOLS_MAESTRO_GOVERNANCA_MODULOS,
+  ...TOOLS_MAESTRO_PLATAFORMA_SAAS,
 ];
 
 /**

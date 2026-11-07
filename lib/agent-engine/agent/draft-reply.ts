@@ -10,6 +10,7 @@ import type pg from 'pg';
 import type { ModelMessage } from 'ai';
 
 import { loadPublishedAgentConfig } from './agent-config';
+import { loadBrandAndCharacter, renderBrandAndCharacterBlock } from '@/lib/branding/dossie';
 import { getLeadContext } from '../edge/crm/get-lead-context';
 import { fusoDaOrganizacao } from './fuso-da-org';
 import type { CrmEdgeConfig } from '../edge/crm/mcp-client';
@@ -87,8 +88,13 @@ export async function generateDraftReply(
         `A sugestão deve APOIAR essa ação, não propor outra em lugar dela.`
     : '';
 
+  const brandBlock = renderBrandAndCharacterBlock(
+    await loadBrandAndCharacter(db as never, input.tenantId, agent.agentId),
+  );
+  const prefixoAgente = brandBlock !== '' ? `${agent.systemPrompt}\n\n${brandBlock}` : agent.systemPrompt;
+
   const system =
-    `${agent.systemPrompt}\n\n` +
+    `${prefixoAgente}\n\n` +
     `[MODO RASCUNHO] Gere UMA resposta pronta para o vendedor humano enviar ao cliente. ` +
     `Escreva como o vendedor (NÃO se identifique como assistente/IA, NÃO use disclosure de bot). ` +
     `Responda só com o texto da mensagem, sem aspas nem comentários.` +

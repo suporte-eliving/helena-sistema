@@ -156,10 +156,16 @@ describe('renderOrgMemory', () => {
 });
 
 describe('composeSystemPrompt', () => {
-  it('ordem: playbook → memória → índice de skills; blocos vazios somem sem separadores órfãos', () => {
+  it('ordem: playbook → dossiê/personagem → memória → índice de skills; blocos vazios somem sem separadores órfãos', () => {
     expect(composeSystemPrompt({ playbookPrompt: 'P', orgMemoryBlock: '', skillIndex: '' })).toBe('P');
-    const full = composeSystemPrompt({ playbookPrompt: 'P', orgMemoryBlock: 'M', skillIndex: 'S' });
-    expect(full.indexOf('P')).toBeLessThan(full.indexOf('M'));
+    const full = composeSystemPrompt({
+      playbookPrompt: 'P',
+      brandAndCharacterBlock: 'B',
+      orgMemoryBlock: 'M',
+      skillIndex: 'S',
+    });
+    expect(full.indexOf('P')).toBeLessThan(full.indexOf('B'));
+    expect(full.indexOf('B')).toBeLessThan(full.indexOf('M'));
     expect(full.indexOf('M')).toBeLessThan(full.indexOf('S'));
     expect(full).toContain('=== skills (índice — o corpo carrega no turno quando a situação dispara) ===');
   });

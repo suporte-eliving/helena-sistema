@@ -35,6 +35,13 @@ export const CATALOGO_DE_MODULOS: readonly ModuloCatalogo[] = [
       "continua no sistema mesmo sem este módulo. Toda instalação anterior a esta versão " +
       "continua com Comandas ligada.",
   },
+  {
+    slug: "erp_operacoes",
+    nome: "Retaguarda e Operações (ERP)",
+    descricao:
+      "Cadastros operacionais de retaguarda integrados ao caixa do núcleo: fornecedores, " +
+      "obrigações fiscais e impostos, contratos, ativos e licenças, entregas e societário.",
+  },
 ];
 
 export function moduloDoCatalogo(slug: string): ModuloCatalogo | undefined {

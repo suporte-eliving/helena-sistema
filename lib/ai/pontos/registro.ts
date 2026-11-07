@@ -749,6 +749,43 @@ export const PONTOS_DE_IA: readonly PontoDeIa[] = [
       "O sistema erra a hora de resumir a conversa: resume cedo demais e perde contexto, ou tarde demais e a resposta é recusada.",
     registraEm: "nenhum",
   },
+  // ─────────────────── Maestro & Esquadrão de Especialistas ─────────────────
+  {
+    id: "maestro_planejador",
+    rotulo: "Planejar missão do Maestro",
+    oQueFaz:
+      "Lê o pedido em texto ou áudio da equipe, cruza com a estrutura viva da empresa e monta o plano em ondas para os especialistas executarem.",
+    papel: "entender",
+    exige: {},
+    emissor: "lib/maestro/dag-planner.ts",
+    sintomaDeFalha:
+      "O Maestro não consegue montar o plano da missão e exibe um aviso pedindo para tentar novamente.",
+    registraEm: "llm_calls",
+  },
+  {
+    id: "maestro_especialista",
+    rotulo: "Executar passo com especialista",
+    oQueFaz:
+      "Aciona as ferramentas da área correspondente em cada onda da missão do Maestro, respeitando as permissões de quem pediu e guardando recibo do que mudou.",
+    papel: "atender",
+    exige: { tools: true },
+    emissor: "lib/maestro/executor.ts",
+    sintomaDeFalha:
+      "Os passos da missão param sem executar as ações pedidas no sistema.",
+    registraEm: "llm_calls",
+  },
+  {
+    id: "maestro_inspetor",
+    rotulo: "Revisar entrega da missão",
+    oQueFaz:
+      "Confere se os recibos reais gravados pelos especialistas atendem ao pedido original e escreve o resumo final da missão para a equipe.",
+    papel: "melhorar",
+    exige: {},
+    emissor: "lib/maestro/inspector.ts",
+    sintomaDeFalha:
+      "A missão usa apenas a conferência automática dos recibos para montar o resumo final.",
+    registraEm: "llm_calls",
+  },
 ] as const;
 
 /** Índice por id, para quem resolve um binding. */

@@ -9,10 +9,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { traduzirGrupoDre } from "@/app/app/faturamento/_grupos-dre-i18n";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
+import { GRUPOS_DRE, type GrupoDre } from "@/lib/financeiro/gerencial";
 
 import { RegrasDeComissao, type Pessoa, type Regra, type Servico } from "./_comissao";
 import { Recorrencias, type Recorrencia } from "./_recorrencias";
@@ -25,7 +27,13 @@ type Conta = {
   currency: string;
 };
 type Forma = { id: string; name: string; account_id: string | null };
-type Plano = { id: string; name: string; direction: "in" | "out" };
+type Plano = {
+  id: string;
+  code?: string | null;
+  name: string;
+  direction: "in" | "out";
+  dre_group?: GrupoDre | string;
+};
 
 const TIPO_DE_CONTA: Record<string, string> = {
   cash: "Caixa",
@@ -109,7 +117,10 @@ export function CatalogoFinanceiro({
   const [nomeForma, setNomeForma] = useState("");
   const [contaDaForma, setContaDaForma] = useState("");
   const [nomePlano, setNomePlano] = useState("");
+  const [codigoPlano, setCodigoPlano] = useState("");
   const [direcaoPlano, setDirecaoPlano] = useState<"in" | "out" | "">("");
+  const [grupoDrePlano, setGrupoDrePlano] = useState<string>("");
+  const [planoTinhaCodigo, setPlanoTinhaCodigo] = useState(false);
 
   // Uma edição por seção, e não uma global: os três formulários são
   // independentes e podem ficar abertos ao mesmo tempo sem se atropelarem.
@@ -129,7 +140,10 @@ export function CatalogoFinanceiro({
   };
   const limparPlano = () => {
     setNomePlano("");
+    setCodigoPlano("");
     setDirecaoPlano("");
+    setGrupoDrePlano("");
+    setPlanoTinhaCodigo(false);
     setEditandoPlano(null);
   };
 
@@ -300,6 +314,13 @@ export function CatalogoFinanceiro({
         {podeEditar ? (
           <div className="flex flex-wrap items-end gap-2">
             <input
+              aria-label={t("Código do plano")}
+              className="min-h-11 w-28 rounded-md border p-2"
+              placeholder={t("Ex.: 1.01")}
+              value={codigoPlano}
+              onChange={(e) => setCodigoPlano(e.target.value)}
+            />
+            <input
               aria-label={t("Nome do plano de contas")}
               className="min-h-11 rounded-md border p-2"
               placeholder={t("Ex.: Serviços")}
@@ -322,13 +343,35 @@ export function CatalogoFinanceiro({
               <option value="in">{t("Entrada")}</option>
               <option value="out">{t("Saída")}</option>
             </select>
+            <select
+              aria-label={t("Grupo do DRE")}
+              className="min-h-11 rounded-md border p-2"
+              value={grupoDrePlano}
+              onChange={(e) => setGrupoDrePlano(e.target.value)}
+            >
+              <option value="">{t("Grupo DRE (automático)")}</option>
+              {GRUPOS_DRE.map((g) => (
+                <option key={g} value={g}>
+                  {traduzirGrupoDre(g, t)}
+                </option>
+              ))}
+            </select>
             <Button
               className="min-h-11"
               disabled={
                 nomePlano.trim().length < 2 || !direcaoPlano || criar.isPending || editar.isPending
               }
               onClick={() => {
-                const corpo = { name: nomePlano.trim(), direction: direcaoPlano };
+                const corpo: Record<string, unknown> = {
+                  name: nomePlano.trim(),
+                  direction: direcaoPlano,
+                  ...(codigoPlano.trim()
+                    ? { code: codigoPlano.trim() }
+                    : editandoPlano && planoTinhaCodigo
+                      ? { code: null }
+                      : {}),
+                  ...(grupoDrePlano ? { dre_group: grupoDrePlano } : {}),
+                };
                 if (editandoPlano) {
                   editar.mutate(
                     { tipo: "planos_de_conta", id: editandoPlano, corpo },
@@ -337,12 +380,7 @@ export function CatalogoFinanceiro({
                 } else {
                   criar.mutate(
                     { tipo: "planos_de_conta", corpo },
-                    {
-                      onSuccess: () => {
-                        setNomePlano("");
-                        setDirecaoPlano("");
-                      },
-                    },
+                    { onSuccess: limparPlano },
                   );
                 }
               }}
@@ -360,12 +398,19 @@ export function CatalogoFinanceiro({
           carregando={planos.isLoading}
           vazio={t("Nenhum plano de contas cadastrado.")}
           itens={planos.data ?? []}
-          rotulo={(p) => `${p.name} · ${p.direction === "in" ? t("Entrada") : t("Saída")}`}
+          rotulo={(p) =>
+            `${p.code ? `${p.code} · ` : ""}${p.name} · ${
+              p.direction === "in" ? t("Entrada") : t("Saída")
+            }${p.dre_group ? ` · ${traduzirGrupoDre(p.dre_group, t)}` : ""}`
+          }
           podeEditar={podeEditar}
           aoRemover={(id) => inativar.mutate({ tipo: "planos_de_conta", id })}
           aoEditar={(p) => {
             setNomePlano(p.name);
+            setCodigoPlano(p.code ?? "");
+            setPlanoTinhaCodigo(Boolean(p.code));
             setDirecaoPlano(p.direction);
+            setGrupoDrePlano(p.dre_group ?? "");
             setEditandoPlano(p.id);
           }}
         />
@@ -389,6 +434,12 @@ export function CatalogoFinanceiro({
       <Recorrencias
         recorrencias={recorrencias.data ?? []}
         contas={(contas.data ?? []).map((c) => ({ id: c.id, name: c.name }))}
+        planos={(planos.data ?? []).map((p) => ({
+          id: p.id,
+          code: p.code,
+          name: p.name,
+          direction: p.direction,
+        }))}
         podeEditar={podeEditar}
         carregando={recorrencias.isLoading}
         onCriar={(corpo) => criar.mutate({ tipo: "recorrencias", corpo })}

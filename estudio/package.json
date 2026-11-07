@@ -1,0 +1,16 @@
+{
+  "name": "estudio-conteudo-workspace",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "apps/*",
+    "rust/wasm/pkg"
+  ],
+  "scripts": {
+    "dev": "pnpm --filter @opencut/web dev",
+    "build": "pnpm --filter @opencut/web build",
+    "build:erp": "node scripts/build-erp.mjs",
+    "start": "pnpm --filter @opencut/web start"
+  }
+}
+

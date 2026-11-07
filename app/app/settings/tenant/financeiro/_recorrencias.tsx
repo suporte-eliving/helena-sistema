@@ -21,6 +21,8 @@ export type Recorrencia = {
   id: string;
   name: string;
   account_id: string;
+  account_plan_id?: string | null;
+  supplier_id?: string | null;
   direction: "in" | "out";
   amount_cents: number;
   /** A moeda da própria linha: o valor é escrito nela, nunca numa moeda fixa (#1531). */
@@ -29,10 +31,17 @@ export type Recorrencia = {
 };
 
 export type ContaDoCatalogo = { id: string; name: string };
+export type PlanoDoCatalogo = {
+  id: string;
+  code?: string | null;
+  name: string;
+  direction: "in" | "out";
+};
 
 export function Recorrencias({
   recorrencias,
   contas,
+  planos = [],
   podeEditar,
   carregando,
   onCriar,
@@ -41,6 +50,7 @@ export function Recorrencias({
 }: {
   recorrencias: Recorrencia[];
   contas: ContaDoCatalogo[];
+  planos?: PlanoDoCatalogo[];
   podeEditar: boolean;
   carregando: boolean;
   onCriar: (corpo: Record<string, unknown>) => void;
@@ -54,6 +64,8 @@ export function Recorrencias({
   const [dia, setDia] = useState("5");
   const [direcao, setDirecao] = useState<"in" | "out">("out");
   const [contaId, setContaId] = useState("");
+  const [planoId, setPlanoId] = useState("");
+  const [tinhaPlano, setTinhaPlano] = useState(false);
   const [editandoId, setEditandoId] = useState<string | null>(null);
 
   const limpar = () => {
@@ -62,6 +74,8 @@ export function Recorrencias({
     setDia("5");
     setDirecao("out");
     setContaId("");
+    setPlanoId("");
+    setTinhaPlano(false);
     setEditandoId(null);
   };
 
@@ -102,7 +116,10 @@ export function Recorrencias({
             aria-label={t("Entrada ou saída")}
             className="min-h-11 rounded-md border p-2"
             value={direcao}
-            onChange={(e) => setDirecao(e.target.value as "in" | "out")}
+            onChange={(e) => {
+              setDirecao(e.target.value as "in" | "out");
+              setPlanoId("");
+            }}
           >
             <option value="out">{t("Saída")}</option>
             <option value="in">{t("Entrada")}</option>
@@ -121,6 +138,24 @@ export function Recorrencias({
               </option>
             ))}
           </select>
+
+          {planos.length > 0 ? (
+            <select
+              aria-label={t("Plano de contas")}
+              className="min-h-11 rounded-md border p-2"
+              value={planoId}
+              onChange={(e) => setPlanoId(e.target.value)}
+            >
+              <option value="">{t("Plano de contas (opcional)")}</option>
+              {planos
+                .filter((p) => p.direction === direcao)
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.code ? `${p.code} · ${p.name}` : p.name}
+                  </option>
+                ))}
+            </select>
+          ) : null}
 
           <input
             aria-label={t("Valor")}
@@ -145,12 +180,17 @@ export function Recorrencias({
             className="min-h-11"
             disabled={!pode}
             onClick={() => {
-              const corpo = {
+              const corpo: Record<string, unknown> = {
                 name: nome.trim(),
                 account_id: contaId,
                 direction: direcao,
                 amount_cents: cents,
                 day_of_month: diaNumero,
+                ...(planoId
+                  ? { account_plan_id: planoId }
+                  : editandoId && tinhaPlano
+                    ? { account_plan_id: null }
+                    : {}),
               };
               if (editandoId) onEditar(editandoId, corpo, limpar);
               else onCriar(corpo);
@@ -203,6 +243,8 @@ export function Recorrencias({
                       setNome(r.name);
                       setDirecao(r.direction);
                       setContaId(r.account_id);
+                      setPlanoId(r.account_plan_id ?? "");
+                      setTinhaPlano(Boolean(r.account_plan_id));
                       setValor((r.amount_cents / 100).toFixed(2).replace(".", ","));
                       setDia(String(r.day_of_month));
                       setEditandoId(r.id);

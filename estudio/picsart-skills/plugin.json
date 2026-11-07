@@ -1,0 +1,30 @@
+{
+    "description":  "Generate and edit images, video, and audio with Picsart AI models, remove backgrounds, vectorize to SVG, and build motion scenes.",
+    "license":  "MIT",
+    "repository":  "https://github.com/PicsArt/gen-ai-skills",
+    "version":  "0.5.0",
+    "author":  {
+                   "name":  "Picsart",
+                   "url":  "https://picsart.com"
+               },
+    "keywords":  [
+                     "picsart",
+                     "gen-ai",
+                     "mcp",
+                     "image",
+                     "video",
+                     "audio",
+                     "svg",
+                     "motion-design"
+                 ],
+    "name":  "picsart",
+    "homepage":  "https://picsart.com/plugins/gemini/",
+    "$schema":  "https://antigravity.google/schemas/v1/plugin.json",
+    "logo":  "assets/logo.svg",
+    "suggestedPrompts":  [
+                             "Show me what Picsart can do.",
+                             "Make an image, a video or audio from my prompt.",
+                             "Animate my design into a short motion video."
+                         ],
+    "displayName":  "Picsart"
+}

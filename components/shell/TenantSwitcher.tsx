@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { useT } from "@/hooks/i18n/useT";
 import { useOrganizationTransition } from "./OrganizationTransitionProvider";
 import { CaretDown, Storefront } from "@/lib/ui/icons";
+import { ROLE_RANK } from "@/lib/auth/types";
 import { useUser, useActiveOrg } from "@/hooks/auth/AuthProvider";
 import {
   DropdownMenu,
@@ -90,6 +91,12 @@ export function TenantSwitcher() {
             {active?.orgId === org.organization_id && <span className="text-xs text-muted-foreground">✓</span>}
           </DropdownMenuItem>
         ))}
+        { (user.is_platform_admin ||
+          user.organizations.some((o) => o.role && ROLE_RANK[o.role] >= ROLE_RANK.manager)) && (
+          <DropdownMenuItem asChild>
+            <Link href="/app/holding">{t("Visão Consolidada da Holding")}</Link>
+          </DropdownMenuItem>
+        )}
         {user.is_platform_admin && <DropdownMenuItem asChild>
           <Link href="/admin/tenants">{t("Gerenciar organizações")}</Link>
         </DropdownMenuItem>}

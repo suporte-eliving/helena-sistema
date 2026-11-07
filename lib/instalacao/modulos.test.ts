@@ -12,7 +12,14 @@ import { describe, expect, it, vi } from "vitest";
 
 import { abrirAcesso } from "@/lib/external-db/acesso";
 
-import { CHAVE_DO_MODULO, esquecerMemoDosModulos, MEMO_DO_MODULO_MS, moduloLigadoComMemo, modulosLigados } from "./modulos";
+import {
+  CHAVE_DO_MODULO,
+  esquecerMemoDosModulos,
+  MEMO_DO_MODULO_MS,
+  MODULOS_LIGADOS_POR_PADRAO,
+  moduloLigadoComMemo,
+  modulosLigados,
+} from "./modulos";
 
 type Resposta = { data?: unknown; error?: unknown } | Error;
 
@@ -43,24 +50,30 @@ function banco(porTabela: Record<string, Resposta> = {}) {
 
 describe("modulosLigados — banco_externo (flag em platform_config)", () => {
   it("sem linha, o banco externo está desligado", async () => {
-    expect(await modulosLigados(banco().db)).toEqual([]);
+    expect(await modulosLigados(banco().db)).toEqual([...MODULOS_LIGADOS_POR_PADRAO]);
   });
 
   it("só `ligado` liga — `desligado` e lixo não", async () => {
     const ligado = [{ chave: "MODULO_BANCO_EXTERNO", valor: "ligado" }];
     expect(await modulosLigados(banco({ platform_config: { data: ligado } }).db)).toEqual([
       "banco_externo",
+      ...MODULOS_LIGADOS_POR_PADRAO,
     ]);
     const desligado = [{ chave: "MODULO_BANCO_EXTERNO", valor: "desligado" }];
-    expect(await modulosLigados(banco({ platform_config: { data: desligado } }).db)).toEqual([]);
+    expect(await modulosLigados(banco({ platform_config: { data: desligado } }).db)).toEqual([
+      ...MODULOS_LIGADOS_POR_PADRAO,
+    ]);
     const lixo = [{ chave: "MODULO_BANCO_EXTERNO", valor: "true" }];
-    expect(await modulosLigados(banco({ platform_config: { data: lixo } }).db)).toEqual([]);
+    expect(await modulosLigados(banco({ platform_config: { data: lixo } }).db)).toEqual([
+      ...MODULOS_LIGADOS_POR_PADRAO,
+    ]);
   });
 
   it("cada módulo tem a sua linha — ligar um não liga o outro", async () => {
     const soFluxos = [{ chave: "MODULO_FLUXOS_DE_ATENDIMENTO", valor: "ligado" }];
     expect(await modulosLigados(banco({ platform_config: { data: soFluxos } }).db)).toEqual([
       "fluxos_atendimento",
+      ...MODULOS_LIGADOS_POR_PADRAO,
     ]);
     const osDois = [
       { chave: "MODULO_BANCO_EXTERNO", valor: "ligado" },
@@ -69,6 +82,7 @@ describe("modulosLigados — banco_externo (flag em platform_config)", () => {
     expect(await modulosLigados(banco({ platform_config: { data: osDois } }).db)).toEqual([
       "banco_externo",
       "fluxos_atendimento",
+      ...MODULOS_LIGADOS_POR_PADRAO,
     ]);
   });
 
@@ -82,24 +96,29 @@ describe("modulosLigados — banco_externo (flag em platform_config)", () => {
 
 describe("modulosLigados — honorarios (módulo de tabela, ADR-0002)", () => {
   it("sem linha em modulos_instalados, honorarios está desligado", async () => {
-    expect(await modulosLigados(banco().db)).toEqual([]);
+    expect(await modulosLigados(banco().db)).toEqual([...MODULOS_LIGADOS_POR_PADRAO]);
   });
 
   it("estado 'ativo' liga; 'suspenso' NÃO liga — D6 (falha alto na reaplicação)", async () => {
     const ativo = [{ modulo: "honorarios", estado: "ativo" }];
     expect(await modulosLigados(banco({ modulos_instalados: { data: ativo } }).db)).toEqual([
+      ...MODULOS_LIGADOS_POR_PADRAO,
       "honorarios",
     ]);
     // O `.eq('estado','ativo')' da query real já filtra suspenso no servidor — o fake
     // simula exatamente o que o Postgrest devolveria: nenhuma linha.
-    expect(await modulosLigados(banco({ modulos_instalados: { data: [] } }).db)).toEqual([]);
+    expect(await modulosLigados(banco({ modulos_instalados: { data: [] } }).db)).toEqual([
+      ...MODULOS_LIGADOS_POR_PADRAO,
+    ]);
   });
 
   it("banco que recusa ou lança = desligado, sem lançar (o outro mecanismo segue funcionando)", async () => {
     expect(
       await modulosLigados(banco({ modulos_instalados: { error: { code: "42P01" } } }).db),
-    ).toEqual([]);
-    expect(await modulosLigados(banco({ modulos_instalados: new Error("rede") }).db)).toEqual([]);
+    ).toEqual([...MODULOS_LIGADOS_POR_PADRAO]);
+    expect(await modulosLigados(banco({ modulos_instalados: new Error("rede") }).db)).toEqual([
+      ...MODULOS_LIGADOS_POR_PADRAO,
+    ]);
   });
 
   it("os dois mecanismos somam quando ambos estão ligados", async () => {
@@ -109,7 +128,9 @@ describe("modulosLigados — honorarios (módulo de tabela, ADR-0002)", () => {
         modulos_instalados: { data: [{ modulo: "honorarios", estado: "ativo" }] },
       }).db,
     );
-    expect(resultado.sort()).toEqual(["banco_externo", "honorarios"]);
+    expect(resultado.sort()).toEqual(
+      ["banco_externo", ...MODULOS_LIGADOS_POR_PADRAO, "honorarios"].sort(),
+    );
   });
 });
 
@@ -148,8 +169,38 @@ describe("a chave da cobrança do revendedor (spec 2026-09-29, PR 2)", () => {
   it("mora em MODULO_COBRANCA, e só `ligado` liga", async () => {
     expect(CHAVE_DO_MODULO.cobranca).toBe("MODULO_COBRANCA");
     const ligada = [{ chave: "MODULO_COBRANCA", valor: "ligado" }];
-    expect(await modulosLigados(banco({ platform_config: { data: ligada } }).db)).toEqual(["cobranca"]);
+    expect(await modulosLigados(banco({ platform_config: { data: ligada } }).db)).toEqual([
+      "cobranca",
+      ...MODULOS_LIGADOS_POR_PADRAO,
+    ]);
     const lixo = [{ chave: "MODULO_COBRANCA", valor: "sim" }];
-    expect(await modulosLigados(banco({ platform_config: { data: lixo } }).db)).toEqual([]);
+    expect(await modulosLigados(banco({ platform_config: { data: lixo } }).db)).toEqual([
+      ...MODULOS_LIGADOS_POR_PADRAO,
+    ]);
+  });
+});
+
+describe("estudio_conteudo (módulo ligado por padrão, falha fechada em erro)", () => {
+  it("sem linha em platform_config nasce ligado; com `desligado` desliga; em falha de banco retorna []", async () => {
+    expect(CHAVE_DO_MODULO.estudio_conteudo).toBe("MODULO_ESTUDIO_CONTEUDO");
+    expect(MODULOS_LIGADOS_POR_PADRAO).toContain("estudio_conteudo");
+
+    expect(await modulosLigados(banco().db)).toContain("estudio_conteudo");
+
+    const explicitamenteLigado = [{ chave: "MODULO_ESTUDIO_CONTEUDO", valor: "ligado" }];
+    expect(
+      await modulosLigados(banco({ platform_config: { data: explicitamenteLigado } }).db),
+    ).toContain("estudio_conteudo");
+
+    const explicitamenteDesligado = [{ chave: "MODULO_ESTUDIO_CONTEUDO", valor: "desligado" }];
+    expect(
+      await modulosLigados(banco({ platform_config: { data: explicitamenteDesligado } }).db),
+    ).toEqual([]);
+
+    // Falha fechada: erro em platform_config nunca religa módulo desligado pelo admin.
+    expect(
+      await modulosLigados(banco({ platform_config: { error: { code: "42P01" } } }).db),
+    ).toEqual([]);
+    expect(await modulosLigados(banco({ platform_config: new Error("rede") }).db)).toEqual([]);
   });
 });

@@ -360,6 +360,13 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     descricao:
       "Ligado, cada empresa ganha no CRM a tela Cold Call: um funil próprio, a importação da lista e a ligação para um lead por vez, pelo canal de voz quando ele está pareado ou pelo discador do aparelho. Quem pediu para não ser incomodado, contato pessoal e contato anonimizado não recebem ligação. Desligado, a tela e o menu somem.",
   },
+  {
+    modulo: "estudio_conteudo",
+    id: "modulo-estudio-conteudo",
+    rotulo: "Estúdio de Conteúdo e Vídeos",
+    descricao:
+      "Ligado, cada empresa ganha a tela Estúdio de Conteúdo: envio de vídeos brutos com escolha entre edição na linha do tempo (Claude ou OpenAI) e Hermes + Picsart em segundo plano no servidor, cérebro editorial, agenda de Instagram e envio do MP4 pronto direto nas conversas de WhatsApp. Desligado, a tela e o menu somem.",
+  },
 ];
 
 /**

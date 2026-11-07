@@ -4294,3 +4294,26 @@ funções copiáveis com `credential_id` nulo — regra única em `lib/ai/molde-
 
 Não provado: que a primeira chamada de IA da empresa nova sai com a chave da instalação (o
 painel mostra modelo e origem, não faz chamada paga).
+
+## Estúdio — escolher conexão e modelo OpenAI no editor nativo
+
+Validação local pela interface em 07/11/2026, com a conta de teste e as conexões
+existentes da organização. Não é prova de instalação fresca nem de inferência paga.
+
+- Em Configurações → Integrações, o cartão OpenAI mostra separadamente assinatura
+  ChatGPT e API paga, com seus respectivos catálogos. A API já cadastrada teve o
+  catálogo atualizado pela tela sem gerar conteúdo.
+- Selecionar Sol mantém o resumo da escolha anterior até clicar em **Salvar
+  escolha**. Após salvar e recarregar, Sol continua selecionado. O teste restaurou
+  a escolha para assinatura ChatGPT com Astra e conferiu a confirmação na tela.
+- Abrir a opção de API e atualizar seus modelos preserva a assinatura/Astra salva.
+  A interface exige salvar para aplicar a troca de conexão.
+- Regressões automatizadas: `tests/unit/estudio-openai-selection.test.ts`,
+  `tests/unit/estudio-openai-settings-route.test.ts` e
+  `estudio/apps/web/tests/openai-editor-settings.test.mjs`. Os testes cobrem
+  autorização, isolamento, catálogo, persistência, conflito de gravação, ausência
+  de troca automática de cobrança e envio do modelo selecionado ao SDK simulado.
+- Evidência visual: `evidence/estudio-openai-selector/openai-modelo-conexao.jpg`.
+
+Não provado nesta entrega: edição de vídeo ou geração real pela API paga. Salvar
+uma preferência e consultar modelos não são evidência de geração concluída.

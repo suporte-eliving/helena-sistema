@@ -59,7 +59,7 @@ async function handle(req: NextRequest): Promise<Response> {
   const { data: moldes, error } = await admin
     .from("recurring_entries")
     .select(
-      "id, organization_id, account_id, account_plan_id, direction, amount_cents, currency, name, day_of_month",
+      "id, organization_id, account_id, account_plan_id, supplier_id, direction, amount_cents, currency, name, day_of_month",
     )
     .eq("is_active", true);
 
@@ -84,11 +84,14 @@ async function handle(req: NextRequest): Promise<Response> {
       organization_id: molde.organization_id,
       account_id: molde.account_id,
       account_plan_id: molde.account_plan_id,
+      supplier_id: molde.supplier_id ?? null,
       direction: molde.direction,
       amount_cents: molde.amount_cents,
       currency: molde.currency,
       description: molde.name,
       entry_date: competencia,
+      competence_date: competencia,
+      due_date: competencia,
       status: "pending",
       origin: "recurring",
       recurring_entry_id: molde.id,

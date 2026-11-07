@@ -28,6 +28,7 @@ import type { ModuloOpcional } from "@/lib/instalacao/modulos";
 
 import {
   GRUPO_NO_RODAPE,
+  GRUPOS_EM_CONFIGURACOES,
   NAV_CATALOG,
   NAV_GROUPS,
   sobeAoMenuLateral,
@@ -38,7 +39,7 @@ export interface PortaDoModulo {
   href: string;
   /** Rótulo da porta, como o menu a escreve. */
   label: string;
-  /** Primeiro passo: o GRUPO do menu ("CRM", "Agente de IA", "Configurações"…). */
+  /** Primeiro passo: o GRUPO do menu ("CRM", "Análise", "Configurações"…). */
   grupo: string;
   /**
    * Passo DO MEIO, quando a porta não sobe ao menu lateral e só se alcança pelo hub do grupo
@@ -56,15 +57,18 @@ export interface PortaDoModulo {
  * O nome do grupo COMO O OPERADOR O LÊ no menu — e isso não é sempre
  * `group.label`.
  *
- * `GRUPO_NO_RODAPE` (`organizacao`) é a exceção medida: o `Sidebar` o desenha no
- * rodapé fixo mostrando só o `hub` dele, então na tela está escrito
- * "Configurações" e o rótulo "Organização" não aparece em lugar nenhum. Mandar
- * procurar em "Organização" seria o mesmo defeito que este arquivo conserta, um
- * nível acima: instrução tirada do modelo de dados em vez do que está na tela —
- * e uma instrução errada com ar de certeza gasta mais tempo que o silêncio.
+ * Grupos hospedados na Central de Configurações (`GRUPOS_EM_CONFIGURACOES`:
+ * `organizacao`, `ia` e `canais`) aparecem no rodapé fixo sob o rótulo único
+ * "Configurações", sem cabeçalho próprio na barra lateral.
  */
+const ROTULO_CONFIGURACOES =
+  NAV_GROUPS.find((g) => g.id === GRUPO_NO_RODAPE)?.hub?.label ?? "Configurações";
+
 const GRUPO: ReadonlyMap<string, string> = new Map(
-  NAV_GROUPS.map((g) => [g.id, (g.id === GRUPO_NO_RODAPE && g.hub?.label) || g.label]),
+  NAV_GROUPS.map((g) => [
+    g.id,
+    GRUPOS_EM_CONFIGURACOES.includes(g.id) ? ROTULO_CONFIGURACOES : g.label,
+  ]),
 );
 
 /**
@@ -75,12 +79,6 @@ const GRUPO: ReadonlyMap<string, string> = new Map(
 /**
  * O caminho até QUALQUER porta do catálogo, derivado — nunca escrito à mão.
  *
- * Existe porque eu escrevi um à mão e errei: o texto de `login_codex` dizia
- * "Agente de IA › Credenciais", e `/app/ai/credentials` também é só-no-hub, então o caminho real
- * tem o passo "Ver tudo em IA". Era o mesmo defeito que esta feature conserta, reproduzido na
- * prosa, e nenhuma guarda lia aquele campo. Hoje `foraDoMenu` é proibido de conter `›`
- * (`tests/unit/porta-do-modulo-ligado.test.tsx`) e quem precisa de caminho chama isto.
- *
  * `null` quando o `href` não está no catálogo — por exemplo uma tela de `/admin`, que tem
  * navegação própria (`components/admin/AdminSidebar.tsx`) e não passa por aqui.
  */
@@ -90,33 +88,15 @@ export function caminhoDaPorta(href: string): PortaDoModulo | null {
 }
 
 function caminhoDe(d: NavMetadata): PortaDoModulo {
-  {
-      const grupo = NAV_GROUPS.find((g) => g.id === d.group);
-      /**
-       * ⚠️ O PASSO DO HUB. `sidebar` ausente significa "só no hub"
-       * (`NavMetadata.sidebar`), e o filtro do menu lateral é
-       * `d.sidebar || (!group.hub && settings?.destinos)` — então porta de módulo não aparece no
-       * menu diário, só dentro de "Ver tudo em CRM". Era exatamente essa a causa do relato
-       * "liguei e não aparece no CRM", e o texto anterior ("CRM › Empresas") mandava procurar no
-       * menu lateral, onde ela não está.
-       *
-       * O grupo do RODAPÉ é a exceção: o `Sidebar` o desenha mostrando só o hub dele, então
-       * "Configurações" já é o primeiro passo e não há um segundo — anunciar
-       * "Configurações › Configurações › Dados externos" inventaria um clique.
-       */
-      const noRodape = d.group === GRUPO_NO_RODAPE;
-      // LÊ a regra do menu lateral (`sobeAoMenuLateral`), em vez de copiar a condição dela — era
-      // cópia antes, e cópia de regra diverge sem avisar. `false` em `temEscolhaExplicita` porque
-      // esta função não conhece a empresa: para porta de módulo a resposta não muda, e um caso de
-      // teste garante que todo grupo com porta de módulo TEM hub (que é o que torna isso válido).
-      const precisaDoHub = !sobeAoMenuLateral(d, false) && !!grupo?.hub && !noRodape;
-      return {
-        href: d.href,
-        label: d.label,
-        grupo: GRUPO.get(d.group) ?? d.group,
-        ...(precisaDoHub ? { hub: grupo!.hub!.label } : {}),
-      };
-  }
+  const grupo = NAV_GROUPS.find((g) => g.id === d.group);
+  const emConfiguracoes = GRUPOS_EM_CONFIGURACOES.includes(d.group);
+  const precisaDoHub = !sobeAoMenuLateral(d, false) && !!grupo?.hub && !emConfiguracoes;
+  return {
+    href: d.href,
+    label: d.label,
+    grupo: GRUPO.get(d.group) ?? d.group,
+    ...(precisaDoHub ? { hub: grupo!.hub!.label } : {}),
+  };
 }
 
 export function ondeOModuloAparece(modulo: ModuloOpcional): PortaDoModulo[] {

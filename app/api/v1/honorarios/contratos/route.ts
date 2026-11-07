@@ -26,7 +26,12 @@ const MODULO_NAO_INSTALADO =
   "instalar em Configurações da instalação › Módulos.";
 
 function moduloNaoInstalado(error: { code?: string } | null): boolean {
-  return error?.code === "42P01";
+  return (
+    error?.code === "42P01" ||
+    error?.code === "PGRST205" ||
+    error?.code === "42883" ||
+    error?.code === "PGRST202"
+  );
 }
 
 const criarSchema = z

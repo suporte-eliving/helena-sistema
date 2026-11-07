@@ -190,6 +190,7 @@ import {
   catalogoEntregueAoOperador,
 } from './entrega-de-capacidade';
 import { composeSystemPrompt, loadOrgMemory, memoriaEscritaPorPessoas, renderOrgMemory } from './org-memory';
+import { loadBrandAndCharacter, renderBrandAndCharacterBlock } from '@/lib/branding/dossie';
 import { matchesHandoffKeyword, type PublishedAgentConfig } from './agent-config';
 import { garantirPerguntaDoRoteiro, perguntaDoRoteiroPodeSair, prepararRoteiroDoTurno } from './roteiro-no-turno';
 import { validarRespostaDoFluxo } from './flow-validate';
@@ -3031,7 +3032,7 @@ async function executarTurnoDoAgente(
   // abertura anuncia ao modelo que o cliente mandou `[audio]`.
   await esperarMidiaDoTurno();
 
-  const [playbook, [skills, inboundDoJob], orgMemory, [previous, leadState]] =
+  const [playbook, [skills, inboundDoJob], [orgMemory, brandContext], [previous, leadState]] =
     await Promise.all([
       (async () => {
         const prospectingContext =
@@ -3059,10 +3060,13 @@ async function executarTurnoDoAgente(
                 agentConfig?.imageVisionEnabled ?? true,
               ),
         ] as const)(),
-      // Fase 1 (harness): memória geral da org — prefixo estável, resolvida a cada
-      // turno como o playbook (publicar ⇒ próximo turno vale). composeSystemPrompt já
-      // encaixa playbook + memória + índice de skills no prefixo cacheável.
-      loadOrgMemory(pool, tenantId),
+      // Fase 1 (harness): memória geral da org + dossiê aprovado/personagem DEC-023 —
+      // prefixo estável, resolvida a cada turno no mesmo trilho para manter maxEmVoo ≤ 4.
+      (async () =>
+        [
+          await loadOrgMemory(pool, tenantId),
+          await loadBrandAndCharacter(pool, tenantId, agentConfig?.agentId ?? null),
+        ] as const)(),
       (async () =>
         [
           preview ? (preview.previous ?? null) : await latestCheckpoint(pool, tenantId, leadId),
@@ -3079,8 +3083,10 @@ async function executarTurnoDoAgente(
   // skill no roteiro é configuração explícita e vale mesmo fora da lista.
   const skillsDesteAgente = skillsDoAgente(skills, agentConfig?.skillNames ?? null);
   const skillIndex = renderSkillIndex(skillsDesteAgente);
+  const brandAndCharacterBlock = renderBrandAndCharacterBlock(brandContext);
   const systemWithMemory = composeSystemPrompt({
     playbookPrompt: playbook.prompt,
+    brandAndCharacterBlock,
     orgMemoryBlock: renderOrgMemory(orgMemory),
     skillIndex,
   });
@@ -4062,6 +4068,7 @@ async function executarTurnoDoAgente(
       tabela: promiseTable,
       materialDaOrganizacao: [
         textoDaOrganizacao(playbook.prompt),
+        brandAndCharacterBlock,
         renderOrgMemory(memoriaEscritaPorPessoas(orgMemory)),
         skillsDaOrganizacao,
         evidenciasComerciais.contexto(),

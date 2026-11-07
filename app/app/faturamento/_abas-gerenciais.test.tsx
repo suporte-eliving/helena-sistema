@@ -1,0 +1,171 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/api/client", () => ({
+  apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
+}));
+vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: vi.fn() }));
+vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
+
+import { Faturamento } from "@/app/app/faturamento/_client";
+import { apiClient } from "@/lib/api/client";
+
+describe("Faturamento — abas gerenciais (DRE, Orçamento e Fluxo Projetado)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(apiClient.get).mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/v1/reports/financeiro/dre")) {
+        return {
+          data: {
+            de: "2026-11-01",
+            ate: "2026-11-30",
+            regime: "competencia",
+            por_moeda: {
+              BRL: {
+                receita_bruta_cents: 100000,
+                deducoes_impostos_cents: 10000,
+                receita_liquida_cents: 90000,
+                custos_variaveis_cents: 20000,
+                margem_contribuicao_cents: 70000,
+                despesas_pessoal_cents: 5000,
+                despesas_comerciais_cents: 15000,
+                despesas_fixas_cents: 10000,
+                ebitda_cents: 40000,
+                resultado_financeiro_cents: -2000,
+                impostos_lucro_cents: 0,
+                lucro_liquido_cents: 38000,
+                investimentos_societario_cents: 0,
+                geracao_caixa_liquida_cents: 38000,
+                sem_plano_qtd: 0,
+                sem_plano_cents: 0,
+                por_plano: [
+                  {
+                    account_plan_id: "p1",
+                    code: "1.01",
+                    name: "Vendas recorrentes",
+                    dre_group: "receita_bruta",
+                    sem_plano: false,
+                    quantidade: 2,
+                    total_cents: 100000,
+                  },
+                ],
+              },
+            },
+          },
+        };
+      }
+      if (url.startsWith("/api/v1/reports/financeiro/orcamento")) {
+        return {
+          data: {
+            mes: "2026-11",
+            por_moeda: {
+              BRL: {
+                orcado_entradas_cents: 100000,
+                realizado_entradas_cents: 110000,
+                pago_entradas_cents: 110000,
+                orcado_saidas_cents: 40000,
+                realizado_saidas_cents: 35000,
+                pago_saidas_cents: 35000,
+                sem_plano_qtd: 0,
+                sem_plano_cents: 0,
+                linhas: [
+                  {
+                    account_plan_id: "p1",
+                    code: "1.01",
+                    name: "Vendas recorrentes",
+                    direction: "in",
+                    dre_group: "receita_bruta",
+                    budget_id: "b1",
+                    budget_cents: 100000,
+                    paid_cents: 110000,
+                    pending_cents: 0,
+                    realized_cents: 110000,
+                    notes: null,
+                  },
+                ],
+              },
+            },
+          },
+        };
+      }
+      if (url.startsWith("/api/v1/reports/financeiro/fluxo-projetado")) {
+        return {
+          data: {
+            hoje: "2026-11-06",
+            ate: "2026-12-06",
+            dias: 30,
+            por_moeda: {
+              BRL: {
+                saldo_atual_cents: 250000,
+                entradas_previstas_cents: 80000,
+                saidas_previstas_cents: 30000,
+                saldo_final_projetado_cents: 300000,
+                menor_saldo_projetado_cents: 220000,
+                data_menor_saldo: "2026-11-15",
+                vencidas_receber_cents: 0,
+                vencidas_pagar_cents: 0,
+                vencidas_qtd: 0,
+                contas: [{ id: "c1", name: "Conta Principal", kind: "checking", saldo_atual_cents: 250000 }],
+                proximos_eventos: [],
+                serie_diaria: [
+                  {
+                    dia: "2026-11-06",
+                    entradas_cents: 80000,
+                    saidas_cents: 30000,
+                    saldo_projetado_cents: 300000,
+                  },
+                ],
+              },
+            },
+          },
+        };
+      }
+      if (url.startsWith("/api/v1/reports/financeiro")) {
+        return {
+          data: {
+            de: "2026-11-01",
+            ate: "2026-11-30",
+            entradas_cents: 100000,
+            saidas_cents: 20000,
+            saldo_cents: 80000,
+            comandas_finalizadas: 0,
+            comandas_estornadas: 0,
+            faturado_cents: 0,
+            ticket_medio_cents: 0,
+            por_forma: [],
+            por_profissional: [],
+            por_servico: [],
+            por_cliente: [],
+            por_moeda: {},
+          },
+        };
+      }
+      return { data: [] };
+    });
+  });
+
+  it("navega entre Visão Geral, DRE Gerencial, Orçamento e Fluxo de Caixa Projetado", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <Faturamento podeLancar={true} moedaDaOrg="BRL" />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByTestId("aba-btn-visao-geral")).toBeInTheDocument();
+    expect(screen.getByTestId("aba-btn-dre")).toBeInTheDocument();
+    expect(screen.getByTestId("aba-btn-orcamento")).toBeInTheDocument();
+    expect(screen.getByTestId("aba-btn-fluxo-projetado")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("aba-btn-dre"));
+    expect(await screen.findByTestId("aba-dre-gerencial")).toBeInTheDocument();
+    expect((await screen.findAllByText("EBITDA")).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByTestId("aba-btn-orcamento"));
+    expect((await screen.findAllByText(/Vendas recorrentes/i)).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByTestId("aba-btn-fluxo-projetado"));
+    expect((await screen.findAllByText(/Conta Principal/i)).length).toBeGreaterThan(0);
+  });
+});

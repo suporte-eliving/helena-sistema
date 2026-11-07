@@ -67,12 +67,18 @@ export const MODULOS_OPCIONAIS = [
   "conferir_whatsapp",
   "mcp_por_agente",
   "cold_call",
+  "estudio_conteudo",
+  "erp_operacoes",
 ] as const;
 export type ModuloOpcional = (typeof MODULOS_OPCIONAIS)[number];
 
 /** Os módulos de tabela do ADR-0002 dentro de `MODULOS_OPCIONAIS` — resolvidos por
  * `modulos_instalados.estado = 'ativo'`, nunca por `platform_config`. */
-const MODULOS_DE_TABELA = ["honorarios", "financeiro"] as const satisfies readonly ModuloOpcional[];
+const MODULOS_DE_TABELA = [
+  "honorarios",
+  "financeiro",
+  "erp_operacoes",
+] as const satisfies readonly ModuloOpcional[];
 
 /**
  * Só os módulos por FLAG — os que a tela `/admin/sistema` liga e desliga via
@@ -93,6 +99,7 @@ export const MODULOS_OPCIONAIS_POR_FLAG = [
   "conferir_whatsapp",
   "mcp_por_agente",
   "cold_call",
+  "estudio_conteudo",
 ] as const satisfies readonly ModuloOpcional[];
 
 /** A linha de cada módulo por FLAG em `platform_config`. O formato é o da CHECK da 0341.
@@ -143,13 +150,26 @@ export const CHAVE_DO_MODULO: Record<(typeof MODULOS_OPCIONAIS_POR_FLAG)[number]
   // (régua do núcleo enxuto): quem não prospecta por telefone não carrega a tela
   // nem as rotas. Desligado, a porta some, a tela e as rotas respondem 404.
   cold_call: "MODULO_COLD_CALL",
+  // Estúdio de Conteúdo e Vídeos (AI Edita + Hermes/Picsart): edição em linha do
+  // tempo ou em segundo plano no servidor, agenda de Instagram e disparo do MP4
+  // pronto pelo WhatsApp. Ligado por padrão; só desliga quando gravado `desligado`.
+  estudio_conteudo: "MODULO_ESTUDIO_CONTEUDO",
 };
+
+/**
+ * Módulos que já nascem LIGADOS por padrão em qualquer instalação nova (sem
+ * precisar de linha prévia em `platform_config`), continuando desligáveis pelo
+ * administrador do servidor em `/admin/sistema` (`valor = 'desligado'`).
+ */
+export const MODULOS_LIGADOS_POR_PADRAO: readonly (typeof MODULOS_OPCIONAIS_POR_FLAG)[number][] = [
+  "estudio_conteudo",
+];
 
 const LIGADO = "ligado";
 const DESLIGADO = "desligado";
 
 /** Os módulos ligados nesta instalação, dos dois mecanismos. Nunca lança: erro de banco =
- * nenhum módulo daquele mecanismo — falha fechada, os dois lados. */
+ * falha fechada (nenhum módulo da camada falha ligado, evitando religar o que o admin desligou). */
 export async function modulosLigados(db: SupabaseClient): Promise<ModuloOpcional[]> {
   const [porFlag, porTabela] = await Promise.all([
     modulosLigadosPorFlag(db),
@@ -174,9 +194,13 @@ async function modulosLigadosPorFlag(
       return [];
     }
     const linhas = (data ?? []) as Array<{ chave: string; valor: string | null }>;
-    return MODULOS_OPCIONAIS_POR_FLAG.filter((m) =>
-      linhas.some((l) => l.chave === CHAVE_DO_MODULO[m] && l.valor === LIGADO),
-    );
+    return MODULOS_OPCIONAIS_POR_FLAG.filter((m) => {
+      const linha = linhas.find((l) => l.chave === CHAVE_DO_MODULO[m]);
+      if (MODULOS_LIGADOS_POR_PADRAO.includes(m)) {
+        return linha?.valor !== DESLIGADO;
+      }
+      return linha?.valor === LIGADO;
+    });
   } catch (erro) {
     logger.warn("módulos da instalação: leitura falhou — tratando todos como desligados", {
       detalhe: erro instanceof Error ? erro.message : String(erro),

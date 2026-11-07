@@ -30,16 +30,27 @@ export const dynamic = "force-dynamic";
 
 const LIMITE_MAXIMO = 500;
 
+const dataIsoSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida.")
+  .refine((v) => {
+    const d = new Date(`${v}T00:00:00.000Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+  }, "Data inválida.");
+
 const criarSchema = z.object({
   account_id: z.string().uuid(),
   account_plan_id: z.string().uuid().nullish(),
+  supplier_id: z.string().uuid().nullish(),
   direction: z.enum(["in", "out"]),
   // O CHECK do banco exige positivo, e quem dá o sinal é `direction`. Recusar
   // zero aqui é o mesmo motivo: um lançamento de R$ 0,00 não é dinheiro, é ruído
   // no extrato.
   amount_cents: z.number().int().min(1).max(1_000_000_000),
   description: z.string().min(1).max(300),
-  entry_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida."),
+  entry_date: dataIsoSchema,
+  competence_date: dataIsoSchema.nullish(),
+  due_date: dataIsoSchema.nullish(),
   status: z.enum(["pending", "paid"]).default("pending"),
 });
 
@@ -52,19 +63,29 @@ export async function GET(req: NextRequest): Promise<Response> {
   const de = url.searchParams.get("de");
   const ate = url.searchParams.get("ate");
   const status = url.searchParams.get("status");
+  const semPlano = url.searchParams.get("sem_plano") === "1";
+
+  if (de && !dataIsoSchema.safeParse(de).success) {
+    return fail("validation_failed", "Data inicial inválida.", 422, { requestId });
+  }
+  if (ate && !dataIsoSchema.safeParse(ate).success) {
+    return fail("validation_failed", "Data final inválida.", 422, { requestId });
+  }
 
   const supabase = await createClient();
   let q = supabase
     .from("financial_entries")
     .select(
-      "id, account_id, account_plan_id, sale_id, direction, amount_cents, currency, description, entry_date, status, paid_at, origin, reverses_entry_id, created_at",
+      "id, account_id, account_plan_id, supplier_id, sale_id, direction, amount_cents, currency, description, entry_date, competence_date, due_date, status, paid_at, origin, reverses_entry_id, created_at",
     )
+    .eq("organization_id", authz.org.orgId)
     .order("entry_date", { ascending: false })
     .limit(LIMITE_MAXIMO);
 
   if (de) q = q.gte("entry_date", de);
   if (ate) q = q.lte("entry_date", ate);
   if (status === "pending" || status === "paid") q = q.eq("status", status);
+  if (semPlano) q = q.is("account_plan_id", null).is("sale_id", null);
 
   const { data, error } = await q;
   if (error) return fail("internal_error", error.message, 500, { requestId });
@@ -89,6 +110,20 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   const supabase = await createClient();
 
+  if (lido.data.supplier_id) {
+    const { data: fornecedor, error: erroFornecedor } = await supabase
+      .from("erp_suppliers")
+      .select("id")
+      .eq("id", lido.data.supplier_id)
+      .eq("organization_id", authz.org.orgId)
+      .maybeSingle();
+    if (erroFornecedor || !fornecedor) {
+      return fail("validation_failed", "Fornecedor inválido para esta organização.", 422, {
+        requestId,
+      });
+    }
+  }
+
   // ─── A MOEDA É DA ORGANIZAÇÃO, NUNCA DO CORPO (#3379) ──────────────────
   //
   // `financial_entries.currency` tem `default 'BRL'` e este insert não mandava
@@ -106,10 +141,13 @@ export async function POST(req: NextRequest): Promise<Response> {
       currency: moeda,
       account_id: lido.data.account_id,
       account_plan_id: lido.data.account_plan_id ?? null,
+      supplier_id: lido.data.supplier_id ?? null,
       direction: lido.data.direction,
       amount_cents: lido.data.amount_cents,
       description: lido.data.description,
       entry_date: lido.data.entry_date,
+      competence_date: lido.data.competence_date ?? lido.data.entry_date,
+      due_date: lido.data.due_date ?? lido.data.entry_date,
       status: lido.data.status,
       // Nasce pago só se quem lançou disse que já pagou. `paid_at` acompanha o
       // status e não vem do corpo: uma data de pagamento que não corresponde ao

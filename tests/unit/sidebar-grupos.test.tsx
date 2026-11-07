@@ -10,8 +10,9 @@
  * `navegacao-registry.test.ts`; aqui é a superfície.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 
+import { NavHub } from "@/components/shell/NavHub";
 import { Sidebar } from "@/components/shell/Sidebar";
 import type { ActiveOrg, AuthUser } from "@/lib/auth/types";
 
@@ -29,7 +30,9 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/app/inbox",
 }));
 vi.mock("@/components/connections/ConnectionHealthDot", () => ({
-  ConnectionHealthDot: () => null,
+  ConnectionHealthDot: ({ className }: { className?: string }) => (
+    <span data-testid="marcador-saude-conexao" className={className} />
+  ),
 }));
 // Os contadores leem pelo React Query; aqui não há provider, e o NÚMERO não é
 // o objeto destes casos (mora em contador-de-casos/contador-da-fila.test.tsx).
@@ -58,24 +61,67 @@ vi.mock("@/components/shell/VersionFooter", () => ({
   VersionFooter: () => null,
 }));
 
-function comoPapel(role: ActiveOrg["role"]) {
+function comoPapel(
+  role: ActiveOrg["role"],
+  opcoes?: Pick<ActiveOrg, "modulos_ligados" | "interface_settings">,
+) {
   authRef.user = { is_platform_admin: false };
-  authRef.activeOrg = { orgId: "org-1", name: "Org", role };
+  authRef.activeOrg = { orgId: "org-1", name: "Org", role, ...opcoes };
 }
 
 afterEach(cleanup);
 
 describe("Sidebar agrupado", () => {
-  it("renderiza os títulos de grupo na ordem de uso", () => {
+  it("renderiza os títulos operacionais na ordem de uso, sem Agente de IA nem Canais", () => {
     comoPapel("admin");
     render(<Sidebar collapsed={false} />);
-    const titulos = screen
+    const nav = screen.getByRole("navigation", { name: "Navegação principal" });
+    const titulos = within(nav)
       .getAllByRole("heading")
       .map((el) => el.textContent?.trim())
       .filter(Boolean);
-    // Organização não tem título aqui: seu hub (Configurações) vive no rodapé
-    // fixo, fora da área que rola — medido, ele caía fora da dobra até em 1080px.
-    expect(titulos).toEqual(["Atendimento", "CRM", "Agente de IA", "Canais", "Análise"]);
+    // Organização, Agente de IA e Canais não têm cabeçalho na barra lateral:
+    // ficam reunidos em Configurações no rodapé fixo, liberando a dobra para a operação diária.
+    expect(titulos).toEqual(["Atendimento", "CRM", "Financeiro", "Análise"]);
+    expect(titulos).not.toContain("Agente de IA");
+    expect(titulos).not.toContain("Canais");
+  });
+
+  it("exibe Estúdio, ERP, Produtos, Prospecção, Faturamento e Holding quando habilitados", () => {
+    comoPapel("admin", { modulos_ligados: ["estudio_conteudo", "erp_operacoes"] });
+    render(<Sidebar collapsed={false} />);
+    const nav = screen.getByRole("navigation", { name: "Navegação principal" });
+    expect(within(nav).getByRole("link", { name: "Estúdio" })).toHaveAttribute(
+      "href",
+      "/app/estudio",
+    );
+    expect(within(nav).getByRole("link", { name: "ERP" })).toHaveAttribute(
+      "href",
+      "/app/operacoes",
+    );
+    expect(within(nav).getByRole("link", { name: "Produtos" })).toHaveAttribute(
+      "href",
+      "/app/products",
+    );
+    expect(within(nav).getByRole("link", { name: "Prospecção" })).toHaveAttribute(
+      "href",
+      "/app/prospecting",
+    );
+    expect(within(nav).getByRole("link", { name: "Faturamento" })).toHaveAttribute(
+      "href",
+      "/app/faturamento",
+    );
+    expect(within(nav).getByRole("link", { name: "Holding" })).toHaveAttribute(
+      "href",
+      "/app/holding",
+    );
+
+    cleanup();
+    // Controle: com os módulos desligados, Estúdio e ERP somem do menu lateral.
+    comoPapel("admin", { modulos_ligados: [] });
+    render(<Sidebar collapsed={false} />);
+    expect(screen.queryByRole("link", { name: "Estúdio" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "ERP" })).toBeNull();
   });
 
   it("leva às Etapas do funil pelo CRM, e não por Configurações", () => {
@@ -153,7 +199,7 @@ describe("Sidebar agrupado", () => {
     expect(screen.queryByRole("link", { name: /Nuvemshop/ })).toBeNull();
   });
 
-  it("Configurações fica no rodapé, nunca dependendo de scroll", () => {
+  it("Configurações fica no rodapé fora do scroll e exibe o ponto de saúde de conexão para admin", () => {
     comoPapel("admin");
     render(<Sidebar collapsed={false} />);
     const config = screen.getByRole("link", { name: /Configurações/ });
@@ -161,21 +207,135 @@ describe("Sidebar agrupado", () => {
     // Fora da <nav> que rola.
     const nav = screen.getByRole("navigation", { name: "Navegação principal" });
     expect(nav.contains(config)).toBe(false);
-  });
+    // Conexões vive em Configurações e é admin: o ponto de saúde sobe ao link do rodapé.
+    expect(within(config).getByTestId("marcador-saude-conexao")).toBeTruthy();
 
-  it("não deixa cabeçalho órfão quando a permissão esvazia o grupo", () => {
-    // CANAIS é todo manager+/admin. Um agent não pode ver o título sozinho.
+    cleanup();
+    // Controle negativo: agent não vê Conexões, então o ponto não aparece no rodapé.
     comoPapel("agent");
     render(<Sidebar collapsed={false} />);
-    const titulos = screen.getAllByRole("heading").map((el) => el.textContent?.trim());
-    expect(titulos).not.toContain("Canais");
-    expect(titulos).toContain("Atendimento");
+    const configAgent = screen.getByRole("link", { name: /Configurações/ });
+    expect(within(configAgent).queryByTestId("marcador-saude-conexao")).toBeNull();
   });
 
-  it("oferece o hub dos grupos que têm um", () => {
+  it("não deixa cabeçalho órfão quando a permissão ou a escolha esvazia o grupo", () => {
+    comoPapel("agent", {
+      interface_settings: { preset: "completa", destinos: ["/app/inbox"] },
+    });
+    render(<Sidebar collapsed={false} />);
+    const titulos = screen.getAllByRole("heading").map((el) => el.textContent?.trim());
+    expect(titulos).toEqual(["Atendimento"]);
+    expect(titulos).not.toContain("Canais");
+    expect(titulos).not.toContain("Agente de IA");
+    expect(titulos).not.toContain("CRM");
+    expect(titulos).not.toContain("Financeiro");
+    expect(titulos).not.toContain("Análise");
+  });
+
+  it("oferece o hub dos grupos laterais que têm um, sem exibir Ver tudo em IA na barra", () => {
     comoPapel("admin");
     render(<Sidebar collapsed={false} />);
-    expect(screen.getByRole("link", { name: /Ver tudo em IA/ })).toHaveAttribute("href", "/app/ai");
+    expect(screen.getByRole("link", { name: /Ver tudo em CRM/ })).toHaveAttribute(
+      "href",
+      "/app/crm",
+    );
+    expect(screen.getByRole("link", { name: /Ver tudo em Financeiro/ })).toHaveAttribute(
+      "href",
+      "/app/financeiro",
+    );
+    expect(screen.getByRole("link", { name: /Ver tudo em Análise/ })).toHaveAttribute(
+      "href",
+      "/app/analise",
+    );
+    expect(screen.queryByRole("link", { name: /Ver tudo em IA/ })).toBeNull();
+  });
+
+  it("renderiza o hub dedicado de Financeiro com Faturamento, Comandas, Honorários, ERP, Contas e categorias e Holding", () => {
+    render(
+      <NavHub
+        group="financeiro"
+        modulosLigados={["financeiro", "honorarios", "erp_operacoes"]}
+        isPlatformAdmin={false}
+        role="admin"
+        title="Financeiro"
+        subtitle="Caixa, contas a pagar e receber, DRE, retaguarda operacional e consolidação do negócio."
+      />,
+    );
+    const secoes = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent?.trim());
+    expect(secoes).toEqual(["Caixa e resultado", "Retaguarda e estrutura"]);
+    expect(screen.getByRole("link", { name: /Faturamento/ })).toHaveAttribute(
+      "href",
+      "/app/faturamento",
+    );
+    expect(screen.getByRole("link", { name: /Comandas/ })).toHaveAttribute(
+      "href",
+      "/app/comandas",
+    );
+    expect(screen.getByRole("link", { name: /Honorários/ })).toHaveAttribute(
+      "href",
+      "/app/honorarios",
+    );
+    expect(screen.getByRole("link", { name: /ERP/ })).toHaveAttribute("href", "/app/operacoes");
+    expect(screen.getByRole("link", { name: /Contas e categorias/ })).toHaveAttribute(
+      "href",
+      "/app/settings/tenant/financeiro",
+    );
+    expect(screen.getByRole("link", { name: /Holding/ })).toHaveAttribute("href", "/app/holding");
+
+    cleanup();
+    // Controle com módulos desligados: apenas Faturamento, Contas e categorias e Holding permanecem.
+    render(
+      <NavHub
+        group="financeiro"
+        modulosLigados={[]}
+        isPlatformAdmin={false}
+        role="admin"
+        title="Financeiro"
+        subtitle=""
+      />,
+    );
+    expect(screen.getByRole("link", { name: /Faturamento/ })).toHaveAttribute(
+      "href",
+      "/app/faturamento",
+    );
+    expect(screen.getByRole("link", { name: /Contas e categorias/ })).toHaveAttribute(
+      "href",
+      "/app/settings/tenant/financeiro",
+    );
+    expect(screen.getByRole("link", { name: /Holding/ })).toHaveAttribute("href", "/app/holding");
+    expect(screen.queryByRole("link", { name: /Comandas/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Honorários/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /ERP/ })).toBeNull();
+  });
+
+  it("reúne Canais e IA na central de Configurações via NavHub extraGroups", () => {
+    render(
+      <NavHub
+        group="organizacao"
+        extraGroups={["canais", "ia"]}
+        modulosLigados={[]}
+        isPlatformAdmin={false}
+        role="admin"
+        title="Configurações"
+        subtitle="Sua conta, os dados da empresa e quem tem acesso ao quê."
+      />,
+    );
+    expect(screen.getByRole("link", { name: /Conexões/ })).toHaveAttribute(
+      "href",
+      "/app/connections",
+    );
+    expect(screen.getByRole("link", { name: /Webhooks/ })).toHaveAttribute(
+      "href",
+      "/app/webhooks",
+    );
+    expect(screen.getByRole("link", { name: /Agentes/ })).toHaveAttribute(
+      "href",
+      "/app/ai/agents",
+    );
+    expect(screen.getByRole("link", { name: /Conhecimento/ })).toHaveAttribute(
+      "href",
+      "/app/ai/knowledge/sources",
+    );
   });
 
   it("colapsado esconde os títulos mas mantém os links", () => {

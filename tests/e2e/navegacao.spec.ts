@@ -87,16 +87,24 @@ test.describe("navegação agrupada", () => {
   test("o sidebar tem hierarquia: grupos na ordem de uso", async ({ page }) => {
     await loginAdmin(page);
 
-    // Organização não aparece como título aqui: seu hub (Configurações) vive no
-    // rodapé fixo — ver o teste de dobra abaixo.
+    // Organização, Agente de IA e Canais não aparecem como título na barra
+    // rolável: seus destinos moram reunidos em Configurações no rodapé fixo —
+    // ver os testes de Configurações e de dobra abaixo.
     const titulos = sidebar(page).getByRole("heading");
-    await expect(titulos).toHaveText([
-      "Atendimento",
-      "CRM",
-      "Agente de IA",
-      "Canais",
-      "Análise",
-    ]);
+    await expect(titulos).toHaveText(["Atendimento", "CRM", "Financeiro", "Análise"]);
+    await expect(sidebar(page).getByRole("heading", { name: "Agente de IA" })).toHaveCount(0);
+    await expect(sidebar(page).getByRole("heading", { name: "Canais" })).toHaveCount(0);
+
+    // Atalhos operacionais diários promovidos à barra lateral nos 4 grupos:
+    await expect(sidebar(page).locator('a[href="/app/ai/cases"]')).toHaveText(/Casos/);
+    await expect(sidebar(page).locator('a[href="/app/prospecting"]')).toHaveText(/Prospecção/);
+    await expect(sidebar(page).locator('a[href="/app/products"]')).toHaveText(/Produtos/);
+    await expect(sidebar(page).locator('a[href="/app/estudio"]')).toHaveText(/Estúdio/);
+    await expect(sidebar(page).locator('a[href="/app/faturamento"]')).toHaveText(/Faturamento/);
+    await expect(sidebar(page).locator('a[href="/app/holding"]')).toHaveText(/Holding/);
+    await expect(sidebar(page).locator('a[href="/app/financeiro"]')).toHaveText(
+      /Ver tudo em Financeiro/,
+    );
 
     await page.screenshot({
       path: path.join(EVIDENCE, "nav-sidebar-agrupado.png"),
@@ -133,18 +141,32 @@ test.describe("navegação agrupada", () => {
     await expect(page.getByRole("heading", { name: "Etapas do funil", level: 1 })).toBeVisible();
   });
 
-  test("e Produtos, que saiu do menu, continua alcançável pelo mesmo hub", async ({ page }) => {
-    // Tirar do sidebar não pode virar tela órfã: DoD 14 cobra porta, e a porta
-    // passou a ser o hub. Sem este caso, o item "some do menu" ficaria provado
-    // e o "continua alcançável" ficaria só escrito no comentário.
+  test("os atalhos promovidos abrem direto pela barra lateral, e Respostas rápidas segue no hub do CRM", async ({
+    page,
+  }) => {
     await loginAdmin(page);
 
-    await expect(sidebar(page).getByRole("link", { name: "Produtos" })).toHaveCount(0);
+    await sidebar(page).getByRole("link", { name: "Produtos", exact: true }).click();
+    await page.waitForURL(/\/app\/products/);
 
+    await sidebar(page).getByRole("link", { name: "Prospecção", exact: true }).click();
+    await page.waitForURL(/\/app\/prospecting/);
+
+    await sidebar(page).getByRole("link", { name: "Faturamento", exact: true }).click();
+    await page.waitForURL(/\/app\/faturamento/);
+
+    await sidebar(page).getByRole("link", { name: "Holding", exact: true }).click();
+    await page.waitForURL(/\/app\/holding/);
+
+    await sidebar(page).getByRole("link", { name: /^Casos/ }).click();
+    await page.waitForURL(/\/app\/ai\/cases/);
+
+    // Respostas rápidas não ocupa linha na barra lateral, mas segue alcançável pelo hub do CRM.
+    await expect(sidebar(page).getByRole("link", { name: "Respostas rápidas" })).toHaveCount(0);
     await sidebar(page).getByRole("link", { name: "Ver tudo em CRM" }).click();
     await page.waitForURL(/\/app\/crm$/);
-    await page.getByRole("link", { name: /Produtos/ }).click();
-    await page.waitForURL(/\/app\/products/);
+    await page.locator("main").getByRole("link", { name: /Respostas rápidas/ }).click();
+    await page.waitForURL(/\/app\/templates/);
   });
 
   test("e a lista de funis é o item vizinho, com nome próprio", async ({ page }) => {
@@ -154,32 +176,38 @@ test.describe("navegação agrupada", () => {
     await expect(page.getByRole("heading", { name: "Funis", level: 1 })).toBeVisible();
   });
 
-  test("chega em Conhecimento, que só existia atrás das abas de IA", async ({ page }) => {
+  test("chega em Conhecimento pela central de Configurações no rodapé da barra lateral", async ({
+    page,
+  }) => {
     await loginAdmin(page);
 
-    await sidebar(page).getByRole("link", { name: "Ver tudo em IA" }).click();
-    await page.waitForURL(/\/app\/ai$/);
+    await page.getByRole("link", { name: "Configurações", exact: true }).click();
+    await page.waitForURL(/\/app\/settings$/);
 
-    // O hub organiza por jornada, não numa grade solta.
+    // Configurações reúne as seções de Agente de IA por jornada, além de Canais e Organização.
     await expect(page.getByRole("heading", { name: "Montar o agente" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Ensinar o agente" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Acompanhar o agente" })).toBeVisible();
 
     await page.screenshot({ path: path.join(EVIDENCE, "nav-hub-ia.png"), fullPage: true });
 
-    await page.getByRole("link", { name: /Conhecimento/ }).click();
+    await page.locator("main").getByRole("link", { name: /Conhecimento/ }).click();
     await page.waitForURL(/knowledge\/sources/);
   });
 
   /**
-   * O canal oficial saiu de Configurações no PR #105 e virou aba de Conexões.
-   * A porta, portanto, é Conexões — que agora vive no grupo CANAIS do sidebar,
-   * e não mais como um card perdido em Configurações.
+   * O canal oficial virou aba de Conexões no PR #105, e o grupo Canais agora
+   * mora reunido dentro de Configurações (`/app/settings`), mantendo o ponto de
+   * saúde visível no próprio link de Configurações no rodapé da barra lateral.
    */
-  test("chega ao canal oficial pelo grupo Canais, não por Configurações", async ({ page }) => {
+  test("chega em Conexões e ao canal oficial por Configurações no rodapé", async ({ page }) => {
     await loginAdmin(page);
 
-    await sidebar(page).getByRole("link", { name: "Conexões" }).click();
+    await page.getByRole("link", { name: "Configurações", exact: true }).click();
+    await page.waitForURL(/\/app\/settings$/);
+    await expect(page.getByRole("heading", { name: "Canais e integrações" })).toBeVisible();
+
+    await page.locator("main").getByRole("link", { name: /Conexões/ }).click();
     await page.waitForURL(/\/app\/connections/);
     await expect(page.getByRole("tab", { name: /oficial/i })).toBeVisible();
   });
@@ -284,12 +312,21 @@ test.describe("navegação agrupada", () => {
     expect(dentroDaNav, "Configurações não pode depender de scroll para aparecer").toBe(false);
   });
 
-  test("um agent não vê o cabeçalho de um grupo que a permissão esvaziou", async ({ page }) => {
+  test("um agent vê apenas os 4 grupos operacionais e não vê atalhos restritos a manager/admin", async ({
+    page,
+  }) => {
     await login(page, creds.users.agent!.email);
 
-    // CANAIS é todo manager+/admin: o título não pode sobrar sozinho.
+    await expect(sidebar(page).getByRole("heading")).toHaveText([
+      "Atendimento",
+      "CRM",
+      "Financeiro",
+      "Análise",
+    ]);
     await expect(sidebar(page).getByRole("heading", { name: "Canais" })).toHaveCount(0);
-    await expect(sidebar(page).getByRole("heading", { name: "Atendimento" })).toBeVisible();
+    await expect(sidebar(page).getByRole("heading", { name: "Agente de IA" })).toHaveCount(0);
+    await expect(sidebar(page).getByRole("link", { name: "Prospecção" })).toHaveCount(0);
+    await expect(sidebar(page).getByRole("link", { name: "Holding" })).toHaveCount(0);
   });
 
   test("a equipe carregada no Inbox continua legível em Financeiro e Faturamento sem recarregar", async ({
@@ -332,9 +369,9 @@ test.describe("navegação agrupada", () => {
     const erros: string[] = [];
     page.on("pageerror", (erro) => erros.push(erro.message));
 
-    await page.getByRole("link", { name: "Configurações", exact: true }).click();
-    await expect(page).toHaveURL(/\/app\/settings$/);
-    await page.locator('a[href="/app/settings/tenant/financeiro"]').click();
+    await sidebar(page).getByRole("link", { name: "Ver tudo em Financeiro", exact: true }).click();
+    await expect(page).toHaveURL(/\/app\/financeiro$/);
+    await page.locator('main a[href="/app/settings/tenant/financeiro"]').click();
     await expect(page).toHaveURL(/\/app\/settings\/tenant\/financeiro$/);
     await expect(page.getByRole("heading", { name: "Comissão", exact: true })).toBeVisible();
     await expect(
@@ -347,14 +384,14 @@ test.describe("navegação agrupada", () => {
       fullPage: true,
     });
 
-    await sidebar(page).getByRole("link", { name: "Ver tudo em Análise", exact: true }).click();
-    await expect(page).toHaveURL(/\/app\/analise$/);
+    await sidebar(page).getByRole("link", { name: "Ver tudo em Financeiro", exact: true }).click();
+    await expect(page).toHaveURL(/\/app\/financeiro$/);
     const relatorioRecebido = page.waitForResponse(
       (r) =>
         new URL(r.url()).pathname === "/api/v1/reports/financeiro" &&
         r.request().method() === "GET",
     );
-    await page.locator('a[href="/app/faturamento"]').click();
+    await page.locator('main a[href="/app/faturamento"]').click();
     await expect(page).toHaveURL(/\/app\/faturamento$/);
     const relatorio = await relatorioRecebido;
     expect(relatorio.ok()).toBe(true);

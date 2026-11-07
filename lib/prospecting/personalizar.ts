@@ -5,6 +5,7 @@
  * no default, nunca em exceção no meio do tick.
  */
 import { z } from "zod";
+import { loadBrandAndCharacter, renderBrandAndCharacterBlock } from "@/lib/branding/dossie";
 
 export const personalizacaoProspeccaoSchema = z
   .object({
@@ -66,4 +67,22 @@ export async function personalizacaoDaOrganizacao(
   } catch {
     return PERSONALIZACAO_VAZIA;
   }
+}
+
+/**
+ * Compõe a voz do vendedor com o Dossiê Estratégico de Marca aprovado e o
+ * Personagem vinculado ao agente (DEC-023), mantendo fail-open e string vazia
+ * quando nada estiver configurado.
+ */
+export async function blocoVozCompletaProspeccao(
+  db: LeitorDeSettings,
+  organizationId: string,
+  agentId: string | null | undefined,
+  personalizacao: PersonalizacaoProspeccao,
+): Promise<string> {
+  const voz = blocoVozVendedor(personalizacao);
+  const marca = renderBrandAndCharacterBlock(
+    await loadBrandAndCharacter(db as never, organizationId, agentId),
+  );
+  return [voz, marca].filter((s) => s.length > 0).join("\n\n");
 }

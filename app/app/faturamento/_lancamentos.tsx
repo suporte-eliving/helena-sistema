@@ -20,6 +20,10 @@ import { formatCents, parseReaisToCents } from "@/lib/money";
 
 export type Lancamento = {
   id: string;
+  account_plan_id?: string | null;
+  competence_date?: string | null;
+  due_date?: string | null;
+  supplier_id?: string | null;
   direction: "in" | "out";
   amount_cents: number;
   /** A moeda da própria linha: o valor é escrito nela, nunca numa moeda fixa (#1531). */
@@ -31,6 +35,13 @@ export type Lancamento = {
 };
 
 export type Conta = { id: string; name: string };
+export type PlanoResumo = {
+  id: string;
+  code?: string | null;
+  name: string;
+  direction: "in" | "out";
+};
+export type FornecedorOpcao = { id: string; legal_name: string };
 
 /**
  * O dia de HOJE no calendário de quem usa a tela (#2935) — a data que o campo
@@ -42,14 +53,19 @@ export const hoje = () => diaDeHojeLocal();
 export function ListaDeLancamentos({
   lancamentos,
   contas,
+  planos = [],
+  fornecedores = [],
   moeda,
   podeLancar,
   onCriar,
   onPagar,
   onRemover,
+  onClassificar,
 }: {
   lancamentos: Lancamento[];
   contas: Conta[];
+  planos?: PlanoResumo[];
+  fornecedores?: FornecedorOpcao[];
   /**
    * A moeda em que o valor é digitado (#3367): a da organização, que é a régua
    * do valor digitado. A linha que nasce daqui é GRAVADA nessa mesma moeda
@@ -61,14 +77,31 @@ export function ListaDeLancamentos({
   onCriar: (corpo: Record<string, unknown>) => void;
   onPagar: (id: string) => void;
   onRemover: (id: string) => void;
+  onClassificar?: (id: string, corpo: Record<string, unknown>) => void;
 }) {
   const t = useT();
   const [descricao, setDescricao] = useState("");
   const [valor, setValor] = useState("");
   const [direcao, setDirecao] = useState<"in" | "out">("out");
   const [contaId, setContaId] = useState("");
+  const [planoId, setPlanoId] = useState("");
+  const [fornecedorId, setFornecedorId] = useState("");
   const [data, setData] = useState(hoje);
+  const [competencia, setCompetencia] = useState("");
+  const [vencimento, setVencimento] = useState("");
   const [jaPago, setJaPago] = useState(true);
+
+  const planosCompativeis = planos.filter((p) => p.direction === direcao);
+  const nomeDoPlano = (id?: string | null) => {
+    if (!id) return null;
+    const achado = planos.find((p) => p.id === id);
+    if (!achado) return null;
+    return achado.code ? `${achado.code} · ${achado.name}` : achado.name;
+  };
+  const nomeDoFornecedor = (id?: string | null) => {
+    if (!id) return null;
+    return fornecedores.find((f) => f.id === id)?.legal_name ?? null;
+  };
 
   // Digitado na moeda da organização, viram centavos aqui (#3367): em dólar
   // `1,300` é mil e trezentos, e em real continua um e trinta. `parseReaisToCents`
@@ -94,9 +127,17 @@ export function ListaDeLancamentos({
               description: descricao.trim(),
               entry_date: data,
               status: jaPago ? "paid" : "pending",
+              ...(planoId ? { account_plan_id: planoId } : {}),
+              ...(direcao === "out" && fornecedorId ? { supplier_id: fornecedorId } : {}),
+              ...(competencia ? { competence_date: competencia } : {}),
+              ...(vencimento ? { due_date: vencimento } : {}),
             });
             setDescricao("");
             setValor("");
+            setPlanoId("");
+            setFornecedorId("");
+            setCompetencia("");
+            setVencimento("");
           }}
         >
           <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -104,7 +145,12 @@ export function ListaDeLancamentos({
             <select
               value={direcao}
               data-testid="lancamento-direcao"
-              onChange={(e) => setDirecao(e.target.value as "in" | "out")}
+              onChange={(e) => {
+                const novaDirecao = e.target.value as "in" | "out";
+                setDirecao(novaDirecao);
+                setPlanoId("");
+                if (novaDirecao === "in") setFornecedorId("");
+              }}
               className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
             >
               <option value="out">{t("Saída")}</option>
@@ -128,6 +174,44 @@ export function ListaDeLancamentos({
               ))}
             </select>
           </label>
+
+          {planos.length > 0 ? (
+            <label className="flex flex-col gap-1 text-xs text-text-muted">
+              {t("Plano de contas")}
+              <select
+                value={planoId}
+                data-testid="lancamento-plano"
+                onChange={(e) => setPlanoId(e.target.value)}
+                className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
+              >
+                <option value="">{t("Sem plano (classificar depois)")}</option>
+                {planosCompativeis.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.code ? `${p.code} · ${p.name}` : p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+
+          {direcao === "out" && fornecedores.length > 0 ? (
+            <label className="flex flex-col gap-1 text-xs text-text-muted">
+              {t("Fornecedor (opcional)")}
+              <select
+                value={fornecedorId}
+                data-testid="lancamento-fornecedor"
+                onChange={(e) => setFornecedorId(e.target.value)}
+                className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
+              >
+                <option value="">{t("Sem vínculo direto")}</option>
+                {fornecedores.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.legal_name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
 
           <label className="flex flex-col gap-1 text-xs text-text-muted">
             {t("Descrição")}
@@ -162,6 +246,32 @@ export function ListaDeLancamentos({
             />
           </label>
 
+          {planos.length > 0 ? (
+            <>
+              <label className="flex flex-col gap-1 text-xs text-text-muted">
+                {t("Competência")}
+                <input
+                  type="date"
+                  value={competencia}
+                  data-testid="lancamento-competencia"
+                  onChange={(e) => setCompetencia(e.target.value)}
+                  className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1 text-xs text-text-muted">
+                {t("Vencimento")}
+                <input
+                  type="date"
+                  value={vencimento}
+                  data-testid="lancamento-vencimento"
+                  onChange={(e) => setVencimento(e.target.value)}
+                  className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
+                />
+              </label>
+            </>
+          ) : null}
+
           <label className="flex items-center gap-2 text-xs text-text-muted max-md:min-h-11">
             <input
               type="checkbox"
@@ -194,6 +304,36 @@ export function ListaDeLancamentos({
                   {l.description ?? "—"}
                   {l.origin !== "manual" ? (
                     <span className="ml-2 text-xs text-text-muted">{t("de comanda")}</span>
+                  ) : null}
+                  {nomeDoFornecedor(l.supplier_id) ? (
+                    <span className="ml-2 rounded-sm bg-surface-elevated px-1.5 py-0.5 text-xs text-text-muted">
+                      {nomeDoFornecedor(l.supplier_id)}
+                    </span>
+                  ) : null}
+                  {nomeDoPlano(l.account_plan_id) ? (
+                    <span className="ml-2 rounded-sm bg-surface-elevated px-1.5 py-0.5 text-xs text-text-muted">
+                      {nomeDoPlano(l.account_plan_id)}
+                    </span>
+                  ) : podeLancar && onClassificar && planos.length > 0 ? (
+                    <select
+                      aria-label={t("Classificar plano de contas")}
+                      value=""
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          onClassificar(l.id, { account_plan_id: e.target.value });
+                        }
+                      }}
+                      className="ml-2 rounded-md border border-border bg-surface-elevated px-1.5 py-0.5 text-xs text-text-muted"
+                    >
+                      <option value="">{t("+ Plano de contas")}</option>
+                      {planos
+                        .filter((p) => p.direction === l.direction)
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.code ? `${p.code} · ${p.name}` : p.name}
+                          </option>
+                        ))}
+                    </select>
                   ) : null}
                 </td>
                 <td className="py-1 text-right tabular-nums">

@@ -3,9 +3,10 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { ModuloOpcional } from "@/lib/instalacao/modulos";
+import { MODULOS_OPCIONAIS, type ModuloOpcional } from "@/lib/instalacao/modulos";
 import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import {
+  GRUPOS_EM_CONFIGURACOES,
   NAV_DESTINATIONS,
   NAV_GROUPS,
   canSee,
@@ -88,9 +89,11 @@ describe("sidebarGroups", () => {
 
   it("só inclui destino marcado como sidebar", () => {
     const hrefs = sidebarGroups(true, null).flatMap((g) => g.items.map((i) => i.href));
-    // Conhecimento existe no registro, mas é do hub — não do sidebar.
+    // Conhecimento e Agentes existem no registro, mas moram no hub/Configurações — não no sidebar.
     expect(hrefs).not.toContain("/app/ai/knowledge/sources");
-    expect(hrefs).toContain("/app/ai/agents");
+    expect(hrefs).not.toContain("/app/ai/agents");
+    expect(hrefs).toContain("/app/inbox");
+    expect(hrefs).toContain("/app/ai/cases");
   });
 
   it("Etapas do funil é CRM, não Configurações — o achado que originou esta mudança", () => {
@@ -109,42 +112,23 @@ describe("sidebarGroups", () => {
   });
 
   it("o CRM tem hub, e o sidebar dele fica só com o uso diário", () => {
-    // A decisão que devolveu a dobra em 900px (e2e `navegacao.spec.ts`): quando
-    // Tarefas virou o quinto destino de CRM, o menu passou a rolar por 13px.
-    // O conserto foi o hub — o desenho que o grupo IA já usava —, não mais
-    // densidade raspada do `Sidebar.tsx`.
-    //
-    // A lista é EXATA de propósito. `toContain` deixaria um sexto item entrar
-    // calado no sidebar e reabrir a mesma corrida por pixel.
-    //
-    // Comandas NÃO entra: ela chegou pedindo a quarta linha, e o e2e mediu o
-    // menu rolando em 1280×900 — a mesma corrida por pixel que o hub existe
-    // para encerrar. Ela mora dentro do hub, em "O dia a dia da venda", que é
-    // onde o grupo com hub recebe tela nova (ver o comentário no destino, em
-    // lib/navigation/catalogo.ts).
-
-    // `/app/prospecting` NÃO está aqui, e a ausência é decisão, não esquecimento:
-    // a tela existe e é alcançável pelo hub e pelo ⌘K, mas o menu já está no
-    // limite — com ela seriam 20 portas e o e2e reprova por scroll em 900px. A
-    // razão e a condição que encerram a exceção estão ao lado do item, em
-    // `lib/navigation/catalogo.ts`.
+    // A lista é EXATA de propósito. `toContain` deixaria um sétimo item entrar
+    // calado no sidebar. Com IA e Canais reunidos em Configurações, a barra
+    // lateral acomoda Funis, Contatos, Tarefas, Prospecção, Produtos e Estúdio;
+    // Campanhas, Chamadas, Respostas rápidas e Propostas seguem no hub `/app/crm`
+    // (Comandas migrou para o grupo Financeiro).
     const crm = sidebarGroups(true, null).find((g) => g.group.id === "crm");
     expect(crm?.items.map((i) => i.href)).toEqual([
       "/app/kanban",
       "/app/contacts",
       "/app/tasks",
-      // "/app/calls" (telefonia por SIP) NÃO entra aqui, e a ausência é a
-      // decisão: o módulo é OPCIONAL e nasce desligado (doc 27), então a porta
-      // no sidebar custaria um item a TODA instalação — e o vigésimo item é o
-      // que faz o menu rolar em 900px, que é a corrida por pixel que este
-      // teste existe para vigiar. A tela vive no hub do grupo e no ⌘K. Volta
-      // para cá no dia em que o app souber que o módulo está ligado (hoje isso
-      // é profile do compose, não estado que o aplicativo conheça).
+      "/app/prospecting",
+      "/app/products",
+      "/app/estudio",
     ]);
-    // E continua alcançável: o hub é a porta dela.
-    expect(
-      hubSections("crm", true, null).flatMap((s) => s.items.map((i) => i.href)),
-    ).toContain("/app/comandas");
+    const hubCrm = hubSections("crm", true, null).flatMap((s) => s.items.map((i) => i.href));
+    expect(hubCrm).toContain("/app/templates");
+    expect(hubCrm).not.toContain("/app/comandas");
     expect(NAV_GROUPS.find((g) => g.id === "crm")?.hub?.href).toBe("/app/crm");
   });
 
@@ -155,50 +139,126 @@ describe("sidebarGroups", () => {
     expect(ids).toContain("atendimento");
   });
 
-  it("a ordem dentro do grupo de IA é a do uso real: agentes, follow-ups, casos", () => {
-    // Provedores e Execuções NÃO entram aqui, e a razão é medida: pô-las na
-    // sidebar estourou a dobra em 900px (e2e `navegacao.spec.ts`). Elas seguem
-    // o padrão das outras nove telas do grupo — alcançáveis pelo hub "Ver tudo
-    // em IA", que é o desenho existente para tela de configuração.
-    const ia = sidebarGroups(true, null).find((g) => g.group.id === "ia");
-    // Casos entrou no lugar de Roteadores, um por um: roteador se configura
-    // poucas vezes; caso pede resposta no mesmo dia.
-    expect(ia?.items.map((i) => i.href)).toEqual([
-      "/app/ai/agents",
-      "/app/ai/followups",
+  it("Atendimento, Financeiro e Análise trazem as portas diárias; IA e Canais não têm sidebar e moram em Configurações", () => {
+    const grupos = sidebarGroups(true, null, undefined, MODULOS_OPCIONAIS);
+    const atendimento = grupos.find((g) => g.group.id === "atendimento");
+    const financeiro = grupos.find((g) => g.group.id === "financeiro");
+    const analise = grupos.find((g) => g.group.id === "analise");
+    const ia = grupos.find((g) => g.group.id === "ia");
+    const canais = grupos.find((g) => g.group.id === "canais");
+
+    expect(atendimento?.items.map((i) => i.href)).toEqual([
+      "/app/inbox",
       "/app/ai/cases",
+      "/app/radar",
+      "/app/agenda",
     ]);
+    expect(financeiro?.items.map((i) => i.href)).toEqual([
+      "/app/faturamento",
+      "/app/operacoes",
+      "/app/holding",
+    ]);
+    expect(
+      sidebarGroups(true, null, undefined, [])
+        .find((g) => g.group.id === "financeiro")
+        ?.items.map((i) => i.href),
+    ).toEqual(["/app/faturamento", "/app/holding"]);
+    expect(NAV_GROUPS.find((g) => g.id === "financeiro")?.hub).toEqual({
+      href: "/app/financeiro",
+      label: "Ver tudo em Financeiro",
+    });
+    expect(analise?.items.map((i) => i.href)).toEqual([
+      "/app/metrics",
+      "/app/ads/meta",
+      "/app/activities",
+    ]);
+    expect(NAV_GROUPS.find((g) => g.id === "analise")?.hub).toEqual({
+      href: "/app/analise",
+      label: "Ver tudo em Análise",
+    });
+
+    expect(GRUPOS_EM_CONFIGURACOES).toEqual(["organizacao", "ia", "canais"]);
+    expect(
+      NAV_DESTINATIONS.filter((d) => (d.group === "ia" || d.group === "canais") && d.sidebar),
+    ).toEqual([]);
+    expect(ia?.items ?? []).toEqual([]);
+    expect(canais).toBeUndefined();
   });
 });
 
 describe("hubSections", () => {
-  it("o hub do CRM é inventário: as telas do grupo, nas duas seções", () => {
+  it("o hub do CRM é inventário: as telas do grupo, nas três seções", () => {
     // As seções são a régua do sidebar escrita por extenso — o que se abre todo
     // dia contra o que se define uma vez. Lista EXATA: `toContain` deixaria uma
     // tela nova entrar sem que ninguém decidisse de que lado dela ela cai.
     const secoes = hubSections("crm", true, null);
     expect(secoes.map((s) => s.section)).toEqual(["O dia a dia da venda", "Preparar a venda", "Fechar a venda"]);
     expect(secoes.flatMap((s) => s.items.map((i) => i.href))).toEqual([
-      "/app/prospecting",
       "/app/kanban",
       "/app/campaigns",
       "/app/contacts",
       "/app/companies",
       "/app/people",
       "/app/tasks",
-      // #1752: os planos caem embaixo de Tarefas, NA MESMA seção — um plano é
-      // rotina do dia, não preparação nem fechamento. `sidebar: false` deixa o
-      // menu do dia a dia com os 20 itens de sempre; a porta é o hub e o ⌘K.
+      "/app/prospecting",
+      // #1752: os planos caem embaixo de Tarefas/Prospecção, NA MESMA seção — um
+      // plano é rotina do dia, não preparação nem fechamento.
       "/app/tasks/planos",
       "/app/calls",
       // #3933: a fila de ligações ativas, ao lado do histórico de chamadas. Só com o módulo ligado.
       "/app/cold-call",
-      "/app/comandas",
       "/app/products",
+      "/app/templates",
       "/app/imports",
+      "/app/estudio",
       "/app/settings/tenant/pipelines",
       "/app/proposals",
     ]);
+  });
+
+  it("o hub de Financeiro reúne caixa, comandas, honorários, ERP, contas e holding nas duas seções", () => {
+    const secoes = hubSections("financeiro", true, null, undefined, MODULOS_OPCIONAIS);
+    expect(secoes.map((s) => s.section)).toEqual(["Caixa e resultado", "Retaguarda e estrutura"]);
+    expect(secoes.find((s) => s.section === "Caixa e resultado")?.items.map((i) => i.href)).toEqual(
+      ["/app/faturamento", "/app/comandas", "/app/honorarios", "/app/holding"],
+    );
+    expect(
+      secoes.find((s) => s.section === "Retaguarda e estrutura")?.items.map((i) => i.href),
+    ).toEqual(["/app/operacoes", "/app/settings/tenant/financeiro"]);
+    expect(dest("/app/settings/tenant/financeiro").label).toBe("Contas e categorias");
+
+    const semModulos = hubSections("financeiro", true, null, undefined, []);
+    expect(semModulos.map((s) => s.section)).toEqual([
+      "Caixa e resultado",
+      "Retaguarda e estrutura",
+    ]);
+    expect(
+      semModulos.find((s) => s.section === "Caixa e resultado")?.items.map((i) => i.href),
+    ).toEqual(["/app/faturamento", "/app/holding"]);
+    expect(
+      semModulos.find((s) => s.section === "Retaguarda e estrutura")?.items.map((i) => i.href),
+    ).toEqual(["/app/settings/tenant/financeiro"]);
+  });
+
+  it("o hub de Análise fica com os números do período e o histórico que se consulta", () => {
+    const secoes = hubSections("analise", true, null, undefined, MODULOS_OPCIONAIS);
+    expect(secoes.map((s) => s.section)).toEqual([
+      "Os números do período",
+      "O histórico que se consulta",
+    ]);
+    expect(
+      secoes.find((s) => s.section === "Os números do período")?.items.map((i) => i.href),
+    ).toEqual(["/app/metrics", "/app/ads/meta", "/app/activities"]);
+    expect(
+      secoes.find((s) => s.section === "O histórico que se consulta")?.items.map((i) => i.href),
+    ).toEqual(["/app/ai/evolution", "/app/audit"]);
+  });
+
+  it("o Estúdio de Conteúdo só aparece no hub quando o módulo estudio_conteudo está ligado", () => {
+    const hrefs = (modulos: readonly ModuloOpcional[]) =>
+      hubSections("crm", true, null, undefined, modulos).flatMap((s) => s.items.map((i) => i.href));
+    expect(hrefs([])).not.toContain("/app/estudio");
+    expect(hrefs(["estudio_conteudo"])).toContain("/app/estudio");
   });
 
   it("empresas, pessoas e importação só existem com o módulo crm_b2b ligado (doc 68)", () => {

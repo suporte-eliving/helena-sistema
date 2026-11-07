@@ -96,6 +96,23 @@ describe("GET /api/v1/honorarios/contratos/[id]/parcelas", () => {
     const body = await res.json();
     expect(body.data).toEqual([{ id: "p1", numero: 1 }]);
   });
+
+  it("módulo não instalado no cache do PostgREST (PGRST205) → 409 module_not_installed, não 500", async () => {
+    autorizadoComo("viewer");
+    vi.mocked(createClient).mockResolvedValue(
+      fakeSupabase({ data: null, error: { code: "PGRST205" } }) as never,
+    );
+
+    const { GET } = await import("./route");
+    const res = await GET(
+      new NextRequest(`http://localhost/api/v1/honorarios/contratos/${CONTRATO_ID}/parcelas`),
+      params,
+    );
+
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.error.code).toBe("module_not_installed");
+  });
 });
 
 describe("POST /api/v1/honorarios/contratos/[id]/parcelas", () => {
@@ -159,5 +176,22 @@ describe("POST /api/v1/honorarios/contratos/[id]/parcelas", () => {
     );
 
     expect(res.status).toBe(422);
+  });
+
+  it("módulo não instalado no POST (PGRST205) → 409 module_not_installed, não 500", async () => {
+    autorizadoComo("manager");
+    vi.mocked(createClient).mockResolvedValue(
+      fakeSupabase({ data: null, error: { code: "PGRST205" } }) as never,
+    );
+
+    const { POST } = await import("./route");
+    const res = await POST(
+      postReq({ numero: 1, vencimento: "2026-10-01", valor_cents: 50000 }),
+      params,
+    );
+
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.error.code).toBe("module_not_installed");
   });
 });

@@ -47,7 +47,7 @@ import { audit } from "@/lib/audit";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import { configPadraoDaOrganizacao, type ConfigPadrao } from "./config-padrao";
-import { personalizacaoDaOrganizacao } from "./personalizar";
+import { blocoVozCompletaProspeccao, personalizacaoDaOrganizacao } from "./personalizar";
 import { gerarPreviaDoCandidato } from "./previa-gerar";
 import { opcoesDoPreparo } from "./opcoes-do-preparo";
 import { gravarPrevia, previaPorGerar } from "./previa";
@@ -277,6 +277,8 @@ async function trabalhar(
       if (!padrao) continue;
       configDaPrevia = padrao.config;
     }
+    const cfgEfetiva = campaignConfigSchema.safeParse(configDaPrevia);
+    const agentIdDaCampanha = cfgEfetiva.success ? cfgEfetiva.data.agent_id : null;
 
     const agoraIso = new Date().toISOString();
     const candidatos = (
@@ -284,6 +286,11 @@ async function trabalhar(
     ).rows
       .filter((x) => previaPorGerar(x, agoraIso))
       .slice(0, vagas);
+
+    const vozCompleta =
+      candidatos.length > 0 && agentIdDaCampanha
+        ? await blocoVozCompletaProspeccao(db, org, agentIdDaCampanha, personalizacao)
+        : undefined;
 
     for (let i = 0; i < candidatos.length; ) {
       if (vagas <= 0 || falhas >= MAX_FALHAS_POR_RODADA || Date.now() >= deadline) break;
@@ -305,7 +312,7 @@ async function trabalhar(
                 config: configDaPrevia,
                 search: c.search,
               },
-              { personalizacao },
+              { personalizacao, ...(vozCompleta !== undefined ? { vozCompleta } : {}) },
             );
             if (!r.ok) {
               falhas++;

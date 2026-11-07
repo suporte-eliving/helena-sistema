@@ -15,7 +15,8 @@ import { VersionFooter } from "@/components/shell/VersionFooter";
 import { LogotipoDoProduto, SimboloDoProduto } from "@/components/branding/MarcaDoProduto";
 import { marcaEhADoProduto } from "@/lib/branding";
 import { useMarcaDaInstalacao } from "@/lib/branding/contexto";
-import { GRUPO_NO_RODAPE, sidebarGroups } from "@/lib/navigation/registry";
+import { destinosDaInterface } from "@/lib/navigation/interface";
+import { GRUPO_NO_RODAPE, GRUPOS_EM_CONFIGURACOES, sidebarGroups } from "@/lib/navigation/registry";
 import { usePrefetchPorIntencao } from "@/hooks/navigation/prefetchPorIntencao";
 
 const CHAVE_GRUPOS_FECHADOS = "sidebar-grupos-fechados";
@@ -52,18 +53,27 @@ export function SidebarContent({
    * por intenção (ponteiro/foco) — ver `hooks/navigation/prefetchPorIntencao.ts`.
    */
   const intencao = usePrefetchPorIntencao();
+  const isPlatform = user.is_platform_admin && !user.support;
+  const role = activeOrg?.role ?? null;
   const todos = sidebarGroups(
-    user.is_platform_admin && !user.support,
-    activeOrg?.role ?? null,
+    isPlatform,
+    role,
     activeOrg?.interface_settings,
     activeOrg?.modulos_ligados ?? [],
     activeOrg?.capacidades_ligadas ?? [],
   );
-  // Configurações sai da área que rola e vai para o rodapé fixo: medido em
-  // 1280x768, ele caía fora da dobra mesmo em telas de 1080px.
-  const grupos = todos.filter((g) => g.group.id !== GRUPO_NO_RODAPE);
+  // Configurações, Agentes de IA e Canais saem da área lateral e se reúnem no
+  // hub do rodapé fixo (/app/settings), liberando a dobra para operação diária.
+  const grupos = todos.filter((g) => !GRUPOS_EM_CONFIGURACOES.includes(g.group.id));
   const grupoDoRodape = todos.find((g) => g.group.id === GRUPO_NO_RODAPE);
   const rodape = grupoDoRodape?.group.hub;
+  const mostrarSaudeNoRodape = destinosDaInterface(
+    activeOrg?.interface_settings,
+    isPlatform,
+    role,
+    activeOrg?.modulos_ligados ?? [],
+    activeOrg?.capacidades_ligadas ?? [],
+  ).some((d) => d.healthDot && GRUPOS_EM_CONFIGURACOES.includes(d.group));
   /**
    * "Ajuda" é o ÚLTIMO item do rodapé fixo (issue #3567), e chega por `href` em
    * vez de uma segunda lista escrita aqui: a entrada vive no `NAV_CATALOG` com
@@ -432,7 +442,7 @@ export function SidebarContent({
             aria-current={pathname.startsWith(rodape.href) ? "page" : undefined}
             onClick={onNavigate}
             className={cn(
-              "mb-0.5 flex items-center gap-3 rounded-md px-3 py-1 text-sm transition-colors",
+              "relative mb-0.5 flex items-center gap-3 rounded-md px-3 py-1 text-sm transition-colors",
               pathname.startsWith(rodape.href)
                 ? "bg-accent text-accent-foreground"
                 : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
@@ -441,6 +451,11 @@ export function SidebarContent({
           >
             <Gear size={18} aria-hidden />
             {!collapsed && <span className="truncate">{t(rodape.label)}</span>}
+            {mostrarSaudeNoRodape && (
+              <ConnectionHealthDot
+                className={cn(collapsed ? "absolute top-1.5 right-1.5" : "ml-auto")}
+              />
+            )}
           </Link>
         )}
         {ajuda && (

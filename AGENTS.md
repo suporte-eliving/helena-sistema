@@ -585,9 +585,13 @@ escritos. Nunca invente regra de negócio, número, SLA ou comportamento de prod
 está escrita, diga que não está e pergunte. Ao documentar, marque o que é **CONFIRMADO** (provado
 por código) e o que é **INFERIDO**.
 
+## Ambiente de Produção Ativo (VPS + Easypanel)
+
+Ao editar e publicar mudanças na VPS já em produção (`https://helena.d9v63q.easypanel.host`, `root@72.60.159.48`, pasta `/opt/helena-eliving`), leia primeiro [`EASYPANEL.md`](EASYPANEL.md) e [`.agents/rules/deploy-vps-easypanel.md`](.agents/rules/deploy-vps-easypanel.md). Preserve `/opt/helena-eliving/.env`, nunca rode `down -v`, não toque nos demais projetos da VPS (`easypanel`, `helena-automation`, `ids-app`), lembre que `helena-automation_painel-helena` no Easypanel é só a ponte visual de status e rode `/opt/helena-eliving/atualizar-servicos.sh` para reconstruir/subir sempre com os 4 arquivos de Compose obrigatórios (`prod`, `traefik`, `build` e `estudio`).
+
 <!-- BEGIN:nextjs-agent-rules -->
 
-# This is NOT the Next.js you know
+## This is NOT the Next.js you know
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
 

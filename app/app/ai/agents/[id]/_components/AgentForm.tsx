@@ -31,11 +31,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { TokenCounter } from "@/lib/ui/TokenCounter";
-import { Info } from "@/lib/ui/icons";
+import { Info, Sparkle } from "@/lib/ui/icons";
 import { useT } from "@/hooks/i18n/useT";
 import Link from "next/link";
 
+import { TOOL_CATALOG } from "@/lib/mcp/tools/catalog";
 import { TETO_TOOLS_POR_AGENTE } from "@/lib/mcp/tools/selecao-por-pacote";
+import { MAESTRO_SPECIALISTS } from "@/lib/maestro/specialists";
 import { PROVEDOR_POR_ASSINATURA, PROVEDORES } from "@/lib/ai/pontos/provedores";
 
 import { ModelPicker, useModelMeta } from "./ModelPicker";
@@ -608,6 +610,42 @@ export function AgentForm(props: Props) {
   const avisoDoCanal = decidirAvisoDoModoDeTeste({ acesso: channelSession?.acessoDaAi ?? null });
   const modelMeta = useModelMeta(form.provider, form.model);
 
+  const versionRefMaestro = isEdit ? (props.base ?? props.draft ?? props.published) : null;
+  const configObj = React.useMemo(() => {
+    const cfgAgente =
+      isEdit && props.agent.config && typeof props.agent.config === "object"
+        ? (props.agent.config as Record<string, unknown>)
+        : {};
+    const cfgVersao =
+      versionRefMaestro &&
+      typeof (versionRefMaestro as { config?: unknown }).config === "object" &&
+      (versionRefMaestro as { config?: unknown }).config !== null
+        ? ((versionRefMaestro as { config?: Record<string, unknown> }).config ?? {})
+        : {};
+    return { ...cfgAgente, ...cfgVersao };
+  }, [isEdit, props, versionRefMaestro]);
+
+  const maestroRole =
+    configObj.maestro_role === "orchestrator"
+      ? "orchestrator"
+      : configObj.maestro_role === "specialist"
+        ? "specialist"
+        : null;
+  const specialistCode =
+    typeof configObj.specialist_code === "string"
+      ? configObj.specialist_code
+      : typeof configObj.maestro_specialist_key === "string"
+        ? configObj.maestro_specialist_key
+        : null;
+  const membroDoMaestro = maestroRole !== null;
+  const especialistaMeta = React.useMemo(
+    () =>
+      specialistCode
+        ? (MAESTRO_SPECIALISTS.find((s) => s.key === specialistCode) ?? null)
+        : null,
+    [specialistCode],
+  );
+
   // ---------------------------------------------------------------------
   // Validação (espelha versionCreateSchema, no client; server revalida).
   // ---------------------------------------------------------------------
@@ -701,6 +739,7 @@ export function AgentForm(props: Props) {
       roteador: props.routerMembership
         ? { estadoDoCanal: props.routerMembership.channelStatus }
         : null,
+      membroDoMaestro,
     });
     if (!motivo) return null;
     switch (motivo.codigo) {
@@ -723,7 +762,7 @@ export function AgentForm(props: Props) {
       case "numero_desconectado":
         return `${t("Número WhatsApp não está conectado (status:")} ${motivo.estado}).`;
     }
-  }, [isEdit, props, isValid, dirty, credSt, form.provider, form.credential_id, channelSession, rascunhoParaPublicar, t]);
+  }, [isEdit, props, isValid, dirty, credSt, form.provider, form.credential_id, channelSession, rascunhoParaPublicar, membroDoMaestro, t]);
 
   // ---------------------------------------------------------------------
   // Handlers
@@ -1185,64 +1224,180 @@ export function AgentForm(props: Props) {
                 </p>
               </div>
             )}
-            <div className="space-y-1">
-              <Label htmlFor="channel_session_id">{t("Número conectado")}</Label>
-              <Select
-                value={form.channel_session_id || undefined}
-                onValueChange={(v) => patch({ channel_session_id: v })}
-                disabled={disabled}
+
+            {membroDoMaestro && !form.channel_session_id ? (
+              <div
+                data-testid="maestro-channel-binding-card"
+                className="space-y-3 rounded-lg border border-accent/30 bg-accent/5 p-3.5 text-xs"
               >
-                <SelectTrigger id="channel_session_id">
-                  <SelectValue placeholder={t("Selecione um número")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {props.channelSessions.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {/*
-                        O estado vinha CRU daqui — a opção lia "org_2dd5e6ea ·
-                        STARTING", juntando o identificador interno da sessão com
-                        o enum em inglês do banco. O nome agora nunca é o
-                        identificador (ver `nomeDoCanal`), e o estado passa pela
-                        mesma tradução que a tela de Conexões usa.
-                      */}
-                      {s.display_name}
-                      {s.phone_number ? ` · ${s.phone_number}` : ""} ·{" "}
-                      {rotuloDoEstadoDoCanal(s.status, t)}
-                    </SelectItem>
-                  ))}
-                  {props.channelSessions.length === 0 ? (
-                    <SelectItem value="__none__" disabled>
-                      {t("Nenhum número conectado")}
-                    </SelectItem>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Badge variant="secondary" className="gap-1.5 border border-accent/30 bg-background text-xs">
+                    <Sparkle size={13} weight="fill" aria-hidden />
+                    {maestroRole === "orchestrator"
+                      ? t("Canal executivo interno + Voz")
+                      : t("Acionado pelo Maestro — Orquestrador Geral")}
+                  </Badge>
+                  <Link
+                    href="/app/ai/maestro"
+                    className="font-medium text-foreground underline underline-offset-4"
+                  >
+                    {t("Abrir Console do Maestro")}
+                  </Link>
+                </div>
+
+                {maestroRole === "orchestrator" ? (
+                  <>
+                    <p className="leading-relaxed text-muted-foreground">
+                      {t(
+                        "O Maestro atende pelo Balão Flutuante em todas as telas, pelo Console do Maestro (/app/ai/maestro) e pelo Canal de Comando da Equipe, sem ocupar número de atendimento externo de clientes.",
+                      )}
+                    </p>
+                    <p className="font-medium text-foreground">
+                      {t(
+                        "Consultas rápidas são respondidas direto no banco; ações e fluxos são delegados aos 8 Especialistas abaixo com revisão automática do Inspetor de Qualidade:",
+                      )}
+                    </p>
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                      {MAESTRO_SPECIALISTS.map((spec) => (
+                        <div
+                          key={spec.key}
+                          className="rounded-md border border-border/70 bg-background/80 px-2.5 py-1.5"
+                        >
+                          <p className="truncate font-medium text-foreground">{spec.agentName}</p>
+                          <p className="truncate text-[11px] text-muted-foreground">
+                            {spec.shortRole}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="rounded-md border border-accent/25 bg-background/70 px-2.5 py-1.5 text-[11px] font-medium text-foreground">
+                      {t("Inspetor de Qualidade · Auditoria automática de recibos")}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="leading-relaxed text-muted-foreground">
+                      {t(
+                        "Este especialista trabalha conectado ao Maestro em missões delegadas, não precisa de número próprio para atender e tem todas as suas execuções auditadas pelo Inspetor de Qualidade.",
+                      )}
+                    </p>
+                    {especialistaMeta ? (
+                      <div className="rounded-md border border-border/70 bg-background/80 px-2.5 py-2">
+                        <p className="font-medium text-foreground">
+                          {t("Domínio do especialista:")} {especialistaMeta.agentName}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          {especialistaMeta.shortRole}
+                        </p>
+                      </div>
+                    ) : null}
+                  </>
+                )}
+
+                <details className="pt-1">
+                  <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">
+                    {t("Vincular número dedicado opcionalmente")}
+                  </summary>
+                  <div className="mt-2 space-y-1">
+                    <Label htmlFor="channel_session_id">{t("Número conectado")}</Label>
+                    <Select
+                      value={form.channel_session_id || undefined}
+                      onValueChange={(v) => patch({ channel_session_id: v })}
+                      disabled={disabled}
+                    >
+                      <SelectTrigger id="channel_session_id">
+                        <SelectValue placeholder={t("Selecione um número")} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {props.channelSessions.map((s) => (
+                          <SelectItem key={s.id} value={s.id}>
+                            {s.display_name}
+                            {s.phone_number ? ` · ${s.phone_number}` : ""} ·{" "}
+                            {rotuloDoEstadoDoCanal(s.status, t)}
+                          </SelectItem>
+                        ))}
+                        {props.channelSessions.length === 0 ? (
+                          <SelectItem value="__none__" disabled>
+                            {t("Nenhum número conectado")}
+                          </SelectItem>
+                        ) : null}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </details>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="channel_session_id">{t("Número conectado")}</Label>
+                  {membroDoMaestro && form.channel_session_id ? (
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => patch({ channel_session_id: "" })}
+                      className="text-xs font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground disabled:opacity-50"
+                    >
+                      {t("Voltar ao canal interno do Maestro")}
+                    </button>
                   ) : null}
-                </SelectContent>
-              </Select>
-              <AvisoDoModoDeTeste aviso={avisoDoCanal} podeConfigurar={!readOnly} />
-              {/*
-                NÃO é erro: é o estado normal de quem ainda não pareou o aparelho.
-                Antes, esta linha era vermelha e vinha de `validation`, que também
-                travava o botão de salvar — o dono de uma instalação nova escrevia
-                o prompt inteiro e não conseguia guardar nada.
-              */}
-              {!form.channel_session_id && !props.routerMembership ? (
-                <p className="text-xs text-muted-foreground">
-                  {props.channelSessions.length === 0 ? (
-                    <>
-                      {t("Nenhum número conectado ainda — o rascunho salva sem ele.")}{" "}
-                      <Link
-                        href="/app/connections"
-                        className="font-medium text-foreground underline underline-offset-4"
-                      >
-                        {t("Conectar WhatsApp")}
-                      </Link>{" "}
-                      {t("para poder publicar.")}
-                    </>
-                  ) : (
-                    t("Escolha o número para poder publicar. Sem ele, o rascunho salva mas não atende.")
-                  )}
-                </p>
-              ) : null}
-            </div>
+                </div>
+                <Select
+                  value={form.channel_session_id || undefined}
+                  onValueChange={(v) => patch({ channel_session_id: v })}
+                  disabled={disabled}
+                >
+                  <SelectTrigger id="channel_session_id">
+                    <SelectValue placeholder={t("Selecione um número")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {props.channelSessions.map((s) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        {/*
+                          O estado vinha CRU daqui — a opção lia "org_2dd5e6ea ·
+                          STARTING", juntando o identificador interno da sessão com
+                          o enum em inglês do banco. O nome agora nunca é o
+                          identificador (ver `nomeDoCanal`), e o estado passa pela
+                          mesma tradução que a tela de Conexões usa.
+                        */}
+                        {s.display_name}
+                        {s.phone_number ? ` · ${s.phone_number}` : ""} ·{" "}
+                        {rotuloDoEstadoDoCanal(s.status, t)}
+                      </SelectItem>
+                    ))}
+                    {props.channelSessions.length === 0 ? (
+                      <SelectItem value="__none__" disabled>
+                        {t("Nenhum número conectado")}
+                      </SelectItem>
+                    ) : null}
+                  </SelectContent>
+                </Select>
+                <AvisoDoModoDeTeste aviso={avisoDoCanal} podeConfigurar={!readOnly} />
+                {/*
+                  NÃO é erro: é o estado normal de quem ainda não pareou o aparelho.
+                  Antes, esta linha era vermelha e vinha de `validation`, que também
+                  travava o botão de salvar — o dono de uma instalação nova escrevia
+                  o prompt inteiro e não conseguia guardar nada.
+                */}
+                {!form.channel_session_id && !props.routerMembership ? (
+                  <p className="text-xs text-muted-foreground">
+                    {props.channelSessions.length === 0 ? (
+                      <>
+                        {t("Nenhum número conectado ainda — o rascunho salva sem ele.")}{" "}
+                        <Link
+                          href="/app/connections"
+                          className="font-medium text-foreground underline underline-offset-4"
+                        >
+                          {t("Conectar WhatsApp")}
+                        </Link>{" "}
+                        {t("para poder publicar.")}
+                      </>
+                    ) : (
+                      t("Escolha o número para poder publicar. Sem ele, o rascunho salva mas não atende.")
+                    )}
+                  </p>
+                ) : null}
+              </div>
+            )}
           </Card>
 
           {/* Limits */}
@@ -1531,6 +1686,42 @@ export function AgentForm(props: Props) {
           {/* Capacidades */}
           <Card className="space-y-2 p-4">
             <h3 className="text-sm font-medium">{t("O que o agente pode fazer")}</h3>
+            {membroDoMaestro ? (
+              <div
+                data-testid="maestro-capabilities-card"
+                className="space-y-1.5 rounded-lg border border-accent/30 bg-accent/5 p-3 text-xs"
+              >
+                <p className="flex items-center gap-1.5 font-semibold text-foreground">
+                  <Sparkle size={14} weight="fill" aria-hidden />
+                  {t("Capacidades Executivas no Motor do Maestro")}
+                </p>
+                {maestroRole === "orchestrator" ? (
+                  <p className="leading-relaxed text-muted-foreground">
+                    {t(
+                      "No modo consulta rápida, o Maestro lê diretamente todos os indicadores e registros da empresa. Em tarefas de execução, ele comanda as",
+                    )}{" "}
+                    <strong className="text-foreground">{TOOL_CATALOG.length}</strong>{" "}
+                    {t(
+                      "capacidades completas da plataforma através dos 8 Especialistas conectados.",
+                    )}
+                  </p>
+                ) : (
+                  <div className="space-y-1">
+                    {especialistaMeta ? (
+                      <p className="font-medium text-foreground">
+                        {t("Domínio do especialista:")} {especialistaMeta.agentName} (
+                        {especialistaMeta.shortRole})
+                      </p>
+                    ) : null}
+                    <p className="leading-relaxed text-muted-foreground">
+                      {t(
+                        "No motor do Maestro, este especialista recebe automaticamente todas as capacidades executivas do seu domínio mais leituras universais de apoio. As caixas de seleção abaixo servem apenas como personalização complementar.",
+                      )}
+                    </p>
+                  </div>
+                )}
+              </div>
+            ) : null}
             <p className="text-xs text-muted-foreground">
               {t(
                 "Ligue por jornada de trabalho. O agente só consegue fazer o que estiver ligado aqui — e o que estiver ligado, ele fará sozinho durante o atendimento.",
@@ -1796,11 +1987,21 @@ export function AgentForm(props: Props) {
       </div>
 
       {/* Publish dialog */}
-      {isEdit && props.draft ? (
+      {isEdit && (props.draft || salvoDaqui) ? (
         <PublishConfirmDialog
           open={confirmOpen}
           onOpenChange={setConfirmOpen}
-          draft={props.draft}
+          draft={
+            props.draft ?? {
+              ...(props.published ?? props.base ?? ({} as AgentVersionRow)),
+              id: salvoDaqui!.versionId,
+              version_number: salvoDaqui!.versionNumber,
+              provider: salvoDaqui!.formulario.provider as AgentVersionRow["provider"],
+              model: salvoDaqui!.formulario.model,
+              system_prompt: salvoDaqui!.formulario.system_prompt,
+              tool_ids: salvoDaqui!.formulario.tool_ids,
+            }
+          }
           published={props.published}
           onConfirm={handlePublish}
           isPending={publishing}

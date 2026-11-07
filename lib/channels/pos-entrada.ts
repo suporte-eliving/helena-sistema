@@ -64,7 +64,14 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EventRow } from "@/lib/event-log/dispatcher";
 import { applyReactivityEvent, createSupabaseReactivityClient } from "@/lib/followup/reactivity";
 import { aplicarRespostaNaCampanha } from "@/lib/campanhas/resposta";
+import {
+  CHANNEL_SESSION_REF_COLUMNS,
+  getAdapter,
+  resolveSessionRef,
+  type ChannelSessionRef,
+} from "@/lib/channels";
 import { marcarConversaComMensagem } from "@/lib/channels/marcar-conversa";
+import { tryHandleTeamWhatsappMaestroCommand } from "@/lib/maestro/whatsapp-command";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -131,6 +138,8 @@ export interface EntradaDeMensagem {
    * nascia com `source = 'whatsapp'`.
    */
   canal?: string;
+  /** Tipo opcional da mensagem recebida (`text`, `audio`...), para continuidade multimodal do Maestro. */
+  messageType?: string | null;
 }
 
 /**
@@ -163,6 +172,12 @@ export async function aplicarEfeitosPosEntrada(
   }
 
   await aplicarOptOut(admin, entrada);
+  // Comando executivo do Maestro enviado pelo WhatsApp corporativo/pessoal de um
+  // membro ativo da equipe ("Maestro ...", "SIM", "DESFAZER"): roda com custo zero
+  // quando o texto não casa com o vocabulário de comando, e nunca derruba a ingestão.
+  if (await tentarComandoMaestroDaEquipe(admin, entrada)) {
+    return;
+  }
   // Contato pessoal (spec 21, etapa 6): a mensagem já está gravada, com o
   // carimbo de não-lida que o ingest gravou — mas NADA nasce dela: sem negócio,
   // sem campanha, sem follow-up, sem IA (fila e resposta). O STOP continua na
@@ -444,6 +459,196 @@ async function ehContatoPessoal(admin: Admin, entrada: EntradaDeMensagem): Promi
     logger.warn("pos-entrada: leitura de is_personal falhou (os efeitos seguem)", {
       organization_id: entrada.organizationId,
       contact_id: entrada.contactId,
+      detail: err instanceof Error ? err.message.slice(0, 160) : "desconhecido",
+    });
+    return false;
+  }
+}
+
+/**
+ * Intercepta comandos executivos e conversas contínuas do Maestro vindos de membros
+ * ativos da equipe (`user_organizations.whatsapp_e164`). Aceita tanto gatilhos
+ * explícitos (`Maestro ...`, `SIM`, `DESFAZER`, `encerrar maestro`) quanto a
+ * continuação natural sem prefixo dentro de uma sessão recente do Maestro no
+ * WhatsApp, e nunca lança exceção para o fluxo de entrada.
+ */
+async function tentarComandoMaestroDaEquipe(
+  admin: Admin,
+  entrada: EntradaDeMensagem,
+): Promise<boolean> {
+  if (!entrada.texto || !entrada.texto.trim()) {
+    return false;
+  }
+
+  try {
+    const { data: contatoRaw } = await admin
+      .from("contacts")
+      .select("phone_number, wa_identity, wa_lid")
+      .eq("organization_id", entrada.organizationId)
+      .eq("id", entrada.contactId)
+      .maybeSingle();
+
+    const contato = contatoRaw as {
+      phone_number: string | null;
+      wa_identity: string | null;
+      wa_lid: string | null;
+    } | null;
+
+    if (!contato?.phone_number) {
+      return false;
+    }
+
+    const inputMode: "text" | "audio" = entrada.messageType === "audio" ? "audio" : "text";
+    const resultado = await tryHandleTeamWhatsappMaestroCommand({
+      organizationId: entrada.organizationId,
+      senderPhone: contato.phone_number,
+      text: entrada.texto,
+      inputMode,
+      replyWithVoice: inputMode === "audio",
+    });
+
+    if (!resultado.handled) {
+      return false;
+    }
+
+    if (resultado.replyText) {
+      try {
+        const [{ data: sessaoRaw }, { data: convRaw }] = await Promise.all([
+          admin
+            .from("channel_sessions")
+            .select(CHANNEL_SESSION_REF_COLUMNS)
+            .eq("organization_id", entrada.organizationId)
+            .eq("id", entrada.channelSessionId)
+            .maybeSingle(),
+          admin
+            .from("conversations")
+            .select("is_group, group_chat_id, provider_conversation_id")
+            .eq("organization_id", entrada.organizationId)
+            .eq("id", entrada.conversationId)
+            .maybeSingle(),
+        ]);
+
+        if (sessaoRaw) {
+          const sessao = sessaoRaw as unknown as ChannelSessionRef;
+          const conv = convRaw as {
+            is_group?: boolean | null;
+            group_chat_id?: string | null;
+            provider_conversation_id?: string | null;
+          } | null;
+
+          const adapter = getAdapter(sessao.provider);
+          const sessionRef = resolveSessionRef(sessao);
+          const to = adapter.resolveRecipient({
+            isGroup: Boolean(conv?.is_group),
+            groupChatId: conv?.group_chat_id ?? null,
+            phoneNumber: contato.phone_number,
+            waIdentity: contato.wa_identity,
+            waLid: contato.wa_lid,
+          });
+
+          if (to && adapter.isConfigured()) {
+            const envio = await adapter.send({
+              organizationId: entrada.organizationId,
+              sessionRef,
+              to,
+              kind: "text",
+              body: resultado.replyText,
+              providerConversationId: conv?.provider_conversation_id ?? null,
+            });
+
+            const agoraIso = new Date().toISOString();
+            await admin.from("messages").insert({
+              organization_id: entrada.organizationId,
+              conversation_id: entrada.conversationId,
+              external_id: envio.externalId,
+              direction: "outbound",
+              type: "text",
+              status: "sent",
+              body: resultado.replyText,
+              sent_via: "ai_agent",
+              sent_by_user_id: resultado.memberUserId ?? null,
+              sent_at: agoraIso,
+              metadata: {
+                maestro_mission_id: resultado.missionId ?? null,
+                maestro_action: resultado.action ?? null,
+              },
+            });
+
+            if (resultado.voiceAudioBase64) {
+              try {
+                const { uploadDeVoz } = await import("@/lib/agent-engine/agent/inbound-turn");
+                const audioBuffer = Buffer.from(resultado.voiceAudioBase64, "base64");
+                const voiceMime = resultado.voiceMimeType ?? "audio/ogg; codecs=opus";
+                const storagePath = await uploadDeVoz({
+                  tenantId: entrada.organizationId,
+                  conversationId: entrada.conversationId,
+                  jobId: resultado.missionId ?? "maestro",
+                  seq: 1,
+                  audio: audioBuffer,
+                  mimeType: voiceMime,
+                });
+
+                const { data: signedData } = await admin.storage
+                  .from("whatsapp-media")
+                  .createSignedUrl(storagePath, 600);
+
+                if (signedData?.signedUrl) {
+                  const envioVoz = await adapter.send({
+                    organizationId: entrada.organizationId,
+                    sessionRef,
+                    to,
+                    kind: "audio",
+                    media: {
+                      url: signedData.signedUrl,
+                      mime: voiceMime,
+                    },
+                    providerConversationId: conv?.provider_conversation_id ?? null,
+                  });
+
+                  await admin.from("messages").insert({
+                    organization_id: entrada.organizationId,
+                    conversation_id: entrada.conversationId,
+                    external_id: envioVoz.externalId,
+                    direction: "outbound",
+                    type: "audio",
+                    status: "sent",
+                    media_storage_path: storagePath,
+                    media_mime: voiceMime,
+                    media_size_bytes: audioBuffer.byteLength,
+                    sent_via: "ai_agent",
+                    sent_by_user_id: resultado.memberUserId ?? null,
+                    sent_at: new Date().toISOString(),
+                    metadata: {
+                      maestro_mission_id: resultado.missionId ?? null,
+                      maestro_action: resultado.action ?? null,
+                      maestro_voice: true,
+                    },
+                  });
+                }
+              } catch (voiceErr) {
+                logger.warn("[pos-entrada] falha ao enviar áudio de resposta do Maestro", {
+                  organization_id: entrada.organizationId,
+                  conversation_id: entrada.conversationId,
+                  detail: voiceErr instanceof Error ? voiceErr.message.slice(0, 160) : "desconhecido",
+                });
+              }
+            }
+          }
+        }
+      } catch (replyErr) {
+        logger.warn("[pos-entrada] falha ao entregar resposta do Maestro ao membro da equipe", {
+          organization_id: entrada.organizationId,
+          conversation_id: entrada.conversationId,
+          detail: replyErr instanceof Error ? replyErr.message.slice(0, 160) : "desconhecido",
+        });
+      }
+    }
+
+    return true;
+  } catch (err) {
+    logger.warn("[pos-entrada] comando Maestro da equipe falhou (os efeitos normais seguem)", {
+      organization_id: entrada.organizationId,
+      conversation_id: entrada.conversationId,
       detail: err instanceof Error ? err.message.slice(0, 160) : "desconhecido",
     });
     return false;

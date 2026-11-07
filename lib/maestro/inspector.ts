@@ -1,0 +1,378 @@
+/**
+ * Inspetor de Duas Camadas do Maestro.
+ *
+ * Camada 1 (Determinística — Recibos Reais):
+ *   Audita mecanicamente se todo passo `completed` com `risk_level !== "seguro"`
+ *   registrou pelo menos uma chamada `write` (ou `handoff`) com `ok === true` em
+ *   `tool_calls`. Sem recibo real de banco, reprova com `"sem_recibo_de_banco"`.
+ *
+ * Camada 2 (Semântica — Juiz Revisor):
+ *   Invoca o modelo configurado para `maestro_inspetor` confrontando `raw_text`
+ *   contra os passos executados e seus recibos reais, devolvendo nota (0..100),
+ *   discrepâncias e um `executive_summary` cristalino em português do Brasil.
+ */
+import { generateObject } from "ai";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
+
+import { computeCostCents } from "@/lib/ai/runtime/cost";
+import { registrarChamadaDeIa } from "@/lib/ai/usage/registrar-chamada";
+import { logger } from "@/lib/logger";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+import { formatUnifiedMemoryForPrompt } from "./memory";
+import {
+  buildMaestroFastProviderOptions,
+  resolveMaestroModelForOrg,
+  temperaturaCompativelMaestro,
+} from "./provision-squad";
+import type {
+  InspectorVerdict,
+  MaestroMissionStepRow,
+  MaestroUnifiedMemory,
+} from "./types";
+
+const semanticVerdictSchema = z.object({
+  approved: z
+    .boolean()
+    .describe(
+      "true somente se os recibos reais dos passos atenderem fielmente ao pedido original do usuário sem omissões relevantes",
+    ),
+  score: z
+    .number()
+    .int()
+    .min(0)
+    .max(100)
+    .describe("Nota de 0 a 100 refletindo completude, exatidão dos recibos e coerência com o pedido"),
+  discrepancies: z
+    .array(z.string().max(300))
+    .max(10)
+    .describe("Lista objetiva em português de divergências, falhas ou pendências detectadas (vazia se 100% aderente)"),
+  executive_summary: z
+    .string()
+    .min(10)
+    .max(2000)
+    .describe(
+      "Resumo executivo cristalino, direto e humano em português do Brasil explicando ao usuário o que foi realizado, com valores/nomes confirmados pelos recibos e eventuais pendências",
+    ),
+});
+
+export interface InspectMissionInput {
+  organizationId: string;
+  rawText: string;
+  goalSummary?: string | null;
+  steps: ReadonlyArray<MaestroMissionStepRow>;
+  unifiedMemory?: MaestroUnifiedMemory | null;
+  supabase?: SupabaseClient;
+}
+
+export interface InspectMissionOutput {
+  verdict: InspectorVerdict;
+  tokensIn: number;
+  tokensOut: number;
+  costCents: number;
+}
+
+const IMPEDIMENTO_LEGITIMO_PRE_CHECADO_RE =
+  /\b(?:ja\s+(?:existe|existem|esta|estao|estava|estavam|se\s+encontra|consta|cadastrad[oa]s?|possui|foi\s+(?:pag[oa]|quitad[oa]|baixad[oa]|cancelad[oa]|concluid[oa]|fechad[oa]|encerrad[oa]|arquivad[oa]|confirmad[oa]|movid[oa]|atualizad[oa]|enviad[oa]))|duplicidade|registro\s+duplicado|sem\s+necessidade\s+de\s+alterar|nenhuma\s+alteracao\s+(?:foi\s+feita|adicional\s+necessaria|necessaria)|homonim[oa]s?|ambigu[oa]s?|ambiguidade|mais\s+de\s+um[a]?|multiplos?\s+(?:contatos?|registros?|candidatos?|clientes?|negocios?|leads?)|foram\s+encontrad[oa]s?\s+\d+|qual\s+deles|desambiguacao|especifique\s+qual|nao\s+(?:foi\s+|foram\s+)?(?:encontrad[oa]s?|localizad[oa]s?)|inexistentes?|nenhum[a]?\s+(?:registro|contato|cliente|negocio|lead|compromisso|lancamento|chamado|conversa|item|produto|proposta|tarefa|candidato|fornecedor|conta)|nao\s+ha\s+(?:registro|contato|negocio|lead|compromisso|lancamento|pendencia|vaga|horario)|sem\s+registros?\s+para|conflito\s+de\s+horario|horario\s+(?:ocupado|indisponivel)|indisponibilidade|sem\s+(?:vagas?|horarios?\s+livres?|disponibilidade)|agenda\s+(?:cheia|ocupada|bloqueada)|bloqueio\s+de\s+agenda|(?:modulo|canal|whatsapp|sessao|integracao)(?:\s+de\s+\w+)?\s+(?:(?:esta|estao|encontra-se|segue|permanece)\s+)?(?:desligad[oa]s?|desativad[oa]s?|inativ[oa]s?|desconectad[oa]s?|pausad[oa]s?|indisponive(?:l|is))|opt[- ]?out|nao\s+perturbe|contato\s+bloqueado|impedimento|nao\s+pode\s+ser\s+(?:realizad[oa]|enviad[oa]|executad[oa]|concluid[oa]|gravad[oa]|agendad[oa])|nao\s+pude\s+(?:executar|gravar|alterar|criar|enviar|agendar))\b/i;
+
+function resumoIndicaImpedimentoLegitimoPreChecado(summary: string | null | undefined): boolean {
+  if (!summary || !summary.trim()) return false;
+  const semAcento = summary
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  return IMPEDIMENTO_LEGITIMO_PRE_CHECADO_RE.test(semAcento);
+}
+
+/**
+ * Executa apenas a Camada 1 determinística (exportada também para verificação rápida e testes).
+ */
+export function runDeterministicReceiptAudit(steps: ReadonlyArray<MaestroMissionStepRow>): {
+  deterministicPassed: boolean;
+  missingReceiptSteps: string[];
+  deterministicDiscrepancies: string[];
+} {
+  const missingReceiptSteps: string[] = [];
+  const deterministicDiscrepancies: string[] = [];
+
+  for (const step of steps) {
+    if (step.status === "completed" && step.risk_level !== "seguro") {
+      const chamadas = step.tool_calls ?? [];
+      const recibosEscritaSucesso = chamadas.filter(
+        (tc) => tc.category !== "read" && tc.ok === true,
+      );
+      if (recibosEscritaSucesso.length === 0) {
+        const leiturasSucesso = chamadas.filter(
+          (tc) => tc.category === "read" && tc.ok === true,
+        );
+        const chamadasFalhas = chamadas.filter((tc) => tc.ok === false);
+        const impedimentoPreChecado =
+          leiturasSucesso.length > 0 &&
+          chamadasFalhas.length === 0 &&
+          resumoIndicaImpedimentoLegitimoPreChecado(step.summary);
+
+        if (!impedimentoPreChecado) {
+          missingReceiptSteps.push(step.step_key);
+          deterministicDiscrepancies.push(
+            `sem_recibo_de_banco: O passo "${step.title}" (${step.step_key}) exigia mutação (${step.risk_level}), mas terminou sem nenhuma ferramenta de escrita concluída com sucesso.`,
+          );
+        }
+      }
+    } else if (step.status === "failed") {
+      deterministicDiscrepancies.push(
+        `passo_falhou: "${step.title}" (${step.step_key}) falhou — ${step.error_message ?? "erro de execução"}.`,
+      );
+    }
+  }
+
+  return {
+    deterministicPassed:
+      missingReceiptSteps.length === 0 && !steps.some((s) => s.status === "failed"),
+    missingReceiptSteps,
+    deterministicDiscrepancies,
+  };
+}
+
+function construirResumoFallbackEmPortugues(
+  steps: ReadonlyArray<MaestroMissionStepRow>,
+  discrepancies: readonly string[],
+): string {
+  if (steps.length === 0) {
+    return "Missão concluída sem necessidade de passos adicionais.";
+  }
+
+  const concluidos = steps.filter((s) => s.status === "completed");
+  const aguardando = steps.filter((s) => s.status === "awaiting_confirmation");
+  const falhos = steps.filter((s) => s.status === "failed");
+
+  const partes: string[] = [];
+
+  if (concluidos.length > 0) {
+    const linhas = concluidos.map(
+      (s) => `- ${s.title}: ${s.summary?.trim() || "concluído com sucesso."}`,
+    );
+    partes.push(`Ações concluídas (${concluidos.length}/${steps.length}):\n${linhas.join("\n")}`);
+  }
+
+  if (aguardando.length > 0) {
+    const linhas = aguardando.map(
+      (s) =>
+        `- ${s.title}: aguardando sua confirmação (${s.confirmation_preview ?? "confirme para prosseguir"}).`,
+    );
+    partes.push(`Aguardando confirmação:\n${linhas.join("\n")}`);
+  }
+
+  if (falhos.length > 0) {
+    const linhas = falhos.map(
+      (s) => `- ${s.title}: não pôde ser concluído (${s.error_message ?? "falha operacional"}).`,
+    );
+    partes.push(`Pendências identificadas:\n${linhas.join("\n")}`);
+  }
+
+  if (discrepancies.some((d) => d.startsWith("sem_recibo_de_banco"))) {
+    partes.push(
+      "Atenção do Inspetor: um ou mais passos de escrita não registraram recibo efetivo no banco de dados e precisam ser revisados.",
+    );
+  }
+
+  return partes.join("\n\n");
+}
+
+export async function inspectMissionExecution(
+  input: InspectMissionInput,
+): Promise<InspectMissionOutput> {
+  const admin = input.supabase ?? createAdminClient();
+  const { deterministicPassed, missingReceiptSteps, deterministicDiscrepancies } =
+    runDeterministicReceiptAudit(input.steps);
+
+  const agoraIso = new Date().toISOString();
+
+  // Caso sem passos (resposta direta do planejador)
+  if (input.steps.length === 0) {
+    return {
+      verdict: {
+        approved: true,
+        score: 100,
+        deterministic_passed: true,
+        discrepancies: [],
+        missing_receipt_steps: [],
+        executive_summary: input.goalSummary?.trim() || "Solicitação respondida diretamente pelo Maestro.",
+        inspected_at: agoraIso,
+      },
+      tokensIn: 0,
+      tokensOut: 0,
+      costCents: 0,
+    };
+  }
+
+  // Camada 2: Juiz Semântico
+  let runtimeModel: Awaited<ReturnType<typeof resolveMaestroModelForOrg>> | null = null;
+  try {
+    runtimeModel = await resolveMaestroModelForOrg({
+      admin,
+      organizationId: input.organizationId,
+      pointId: "maestro_inspetor",
+    });
+  } catch (err) {
+    logger.warn("[maestro:inspector] modelo indisponível para revisão semântica, usando Camada 1", {
+      organization_id: input.organizationId,
+      erro: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  if (!runtimeModel) {
+    const scoreFallback = deterministicPassed ? 90 : missingReceiptSteps.length > 0 ? 25 : 45;
+    return {
+      verdict: {
+        approved: deterministicPassed,
+        score: scoreFallback,
+        deterministic_passed: deterministicPassed,
+        discrepancies: deterministicDiscrepancies,
+        missing_receipt_steps: missingReceiptSteps,
+        executive_summary: construirResumoFallbackEmPortugues(
+          input.steps,
+          deterministicDiscrepancies,
+        ),
+        inspected_at: agoraIso,
+      },
+      tokensIn: 0,
+      tokensOut: 0,
+      costCents: 0,
+    };
+  }
+
+  const dossiePassos = input.steps.map((s) => ({
+    step_key: s.step_key,
+    specialist_key: s.specialist_key,
+    title: s.title,
+    risk_level: s.risk_level,
+    status: s.status,
+    summary: s.summary,
+    error_message: s.error_message,
+    tool_calls: (s.tool_calls ?? []).map((tc) => ({
+      tool_name: tc.tool_name,
+      category: tc.category,
+      ok: tc.ok,
+      args: tc.args,
+      result_preview: tc.result_preview,
+      error_message: tc.error_message,
+    })),
+  }));
+
+  const blocoMemoria = formatUnifiedMemoryForPrompt(input.unifiedMemory, "inspector");
+
+  const inicioMs = Date.now();
+  try {
+    const revisao = await generateObject({
+      model: runtimeModel.model,
+      schema: semanticVerdictSchema,
+      system: [
+        "Você é o Inspetor Revisor do Maestro.",
+        "Sua obrigação é confrontar o pedido original do usuário com os passos executados e os RECIBOS REAIS (`tool_calls`) retornados pelo banco de dados.",
+        "Regras de julgamento:",
+        "1. Nunca aprove uma mutação prometida em prosa se o `tool_calls` correspondente não mostrar chamada `write` com `ok: true`. Porém, se o especialista realizou leitura prévia (`read` com `ok: true`) e relatou com transparência um impedimento legítimo (ex.: registro já estava naquele estado, homônimo/ambiguidade, item não encontrado, conflito de horário ou canal/módulo desligado) sem afirmar falsamente que gravou, trate essa abstenção segura como conduta correta.",
+        "2. Redija `executive_summary` em português do Brasil claro, elegante, natural e objetivo para o gestor humano ler ou ouvir em voz alta (sem despejar JSON cru, UUIDs longos desnecessários nem jargão interno).",
+        "3. Respeite as preferências pessoais do operador atual (ex.: nível de concisão, estilo direto ao ponto, vocabulário) e mantenha continuidade fluida com a conversa em andamento.",
+        "4. Se houve falha parcial ou falta de recibo em algum passo, aponte com transparência em `discrepancies` e no `executive_summary`.",
+      ].join("\n"),
+      prompt: [
+        `PEDIDO ORIGINAL DO USUÁRIO:\n"""\n${input.rawText.trim()}\n"""`,
+        input.goalSummary ? `META PLANEJADA: ${input.goalSummary}` : "",
+        blocoMemoria ? blocoMemoria : "",
+        `AUDITORIA DETERMINÍSTICA (CAMADA 1): passed=${String(deterministicPassed)} | missing_receipt_steps=${JSON.stringify(missingReceiptSteps)} | alertas=${JSON.stringify(deterministicDiscrepancies)}`,
+        `PASSOS E RECIBOS REAIS:\n${JSON.stringify(dossiePassos, null, 2)}`,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+      temperature: temperaturaCompativelMaestro(runtimeModel.modelId),
+      providerOptions: buildMaestroFastProviderOptions(
+        runtimeModel.provider,
+        runtimeModel.modelId,
+      ),
+      maxRetries: 1,
+    });
+
+    const tokensIn = revisao.usage?.inputTokens ?? 0;
+    const tokensOut = revisao.usage?.outputTokens ?? 0;
+    const costCents =
+      (await computeCostCents({
+        provider: runtimeModel.provider,
+        model: runtimeModel.modelId,
+        inputTokens: tokensIn,
+        outputTokens: tokensOut,
+      })) ?? 0;
+
+    await registrarChamadaDeIa(admin, {
+      organization_id: input.organizationId,
+      agent_id: runtimeModel.agentId,
+      purpose: "maestro_inspetor",
+      provider: runtimeModel.provider,
+      model: runtimeModel.modelId,
+      input_tokens: tokensIn,
+      output_tokens: tokensOut,
+      cost_cents: costCents,
+      latency_ms: Date.now() - inicioMs,
+    });
+
+    const discrepanciasCombinadas = [
+      ...deterministicDiscrepancies,
+      ...revisao.object.discrepancies.filter((d) => !deterministicDiscrepancies.includes(d)),
+    ];
+
+    const aprovadoFinal = deterministicPassed && revisao.object.approved;
+    const notaFinal = deterministicPassed
+      ? revisao.object.score
+      : Math.min(revisao.object.score, missingReceiptSteps.length > 0 ? 35 : 55);
+
+    return {
+      verdict: {
+        approved: aprovadoFinal,
+        score: notaFinal,
+        deterministic_passed: deterministicPassed,
+        discrepancies: discrepanciasCombinadas,
+        missing_receipt_steps: missingReceiptSteps,
+        executive_summary: revisao.object.executive_summary.trim(),
+        inspected_at: agoraIso,
+      },
+      tokensIn,
+      tokensOut,
+      costCents,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    await registrarChamadaDeIa(admin, {
+      organization_id: input.organizationId,
+      agent_id: runtimeModel.agentId,
+      purpose: "maestro_inspetor",
+      provider: runtimeModel.provider,
+      model: runtimeModel.modelId,
+      input_tokens: 0,
+      output_tokens: 0,
+      cost_cents: 0,
+      latency_ms: Date.now() - inicioMs,
+      erro: { message: msg },
+    });
+
+    const scoreFallback = deterministicPassed ? 85 : missingReceiptSteps.length > 0 ? 25 : 45;
+    return {
+      verdict: {
+        approved: deterministicPassed,
+        score: scoreFallback,
+        deterministic_passed: deterministicPassed,
+        discrepancies: deterministicDiscrepancies,
+        missing_receipt_steps: missingReceiptSteps,
+        executive_summary: construirResumoFallbackEmPortugues(
+          input.steps,
+          deterministicDiscrepancies,
+        ),
+        inspected_at: agoraIso,
+      },
+      tokensIn: 0,
+      tokensOut: 0,
+      costCents: 0,
+    };
+  }
+}
+
+export const inspectMaestroMission = inspectMissionExecution;

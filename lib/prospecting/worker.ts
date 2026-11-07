@@ -32,7 +32,7 @@ import {
   siteEfetivo,
 } from "./site-efetivo";
 import { previaDoAgente } from "./previa";
-import { blocoVozVendedor, personalizacaoDaOrganizacao } from "./personalizar";
+import { blocoVozCompletaProspeccao, personalizacaoDaOrganizacao } from "./personalizar";
 import { campaignConfigSchema, type OfertaDaCampanha } from "./schema";
 import { prepararCandidatos } from "./preparo";
 import { provedoresQueConferemNumero } from "@/lib/channels";
@@ -345,6 +345,12 @@ export async function sendNextCandidate(
     // auditoria atual E escrita pelo MESMO agente (`previaDoAgente`); vencida ou
     // de outro agente (a do padrão da organização), o envio escreve do zero.
     const personalizacao = await personalizacaoDaOrganizacao(db, c.organization_id);
+    const vozCompleta = await blocoVozCompletaProspeccao(
+      db,
+      c.organization_id,
+      cfg.agent_id,
+      personalizacao,
+    );
     const site = siteEfetivo(p.data, new Date().toISOString());
     const estrategia = site
       ? estrategiaDoCandidato(p.data, site, {
@@ -365,7 +371,7 @@ export async function sendNextCandidate(
       instrucao: instrucaoDeAbordagemFria(
         cfg.instruction,
         cfg.qualification,
-        blocoVozVendedor(personalizacao) || undefined,
+        vozCompleta || undefined,
         estrategia,
         soCumprimenta,
       ),

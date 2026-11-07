@@ -9,6 +9,7 @@ test-results
 tests
 playwright.config.ts
 *.png
+!public/**/*.png
 *.log
 .lina
 docs
@@ -30,3 +31,4 @@ scratchpad
 evidence
 .superpowers
 *.tsbuildinfo
+estudio

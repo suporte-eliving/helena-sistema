@@ -30,9 +30,24 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-const alterarSchema = z.object({
-  /** O único caminho de mudança: pendente vira pago. Nunca o contrário. */
+const dataIsoSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida.")
+  .refine((v) => {
+    const d = new Date(`${v}T00:00:00.000Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+  }, "Data inválida.");
+
+const pagarSchema = z.object({
+  /** O único caminho de mudança de status: pendente vira pago. Nunca o contrário. */
   pay: z.literal(true),
+});
+
+const classificarSchema = z.object({
+  account_plan_id: z.string().uuid().nullable().optional(),
+  competence_date: dataIsoSchema.nullable().optional(),
+  due_date: dataIsoSchema.nullable().optional(),
+  supplier_id: z.string().uuid().nullable().optional(),
 });
 
 export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
@@ -43,42 +58,120 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   const authz = await requireRole("agent", { requestId, resource: "financeiro" });
   if (!authz.ok) return authz.response;
 
-  const lido = alterarSchema.safeParse(await req.json().catch(() => ({})));
-  if (!lido.success) {
-    return fail("validation_failed", "Só é possível marcar como pago.", 422, { requestId });
-  }
+  const corpo = await req.json().catch(() => ({}));
+  const corpoObj = (typeof corpo === "object" && corpo !== null ? corpo : {}) as Record<
+    string,
+    unknown
+  >;
 
   const { id } = await ctx.params;
+  if (!z.string().uuid().safeParse(id).success) {
+    return fail("validation_failed", "ID inválido.", 422, { requestId });
+  }
   const supabase = await createClient();
 
   const { data: atual } = await supabase
     .from("financial_entries")
     .select("id, status, origin, amount_cents, direction")
     .eq("id", id)
+    .eq("organization_id", authz.org.orgId)
     .maybeSingle();
   if (!atual) return fail("not_found", "Lançamento não encontrado.", 404, { requestId });
 
-  if (atual.status === "paid") {
-    // Não é erro do usuário: ele clicou duas vezes. Devolver o mesmo desfecho é
-    // melhor que um 409 que a tela teria de explicar.
-    return ok({ id, status: "paid", ja_pago: true }, { requestId });
+  if ("pay" in corpoObj) {
+    const lidoPay = pagarSchema.safeParse(corpoObj);
+    if (!lidoPay.success) {
+      return fail("validation_failed", "Só é possível marcar como pago.", 422, { requestId });
+    }
+    if (atual.status === "paid") {
+      return ok({ id, status: "paid", ja_pago: true }, { requestId });
+    }
+
+    const { error } = await supabase
+      .from("financial_entries")
+      .update({
+        status: "paid",
+        paid_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", id)
+      .eq("organization_id", authz.org.orgId);
+    if (error) return fail("internal_error", error.message, 500, { requestId });
+
+    await audit({
+      action: "financeiro.lancamento_pago",
+      resourceType: "financial_entry",
+      resourceId: id,
+      requestId,
+      metadata: { amount_cents: atual.amount_cents, direction: atual.direction },
+    });
+
+    return ok({ id, status: "paid" }, { requestId });
+  }
+
+  const lidoClassificacao = classificarSchema.safeParse(corpoObj);
+  if (!lidoClassificacao.success) {
+    return fail(
+      "validation_failed",
+      lidoClassificacao.error.issues[0]?.message ?? "Dados de classificação inválidos.",
+      422,
+      { requestId },
+    );
+  }
+
+  const camposPermitidos = ["account_plan_id", "competence_date", "due_date", "supplier_id"] as const;
+  const mudancas: Record<string, unknown> = {};
+  for (const chave of camposPermitidos) {
+    if (chave in corpoObj) {
+      mudancas[chave] = lidoClassificacao.data[chave] ?? null;
+    }
+  }
+  if (Object.keys(mudancas).length === 0) {
+    return fail("validation_failed", "Informe ao menos um campo de classificação.", 422, {
+      requestId,
+    });
+  }
+
+  if (typeof mudancas.supplier_id === "string") {
+    const { data: fornecedor, error: erroFornecedor } = await supabase
+      .from("erp_suppliers")
+      .select("id")
+      .eq("id", mudancas.supplier_id)
+      .eq("organization_id", authz.org.orgId)
+      .maybeSingle();
+    if (erroFornecedor || !fornecedor) {
+      return fail("validation_failed", "Fornecedor inválido para esta organização.", 422, {
+        requestId,
+      });
+    }
   }
 
   const { error } = await supabase
     .from("financial_entries")
-    .update({ status: "paid", paid_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-    .eq("id", id);
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+    .update({ ...mudancas, updated_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("organization_id", authz.org.orgId);
+  if (error) {
+    if (error.code === "23503") {
+      return fail("validation_failed", "Plano de contas ou fornecedor inválido.", 422, {
+        requestId,
+      });
+    }
+    return fail("internal_error", error.message, 500, { requestId });
+  }
 
   await audit({
-    action: "financeiro.lancamento_pago",
+    action: "financeiro.lancamento_classificado",
     resourceType: "financial_entry",
     resourceId: id,
     requestId,
-    metadata: { amount_cents: atual.amount_cents, direction: atual.direction },
+    metadata: {
+      campos: Object.keys(mudancas),
+      account_plan_id: mudancas.account_plan_id ?? undefined,
+    },
   });
 
-  return ok({ id, status: "paid" }, { requestId });
+  return ok({ id, ...mudancas }, { requestId });
 }
 
 export async function DELETE(_req: NextRequest, ctx: Ctx): Promise<Response> {
@@ -90,12 +183,16 @@ export async function DELETE(_req: NextRequest, ctx: Ctx): Promise<Response> {
   if (!authz.ok) return authz.response;
 
   const { id } = await ctx.params;
+  if (!z.string().uuid().safeParse(id).success) {
+    return fail("validation_failed", "ID inválido.", 422, { requestId });
+  }
   const supabase = await createClient();
 
   const { data: atual } = await supabase
     .from("financial_entries")
     .select("id, status, origin, amount_cents")
     .eq("id", id)
+    .eq("organization_id", authz.org.orgId)
     .maybeSingle();
   if (!atual) return fail("not_found", "Lançamento não encontrado.", 404, { requestId });
 
@@ -116,7 +213,11 @@ export async function DELETE(_req: NextRequest, ctx: Ctx): Promise<Response> {
     );
   }
 
-  const { error } = await supabase.from("financial_entries").delete().eq("id", id);
+  const { error } = await supabase
+    .from("financial_entries")
+    .delete()
+    .eq("id", id)
+    .eq("organization_id", authz.org.orgId);
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
   await audit({

@@ -107,8 +107,11 @@ export async function auditMcpToolCall(input: AuditMcpToolCallInput): Promise<vo
     // comum, ctx.actor.id é o id do próprio token (lib/mcp/auth.ts), e mandá-lo
     // como actorUserId estourava a FK api_audit_log_actor_user_id_fkey. O ator
     // já fica registrado em actorApiTokenId e em metadata.actor_id.
-    actorUserId: null,
-    actorApiTokenId: ctx.apiTokenId,
+    // Quando a chamada nasce in-process em nome direto de um operador humano
+    // autenticado sem api_token (ex.: Maestro, `ctx.apiTokenId === ""`),
+    // `actorApiTokenId` permanece `null` e `actorUserId` registra o usuário real.
+    actorUserId: !ctx.apiTokenId && ctx.actor.type === "user" ? ctx.actor.id : null,
+    actorApiTokenId: ctx.apiTokenId || null,
     organizationId: ctx.organizationId,
     resourceType: "mcp_tool",
     // `resource_id` é uuid no banco; o nome da tool ia aqui como texto e o

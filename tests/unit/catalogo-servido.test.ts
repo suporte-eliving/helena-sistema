@@ -17,7 +17,7 @@
 import { describe, expect, it } from "vitest";
 
 import { allTools } from "@/lib/mcp/tools";
-import { TOOL_CATALOG } from "@/lib/mcp/tools/catalog";
+import { TOOL_CATALOG, catalogEntry } from "@/lib/mcp/tools/catalog";
 import {
   juntarCatalogoComHandlers,
   type HandlerDeclarado,
@@ -99,7 +99,9 @@ describe("catálogo real ↔ handlers reais", () => {
     expect(servidas).toHaveLength(allTools.length);
     for (const s of servidas) {
       expect(s.rotulo.length, `${s.id} sem rotulo`).toBeGreaterThan(0);
-      expect(s.pacotes.length, `${s.id} sem pacote`).toBeGreaterThan(0);
+      if (!catalogEntry(s.id)?.apenasHumano) {
+        expect(s.pacotes.length, `${s.id} sem pacote`).toBeGreaterThan(0);
+      }
     }
   });
 

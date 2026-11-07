@@ -69678,6 +69678,1940 @@ grant execute on function public.fn_passar_conversas_do_contato(uuid, uuid, uuid
 
 notify pgrst, 'reload schema';
 
+-- ---- financeiro gerencial aditivo: DRE, Orçamento e Fluxo Projetado (migration 9222) ----
+-- Espelho idempotente da 9222. Entra ANTES da VARREDURA anon porque cria
+-- `fn_dre_gerencial`, `fn_orcado_vs_realizado` e `fn_fluxo_caixa_projetado`.
+
+alter table public.account_plans
+  add column if not exists code text;
+
+alter table public.account_plans
+  add column if not exists dre_group text not null default 'despesas_fixas';
+
+update public.account_plans
+   set dre_group = 'receita_bruta'
+ where direction = 'in'
+   and dre_group = 'despesas_fixas';
+
+do $$
+begin
+  if not exists (
+    select 1
+      from pg_constraint
+     where conname = 'account_plans_dre_group_check'
+       and conrelid = 'public.account_plans'::regclass
+  ) then
+    alter table public.account_plans
+      add constraint account_plans_dre_group_check
+      check (
+        dre_group in (
+          'receita_bruta',
+          'deducoes_impostos',
+          'custos_variaveis',
+          'despesas_pessoal',
+          'despesas_comerciais',
+          'despesas_fixas',
+          'resultado_financeiro',
+          'impostos_lucro',
+          'investimentos_societario'
+        )
+      );
+  end if;
+end $$;
+
+alter table public.financial_entries
+  add column if not exists competence_date date,
+  add column if not exists due_date date,
+  add column if not exists supplier_id uuid;
+
+create index if not exists financial_entries_org_competencia_idx
+  on public.financial_entries (organization_id, coalesce(competence_date, entry_date));
+
+create index if not exists financial_entries_org_status_vencimento_idx
+  on public.financial_entries (organization_id, status, coalesce(due_date, entry_date));
+
+alter table public.recurring_entries
+  add column if not exists supplier_id uuid;
+
+create table if not exists public.financial_budgets (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  account_plan_id uuid not null references public.account_plans(id) on delete cascade,
+  period_month date not null check (extract(day from period_month) = 1),
+  currency text not null default 'BRL' check (char_length(currency) = 3),
+  budget_cents bigint not null check (budget_cents >= 0),
+  owner_user_id uuid references auth.users(id) on delete set null,
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint financial_budgets_org_plano_mes_moeda_key
+    unique (organization_id, account_plan_id, period_month, currency)
+);
+
+create index if not exists financial_budgets_org_mes_idx
+  on public.financial_budgets (organization_id, period_month);
+
+alter table public.financial_budgets enable row level security;
+
+drop policy if exists tenant_isolation_financial_budgets_read on public.financial_budgets;
+create policy tenant_isolation_financial_budgets_read
+  on public.financial_budgets
+  for select
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    or public.fn_is_platform_admin()
+  );
+
+drop policy if exists tenant_isolation_financial_budgets_insert on public.financial_budgets;
+create policy tenant_isolation_financial_budgets_insert
+  on public.financial_budgets
+  for insert
+  with check (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
+  );
+
+drop policy if exists tenant_isolation_financial_budgets_update on public.financial_budgets;
+create policy tenant_isolation_financial_budgets_update
+  on public.financial_budgets
+  for update
+  using (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
+  )
+  with check (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
+  );
+
+drop policy if exists tenant_isolation_financial_budgets_delete on public.financial_budgets;
+create policy tenant_isolation_financial_budgets_delete
+  on public.financial_budgets
+  for delete
+  using (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
+  );
+
+do $grants_9222$
+begin
+  revoke all on table public.financial_budgets from anon, authenticated, service_role;
+  grant select, insert, update, delete on table public.financial_budgets to authenticated, service_role;
+end $grants_9222$;
+
+create or replace function public.fn_dre_gerencial(
+  p_org uuid,
+  p_de date,
+  p_ate date,
+  p_regime text default 'competencia'
+)
+returns jsonb
+language sql
+stable
+set search_path = public
+as $$
+  with base as (
+    select fe.id,
+           fe.direction,
+           fe.amount_cents,
+           fe.currency,
+           fe.sale_id,
+           fe.account_plan_id,
+           ap.code as plan_code,
+           coalesce(
+             ap.name,
+             case
+               when fe.sale_id is not null and fe.direction = 'in' then 'Vendas / Comandas'
+               when fe.direction = 'in' then 'Entradas sem plano de contas'
+               else 'Saídas sem plano de contas'
+             end
+           ) as plan_name,
+           coalesce(
+             ap.dre_group,
+             case when fe.direction = 'in' then 'receita_bruta' else 'despesas_fixas' end
+           ) as dre_group,
+           (fe.account_plan_id is null and fe.sale_id is null) as sem_plano
+      from public.financial_entries fe
+      left join public.account_plans ap
+        on ap.id = fe.account_plan_id
+       and ap.organization_id = p_org
+     where fe.organization_id = p_org
+       and (
+         case
+           when p_regime = 'caixa' then
+             fe.status = 'paid'
+             and coalesce(fe.paid_at::date, fe.entry_date) between p_de and p_ate
+           else
+             fe.status in ('paid', 'pending')
+             and coalesce(fe.competence_date, fe.entry_date) between p_de and p_ate
+         end
+       )
+  ),
+  moedas as (
+    select distinct currency as moeda from base
+  ),
+  por_grupo_moeda as (
+    select b.currency as moeda,
+           b.dre_group,
+           sum(
+             case
+               when b.dre_group in ('receita_bruta', 'resultado_financeiro') then
+                 case when b.direction = 'in' then b.amount_cents else -b.amount_cents end
+               else
+                 case when b.direction = 'out' then b.amount_cents else -b.amount_cents end
+             end
+           )::bigint as valor_cents
+      from base b
+     group by b.currency, b.dre_group
+  ),
+  por_plano_moeda as (
+    select b.currency as moeda,
+           b.account_plan_id,
+           b.plan_code,
+           b.plan_name,
+           b.dre_group,
+           b.sem_plano,
+           count(*)::int as quantidade,
+           sum(
+             case
+               when b.dre_group in ('receita_bruta', 'resultado_financeiro') then
+                 case when b.direction = 'in' then b.amount_cents else -b.amount_cents end
+               else
+                 case when b.direction = 'out' then b.amount_cents else -b.amount_cents end
+             end
+           )::bigint as total_cents
+      from base b
+     group by b.currency, b.account_plan_id, b.plan_code, b.plan_name, b.dre_group, b.sem_plano
+  ),
+  cascata_moeda as (
+    select m.moeda,
+           coalesce((select g.valor_cents from por_grupo_moeda g where g.moeda = m.moeda and g.dre_group = 'receita_bruta'), 0)::bigint as receita_bruta_cents,
+           coalesce((select g.valor_cents from por_grupo_moeda g where g.moeda = m.moeda and g.dre_group = 'deducoes_impostos'), 0)::bigint as deducoes_impostos_cents,
+           coalesce((select g.valor_cents from por_grupo_moeda g where g.moeda = m.moeda and g.dre_group = 'custos_variaveis'), 0)::bigint as custos_variaveis_cents,
+           coalesce((select g.valor_cents from por_grupo_moeda g where g.moeda = m.moeda and g.dre_group = 'despesas_pessoal'), 0)::bigint as despesas_pessoal_cents,
+           coalesce((select g.valor_cents from por_grupo_moeda g where g.moeda = m.moeda and g.dre_group = 'despesas_comerciais'), 0)::bigint as despesas_comerciais_cents,
+           coalesce((select g.valor_cents from por_grupo_moeda g where g.moeda = m.moeda and g.dre_group = 'despesas_fixas'), 0)::bigint as despesas_fixas_cents,
+           coalesce((select g.valor_cents from por_grupo_moeda g where g.moeda = m.moeda and g.dre_group = 'resultado_financeiro'), 0)::bigint as resultado_financeiro_cents,
+           coalesce((select g.valor_cents from por_grupo_moeda g where g.moeda = m.moeda and g.dre_group = 'impostos_lucro'), 0)::bigint as impostos_lucro_cents,
+           coalesce((select g.valor_cents from por_grupo_moeda g where g.moeda = m.moeda and g.dre_group = 'investimentos_societario'), 0)::bigint as investimentos_societario_cents,
+           coalesce((select count(*) from base b where b.currency = m.moeda and b.sem_plano), 0)::int as sem_plano_qtd,
+           coalesce((select sum(b.amount_cents) from base b where b.currency = m.moeda and b.sem_plano), 0)::bigint as sem_plano_cents
+      from moedas m
+  )
+  select jsonb_build_object(
+    'de', p_de,
+    'ate', p_ate,
+    'regime', case when p_regime = 'caixa' then 'caixa' else 'competencia' end,
+    'por_moeda', coalesce((
+      select jsonb_object_agg(
+        c.moeda,
+        jsonb_build_object(
+          'receita_bruta_cents', c.receita_bruta_cents,
+          'deducoes_impostos_cents', c.deducoes_impostos_cents,
+          'receita_liquida_cents', (c.receita_bruta_cents - c.deducoes_impostos_cents),
+          'custos_variaveis_cents', c.custos_variaveis_cents,
+          'margem_contribuicao_cents', (c.receita_bruta_cents - c.deducoes_impostos_cents - c.custos_variaveis_cents),
+          'despesas_pessoal_cents', c.despesas_pessoal_cents,
+          'despesas_comerciais_cents', c.despesas_comerciais_cents,
+          'despesas_fixas_cents', c.despesas_fixas_cents,
+          'ebitda_cents', (
+            c.receita_bruta_cents
+            - c.deducoes_impostos_cents
+            - c.custos_variaveis_cents
+            - c.despesas_pessoal_cents
+            - c.despesas_comerciais_cents
+            - c.despesas_fixas_cents
+          ),
+          'resultado_financeiro_cents', c.resultado_financeiro_cents,
+          'impostos_lucro_cents', c.impostos_lucro_cents,
+          'lucro_liquido_cents', (
+            c.receita_bruta_cents
+            - c.deducoes_impostos_cents
+            - c.custos_variaveis_cents
+            - c.despesas_pessoal_cents
+            - c.despesas_comerciais_cents
+            - c.despesas_fixas_cents
+            + c.resultado_financeiro_cents
+            - c.impostos_lucro_cents
+          ),
+          'investimentos_societario_cents', c.investimentos_societario_cents,
+          'geracao_caixa_liquida_cents', (
+            c.receita_bruta_cents
+            - c.deducoes_impostos_cents
+            - c.custos_variaveis_cents
+            - c.despesas_pessoal_cents
+            - c.despesas_comerciais_cents
+            - c.despesas_fixas_cents
+            + c.resultado_financeiro_cents
+            - c.impostos_lucro_cents
+            - c.investimentos_societario_cents
+          ),
+          'sem_plano_qtd', c.sem_plano_qtd,
+          'sem_plano_cents', c.sem_plano_cents,
+          'por_plano', coalesce((
+            select jsonb_agg(
+              jsonb_build_object(
+                'account_plan_id', pm.account_plan_id,
+                'code', pm.plan_code,
+                'name', pm.plan_name,
+                'dre_group', pm.dre_group,
+                'sem_plano', pm.sem_plano,
+                'quantidade', pm.quantidade,
+                'total_cents', pm.total_cents
+              )
+              order by pm.dre_group asc, abs(pm.total_cents) desc, pm.plan_name asc
+            )
+            from por_plano_moeda pm
+            where pm.moeda = c.moeda
+          ), '[]'::jsonb)
+        )
+      )
+      from cascata_moeda c
+    ), '{}'::jsonb)
+  );
+$$;
+
+revoke execute on function public.fn_dre_gerencial(uuid, date, date, text) from public, anon;
+grant  execute on function public.fn_dre_gerencial(uuid, date, date, text) to authenticated, service_role;
+
+create or replace function public.fn_orcado_vs_realizado(
+  p_org uuid,
+  p_mes date
+)
+returns jsonb
+language sql
+stable
+set search_path = public
+as $$
+  with janela as (
+    select date_trunc('month', p_mes)::date as inicio,
+           (date_trunc('month', p_mes) + interval '1 month - 1 day')::date as fim
+  ),
+  moeda_org as (
+    select coalesce((select o.currency from public.organizations o where o.id = p_org), 'BRL') as padrao
+  ),
+  planos as (
+    select ap.id, ap.code, ap.name, ap.direction, ap.dre_group, ap.is_active
+      from public.account_plans ap
+     where ap.organization_id = p_org
+  ),
+  orcamentos as (
+    select fb.id,
+           fb.account_plan_id,
+           fb.currency,
+           fb.budget_cents,
+           fb.notes
+      from public.financial_budgets fb
+      cross join janela j
+     where fb.organization_id = p_org
+       and fb.period_month = j.inicio
+  ),
+  movimentos as (
+    select fe.currency,
+           fe.account_plan_id,
+           fe.direction,
+           fe.status,
+           fe.amount_cents,
+           fe.sale_id
+      from public.financial_entries fe
+      cross join janela j
+     where fe.organization_id = p_org
+       and fe.status in ('paid', 'pending')
+       and coalesce(fe.competence_date, fe.entry_date) between j.inicio and j.fim
+  ),
+  moedas as (
+    select currency as moeda from orcamentos
+    union
+    select currency as moeda from movimentos
+    union
+    select padrao as moeda from moeda_org
+  ),
+  realizado_plano as (
+    select mv.currency as moeda,
+           mv.account_plan_id,
+           coalesce(sum(case when mv.status = 'paid' then mv.amount_cents else 0 end), 0)::bigint as paid_cents,
+           coalesce(sum(case when mv.status = 'pending' then mv.amount_cents else 0 end), 0)::bigint as pending_cents
+      from movimentos mv
+     where mv.account_plan_id is not null
+     group by mv.currency, mv.account_plan_id
+  ),
+  linhas_moeda as (
+    select m.moeda,
+           p.id as account_plan_id,
+           p.code,
+           p.name,
+           p.direction,
+           p.dre_group,
+           o.id as budget_id,
+           coalesce(o.budget_cents, 0)::bigint as budget_cents,
+           coalesce(rp.paid_cents, 0)::bigint as paid_cents,
+           coalesce(rp.pending_cents, 0)::bigint as pending_cents,
+           (coalesce(rp.paid_cents, 0) + coalesce(rp.pending_cents, 0))::bigint as realized_cents,
+           o.notes
+      from moedas m
+      cross join planos p
+      left join orcamentos o
+        on o.account_plan_id = p.id
+       and o.currency = m.moeda
+      left join realizado_plano rp
+        on rp.account_plan_id = p.id
+       and rp.moeda = m.moeda
+     where p.is_active
+        or o.id is not null
+        or coalesce(rp.paid_cents, 0) > 0
+        or coalesce(rp.pending_cents, 0) > 0
+  )
+  select jsonb_build_object(
+    'mes', (select inicio from janela),
+    'por_moeda', coalesce((
+      select jsonb_object_agg(
+        m.moeda,
+        jsonb_build_object(
+          'orcado_entradas_cents', coalesce((select sum(l.budget_cents) from linhas_moeda l where l.moeda = m.moeda and l.direction = 'in'), 0),
+          'realizado_entradas_cents', coalesce((select sum(l.realized_cents) from linhas_moeda l where l.moeda = m.moeda and l.direction = 'in'), 0),
+          'pago_entradas_cents', coalesce((select sum(l.paid_cents) from linhas_moeda l where l.moeda = m.moeda and l.direction = 'in'), 0),
+          'orcado_saidas_cents', coalesce((select sum(l.budget_cents) from linhas_moeda l where l.moeda = m.moeda and l.direction = 'out'), 0),
+          'realizado_saidas_cents', coalesce((select sum(l.realized_cents) from linhas_moeda l where l.moeda = m.moeda and l.direction = 'out'), 0),
+          'pago_saidas_cents', coalesce((select sum(l.paid_cents) from linhas_moeda l where l.moeda = m.moeda and l.direction = 'out'), 0),
+          'sem_plano_qtd', coalesce((select count(*) from movimentos mv where mv.currency = m.moeda and mv.account_plan_id is null and mv.sale_id is null), 0),
+          'sem_plano_cents', coalesce((select sum(mv.amount_cents) from movimentos mv where mv.currency = m.moeda and mv.account_plan_id is null and mv.sale_id is null), 0),
+          'linhas', coalesce((
+            select jsonb_agg(
+              jsonb_build_object(
+                'account_plan_id', l.account_plan_id,
+                'code', l.code,
+                'name', l.name,
+                'direction', l.direction,
+                'dre_group', l.dre_group,
+                'budget_id', l.budget_id,
+                'budget_cents', l.budget_cents,
+                'paid_cents', l.paid_cents,
+                'pending_cents', l.pending_cents,
+                'realized_cents', l.realized_cents,
+                'notes', l.notes
+              )
+              order by l.direction asc, l.dre_group asc, coalesce(l.code, ''), l.name asc
+            )
+            from linhas_moeda l
+            where l.moeda = m.moeda
+          ), '[]'::jsonb)
+        )
+      )
+      from moedas m
+    ), '{}'::jsonb)
+  );
+$$;
+
+revoke execute on function public.fn_orcado_vs_realizado(uuid, date) from public, anon;
+grant  execute on function public.fn_orcado_vs_realizado(uuid, date) to authenticated, service_role;
+
+create or replace function public.fn_fluxo_caixa_projetado(
+  p_org uuid,
+  p_dias integer default 30
+)
+returns jsonb
+language sql
+stable
+set search_path = public
+as $$
+  with params as (
+    select current_date as hoje,
+           (current_date + least(greatest(coalesce(p_dias, 30), 1), 180))::date as fim,
+           least(greatest(coalesce(p_dias, 30), 1), 180)::int as dias
+  ),
+  contas_liquidez as (
+    select fa.id,
+           fa.name,
+           fa.kind,
+           fa.currency,
+           (
+             fa.opening_balance_cents
+             + coalesce(
+                 sum(
+                   case
+                     when fe.id is null then 0
+                     when fe.direction = 'in' then fe.amount_cents
+                     else -fe.amount_cents
+                   end
+                 ),
+                 0
+               )
+           )::bigint as saldo_atual_cents
+      from public.financial_accounts fa
+      left join public.financial_entries fe
+        on fe.account_id = fa.id
+       and fe.organization_id = p_org
+       and fe.status = 'paid'
+     where fa.organization_id = p_org
+       and fa.is_active = true
+     group by fa.id, fa.name, fa.kind, fa.currency, fa.opening_balance_cents
+  ),
+  pendencias as (
+    select fe.id,
+           fe.currency,
+           fe.direction,
+           fe.amount_cents,
+           coalesce(fe.description, 'Lançamento pendente') as titulo,
+           coalesce(fe.due_date, fe.entry_date) as vencimento,
+           'pending_entry'::text as origem
+      from public.financial_entries fe
+     where fe.organization_id = p_org
+       and fe.status = 'pending'
+  ),
+  meses_horizonte as (
+    select gs::date as mes_ref
+      from params p,
+           lateral generate_series(
+             date_trunc('month', p.hoje)::date,
+             date_trunc('month', p.fim)::date,
+             interval '1 month'
+           ) as gs
+  ),
+  recorrencias_futuras as (
+    select r.id,
+           r.currency,
+           r.direction,
+           r.amount_cents,
+           r.name as titulo,
+           make_date(
+             extract(year from mh.mes_ref)::int,
+             extract(month from mh.mes_ref)::int,
+             least(
+               r.day_of_month,
+               extract(day from (mh.mes_ref + interval '1 month - 1 day'))::int
+             )
+           ) as vencimento,
+           'recurring_forecast'::text as origem
+      from public.recurring_entries r
+      cross join meses_horizonte mh
+      cross join params p
+     where r.organization_id = p_org
+       and r.is_active = true
+       and not exists (
+         select 1
+           from public.financial_entries fe
+          where fe.organization_id = p_org
+            and fe.recurring_entry_id = r.id
+            and date_trunc('month', fe.entry_date) = mh.mes_ref
+       )
+  ),
+  eventos_horizonte as (
+    select pd.currency,
+           pd.direction,
+           pd.amount_cents,
+           pd.titulo,
+           pd.vencimento,
+           pd.origem
+      from pendencias pd
+      cross join params p
+     where pd.vencimento between p.hoje and p.fim
+    union all
+    select rf.currency,
+           rf.direction,
+           rf.amount_cents,
+           rf.titulo,
+           rf.vencimento,
+           rf.origem
+      from recorrencias_futuras rf
+      cross join params p
+     where rf.vencimento > p.hoje
+       and rf.vencimento <= p.fim
+  ),
+  moedas as (
+    select currency as moeda from contas_liquidez
+    union
+    select currency as moeda from pendencias
+    union
+    select currency as moeda from eventos_horizonte
+  ),
+  calendario as (
+    select d::date as dia
+      from params p,
+           lateral generate_series(p.hoje, p.fim, interval '1 day') as d
+  ),
+  fluxo_diario as (
+    select m.moeda,
+           c.dia,
+           coalesce((
+             select sum(eh.amount_cents)
+               from eventos_horizonte eh
+              where eh.currency = m.moeda
+                and eh.vencimento = c.dia
+                and eh.direction = 'in'
+           ), 0)::bigint as entradas_cents,
+           coalesce((
+             select sum(eh.amount_cents)
+               from eventos_horizonte eh
+              where eh.currency = m.moeda
+                and eh.vencimento = c.dia
+                and eh.direction = 'out'
+           ), 0)::bigint as saidas_cents
+      from moedas m
+      cross join calendario c
+  ),
+  curva_diaria as (
+    select fd.moeda,
+           fd.dia,
+           fd.entradas_cents,
+           fd.saidas_cents,
+           (
+             coalesce((select sum(cs.saldo_atual_cents) from contas_liquidez cs where cs.currency = fd.moeda), 0)
+             + sum(fd.entradas_cents - fd.saidas_cents) over (
+                 partition by fd.moeda
+                 order by fd.dia asc
+                 rows between unbounded preceding and current row
+               )
+           )::bigint as saldo_projetado_cents
+      from fluxo_diario fd
+  ),
+  ponto_critico as (
+    select distinct on (cd.moeda)
+           cd.moeda,
+           cd.saldo_projetado_cents as menor_saldo_cents,
+           cd.dia as data_menor_saldo
+      from curva_diaria cd
+     order by cd.moeda, cd.saldo_projetado_cents asc, cd.dia asc
+  )
+  select jsonb_build_object(
+    'hoje', (select hoje from params),
+    'ate', (select fim from params),
+    'dias', (select dias from params),
+    'por_moeda', coalesce((
+      select jsonb_object_agg(
+        m.moeda,
+        jsonb_build_object(
+          'saldo_atual_cents', coalesce((select sum(cs.saldo_atual_cents) from contas_liquidez cs where cs.currency = m.moeda), 0),
+          'entradas_previstas_cents', coalesce((select sum(eh.amount_cents) from eventos_horizonte eh where eh.currency = m.moeda and eh.direction = 'in'), 0),
+          'saidas_previstas_cents', coalesce((select sum(eh.amount_cents) from eventos_horizonte eh where eh.currency = m.moeda and eh.direction = 'out'), 0),
+          'saldo_final_projetado_cents', coalesce((
+            select cd.saldo_projetado_cents
+              from curva_diaria cd
+              cross join params p
+             where cd.moeda = m.moeda
+               and cd.dia = p.fim
+          ), 0),
+          'menor_saldo_projetado_cents', coalesce((select pc.menor_saldo_cents from ponto_critico pc where pc.moeda = m.moeda), 0),
+          'data_menor_saldo', (select pc.data_menor_saldo from ponto_critico pc where pc.moeda = m.moeda),
+          'vencidas_receber_cents', coalesce((
+            select sum(pd.amount_cents)
+              from pendencias pd
+              cross join params p
+             where pd.currency = m.moeda
+               and pd.vencimento < p.hoje
+               and pd.direction = 'in'
+          ), 0),
+          'vencidas_pagar_cents', coalesce((
+            select sum(pd.amount_cents)
+              from pendencias pd
+              cross join params p
+             where pd.currency = m.moeda
+               and pd.vencimento < p.hoje
+               and pd.direction = 'out'
+          ), 0),
+          'vencidas_qtd', coalesce((
+            select count(*)
+              from pendencias pd
+              cross join params p
+             where pd.currency = m.moeda
+               and pd.vencimento < p.hoje
+          ), 0),
+          'contas', coalesce((
+            select jsonb_agg(
+              jsonb_build_object(
+                'id', cs.id,
+                'name', cs.name,
+                'kind', cs.kind,
+                'saldo_atual_cents', cs.saldo_atual_cents
+              )
+              order by cs.saldo_atual_cents desc, cs.name asc
+            )
+            from contas_liquidez cs
+            where cs.currency = m.moeda
+          ), '[]'::jsonb),
+          'proximos_eventos', coalesce((
+            select jsonb_agg(
+              jsonb_build_object(
+                'vencimento', t.vencimento,
+                'titulo', t.titulo,
+                'direction', t.direction,
+                'amount_cents', t.amount_cents,
+                'origem', t.origem
+              )
+              order by t.vencimento asc, t.amount_cents desc
+            )
+            from (
+              select *
+                from eventos_horizonte eh
+               where eh.currency = m.moeda
+               order by eh.vencimento asc, eh.amount_cents desc
+               limit 50
+            ) t
+          ), '[]'::jsonb),
+          'serie_diaria', coalesce((
+            select jsonb_agg(
+              jsonb_build_object(
+                'dia', cd.dia,
+                'entradas_cents', cd.entradas_cents,
+                'saidas_cents', cd.saidas_cents,
+                'saldo_projetado_cents', cd.saldo_projetado_cents
+              )
+              order by cd.dia asc
+            )
+            from curva_diaria cd
+            where cd.moeda = m.moeda
+          ), '[]'::jsonb)
+        )
+      )
+      from moedas m
+    ), '{}'::jsonb)
+  );
+$$;
+
+revoke execute on function public.fn_fluxo_caixa_projetado(uuid, integer) from public, anon;
+grant  execute on function public.fn_fluxo_caixa_projetado(uuid, integer) to authenticated, service_role;
+
+do $fks_org_9222$
+begin
+  if not exists (
+    select 1
+      from pg_constraint
+     where conname = 'financial_accounts_org_id_key'
+       and conrelid = 'public.financial_accounts'::regclass
+  ) then
+    alter table public.financial_accounts
+      add constraint financial_accounts_org_id_key
+      unique (organization_id, id);
+  end if;
+
+  if not exists (
+    select 1
+      from pg_constraint
+     where conname = 'account_plans_org_id_key'
+       and conrelid = 'public.account_plans'::regclass
+  ) then
+    alter table public.account_plans
+      add constraint account_plans_org_id_key
+      unique (organization_id, id);
+  end if;
+
+  if not exists (
+    select 1
+      from pg_constraint
+     where conname = 'financial_entries_org_account_fkey'
+       and conrelid = 'public.financial_entries'::regclass
+  ) then
+    alter table public.financial_entries
+      add constraint financial_entries_org_account_fkey
+      foreign key (organization_id, account_id)
+      references public.financial_accounts (organization_id, id);
+  end if;
+
+  if not exists (
+    select 1
+      from pg_constraint
+     where conname = 'financial_entries_org_plan_fkey'
+       and conrelid = 'public.financial_entries'::regclass
+  ) then
+    alter table public.financial_entries
+      add constraint financial_entries_org_plan_fkey
+      foreign key (organization_id, account_plan_id)
+      references public.account_plans (organization_id, id);
+  end if;
+
+  if not exists (
+    select 1
+      from pg_constraint
+     where conname = 'financial_budgets_org_plan_fkey'
+       and conrelid = 'public.financial_budgets'::regclass
+  ) then
+    alter table public.financial_budgets
+      add constraint financial_budgets_org_plan_fkey
+      foreign key (organization_id, account_plan_id)
+      references public.account_plans (organization_id, id)
+      on delete cascade;
+  end if;
+
+  if not exists (
+    select 1
+      from pg_constraint
+     where conname = 'payment_methods_org_account_fkey'
+       and conrelid = 'public.payment_methods'::regclass
+  ) then
+    alter table public.payment_methods
+      add constraint payment_methods_org_account_fkey
+      foreign key (organization_id, account_id)
+      references public.financial_accounts (organization_id, id);
+  end if;
+
+  if not exists (
+    select 1
+      from pg_constraint
+     where conname = 'recurring_entries_org_account_fkey'
+       and conrelid = 'public.recurring_entries'::regclass
+  ) then
+    alter table public.recurring_entries
+      add constraint recurring_entries_org_account_fkey
+      foreign key (organization_id, account_id)
+      references public.financial_accounts (organization_id, id);
+  end if;
+
+  if not exists (
+    select 1
+      from pg_constraint
+     where conname = 'recurring_entries_org_plan_fkey'
+       and conrelid = 'public.recurring_entries'::regclass
+  ) then
+    alter table public.recurring_entries
+      add constraint recurring_entries_org_plan_fkey
+      foreign key (organization_id, account_plan_id)
+      references public.account_plans (organization_id, id);
+  end if;
+end $fks_org_9222$;
+
+notify pgrst, 'reload schema';
+
+-- ---- Migration 9223: Holding Consolidada e Dossiê Estratégico de Marca + Personagens DEC-023 ----
+-- ⚠️ ENTRA ANTES DO BLOCO DA VARREDURA anon: cria função (`fn_holding_consolidado`).
+
+create table if not exists public.holding_groups (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (char_length(btrim(name)) between 2 and 120),
+  slug text not null unique,
+  owner_user_id uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.holding_group_organizations (
+  holding_id uuid not null references public.holding_groups(id) on delete cascade,
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  unit_code text not null check (char_length(btrim(unit_code)) between 2 and 24),
+  unit_label text not null check (char_length(btrim(unit_label)) between 2 and 120),
+  theme_hex text not null default '#0EA5E9' check (theme_hex ~ '^#[0-9A-Fa-f]{6}$'),
+  display_order integer not null default 1,
+  is_personal_context boolean not null default false,
+  created_at timestamptz not null default now(),
+  primary key (holding_id, organization_id)
+);
+
+create index if not exists idx_holding_group_orgs_org
+  on public.holding_group_organizations (organization_id);
+
+alter table public.holding_groups enable row level security;
+alter table public.holding_group_organizations enable row level security;
+
+drop policy if exists "holding_groups_read" on public.holding_groups;
+create policy "holding_groups_read"
+  on public.holding_groups
+  for select to authenticated
+  using (
+    owner_user_id = auth.uid()
+    or public.fn_is_platform_admin()
+    or exists (
+      select 1
+        from public.holding_group_organizations hgo
+       where hgo.holding_id = holding_groups.id
+         and hgo.organization_id in (select public.fn_user_org_ids())
+         and public.fn_role_at_least(hgo.organization_id, 'manager')
+    )
+  );
+
+drop policy if exists "holding_groups_insert" on public.holding_groups;
+create policy "holding_groups_insert"
+  on public.holding_groups
+  for insert to authenticated
+  with check (
+    owner_user_id = auth.uid()
+    or public.fn_is_platform_admin_full()
+  );
+
+drop policy if exists "holding_groups_update" on public.holding_groups;
+create policy "holding_groups_update"
+  on public.holding_groups
+  for update to authenticated
+  using (
+    owner_user_id = auth.uid()
+    or public.fn_is_platform_admin_full()
+  )
+  with check (
+    owner_user_id = auth.uid()
+    or public.fn_is_platform_admin_full()
+  );
+
+drop policy if exists "holding_groups_delete" on public.holding_groups;
+create policy "holding_groups_delete"
+  on public.holding_groups
+  for delete to authenticated
+  using (
+    owner_user_id = auth.uid()
+    or public.fn_is_platform_admin_full()
+  );
+
+drop policy if exists "holding_group_organizations_read" on public.holding_group_organizations;
+create policy "holding_group_organizations_read"
+  on public.holding_group_organizations
+  for select to authenticated
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    or public.fn_is_platform_admin()
+  );
+
+create or replace function public.fn_is_holding_owner(p_holding_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select exists (
+    select 1
+      from public.holding_groups hg
+     where hg.id = p_holding_id
+       and hg.owner_user_id = auth.uid()
+  );
+$$;
+
+revoke execute on function public.fn_is_holding_owner(uuid) from public, anon;
+grant  execute on function public.fn_is_holding_owner(uuid) to authenticated, service_role;
+
+drop policy if exists "holding_group_organizations_insert" on public.holding_group_organizations;
+create policy "holding_group_organizations_insert"
+  on public.holding_group_organizations
+  for insert to authenticated
+  with check (
+    (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+      and public.fn_is_holding_owner(holding_id)
+    )
+    or public.fn_is_platform_admin_full()
+  );
+
+drop policy if exists "holding_group_organizations_update" on public.holding_group_organizations;
+create policy "holding_group_organizations_update"
+  on public.holding_group_organizations
+  for update to authenticated
+  using (
+    (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+      and public.fn_is_holding_owner(holding_id)
+    )
+    or public.fn_is_platform_admin_full()
+  )
+  with check (
+    (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+      and public.fn_is_holding_owner(holding_id)
+    )
+    or public.fn_is_platform_admin_full()
+  );
+
+drop policy if exists "holding_group_organizations_delete" on public.holding_group_organizations;
+create policy "holding_group_organizations_delete"
+  on public.holding_group_organizations
+  for delete to authenticated
+  using (
+    (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+      and public.fn_is_holding_owner(holding_id)
+    )
+    or public.fn_is_platform_admin_full()
+  );
+
+create table if not exists public.organization_brand_identities (
+  organization_id uuid primary key references public.organizations(id) on delete cascade,
+  purpose text,
+  positioning text,
+  brand_promise text,
+  target_audience text,
+  archetype text,
+  tone_of_voice text,
+  recommended_vocabulary text,
+  forbidden_words text,
+  key_differentials text,
+  common_objections text,
+  social_proof text,
+  flagship_offer text,
+  default_cta text,
+  palette_json jsonb,
+  typography_json jsonb,
+  approved_at timestamptz,
+  approved_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.brand_characters (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  agent_id uuid references public.ai_agents(id) on delete set null,
+  code text not null check (char_length(btrim(code)) between 2 and 40),
+  name text not null check (char_length(btrim(name)) between 2 and 80),
+  role_title text not null check (char_length(btrim(role_title)) between 2 and 120),
+  pillar text not null check (char_length(btrim(pillar)) between 2 and 120),
+  tone_voice text not null check (char_length(btrim(tone_voice)) between 2 and 1200),
+  catchphrases text[] not null default '{}'::text[],
+  forbidden_terms text[] not null default '{}'::text[],
+  discourse_rules text,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (organization_id, code)
+);
+
+create index if not exists idx_brand_characters_org_agent
+  on public.brand_characters (organization_id, agent_id)
+  where is_active = true;
+
+alter table public.organization_brand_identities enable row level security;
+alter table public.brand_characters enable row level security;
+
+drop policy if exists "organization_brand_identities_read" on public.organization_brand_identities;
+create policy "organization_brand_identities_read"
+  on public.organization_brand_identities
+  for select to authenticated
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    or public.fn_is_platform_admin()
+  );
+
+drop policy if exists "organization_brand_identities_insert" on public.organization_brand_identities;
+create policy "organization_brand_identities_insert"
+  on public.organization_brand_identities
+  for insert to authenticated
+  with check (
+    (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+    )
+    or public.fn_is_platform_admin_full()
+  );
+
+drop policy if exists "organization_brand_identities_update" on public.organization_brand_identities;
+create policy "organization_brand_identities_update"
+  on public.organization_brand_identities
+  for update to authenticated
+  using (
+    (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+    )
+    or public.fn_is_platform_admin_full()
+  )
+  with check (
+    (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+    )
+    or public.fn_is_platform_admin_full()
+  );
+
+drop policy if exists "organization_brand_identities_delete" on public.organization_brand_identities;
+create policy "organization_brand_identities_delete"
+  on public.organization_brand_identities
+  for delete to authenticated
+  using (
+    (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+    )
+    or public.fn_is_platform_admin_full()
+  );
+
+drop policy if exists "brand_characters_read" on public.brand_characters;
+create policy "brand_characters_read"
+  on public.brand_characters
+  for select to authenticated
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    or public.fn_is_platform_admin()
+  );
+
+drop policy if exists "brand_characters_insert" on public.brand_characters;
+create policy "brand_characters_insert"
+  on public.brand_characters
+  for insert to authenticated
+  with check (
+    (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+    )
+    or public.fn_is_platform_admin_full()
+  );
+
+drop policy if exists "brand_characters_update" on public.brand_characters;
+create policy "brand_characters_update"
+  on public.brand_characters
+  for update to authenticated
+  using (
+    (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+    )
+    or public.fn_is_platform_admin_full()
+  )
+  with check (
+    (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+    )
+    or public.fn_is_platform_admin_full()
+  );
+
+drop policy if exists "brand_characters_delete" on public.brand_characters;
+create policy "brand_characters_delete"
+  on public.brand_characters
+  for delete to authenticated
+  using (
+    (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+    )
+    or public.fn_is_platform_admin_full()
+  );
+
+do $grants_9223$
+begin
+  revoke all on table public.holding_groups from anon, authenticated, service_role;
+  grant select, insert, update, delete on table public.holding_groups to authenticated, service_role;
+
+  revoke all on table public.holding_group_organizations from anon, authenticated, service_role;
+  grant select, insert, update, delete on table public.holding_group_organizations to authenticated, service_role;
+
+  revoke all on table public.organization_brand_identities from anon, authenticated, service_role;
+  grant select, insert, update, delete on table public.organization_brand_identities to authenticated, service_role;
+
+  revoke all on table public.brand_characters from anon, authenticated, service_role;
+  grant select, insert, update, delete on table public.brand_characters to authenticated, service_role;
+end $grants_9223$;
+
+create or replace function public.fn_holding_consolidado(
+  p_holding_id uuid,
+  p_de date,
+  p_ate date
+)
+returns jsonb
+language plpgsql
+stable
+set search_path = public
+as $$
+declare
+  v_excluidas integer := 0;
+  v_ia_total bigint := 0;
+  v_empresas jsonb := '[]'::jsonb;
+  v_por_moeda jsonb := '{}'::jsonb;
+begin
+  if p_de > p_ate then
+    raise exception 'Data inicial maior que a data final.' using errcode = '22023';
+  end if;
+
+  select count(*)::integer
+    into v_excluidas
+    from public.holding_group_organizations hgo
+    join public.organizations o on o.id = hgo.organization_id
+   where hgo.holding_id = p_holding_id
+     and (
+       (hgo.organization_id in (select public.fn_user_org_ids()) and public.fn_role_at_least(hgo.organization_id, 'manager'))
+       or public.fn_is_platform_admin()
+     )
+     and (
+       hgo.is_personal_context = true
+       or coalesce((o.settings->>'is_personal_context')::boolean, false) = true
+     );
+
+  with escopo as (
+    select
+      hgo.organization_id,
+      coalesce(nullif(btrim(o.display_name), ''), nullif(btrim(o.legal_name), ''), o.slug) as organization_name,
+      hgo.unit_code,
+      hgo.unit_label,
+      hgo.theme_hex,
+      hgo.display_order,
+      false as is_personal_context,
+      upper(coalesce(nullif(btrim(o.currency), ''), 'BRL')) as currency
+    from public.holding_group_organizations hgo
+    join public.organizations o on o.id = hgo.organization_id
+    where hgo.holding_id = p_holding_id
+      and (
+        (hgo.organization_id in (select public.fn_user_org_ids()) and public.fn_role_at_least(hgo.organization_id, 'manager'))
+        or public.fn_is_platform_admin()
+      )
+      and hgo.is_personal_context = false
+      and coalesce((o.settings->>'is_personal_context')::boolean, false) = false
+  ),
+  numeros as (
+    select
+      e.*,
+      (
+        coalesce((
+          select sum(fa.opening_balance_cents)
+            from public.financial_accounts fa
+           where fa.organization_id = e.organization_id
+             and fa.is_active = true
+             and upper(fa.currency) = e.currency
+        ), 0)
+        + coalesce((
+          select sum(case when fe.direction = 'in' then fe.amount_cents else -fe.amount_cents end)
+            from public.financial_entries fe
+           where fe.organization_id = e.organization_id
+             and fe.status = 'paid'
+             and upper(fe.currency) = e.currency
+        ), 0)
+      )::bigint as saldo_contas_cents,
+      coalesce((
+        select sum(fe.amount_cents)
+          from public.financial_entries fe
+         where fe.organization_id = e.organization_id
+           and fe.status = 'paid'
+           and fe.direction = 'in'
+           and upper(fe.currency) = e.currency
+           and fe.entry_date between p_de and p_ate
+      ), 0)::bigint as entradas_cents,
+      coalesce((
+        select sum(fe.amount_cents)
+          from public.financial_entries fe
+         where fe.organization_id = e.organization_id
+           and fe.status = 'paid'
+           and fe.direction = 'out'
+           and upper(fe.currency) = e.currency
+           and fe.entry_date between p_de and p_ate
+      ), 0)::bigint as saidas_cents,
+      coalesce(
+        (public.fn_relatorio_financeiro(e.organization_id, p_de, p_ate)->>'faturado_cents')::bigint,
+        0
+      ) as faturado_comandas_cents,
+      coalesce((
+        select sum(lc.cost_cents)
+          from public.llm_calls lc
+         where lc.organization_id = e.organization_id
+           and lc.created_at >= p_de::timestamptz
+           and lc.created_at < (p_ate + 1)::timestamptz
+      ), 0)::bigint as ia_cost_usd_cents
+    from escopo e
+  )
+  select
+    coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'organization_id', n.organization_id,
+          'organization_name', n.organization_name,
+          'unit_code', n.unit_code,
+          'unit_label', n.unit_label,
+          'theme_hex', n.theme_hex,
+          'display_order', n.display_order,
+          'is_personal_context', n.is_personal_context,
+          'currency', n.currency,
+          'saldo_contas_cents', n.saldo_contas_cents,
+          'entradas_cents', n.entradas_cents,
+          'saidas_cents', n.saidas_cents,
+          'resultado_cents', (n.entradas_cents - n.saidas_cents),
+          'faturado_comandas_cents', n.faturado_comandas_cents,
+          'ia_cost_usd_cents', n.ia_cost_usd_cents
+        )
+        order by n.display_order asc, n.unit_code asc
+      )
+      from numeros n
+    ), '[]'::jsonb),
+    coalesce((
+      select jsonb_object_agg(
+        m.currency,
+        jsonb_build_object(
+          'saldo_contas_cents', m.saldo_contas_cents,
+          'entradas_cents', m.entradas_cents,
+          'saidas_cents', m.saidas_cents,
+          'resultado_cents', m.resultado_cents,
+          'faturado_comandas_cents', m.faturado_comandas_cents,
+          'empresas_count', m.empresas_count
+        )
+      )
+      from (
+        select
+          n.currency,
+          sum(n.saldo_contas_cents)::bigint as saldo_contas_cents,
+          sum(n.entradas_cents)::bigint as entradas_cents,
+          sum(n.saidas_cents)::bigint as saidas_cents,
+          sum(n.entradas_cents - n.saidas_cents)::bigint as resultado_cents,
+          sum(n.faturado_comandas_cents)::bigint as faturado_comandas_cents,
+          count(*)::integer as empresas_count
+        from numeros n
+        group by n.currency
+      ) m
+    ), '{}'::jsonb),
+    coalesce((select sum(n.ia_cost_usd_cents) from numeros n), 0)::bigint
+  into v_empresas, v_por_moeda, v_ia_total;
+
+  return jsonb_build_object(
+    'holding_id', p_holding_id,
+    'de', p_de,
+    'ate', p_ate,
+    'excluidas_pessoais', v_excluidas,
+    'ia_total_usd_cents', v_ia_total,
+    'por_moeda', v_por_moeda,
+    'empresas', v_empresas
+  );
+end;
+$$;
+
+revoke execute on function public.fn_holding_consolidado(uuid, date, date) from public, anon;
+grant  execute on function public.fn_holding_consolidado(uuid, date, date) to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- Módulo oficial erp_operacoes sob demanda (migration 9224, ADR-0002) ----
+create or replace function public.fn_erp_operacoes_declarar_secoes_lgpd()
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $f$
+begin
+  if to_regclass('public.erp_suppliers') is null then
+    return;
+  end if;
+
+  insert into public.modulo_secoes_lgpd
+    (modulo, tabela, ligacao, colunas, colunas_rotulo, colunas_redigidas, colunas_agora)
+  values
+    (
+      'erp_operacoes',
+      'erp_suppliers',
+      'organization_id = $1 and contact_id = $2',
+      array['email', 'phone', 'pix_key', 'bank_info', 'notes'],
+      array['legal_name'],
+      '{}'::text[],
+      array['updated_at']
+    ),
+    (
+      'erp_operacoes',
+      'erp_contracts',
+      'organization_id = $1 and contact_id = $2',
+      array['notes', 'document_url'],
+      array['counterparty_name'],
+      '{}'::text[],
+      array['updated_at']
+    ),
+    (
+      'erp_operacoes',
+      'erp_deliveries',
+      'organization_id = $1 and contact_id = $2',
+      array['notes', 'tracking_code'],
+      '{}'::text[],
+      '{}'::text[],
+      array['updated_at']
+    )
+  on conflict (modulo, tabela) do update
+    set ligacao = excluded.ligacao,
+        colunas = excluded.colunas,
+        colunas_rotulo = excluded.colunas_rotulo,
+        colunas_redigidas = excluded.colunas_redigidas,
+        colunas_agora = excluded.colunas_agora;
+end $f$;
+
+revoke execute on function public.fn_erp_operacoes_declarar_secoes_lgpd() from public, anon, authenticated;
+grant execute on function public.fn_erp_operacoes_declarar_secoes_lgpd() to service_role;
+
+comment on function public.fn_erp_operacoes_declarar_secoes_lgpd() is
+  'Declara as seções de LGPD de erp_operacoes (erp_suppliers, erp_contracts, erp_deliveries) em modulo_secoes_lgpd (ADR-0002 D8).';
+
+create or replace function public.fn_erp_operacoes_ligar_caixa_a_fornecedor()
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $f$
+begin
+  if to_regclass('public.erp_suppliers') is null then
+    return;
+  end if;
+
+  if to_regclass('public.financial_entries') is not null and not exists (
+    select 1
+      from pg_constraint c
+      join pg_attribute a
+        on a.attrelid = c.conrelid
+       and a.attnum = any (c.conkey)
+     where c.contype = 'f'
+       and c.conrelid = 'public.financial_entries'::regclass
+       and c.confrelid = 'public.erp_suppliers'::regclass
+       and a.attname = 'supplier_id'
+  ) then
+    alter table public.financial_entries
+      drop constraint if exists erp_operacoes_financial_entries_supplier_id_fkey,
+      add constraint erp_operacoes_financial_entries_supplier_id_fkey
+      foreign key (supplier_id) references public.erp_suppliers(id) on delete set null;
+  end if;
+
+  if to_regclass('public.recurring_entries') is not null and not exists (
+    select 1
+      from pg_constraint c
+      join pg_attribute a
+        on a.attrelid = c.conrelid
+       and a.attnum = any (c.conkey)
+     where c.contype = 'f'
+       and c.conrelid = 'public.recurring_entries'::regclass
+       and c.confrelid = 'public.erp_suppliers'::regclass
+       and a.attname = 'supplier_id'
+  ) then
+    alter table public.recurring_entries
+      drop constraint if exists erp_operacoes_recurring_entries_supplier_id_fkey,
+      add constraint erp_operacoes_recurring_entries_supplier_id_fkey
+      foreign key (supplier_id) references public.erp_suppliers(id) on delete set null;
+  end if;
+end $f$;
+
+revoke execute on function public.fn_erp_operacoes_ligar_caixa_a_fornecedor() from public, anon, authenticated;
+grant execute on function public.fn_erp_operacoes_ligar_caixa_a_fornecedor() to service_role;
+
+comment on function public.fn_erp_operacoes_ligar_caixa_a_fornecedor() is
+  'Conecta financial_entries.supplier_id e recurring_entries.supplier_id a erp_suppliers(id) quando o módulo erp_operacoes está instalado.';
+
+create or replace function public.fn_erp_operacoes_provisionar()
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $f$
+begin
+  -- 1. Fornecedores
+  create table if not exists public.erp_suppliers (
+    id uuid primary key default gen_random_uuid(),
+    organization_id uuid not null references public.organizations(id) on delete cascade,
+    contact_id uuid references public.contacts(id) on delete set null,
+    legal_name text not null,
+    trade_name text,
+    tax_id text,
+    category text,
+    email text,
+    phone text,
+    pix_key text,
+    bank_info text,
+    notes text,
+    is_active boolean not null default true,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  );
+
+  create index if not exists erp_suppliers_org_active_idx
+    on public.erp_suppliers (organization_id, is_active, legal_name);
+  create index if not exists erp_suppliers_org_contact_idx
+    on public.erp_suppliers (organization_id, contact_id)
+    where contact_id is not null;
+
+  -- 2. Obrigações e Impostos
+  create table if not exists public.erp_tax_obligations (
+    id uuid primary key default gen_random_uuid(),
+    organization_id uuid not null references public.organizations(id) on delete cascade,
+    supplier_id uuid references public.erp_suppliers(id) on delete set null,
+    account_plan_id uuid references public.account_plans(id) on delete set null,
+    financial_entry_id uuid references public.financial_entries(id) on delete set null,
+    title text not null,
+    obligation_type text not null default 'imposto'
+      check (obligation_type in ('imposto', 'taxa', 'declaracao', 'parcelamento', 'encargo', 'outro')),
+    competence_month date not null,
+    due_date date not null,
+    amount_cents bigint not null default 0 check (amount_cents >= 0),
+    currency text not null default 'BRL' check (char_length(currency) = 3),
+    status text not null default 'pendente'
+      check (status in ('pendente', 'provisionada', 'paga', 'cancelada')),
+    document_code text,
+    notes text,
+    paid_at timestamptz,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  );
+
+  create index if not exists erp_tax_obligations_org_due_idx
+    on public.erp_tax_obligations (organization_id, status, due_date);
+
+  -- 3. Contratos
+  create table if not exists public.erp_contracts (
+    id uuid primary key default gen_random_uuid(),
+    organization_id uuid not null references public.organizations(id) on delete cascade,
+    supplier_id uuid references public.erp_suppliers(id) on delete set null,
+    contact_id uuid references public.contacts(id) on delete set null,
+    title text not null,
+    contract_type text not null default 'fornecedor'
+      check (contract_type in ('fornecedor', 'cliente', 'parceria', 'locacao', 'licenca', 'societario', 'outro')),
+    counterparty_name text not null,
+    start_date date not null,
+    end_date date,
+    renewal_notice_days integer not null default 30 check (renewal_notice_days between 0 and 365),
+    auto_renew boolean not null default false,
+    amount_cents bigint not null default 0 check (amount_cents >= 0),
+    currency text not null default 'BRL' check (char_length(currency) = 3),
+    billing_cycle text not null default 'mensal'
+      check (billing_cycle in ('unico', 'mensal', 'trimestral', 'semestral', 'anual')),
+    status text not null default 'ativo'
+      check (status in ('rascunho', 'ativo', 'suspenso', 'encerrado')),
+    document_url text,
+    notes text,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  );
+
+  create index if not exists erp_contracts_org_status_end_idx
+    on public.erp_contracts (organization_id, status, end_date);
+  create index if not exists erp_contracts_org_contact_idx
+    on public.erp_contracts (organization_id, contact_id)
+    where contact_id is not null;
+
+  -- 4. Ativos e Licenças
+  create table if not exists public.erp_assets (
+    id uuid primary key default gen_random_uuid(),
+    organization_id uuid not null references public.organizations(id) on delete cascade,
+    supplier_id uuid references public.erp_suppliers(id) on delete set null,
+    name text not null,
+    asset_kind text not null default 'software_licenca'
+      check (asset_kind in ('equipamento', 'software_licenca', 'dominio_infra', 'marca_patente', 'veiculo_imovel', 'outro')),
+    identifier_code text,
+    assigned_to_name text,
+    acquisition_date date,
+    renewal_date date,
+    cost_cents bigint not null default 0 check (cost_cents >= 0),
+    currency text not null default 'BRL' check (char_length(currency) = 3),
+    billing_cycle text not null default 'mensal'
+      check (billing_cycle in ('unico', 'mensal', 'anual')),
+    status text not null default 'ativo'
+      check (status in ('ativo', 'em_manutencao', 'expirado', 'baixado')),
+    notes text,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  );
+
+  create index if not exists erp_assets_org_status_renewal_idx
+    on public.erp_assets (organization_id, status, renewal_date);
+
+  -- 5. Entregas Operacionais
+  create table if not exists public.erp_deliveries (
+    id uuid primary key default gen_random_uuid(),
+    organization_id uuid not null references public.organizations(id) on delete cascade,
+    contact_id uuid references public.contacts(id) on delete set null,
+    lead_id uuid references public.crm_leads(id) on delete set null,
+    supplier_id uuid references public.erp_suppliers(id) on delete set null,
+    title text not null,
+    responsible_name text,
+    status text not null default 'pendente'
+      check (status in ('pendente', 'em_preparacao', 'em_transito', 'entregue', 'atrasada', 'cancelada')),
+    priority text not null default 'normal'
+      check (priority in ('baixa', 'normal', 'alta', 'urgente')),
+    due_date date,
+    delivered_at timestamptz,
+    tracking_code text,
+    notes text,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  );
+
+  create index if not exists erp_deliveries_org_status_due_idx
+    on public.erp_deliveries (organization_id, status, due_date);
+  create index if not exists erp_deliveries_org_contact_idx
+    on public.erp_deliveries (organization_id, contact_id)
+    where contact_id is not null;
+
+  -- 6. Quadro Societário
+  create table if not exists public.erp_corporate_partners (
+    id uuid primary key default gen_random_uuid(),
+    organization_id uuid not null references public.organizations(id) on delete cascade,
+    full_name text not null,
+    partner_role text not null default 'socio_quotista'
+      check (partner_role in ('socio_administrador', 'socio_quotista', 'conselheiro', 'investidor')),
+    tax_id text,
+    equity_percent numeric(6, 2) not null check (equity_percent > 0 and equity_percent <= 100),
+    voting_rights boolean not null default true,
+    joined_at date,
+    exited_at date,
+    pro_labore_cents bigint not null default 0 check (pro_labore_cents >= 0),
+    currency text not null default 'BRL' check (char_length(currency) = 3),
+    is_active boolean not null default true,
+    notes text,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  );
+
+  create index if not exists erp_corporate_partners_org_active_idx
+    on public.erp_corporate_partners (organization_id, is_active, equity_percent desc);
+
+  -- 7. Atos Societários e Registro de Decisões Executivas (DEC-NNN)
+  create table if not exists public.erp_corporate_acts (
+    id uuid primary key default gen_random_uuid(),
+    organization_id uuid not null references public.organizations(id) on delete cascade,
+    decision_code text not null,
+    act_type text not null default 'decisao_executiva'
+      check (act_type in ('decisao_executiva', 'alteracao_contratual', 'ata_reuniao', 'procuracao', 'acordo_socios', 'outro')),
+    title text not null,
+    summary text,
+    effective_date date not null,
+    expiration_date date,
+    document_url text,
+    status text not null default 'vigente'
+      check (status in ('vigente', 'revogado', 'arquivado')),
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    constraint erp_corporate_acts_org_code_key unique (organization_id, decision_code)
+  );
+
+  create index if not exists erp_corporate_acts_org_date_idx
+    on public.erp_corporate_acts (organization_id, effective_date desc);
+
+  comment on table public.erp_suppliers is
+    'Cadastro operacional de fornecedores da organização (módulo erp_operacoes).';
+  comment on table public.erp_tax_obligations is
+    'Obrigações fiscais, impostos, taxas e declarações integráveis ao caixa por financial_entry_id (módulo erp_operacoes).';
+  comment on table public.erp_contracts is
+    'Contratos ativos com fornecedores, clientes e parceiros com alerta de renovação (módulo erp_operacoes).';
+  comment on table public.erp_assets is
+    'Ativos físicos, licenças de software, domínios e registros de marca da organização (módulo erp_operacoes).';
+  comment on table public.erp_deliveries is
+    'Entregas operacionais vinculadas opcionalmente a contatos, negócios ou fornecedores (módulo erp_operacoes).';
+  comment on table public.erp_corporate_partners is
+    'Quadro societário e participação por organização (escrita restrita a admin+ no módulo erp_operacoes).';
+  comment on table public.erp_corporate_acts is
+    'Atos societários e registro formal de decisões executivas como DEC-023 (escrita restrita a admin+ no módulo erp_operacoes).';
+
+  -- RLS por papel (#1906: create policy quebrado em duas linhas)
+  alter table public.erp_suppliers enable row level security;
+  revoke all on public.erp_suppliers from anon;
+  drop policy if exists tenant_isolation_erp_suppliers_all on public.erp_suppliers;
+  drop policy if exists tenant_isolation_erp_suppliers_read on public.erp_suppliers;
+  create policy tenant_isolation_erp_suppliers_read
+    on public.erp_suppliers for select
+    using (organization_id in (select public.fn_user_org_ids())
+           or public.fn_is_platform_admin());
+  drop policy if exists tenant_isolation_erp_suppliers_write on public.erp_suppliers;
+  create policy tenant_isolation_erp_suppliers_write
+    on public.erp_suppliers for all
+    using (organization_id in (select public.fn_user_org_ids())
+           or public.fn_is_platform_admin_full())
+    with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+    );
+
+  alter table public.erp_tax_obligations enable row level security;
+  revoke all on public.erp_tax_obligations from anon;
+  drop policy if exists tenant_isolation_erp_tax_obligations_all on public.erp_tax_obligations;
+  drop policy if exists tenant_isolation_erp_tax_obligations_read on public.erp_tax_obligations;
+  create policy tenant_isolation_erp_tax_obligations_read
+    on public.erp_tax_obligations for select
+    using (organization_id in (select public.fn_user_org_ids())
+           or public.fn_is_platform_admin());
+  drop policy if exists tenant_isolation_erp_tax_obligations_write on public.erp_tax_obligations;
+  create policy tenant_isolation_erp_tax_obligations_write
+    on public.erp_tax_obligations for all
+    using (organization_id in (select public.fn_user_org_ids())
+           or public.fn_is_platform_admin_full())
+    with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+    );
+
+  alter table public.erp_contracts enable row level security;
+  revoke all on public.erp_contracts from anon;
+  drop policy if exists tenant_isolation_erp_contracts_all on public.erp_contracts;
+  drop policy if exists tenant_isolation_erp_contracts_read on public.erp_contracts;
+  create policy tenant_isolation_erp_contracts_read
+    on public.erp_contracts for select
+    using (organization_id in (select public.fn_user_org_ids())
+           or public.fn_is_platform_admin());
+  drop policy if exists tenant_isolation_erp_contracts_write on public.erp_contracts;
+  create policy tenant_isolation_erp_contracts_write
+    on public.erp_contracts for all
+    using (organization_id in (select public.fn_user_org_ids())
+           or public.fn_is_platform_admin_full())
+    with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+    );
+
+  alter table public.erp_assets enable row level security;
+  revoke all on public.erp_assets from anon;
+  drop policy if exists tenant_isolation_erp_assets_all on public.erp_assets;
+  drop policy if exists tenant_isolation_erp_assets_read on public.erp_assets;
+  create policy tenant_isolation_erp_assets_read
+    on public.erp_assets for select
+    using (organization_id in (select public.fn_user_org_ids())
+           or public.fn_is_platform_admin());
+  drop policy if exists tenant_isolation_erp_assets_write on public.erp_assets;
+  create policy tenant_isolation_erp_assets_write
+    on public.erp_assets for all
+    using (organization_id in (select public.fn_user_org_ids())
+           or public.fn_is_platform_admin_full())
+    with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+    );
+
+  alter table public.erp_deliveries enable row level security;
+  revoke all on public.erp_deliveries from anon;
+  drop policy if exists tenant_isolation_erp_deliveries_all on public.erp_deliveries;
+  drop policy if exists tenant_isolation_erp_deliveries_read on public.erp_deliveries;
+  create policy tenant_isolation_erp_deliveries_read
+    on public.erp_deliveries for select
+    using (organization_id in (select public.fn_user_org_ids())
+           or public.fn_is_platform_admin());
+  drop policy if exists tenant_isolation_erp_deliveries_write on public.erp_deliveries;
+  create policy tenant_isolation_erp_deliveries_write
+    on public.erp_deliveries for all
+    using (organization_id in (select public.fn_user_org_ids())
+           or public.fn_is_platform_admin_full())
+    with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+    );
+
+  alter table public.erp_corporate_partners enable row level security;
+  revoke all on public.erp_corporate_partners from anon;
+  drop policy if exists tenant_isolation_erp_corporate_partners_all on public.erp_corporate_partners;
+  drop policy if exists tenant_isolation_erp_corporate_partners_read on public.erp_corporate_partners;
+  create policy tenant_isolation_erp_corporate_partners_read
+    on public.erp_corporate_partners for select
+    using (organization_id in (select public.fn_user_org_ids())
+           or public.fn_is_platform_admin());
+  drop policy if exists tenant_isolation_erp_corporate_partners_write on public.erp_corporate_partners;
+  create policy tenant_isolation_erp_corporate_partners_write
+    on public.erp_corporate_partners for all
+    using (organization_id in (select public.fn_user_org_ids())
+           or public.fn_is_platform_admin_full())
+    with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'admin'))
+    );
+
+  alter table public.erp_corporate_acts enable row level security;
+  revoke all on public.erp_corporate_acts from anon;
+  drop policy if exists tenant_isolation_erp_corporate_acts_all on public.erp_corporate_acts;
+  drop policy if exists tenant_isolation_erp_corporate_acts_read on public.erp_corporate_acts;
+  create policy tenant_isolation_erp_corporate_acts_read
+    on public.erp_corporate_acts for select
+    using (organization_id in (select public.fn_user_org_ids())
+           or public.fn_is_platform_admin());
+  drop policy if exists tenant_isolation_erp_corporate_acts_write on public.erp_corporate_acts;
+  create policy tenant_isolation_erp_corporate_acts_write
+    on public.erp_corporate_acts for all
+    using (organization_id in (select public.fn_user_org_ids())
+           or public.fn_is_platform_admin_full())
+    with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'admin'))
+    );
+
+  perform public.fn_proteger_modulo_provisionado();
+  perform public.fn_erp_operacoes_declarar_secoes_lgpd();
+  perform public.fn_erp_operacoes_ligar_caixa_a_fornecedor();
+end
+$f$;
+
+revoke execute on function public.fn_erp_operacoes_provisionar() from public, anon, authenticated;
+grant execute on function public.fn_erp_operacoes_provisionar() to service_role;
+
+comment on function public.fn_erp_operacoes_provisionar() is
+  'Provisiona o schema do módulo oficial erp_operacoes (ADR-0002 D2/D4/D5): fornecedores, obrigações fiscais, contratos, ativos/licenças, entregas e quadro/atos societários.';
+
+create or replace function public.fn_erp_obrigacao_provisionar_ou_pagar(
+  p_org uuid,
+  p_obligation_id uuid,
+  p_account_id uuid,
+  p_pagar_agora boolean default false
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $f$
+declare
+  v_ob record;
+  v_entry_id uuid;
+  v_account_currency text;
+  v_novo_status_ob text;
+  v_novo_status_entry text;
+begin
+  if auth.uid() is null or not public.fn_role_at_least(p_org, 'manager') then
+    raise exception 'operacoes_forbidden' using errcode = '42501';
+  end if;
+
+  if to_regclass('public.erp_tax_obligations') is null then
+    raise exception 'modulo_nao_instalado' using errcode = 'P0001',
+      hint = 'O módulo erp_operacoes não está instalado nesta instalação.';
+  end if;
+
+  select currency
+    into v_account_currency
+    from public.financial_accounts
+   where id = p_account_id
+     and organization_id = p_org
+     and is_active = true;
+
+  if not found then
+    raise exception 'conta_financeira_invalida' using errcode = '22023';
+  end if;
+
+  execute $q$
+    select id,
+           organization_id,
+           supplier_id,
+           account_plan_id,
+           financial_entry_id,
+           title,
+           obligation_type,
+           competence_month,
+           due_date,
+           amount_cents,
+           currency,
+           status
+      from public.erp_tax_obligations
+     where id = $1
+       and organization_id = $2
+     for update
+  $q$ into v_ob using p_obligation_id, p_org;
+
+  if v_ob.id is null then
+    raise exception 'obrigacao_nao_encontrada' using errcode = 'P0002';
+  end if;
+
+  if v_ob.status = 'cancelada' then
+    raise exception 'obrigacao_cancelada' using errcode = '22023';
+  end if;
+
+  if v_ob.status = 'paga' then
+    return jsonb_build_object(
+      'obligation_id', v_ob.id,
+      'financial_entry_id', v_ob.financial_entry_id,
+      'status', 'paga',
+      'ja_paga', true
+    );
+  end if;
+
+  if v_ob.amount_cents <= 0 then
+    raise exception 'valor_obrigacao_invalido' using errcode = '22023';
+  end if;
+
+  if v_ob.account_plan_id is not null and not exists (
+    select 1
+      from public.account_plans
+     where id = v_ob.account_plan_id
+       and organization_id = p_org
+       and is_active = true
+  ) then
+    raise exception 'plano_de_contas_invalido' using errcode = '22023';
+  end if;
+
+  if v_ob.financial_entry_id is not null then
+    if p_pagar_agora then
+      update public.financial_entries
+         set status = 'paid',
+             paid_at = now(),
+             account_id = p_account_id
+       where id = v_ob.financial_entry_id
+         and organization_id = p_org
+         and status = 'pending';
+
+      execute $q$
+        update public.erp_tax_obligations
+           set status = 'paga',
+               paid_at = now(),
+               updated_at = now()
+         where id = $1
+           and organization_id = $2
+      $q$ using v_ob.id, p_org;
+
+      return jsonb_build_object(
+        'obligation_id', v_ob.id,
+        'financial_entry_id', v_ob.financial_entry_id,
+        'status', 'paga'
+      );
+    end if;
+
+    return jsonb_build_object(
+      'obligation_id', v_ob.id,
+      'financial_entry_id', v_ob.financial_entry_id,
+      'status', v_ob.status,
+      'ja_provisionada', true
+    );
+  end if;
+
+  v_novo_status_entry := case when p_pagar_agora then 'paid' else 'pending' end;
+  v_novo_status_ob := case when p_pagar_agora then 'paga' else 'provisionada' end;
+
+  insert into public.financial_entries (
+    organization_id,
+    account_id,
+    account_plan_id,
+    supplier_id,
+    direction,
+    amount_cents,
+    currency,
+    description,
+    entry_date,
+    competence_date,
+    due_date,
+    status,
+    paid_at,
+    origin,
+    created_by_user_id
+  )
+  values (
+    p_org,
+    p_account_id,
+    v_ob.account_plan_id,
+    v_ob.supplier_id,
+    'out',
+    v_ob.amount_cents,
+    coalesce(v_account_currency, v_ob.currency, 'BRL'),
+    format('Obrigação fiscal: %s', v_ob.title),
+    case when p_pagar_agora then current_date else v_ob.due_date end,
+    v_ob.competence_month,
+    v_ob.due_date,
+    v_novo_status_entry,
+    case when p_pagar_agora then now() else null end,
+    'manual',
+    auth.uid()
+  )
+  returning id into v_entry_id;
+
+  execute $q$
+    update public.erp_tax_obligations
+       set status = $1,
+           financial_entry_id = $2,
+           paid_at = case when $3 then now() else paid_at end,
+           updated_at = now()
+     where id = $4
+       and organization_id = $5
+  $q$ using v_novo_status_ob, v_entry_id, p_pagar_agora, v_ob.id, p_org;
+
+  return jsonb_build_object(
+    'obligation_id', v_ob.id,
+    'financial_entry_id', v_entry_id,
+    'status', v_novo_status_ob
+  );
+end $f$;
+
+revoke execute on function public.fn_erp_obrigacao_provisionar_ou_pagar(uuid, uuid, uuid, boolean) from public, anon;
+grant execute on function public.fn_erp_obrigacao_provisionar_ou_pagar(uuid, uuid, uuid, boolean) to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
@@ -74366,5 +76300,339 @@ alter table public.followup_flow_pointers
 
 comment on column public.followup_flow_pointers.send_when_assigned is
   'Envia o passo do follow-up mesmo com a conversa atribuída a uma pessoa (dono). Não vence force_human, ai_opt_out, contato interno, contato bloqueado nem as janelas de horário — e não acorda a IA.';
+
+-- ---- maestro orquestrador autonomo e especialistas (migration 9225) ----
+-- manifest: Maestro Orquestrador Autônomo, Esquadrão de Especialistas e Inspetor: tabelas maestro_missions e maestro_mission_steps com RLS estrita por organization_id, fila durável com lease, snapshots de desfazer (undo) e confirmações de risco crítico.
+
+create table if not exists public.maestro_missions (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  requested_by_user_id uuid not null references auth.users(id) on delete cascade,
+  requested_by_role text not null,
+  origin_channel text not null default 'web' check (origin_channel in ('web', 'whatsapp', 'api')),
+  input_mode text not null default 'text' check (input_mode in ('text', 'audio')),
+  raw_text text not null,
+  audio_storage_path text,
+  reply_with_voice boolean not null default false,
+  active_context jsonb not null default '{}'::jsonb,
+  resolved_entities jsonb not null default '{}'::jsonb,
+  dag_plan jsonb not null default '[]'::jsonb,
+  status text not null default 'queued' check (
+    status in (
+      'queued',
+      'planning',
+      'running',
+      'awaiting_confirmation',
+      'reviewing',
+      'completed',
+      'partial',
+      'failed',
+      'cancelled',
+      'undone'
+    )
+  ),
+  inspector_verdict jsonb not null default '{}'::jsonb,
+  final_summary text,
+  final_voice_path text,
+  cost_cents integer not null default 0,
+  tokens_in integer not null default 0,
+  tokens_out integer not null default 0,
+  attempts integer not null default 0,
+  locked_by text,
+  locked_at timestamptz,
+  error_message text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  completed_at timestamptz
+);
+
+create index if not exists idx_maestro_missions_org_created
+  on public.maestro_missions (organization_id, created_at desc);
+
+create index if not exists idx_maestro_missions_queue
+  on public.maestro_missions (status, created_at asc)
+  where status in ('queued', 'running', 'awaiting_confirmation');
+
+create index if not exists idx_maestro_missions_user
+  on public.maestro_missions (organization_id, requested_by_user_id, created_at desc);
+
+create table if not exists public.maestro_mission_steps (
+  id uuid primary key default gen_random_uuid(),
+  mission_id uuid not null references public.maestro_missions(id) on delete cascade,
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  step_key text not null,
+  wave_index integer not null default 0,
+  specialist_key text not null,
+  agent_id uuid references public.ai_agents(id) on delete set null,
+  title text not null,
+  instruction text not null,
+  depends_on text[] not null default '{}'::text[],
+  risk_level text not null default 'seguro' check (risk_level in ('seguro', 'atencao', 'critico')),
+  status text not null default 'pending' check (
+    status in (
+      'pending',
+      'running',
+      'awaiting_confirmation',
+      'completed',
+      'failed',
+      'skipped',
+      'undone'
+    )
+  ),
+  confirmation_code text,
+  confirmation_preview text,
+  confirmed_by_user_id uuid references auth.users(id) on delete set null,
+  confirmed_at timestamptz,
+  tool_calls jsonb not null default '[]'::jsonb,
+  output_data jsonb not null default '{}'::jsonb,
+  before_snapshot jsonb,
+  undo_action jsonb,
+  undo_status text not null default 'not_applicable' check (
+    undo_status in ('not_applicable', 'available', 'undone', 'failed')
+  ),
+  undone_at timestamptz,
+  summary text,
+  error_message text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (mission_id, step_key)
+);
+
+create index if not exists idx_maestro_mission_steps_mission
+  on public.maestro_mission_steps (mission_id, wave_index asc, created_at asc);
+
+create index if not exists idx_maestro_mission_steps_org_confirm
+  on public.maestro_mission_steps (organization_id, status)
+  where status = 'awaiting_confirmation';
+
+alter table public.maestro_missions enable row level security;
+alter table public.maestro_mission_steps enable row level security;
+
+revoke all on public.maestro_missions from anon;
+revoke all on public.maestro_mission_steps from anon;
+
+grant select, insert, update, delete on public.maestro_missions to authenticated, service_role;
+grant select, insert, update, delete on public.maestro_mission_steps to authenticated, service_role;
+
+drop policy if exists "maestro_missions_select" on public.maestro_missions;
+create policy "maestro_missions_select" on public.maestro_missions
+  for select to authenticated
+  using (
+    (select public.fn_is_platform_admin())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and (
+        requested_by_user_id = auth.uid()
+        or public.fn_role_at_least(organization_id, 'manager')
+      )
+    )
+  );
+
+drop policy if exists "maestro_missions_insert" on public.maestro_missions;
+create policy "maestro_missions_insert" on public.maestro_missions
+  for insert to authenticated
+  with check (
+    organization_id in (select public.fn_user_org_ids())
+    and requested_by_user_id = auth.uid()
+    and public.fn_role_at_least(organization_id, 'agent')
+  );
+
+drop policy if exists "maestro_missions_update" on public.maestro_missions;
+create policy "maestro_missions_update" on public.maestro_missions
+  for update to authenticated
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    and (
+      requested_by_user_id = auth.uid()
+      or public.fn_role_at_least(organization_id, 'manager')
+    )
+  )
+  with check (
+    organization_id in (select public.fn_user_org_ids())
+  );
+
+drop policy if exists "maestro_mission_steps_select" on public.maestro_mission_steps;
+create policy "maestro_mission_steps_select" on public.maestro_mission_steps
+  for select to authenticated
+  using (
+    (select public.fn_is_platform_admin())
+    or exists (
+      select 1
+        from public.maestro_missions m
+       where m.id = maestro_mission_steps.mission_id
+         and m.organization_id = maestro_mission_steps.organization_id
+         and m.organization_id in (select public.fn_user_org_ids())
+         and (
+           m.requested_by_user_id = auth.uid()
+           or public.fn_role_at_least(m.organization_id, 'manager')
+         )
+    )
+  );
+
+drop policy if exists "maestro_mission_steps_insert" on public.maestro_mission_steps;
+create policy "maestro_mission_steps_insert" on public.maestro_mission_steps
+  for insert to authenticated
+  with check (
+    organization_id in (select public.fn_user_org_ids())
+    and public.fn_role_at_least(organization_id, 'agent')
+  );
+
+drop policy if exists "maestro_mission_steps_update" on public.maestro_mission_steps;
+create policy "maestro_mission_steps_update" on public.maestro_mission_steps
+  for update to authenticated
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    and public.fn_role_at_least(organization_id, 'agent')
+  )
+  with check (
+    organization_id in (select public.fn_user_org_ids())
+  );
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- 9226: Memória contínua multicamada e sessões multi-turno do Maestro
+-- ─────────────────────────────────────────────────────────────────────────────
+
+create table if not exists public.maestro_sessions (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  origin_channel text not null default 'web' check (origin_channel in ('web', 'whatsapp', 'api')),
+  title text not null default 'Conversa contínua com o Maestro',
+  rolling_summary text not null default '',
+  working_context jsonb not null default '{}'::jsonb,
+  status text not null default 'active' check (status in ('active', 'archived')),
+  turn_count integer not null default 0,
+  last_mission_at timestamptz not null default now(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_maestro_sessions_org_user_last
+  on public.maestro_sessions (organization_id, user_id, origin_channel, last_mission_at desc);
+
+create index if not exists idx_maestro_sessions_org_status
+  on public.maestro_sessions (organization_id, status, last_mission_at desc);
+
+alter table public.maestro_missions
+  add column if not exists session_id uuid references public.maestro_sessions(id) on delete set null;
+
+create index if not exists idx_maestro_missions_session_created
+  on public.maestro_missions (session_id, created_at asc)
+  where session_id is not null;
+
+create table if not exists public.maestro_operator_memories (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  category text not null default 'preferencia' check (
+    category in ('preferencia', 'rotina', 'apelido_atalho', 'contexto_pessoal')
+  ),
+  title text not null,
+  content text not null,
+  source_mission_id uuid references public.maestro_missions(id) on delete set null,
+  status text not null default 'active' check (status in ('active', 'archived')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_maestro_operator_memories_user
+  on public.maestro_operator_memories (organization_id, user_id, status, updated_at desc);
+
+alter table public.maestro_sessions enable row level security;
+alter table public.maestro_operator_memories enable row level security;
+
+revoke all on public.maestro_sessions from anon;
+revoke all on public.maestro_operator_memories from anon;
+
+grant select, insert, update, delete on public.maestro_sessions to authenticated, service_role;
+grant select, insert, update, delete on public.maestro_operator_memories to authenticated, service_role;
+
+drop policy if exists "maestro_sessions_select" on public.maestro_sessions;
+create policy "maestro_sessions_select" on public.maestro_sessions
+  for select to authenticated
+  using (
+    (select public.fn_is_platform_admin())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and (
+        user_id = auth.uid()
+        or public.fn_role_at_least(organization_id, 'manager')
+      )
+    )
+  );
+
+drop policy if exists "maestro_sessions_insert" on public.maestro_sessions;
+create policy "maestro_sessions_insert" on public.maestro_sessions
+  for insert to authenticated
+  with check (
+    organization_id in (select public.fn_user_org_ids())
+    and user_id = auth.uid()
+    and public.fn_role_at_least(organization_id, 'agent')
+  );
+
+drop policy if exists "maestro_sessions_update" on public.maestro_sessions;
+create policy "maestro_sessions_update" on public.maestro_sessions
+  for update to authenticated
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    and (
+      user_id = auth.uid()
+      or public.fn_role_at_least(organization_id, 'manager')
+    )
+  )
+  with check (
+    organization_id in (select public.fn_user_org_ids())
+  );
+
+drop policy if exists "maestro_sessions_delete" on public.maestro_sessions;
+create policy "maestro_sessions_delete" on public.maestro_sessions
+  for delete to authenticated
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    and (
+      user_id = auth.uid()
+      or public.fn_role_at_least(organization_id, 'manager')
+    )
+  );
+
+drop policy if exists "maestro_operator_memories_select" on public.maestro_operator_memories;
+create policy "maestro_operator_memories_select" on public.maestro_operator_memories
+  for select to authenticated
+  using (
+    (select public.fn_is_platform_admin())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "maestro_operator_memories_insert" on public.maestro_operator_memories;
+create policy "maestro_operator_memories_insert" on public.maestro_operator_memories
+  for insert to authenticated
+  with check (
+    organization_id in (select public.fn_user_org_ids())
+    and user_id = auth.uid()
+    and public.fn_role_at_least(organization_id, 'agent')
+  );
+
+drop policy if exists "maestro_operator_memories_update" on public.maestro_operator_memories;
+create policy "maestro_operator_memories_update" on public.maestro_operator_memories
+  for update to authenticated
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    and user_id = auth.uid()
+  )
+  with check (
+    organization_id in (select public.fn_user_org_ids())
+    and user_id = auth.uid()
+  );
+
+drop policy if exists "maestro_operator_memories_delete" on public.maestro_operator_memories;
+create policy "maestro_operator_memories_delete" on public.maestro_operator_memories
+  for delete to authenticated
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    and user_id = auth.uid()
+  );
 
 notify pgrst, 'reload schema';

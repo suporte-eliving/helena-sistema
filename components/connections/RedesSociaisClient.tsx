@@ -48,6 +48,21 @@ function nomeInterno(account: Account): string | null {
   return rotulo && rotulo !== `${account.platform} · ${account.username}` ? rotulo : null;
 }
 
+function copiaPonteEstudio(emEspanhol: boolean) {
+  if (emEspanhol) {
+    return {
+      descricao:
+        "Los videos, Reels, Shorts y diseños creados en el Estudio de Contenido se pueden publicar y programar directamente en las redes conectadas aquí y en los conectores de video del Estudio.",
+      botao: "Abrir Estudio de Publicación",
+    };
+  }
+  return {
+    descricao:
+      "Vídeos, Reels, Shorts e artes criados no Estúdio de Conteúdo podem ser publicados e agendados diretamente nas redes conectadas aqui e nos conectores de vídeo do Estúdio.",
+    botao: "Abrir Estúdio de Publicação",
+  };
+}
+
 type Orphaned = {
   channel_id: string;
   account_id: string;
@@ -63,6 +78,7 @@ type State = {
 };
 export function RedesSociaisClient() {
   const t = useT();
+  const ponteEstudio = copiaPonteEstudio(t("Estúdio de Conteúdo") === "Estudio de Contenido");
   const params = useSearchParams();
   const query = useQuery({
     queryKey: ["social-connections"],
@@ -196,6 +212,18 @@ export function RedesSociaisClient() {
           {t("Atualizar")}
         </Button>
       </div>
+      <Card className="flex flex-col justify-between gap-3 border-dashed p-4 sm:flex-row sm:items-center">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="secondary">{t("Estúdio")}</Badge>
+            <h3 className="text-sm font-medium">{t("Estúdio de Conteúdo")}</h3>
+          </div>
+          <p className="text-sm text-muted-foreground">{ponteEstudio.descricao}</p>
+        </div>
+        <Button asChild variant="outline" size="sm" className="shrink-0">
+          <Link href="/app/estudio">{ponteEstudio.botao}</Link>
+        </Button>
+      </Card>
       {params.get("error") && (
         <p role="alert" className="rounded-md border p-3 text-sm">
           {t(

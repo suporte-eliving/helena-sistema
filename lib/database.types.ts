@@ -5,8 +5,10 @@ export type Database = {
     Tables: {
       account_plans: {
         Row: {
+          code: string | null;
           created_at: string;
           direction: string;
+          dre_group: string;
           id: string;
           is_active: boolean;
           name: string;
@@ -15,8 +17,10 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          code?: string | null;
           created_at?: string;
           direction: string;
+          dre_group?: string;
           id?: string;
           is_active?: boolean;
           name: string;
@@ -24,8 +28,10 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          code?: string | null;
           created_at?: string;
           direction?: string;
+          dre_group?: string;
           id?: string;
           is_active?: boolean;
           name?: string;
@@ -8589,16 +8595,692 @@ export type Database = {
           },
         ];
       };
+      brand_characters: {
+        Row: {
+          agent_id: string | null;
+          catchphrases: string[];
+          code: string;
+          created_at: string;
+          discourse_rules: string | null;
+          forbidden_terms: string[];
+          id: string;
+          is_active: boolean;
+          name: string;
+          organization_id: string;
+          pillar: string;
+          role_title: string;
+          tone_voice: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          agent_id?: string | null;
+          catchphrases?: string[];
+          code: string;
+          created_at?: string;
+          discourse_rules?: string | null;
+          forbidden_terms?: string[];
+          id?: string;
+          is_active?: boolean;
+          name: string;
+          organization_id: string;
+          pillar: string;
+          role_title: string;
+          tone_voice: string;
+          updated_at?: string;
+        };
+        Update: {
+          agent_id?: string | null;
+          catchphrases?: string[];
+          code?: string;
+          created_at?: string;
+          discourse_rules?: string | null;
+          forbidden_terms?: string[];
+          id?: string;
+          is_active?: boolean;
+          name?: string;
+          organization_id?: string;
+          pillar?: string;
+          role_title?: string;
+          tone_voice?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "brand_characters_agent_id_fkey";
+            columns: ["agent_id"];
+            isOneToOne: false;
+            referencedRelation: "ai_agents";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "brand_characters_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      erp_assets: {
+        Row: {
+          acquisition_date: string | null;
+          asset_kind: string;
+          assigned_to_name: string | null;
+          billing_cycle: string;
+          cost_cents: number;
+          created_at: string;
+          currency: string;
+          id: string;
+          identifier_code: string | null;
+          name: string;
+          notes: string | null;
+          organization_id: string;
+          renewal_date: string | null;
+          status: string;
+          supplier_id: string | null;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          acquisition_date?: string | null;
+          asset_kind?: string;
+          assigned_to_name?: string | null;
+          billing_cycle?: string;
+          cost_cents?: number;
+          created_at?: string;
+          currency?: string;
+          id?: string;
+          identifier_code?: string | null;
+          name: string;
+          notes?: string | null;
+          organization_id: string;
+          renewal_date?: string | null;
+          status?: string;
+          supplier_id?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          acquisition_date?: string | null;
+          asset_kind?: string;
+          assigned_to_name?: string | null;
+          billing_cycle?: string;
+          cost_cents?: number;
+          created_at?: string;
+          currency?: string;
+          id?: string;
+          identifier_code?: string | null;
+          name?: string;
+          notes?: string | null;
+          organization_id?: string;
+          renewal_date?: string | null;
+          status?: string;
+          supplier_id?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      erp_contracts: {
+        Row: {
+          amount_cents: number;
+          auto_renew: boolean;
+          billing_cycle: string;
+          contact_id: string | null;
+          contract_type: string;
+          counterparty_name: string;
+          created_at: string;
+          currency: string;
+          document_url: string | null;
+          end_date: string | null;
+          id: string;
+          notes: string | null;
+          organization_id: string;
+          renewal_notice_days: number;
+          start_date: string;
+          status: string;
+          supplier_id: string | null;
+          title: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_cents?: number;
+          auto_renew?: boolean;
+          billing_cycle?: string;
+          contact_id?: string | null;
+          contract_type?: string;
+          counterparty_name: string;
+          created_at?: string;
+          currency?: string;
+          document_url?: string | null;
+          end_date?: string | null;
+          id?: string;
+          notes?: string | null;
+          organization_id: string;
+          renewal_notice_days?: number;
+          start_date: string;
+          status?: string;
+          supplier_id?: string | null;
+          title: string;
+          updated_at?: string;
+        };
+        Update: {
+          amount_cents?: number;
+          auto_renew?: boolean;
+          billing_cycle?: string;
+          contact_id?: string | null;
+          contract_type?: string;
+          counterparty_name?: string;
+          created_at?: string;
+          currency?: string;
+          document_url?: string | null;
+          end_date?: string | null;
+          id?: string;
+          notes?: string | null;
+          organization_id?: string;
+          renewal_notice_days?: number;
+          start_date?: string;
+          status?: string;
+          supplier_id?: string | null;
+          title?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      erp_corporate_acts: {
+        Row: {
+          act_type: string;
+          created_at: string;
+          decision_code: string;
+          document_url: string | null;
+          effective_date: string;
+          expiration_date: string | null;
+          id: string;
+          organization_id: string;
+          status: string;
+          summary: string | null;
+          title: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          act_type?: string;
+          created_at?: string;
+          decision_code: string;
+          document_url?: string | null;
+          effective_date: string;
+          expiration_date?: string | null;
+          id?: string;
+          organization_id: string;
+          status?: string;
+          summary?: string | null;
+          title: string;
+          updated_at?: string;
+        };
+        Update: {
+          act_type?: string;
+          created_at?: string;
+          decision_code?: string;
+          document_url?: string | null;
+          effective_date?: string;
+          expiration_date?: string | null;
+          id?: string;
+          organization_id?: string;
+          status?: string;
+          summary?: string | null;
+          title?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      erp_corporate_partners: {
+        Row: {
+          created_at: string;
+          currency: string;
+          equity_percent: number;
+          exited_at: string | null;
+          full_name: string;
+          id: string;
+          is_active: boolean;
+          joined_at: string | null;
+          notes: string | null;
+          organization_id: string;
+          partner_role: string;
+          pro_labore_cents: number;
+          tax_id: string | null;
+          updated_at: string;
+          voting_rights: boolean;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          currency?: string;
+          equity_percent: number;
+          exited_at?: string | null;
+          full_name: string;
+          id?: string;
+          is_active?: boolean;
+          joined_at?: string | null;
+          notes?: string | null;
+          organization_id: string;
+          partner_role?: string;
+          pro_labore_cents?: number;
+          tax_id?: string | null;
+          updated_at?: string;
+          voting_rights?: boolean;
+        };
+        Update: {
+          created_at?: string;
+          currency?: string;
+          equity_percent?: number;
+          exited_at?: string | null;
+          full_name?: string;
+          id?: string;
+          is_active?: boolean;
+          joined_at?: string | null;
+          notes?: string | null;
+          organization_id?: string;
+          partner_role?: string;
+          pro_labore_cents?: number;
+          tax_id?: string | null;
+          updated_at?: string;
+          voting_rights?: boolean;
+        };
+        Relationships: [];
+      };
+      erp_deliveries: {
+        Row: {
+          contact_id: string | null;
+          created_at: string;
+          delivered_at: string | null;
+          due_date: string | null;
+          id: string;
+          lead_id: string | null;
+          notes: string | null;
+          organization_id: string;
+          priority: string;
+          responsible_name: string | null;
+          status: string;
+          supplier_id: string | null;
+          title: string;
+          tracking_code: string | null;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          contact_id?: string | null;
+          created_at?: string;
+          delivered_at?: string | null;
+          due_date?: string | null;
+          id?: string;
+          lead_id?: string | null;
+          notes?: string | null;
+          organization_id: string;
+          priority?: string;
+          responsible_name?: string | null;
+          status?: string;
+          supplier_id?: string | null;
+          title: string;
+          tracking_code?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          contact_id?: string | null;
+          created_at?: string;
+          delivered_at?: string | null;
+          due_date?: string | null;
+          id?: string;
+          lead_id?: string | null;
+          notes?: string | null;
+          organization_id?: string;
+          priority?: string;
+          responsible_name?: string | null;
+          status?: string;
+          supplier_id?: string | null;
+          title?: string;
+          tracking_code?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      erp_suppliers: {
+        Row: {
+          bank_info: string | null;
+          category: string | null;
+          contact_id: string | null;
+          created_at: string;
+          email: string | null;
+          id: string;
+          is_active: boolean;
+          legal_name: string;
+          notes: string | null;
+          organization_id: string;
+          phone: string | null;
+          pix_key: string | null;
+          tax_id: string | null;
+          trade_name: string | null;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          bank_info?: string | null;
+          category?: string | null;
+          contact_id?: string | null;
+          created_at?: string;
+          email?: string | null;
+          id?: string;
+          is_active?: boolean;
+          legal_name: string;
+          notes?: string | null;
+          organization_id: string;
+          phone?: string | null;
+          pix_key?: string | null;
+          tax_id?: string | null;
+          trade_name?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          bank_info?: string | null;
+          category?: string | null;
+          contact_id?: string | null;
+          created_at?: string;
+          email?: string | null;
+          id?: string;
+          is_active?: boolean;
+          legal_name?: string;
+          notes?: string | null;
+          organization_id?: string;
+          phone?: string | null;
+          pix_key?: string | null;
+          tax_id?: string | null;
+          trade_name?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      erp_tax_obligations: {
+        Row: {
+          account_plan_id: string | null;
+          amount_cents: number;
+          competence_month: string;
+          created_at: string;
+          currency: string;
+          document_code: string | null;
+          due_date: string;
+          financial_entry_id: string | null;
+          id: string;
+          notes: string | null;
+          obligation_type: string;
+          organization_id: string;
+          paid_at: string | null;
+          status: string;
+          supplier_id: string | null;
+          title: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          account_plan_id?: string | null;
+          amount_cents?: number;
+          competence_month: string;
+          created_at?: string;
+          currency?: string;
+          document_code?: string | null;
+          due_date: string;
+          financial_entry_id?: string | null;
+          id?: string;
+          notes?: string | null;
+          obligation_type?: string;
+          organization_id: string;
+          paid_at?: string | null;
+          status?: string;
+          supplier_id?: string | null;
+          title: string;
+          updated_at?: string;
+        };
+        Update: {
+          account_plan_id?: string | null;
+          amount_cents?: number;
+          competence_month?: string;
+          created_at?: string;
+          currency?: string;
+          document_code?: string | null;
+          due_date?: string;
+          financial_entry_id?: string | null;
+          id?: string;
+          notes?: string | null;
+          obligation_type?: string;
+          organization_id?: string;
+          paid_at?: string | null;
+          status?: string;
+          supplier_id?: string | null;
+          title?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      holding_groups: {
+        Row: {
+          created_at: string;
+          id: string;
+          name: string;
+          owner_user_id: string;
+          slug: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          id?: string;
+          name: string;
+          owner_user_id: string;
+          slug: string;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          name?: string;
+          owner_user_id?: string;
+          slug?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      holding_group_organizations: {
+        Row: {
+          created_at: string;
+          display_order: number;
+          holding_id: string;
+          is_personal_context: boolean;
+          organization_id: string;
+          theme_hex: string;
+          unit_code: string;
+          unit_label: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          display_order?: number;
+          holding_id: string;
+          is_personal_context?: boolean;
+          organization_id: string;
+          theme_hex?: string;
+          unit_code: string;
+          unit_label: string;
+        };
+        Update: {
+          created_at?: string;
+          display_order?: number;
+          holding_id?: string;
+          is_personal_context?: boolean;
+          organization_id?: string;
+          theme_hex?: string;
+          unit_code?: string;
+          unit_label?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "holding_group_organizations_holding_id_fkey";
+            columns: ["holding_id"];
+            isOneToOne: false;
+            referencedRelation: "holding_groups";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "holding_group_organizations_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      organization_brand_identities: {
+        Row: {
+          approved_at: string | null;
+          approved_by: string | null;
+          archetype: string | null;
+          brand_promise: string | null;
+          common_objections: string | null;
+          created_at: string;
+          default_cta: string | null;
+          flagship_offer: string | null;
+          forbidden_words: string | null;
+          key_differentials: string | null;
+          organization_id: string;
+          palette_json: Json | null;
+          positioning: string | null;
+          purpose: string | null;
+          recommended_vocabulary: string | null;
+          social_proof: string | null;
+          target_audience: string | null;
+          tone_of_voice: string | null;
+          typography_json: Json | null;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          approved_at?: string | null;
+          approved_by?: string | null;
+          archetype?: string | null;
+          brand_promise?: string | null;
+          common_objections?: string | null;
+          created_at?: string;
+          default_cta?: string | null;
+          flagship_offer?: string | null;
+          forbidden_words?: string | null;
+          key_differentials?: string | null;
+          organization_id: string;
+          palette_json?: Json | null;
+          positioning?: string | null;
+          purpose?: string | null;
+          recommended_vocabulary?: string | null;
+          social_proof?: string | null;
+          target_audience?: string | null;
+          tone_of_voice?: string | null;
+          typography_json?: Json | null;
+          updated_at?: string;
+        };
+        Update: {
+          approved_at?: string | null;
+          approved_by?: string | null;
+          archetype?: string | null;
+          brand_promise?: string | null;
+          common_objections?: string | null;
+          created_at?: string;
+          default_cta?: string | null;
+          flagship_offer?: string | null;
+          forbidden_words?: string | null;
+          key_differentials?: string | null;
+          organization_id?: string;
+          palette_json?: Json | null;
+          positioning?: string | null;
+          purpose?: string | null;
+          recommended_vocabulary?: string | null;
+          social_proof?: string | null;
+          target_audience?: string | null;
+          tone_of_voice?: string | null;
+          typography_json?: Json | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "organization_brand_identities_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: true;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      financial_budgets: {
+        Row: {
+          account_plan_id: string;
+          budget_cents: number;
+          created_at: string;
+          currency: string;
+          id: string;
+          notes: string | null;
+          organization_id: string;
+          owner_user_id: string | null;
+          period_month: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          account_plan_id: string;
+          budget_cents: number;
+          created_at?: string;
+          currency?: string;
+          id?: string;
+          notes?: string | null;
+          organization_id: string;
+          owner_user_id?: string | null;
+          period_month: string;
+          updated_at?: string;
+        };
+        Update: {
+          account_plan_id?: string;
+          budget_cents?: number;
+          created_at?: string;
+          currency?: string;
+          id?: string;
+          notes?: string | null;
+          organization_id?: string;
+          owner_user_id?: string | null;
+          period_month?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "financial_budgets_account_plan_id_fkey";
+            columns: ["account_plan_id"];
+            isOneToOne: false;
+            referencedRelation: "account_plans";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "financial_budgets_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       financial_entries: {
         Row: {
           account_id: string;
           account_plan_id: string | null;
           amount_cents: number;
+          competence_date: string | null;
           created_at: string;
           created_by_user_id: string | null;
           currency: string;
           description: string | null;
           direction: string;
+          due_date: string | null;
           entry_date: string;
           id: string;
           organization_id: string;
@@ -8608,6 +9290,7 @@ export type Database = {
           reverses_entry_id: string | null;
           sale_id: string | null;
           status: string;
+          supplier_id: string | null;
           updated_at: string;
         };
         ComputedFields: never;
@@ -8615,11 +9298,13 @@ export type Database = {
           account_id: string;
           account_plan_id?: string | null;
           amount_cents: number;
+          competence_date?: string | null;
           created_at?: string;
           created_by_user_id?: string | null;
           currency?: string;
           description?: string | null;
           direction: string;
+          due_date?: string | null;
           entry_date?: string;
           id?: string;
           organization_id: string;
@@ -8629,17 +9314,20 @@ export type Database = {
           reverses_entry_id?: string | null;
           sale_id?: string | null;
           status?: string;
+          supplier_id?: string | null;
           updated_at?: string;
         };
         Update: {
           account_id?: string;
           account_plan_id?: string | null;
           amount_cents?: number;
+          competence_date?: string | null;
           created_at?: string;
           created_by_user_id?: string | null;
           currency?: string;
           description?: string | null;
           direction?: string;
+          due_date?: string | null;
           entry_date?: string;
           id?: string;
           organization_id?: string;
@@ -8649,6 +9337,7 @@ export type Database = {
           reverses_entry_id?: string | null;
           sale_id?: string | null;
           status?: string;
+          supplier_id?: string | null;
           updated_at?: string;
         };
         Relationships: [
@@ -10213,6 +10902,331 @@ export type Database = {
           },
           {
             foreignKeyName: "lead_notes_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      maestro_mission_steps: {
+        Row: {
+          agent_id: string | null;
+          before_snapshot: Json | null;
+          confirmation_code: string | null;
+          confirmation_preview: string | null;
+          confirmed_at: string | null;
+          confirmed_by_user_id: string | null;
+          created_at: string;
+          depends_on: string[];
+          error_message: string | null;
+          id: string;
+          instruction: string;
+          mission_id: string;
+          organization_id: string;
+          output_data: NonNullable<Json>;
+          risk_level: string;
+          specialist_key: string;
+          status: string;
+          step_key: string;
+          summary: string | null;
+          title: string;
+          tool_calls: NonNullable<Json>;
+          undo_action: Json | null;
+          undo_status: string;
+          undone_at: string | null;
+          updated_at: string;
+          wave_index: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          agent_id?: string | null;
+          before_snapshot?: Json | null;
+          confirmation_code?: string | null;
+          confirmation_preview?: string | null;
+          confirmed_at?: string | null;
+          confirmed_by_user_id?: string | null;
+          created_at?: string;
+          depends_on?: string[];
+          error_message?: string | null;
+          id?: string;
+          instruction: string;
+          mission_id: string;
+          organization_id: string;
+          output_data?: NonNullable<Json>;
+          risk_level?: string;
+          specialist_key: string;
+          status?: string;
+          step_key: string;
+          summary?: string | null;
+          title: string;
+          tool_calls?: NonNullable<Json>;
+          undo_action?: Json | null;
+          undo_status?: string;
+          undone_at?: string | null;
+          updated_at?: string;
+          wave_index?: number;
+        };
+        Update: {
+          agent_id?: string | null;
+          before_snapshot?: Json | null;
+          confirmation_code?: string | null;
+          confirmation_preview?: string | null;
+          confirmed_at?: string | null;
+          confirmed_by_user_id?: string | null;
+          created_at?: string;
+          depends_on?: string[];
+          error_message?: string | null;
+          id?: string;
+          instruction?: string;
+          mission_id?: string;
+          organization_id?: string;
+          output_data?: NonNullable<Json>;
+          risk_level?: string;
+          specialist_key?: string;
+          status?: string;
+          step_key?: string;
+          summary?: string | null;
+          title?: string;
+          tool_calls?: NonNullable<Json>;
+          undo_action?: Json | null;
+          undo_status?: string;
+          undone_at?: string | null;
+          updated_at?: string;
+          wave_index?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "maestro_mission_steps_agent_id_fkey";
+            columns: ["agent_id"];
+            isOneToOne: false;
+            referencedRelation: "ai_agents";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "maestro_mission_steps_mission_id_fkey";
+            columns: ["mission_id"];
+            isOneToOne: false;
+            referencedRelation: "maestro_missions";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "maestro_mission_steps_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      maestro_missions: {
+        Row: {
+          active_context: NonNullable<Json>;
+          attempts: number;
+          audio_storage_path: string | null;
+          completed_at: string | null;
+          cost_cents: number;
+          created_at: string;
+          dag_plan: NonNullable<Json>;
+          error_message: string | null;
+          final_summary: string | null;
+          final_voice_path: string | null;
+          id: string;
+          input_mode: string;
+          inspector_verdict: NonNullable<Json>;
+          locked_at: string | null;
+          locked_by: string | null;
+          organization_id: string;
+          origin_channel: string;
+          raw_text: string;
+          reply_with_voice: boolean;
+          requested_by_role: string;
+          requested_by_user_id: string;
+          resolved_entities: NonNullable<Json>;
+          session_id: string | null;
+          status: string;
+          tokens_in: number;
+          tokens_out: number;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          active_context?: NonNullable<Json>;
+          attempts?: number;
+          audio_storage_path?: string | null;
+          completed_at?: string | null;
+          cost_cents?: number;
+          created_at?: string;
+          dag_plan?: NonNullable<Json>;
+          error_message?: string | null;
+          final_summary?: string | null;
+          final_voice_path?: string | null;
+          id?: string;
+          input_mode?: string;
+          inspector_verdict?: NonNullable<Json>;
+          locked_at?: string | null;
+          locked_by?: string | null;
+          organization_id: string;
+          origin_channel?: string;
+          raw_text: string;
+          reply_with_voice?: boolean;
+          requested_by_role: string;
+          requested_by_user_id: string;
+          resolved_entities?: NonNullable<Json>;
+          session_id?: string | null;
+          status?: string;
+          tokens_in?: number;
+          tokens_out?: number;
+          updated_at?: string;
+        };
+        Update: {
+          active_context?: NonNullable<Json>;
+          attempts?: number;
+          audio_storage_path?: string | null;
+          completed_at?: string | null;
+          cost_cents?: number;
+          created_at?: string;
+          dag_plan?: NonNullable<Json>;
+          error_message?: string | null;
+          final_summary?: string | null;
+          final_voice_path?: string | null;
+          id?: string;
+          input_mode?: string;
+          inspector_verdict?: NonNullable<Json>;
+          locked_at?: string | null;
+          locked_by?: string | null;
+          organization_id?: string;
+          origin_channel?: string;
+          raw_text?: string;
+          reply_with_voice?: boolean;
+          requested_by_role?: string;
+          requested_by_user_id?: string;
+          resolved_entities?: NonNullable<Json>;
+          session_id?: string | null;
+          status?: string;
+          tokens_in?: number;
+          tokens_out?: number;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "maestro_missions_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "maestro_missions_session_id_fkey";
+            columns: ["session_id"];
+            isOneToOne: false;
+            referencedRelation: "maestro_sessions";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      maestro_operator_memories: {
+        Row: {
+          category: string;
+          content: string;
+          created_at: string;
+          id: string;
+          organization_id: string;
+          source_mission_id: string | null;
+          status: string;
+          title: string;
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          category?: string;
+          content: string;
+          created_at?: string;
+          id?: string;
+          organization_id: string;
+          source_mission_id?: string | null;
+          status?: string;
+          title: string;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          category?: string;
+          content?: string;
+          created_at?: string;
+          id?: string;
+          organization_id?: string;
+          source_mission_id?: string | null;
+          status?: string;
+          title?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "maestro_operator_memories_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "maestro_operator_memories_source_mission_id_fkey";
+            columns: ["source_mission_id"];
+            isOneToOne: false;
+            referencedRelation: "maestro_missions";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      maestro_sessions: {
+        Row: {
+          created_at: string;
+          id: string;
+          last_mission_at: string;
+          organization_id: string;
+          origin_channel: string;
+          rolling_summary: string;
+          status: string;
+          title: string;
+          turn_count: number;
+          updated_at: string;
+          user_id: string;
+          working_context: NonNullable<Json>;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          id?: string;
+          last_mission_at?: string;
+          organization_id: string;
+          origin_channel?: string;
+          rolling_summary?: string;
+          status?: string;
+          title?: string;
+          turn_count?: number;
+          updated_at?: string;
+          user_id: string;
+          working_context?: NonNullable<Json>;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          last_mission_at?: string;
+          organization_id?: string;
+          origin_channel?: string;
+          rolling_summary?: string;
+          status?: string;
+          title?: string;
+          turn_count?: number;
+          updated_at?: string;
+          user_id?: string;
+          working_context?: NonNullable<Json>;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "maestro_sessions_organization_id_fkey";
             columns: ["organization_id"];
             isOneToOne: false;
             referencedRelation: "organizations";
@@ -12977,6 +13991,7 @@ export type Database = {
           is_active: boolean;
           name: string;
           organization_id: string;
+          supplier_id: string | null;
           updated_at: string;
         };
         ComputedFields: never;
@@ -12993,6 +14008,7 @@ export type Database = {
           is_active?: boolean;
           name: string;
           organization_id: string;
+          supplier_id?: string | null;
           updated_at?: string;
         };
         Update: {
@@ -13008,6 +14024,7 @@ export type Database = {
           is_active?: boolean;
           name?: string;
           organization_id?: string;
+          supplier_id?: string | null;
           updated_at?: string;
         };
         Relationships: [
@@ -14883,6 +15900,35 @@ export type Database = {
       activate_kb_version: {
         Args: { p_agent_id: string; p_version_id: string };
         Returns: undefined;
+      };
+      fn_dre_gerencial: {
+        Args: { p_ate: string; p_de: string; p_org: string; p_regime?: string };
+        Returns: Json;
+      };
+      fn_fluxo_caixa_projetado: {
+        Args: { p_dias?: number; p_org: string };
+        Returns: Json;
+      };
+      fn_erp_obrigacao_provisionar_ou_pagar: {
+        Args: {
+          p_account_id: string;
+          p_obligation_id: string;
+          p_org: string;
+          p_pagar_agora?: boolean;
+        };
+        Returns: Json;
+      };
+      fn_erp_operacoes_provisionar: {
+        Args: Record<PropertyKey, never>;
+        Returns: undefined;
+      };
+      fn_holding_consolidado: {
+        Args: { p_ate: string; p_de: string; p_holding_id: string };
+        Returns: Json;
+      };
+      fn_orcado_vs_realizado: {
+        Args: { p_mes: string; p_org: string };
+        Returns: Json;
       };
       comando_da_conversa: {
         Args: { "": Database["public"]["Tables"]["conversations"]["Row"] };

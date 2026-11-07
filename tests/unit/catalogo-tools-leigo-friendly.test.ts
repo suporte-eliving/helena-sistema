@@ -91,7 +91,9 @@ describe("catalogo de tools — linguagem de quem configura", () => {
       expect(tool.oQueToca.trim()).not.toBe("");
       expect(contemJargao(tool.oQueToca)).toEqual([]);
       expect(RISCOS_VALIDOS.has(tool.risco)).toBe(true);
-      expect(tool.pacotes.length).toBeGreaterThanOrEqual(1);
+      if (!tool.apenasHumano) {
+        expect(tool.pacotes.length).toBeGreaterThanOrEqual(1);
+      }
       for (const p of tool.pacotes) {
         expect(PACOTES_VALIDOS.has(p)).toBe(true);
       }

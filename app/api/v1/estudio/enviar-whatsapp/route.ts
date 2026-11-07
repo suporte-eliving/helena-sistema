@@ -1,0 +1,211 @@
+import { randomUUID } from "node:crypto";
+import { type NextRequest } from "next/server";
+import { z } from "zod";
+
+import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
+import { ApiError } from "@/lib/api/types";
+import { fail, ok } from "@/lib/api/wrappers";
+import { audit } from "@/lib/audit";
+import { requireRole } from "@/lib/auth/require-role";
+import { marcaDaSaida } from "@/lib/branding/saida";
+import {
+  cabecalhosAssinadosDoEstudio,
+  urlInternaDoEstudio,
+} from "@/lib/estudio/assinatura-proxy";
+import { seEstudioDesligado } from "@/lib/estudio/modulo";
+import { garantirEstudioRodando } from "@/lib/estudio/supervisor";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { requireSupportWrite } from "@/lib/impersonate/support";
+import { assumirConversaAposEnvio } from "@/lib/inbox/assumir-conversa-apos-envio";
+import { logger } from "@/lib/logger";
+import { MAX_MEDIA_BYTES } from "@/lib/messaging/media/types";
+import { validateOutboundMedia } from "@/lib/messaging/media/upload-validation";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
+
+export const dynamic = "force-dynamic";
+
+const enviarVideoSchema = z.object({
+  conversation_id: z.string().uuid(),
+  asset_id: z.string().trim().min(1).max(120),
+  caption: z.string().trim().max(1024).optional(),
+});
+
+export async function POST(req: NextRequest): Promise<Response> {
+  const supportDenied = await requireSupportWrite();
+  if (supportDenied) return supportDenied;
+
+  const requestId = randomUUID();
+  const body = await req.json().catch(() => null);
+  const parsed = enviarVideoSchema.safeParse(body);
+  if (!parsed.success) {
+    return fail("validation_failed", "Dados de envio inválidos.", 422, {
+      requestId,
+      details: parsed.error.flatten().fieldErrors as Record<string, unknown>,
+    });
+  }
+
+  const authz = await requireRole("agent", {
+    requestId,
+    resource: "estudio_whatsapp",
+    allowPlatformAdmin: true,
+  });
+  if (!authz.ok) return authz.response;
+
+  const t = (texto: string) => traduzir(texto, authz.user.idioma);
+
+  const desligado = await seEstudioDesligado(requestId);
+  if (desligado) return desligado;
+
+  const orgId = authz.org.orgId;
+  const { conversation_id: conversationId, asset_id: assetId, caption } = parsed.data;
+
+  const supabase = await createClient();
+  const { data: conversa, error: convErr } = await supabase
+    .from("conversations")
+    .select("id")
+    .eq("id", conversationId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+
+  if (convErr) {
+    return fail("internal_error", t("Erro ao validar conversa."), 500, { requestId });
+  }
+  if (!conversa) {
+    return fail("not_found", t("Conversa não encontrada."), 404, { requestId });
+  }
+
+  const servico = await garantirEstudioRodando();
+  if (!servico.online) {
+    return fail(
+      "upstream_unavailable",
+      t("O motor do Estúdio não está respondendo no momento."),
+      502,
+      { requestId },
+    );
+  }
+
+  const marca = await marcaDaSaida(orgId);
+  const cabecalhos = cabecalhosAssinadosDoEstudio({
+    orgId,
+    userId: authz.user.id,
+    role: authz.org.role,
+    orgName: marca.nome,
+    accentHex: marca.accent,
+    logoUrl: marca.logoUrl ?? undefined,
+  });
+
+  const respostaAsset = await fetch(
+    `${urlInternaDoEstudio()}/api/v1/estudio/ui/api/workspace/assets?id=${encodeURIComponent(assetId)}`,
+    {
+      method: "GET",
+      cache: "no-store",
+      signal: AbortSignal.timeout(30_000),
+      headers: cabecalhos,
+    },
+  ).catch(() => null);
+
+  if (!respostaAsset || !respostaAsset.ok) {
+    return fail(
+      "not_found",
+      t("Vídeo exportado não encontrado no Estúdio desta empresa."),
+      404,
+      { requestId },
+    );
+  }
+
+  const bytes = Buffer.from(await respostaAsset.arrayBuffer());
+  if (bytes.length === 0 || bytes.length > MAX_MEDIA_BYTES) {
+    return fail(
+      "payload_too_large",
+      t("O vídeo excede o limite de 50 MB permitido no WhatsApp."),
+      413,
+      { requestId },
+    );
+  }
+
+  const veredicto = validateOutboundMedia("video/mp4", bytes.length);
+  if (!veredicto.ok) {
+    return fail(veredicto.code, veredicto.message, 422, { requestId });
+  }
+
+  const storagePath = `${orgId}/${conversationId}/out-${randomUUID()}.mp4`;
+  const admin = createAdminClient();
+  const { error: upErr } = await admin.storage
+    .from("whatsapp-media")
+    .upload(storagePath, bytes, {
+      contentType: "video/mp4",
+      upsert: false,
+    });
+
+  if (upErr) {
+    logger.error("estudio: falha ao subir MP4 para whatsapp-media", {
+      requestId,
+      organizationId: orgId,
+      detalhe: upErr.message,
+    });
+    return fail("internal_error", t("Erro ao subir o vídeo para envio."), 500, {
+      requestId,
+    });
+  }
+
+  try {
+    const actor = { type: "user" as const, id: authz.user.id };
+    const mensagem = await sendMessageHandler(
+      supabase,
+      {
+        organization_id: orgId,
+        actor,
+        requestId,
+        idioma: authz.user.idioma,
+      },
+      {
+        conversation_id: conversationId,
+        type: "video",
+        media_storage_path: storagePath,
+        media_mime: "video/mp4",
+        media_size_bytes: bytes.length,
+        ...(caption ? { body: caption } : {}),
+      },
+    );
+
+    await assumirConversaAposEnvio({
+      supabase,
+      organizationId: orgId,
+      actor,
+      requestId,
+      via: "session",
+      conversationId: mensagem.conversation_id,
+      status: mensagem.status,
+    });
+
+    void audit({
+      action: "estudio.whatsapp_sent",
+      actorUserId: authz.user.id,
+      organizationId: orgId,
+      resourceType: "conversation",
+      resourceId: conversationId,
+      requestId,
+      metadata: {
+        estudio_asset_id: assetId,
+        bytes: bytes.length,
+        message_id: mensagem.id,
+      },
+    });
+
+    return ok(mensagem, { requestId });
+  } catch (err) {
+    if (err instanceof ApiError) {
+      return fail(err.code, err.message, err.status, { requestId });
+    }
+    logger.error("estudio: falha ao disparar vídeo no WhatsApp", {
+      requestId,
+      organizationId: orgId,
+      detalhe: err instanceof Error ? err.message : String(err),
+    });
+    return fail("internal_error", t("Não foi possível enviar o vídeo na conversa."), 500, {
+      requestId,
+    });
+  }
+}
+

@@ -4,6 +4,8 @@ import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { moduloLigado } from "@/lib/instalacao/modulos";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 import { Faturamento } from "./_client";
@@ -38,7 +40,10 @@ export default async function Page() {
   if (!org) redirect("/app");
 
   const t = (texto: string) => traduzir(texto, user.idioma);
-  const moedaDaOrg = await moedaDaOrganizacao(await createClient(), org.orgId);
+  const [moedaDaOrg, moduloOperacoesAtivo] = await Promise.all([
+    moedaDaOrganizacao(await createClient(), org.orgId),
+    moduloLigado(createAdminClient(), "erp_operacoes"),
+  ]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
@@ -48,7 +53,12 @@ export default async function Page() {
           {t("Quanto entrou, de que forma, e quanto cada pessoa tem a receber.")}
         </p>
       </div>
-      <Faturamento podeLancar={ROLE_RANK[org.role] >= ROLE_RANK.agent} moedaDaOrg={moedaDaOrg} />
+      <Faturamento
+        podeLancar={ROLE_RANK[org.role] >= ROLE_RANK.agent}
+        podeGerirOrcamento={ROLE_RANK[org.role] >= ROLE_RANK.manager}
+        moedaDaOrg={moedaDaOrg}
+        moduloOperacoesAtivo={moduloOperacoesAtivo}
+      />
     </div>
   );
 }

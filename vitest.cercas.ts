@@ -34,7 +34,7 @@ const BUILTINS = new Set(["fs", "path", "child_process", "os", "url", "crypto", 
 // Os mesmos diretórios que `vitest.config.ts` exclui (e os ocultos, que o glob
 // do vitest também não visita), mais os que só têm teste
 // de outra suíte (invariantes de banco, Playwright).
-const FORA = new Set(["node_modules", "dist", "experiments"]);
+const FORA = new Set(["node_modules", "dist", "experiments", "estudio"]);
 const SUITES_DE_OUTRO_RUNNER = ["tests/e2e/", "tests/invariants/", "tests/journeys/"];
 const EXTENSOES = ["", ".ts", ".tsx", "/index.ts", "/index.tsx"];
 // O projeto `cercas` roda em `node`: sem `document`/`window`. Import nenhum

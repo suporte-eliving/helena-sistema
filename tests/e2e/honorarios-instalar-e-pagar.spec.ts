@@ -9,7 +9,7 @@
  *
  * O caminho, como um leigo faria:
  *   1. o dono do servidor acha "Módulos" no menu do painel e instala Honorários;
- *   2. a porta aparece em Análise e leva à tela;
+ *   2. a porta aparece em Financeiro e leva à tela;
  *   3. cria uma conta no caixa, um contrato de valor fixo e uma parcela;
  *   4. clica DUAS VEZES em "Pagar" — o clique duplo que pagava em dobro;
  *   5. o caixa tem UM lançamento daquela parcela, na conta escolhida.
@@ -48,10 +48,10 @@ test.describe("Honorários: instalar e registrar um pagamento", () => {
       timeout: 30_000,
     });
 
-    // 2. A porta da tela do módulo aparece na área de Análise da empresa.
-    await page.goto("/app/analise");
+    // 2. A porta da tela do módulo aparece na área de Financeiro da empresa.
+    await page.goto("/app/financeiro");
     const portaDaTela = page.locator('a[href="/app/honorarios"]').first();
-    await expect(portaDaTela, "instalado, o módulo não ganhou porta em Análise").toBeVisible();
+    await expect(portaDaTela, "instalado, o módulo não ganhou porta em Financeiro").toBeVisible();
     await portaDaTela.click();
     await expect(page).toHaveURL(/\/app\/honorarios/);
 

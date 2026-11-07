@@ -1,0 +1,1591 @@
+/**
+ * Tools MCP — Maestro: Campanhas, Prospecção, Links Rastreáveis e Anúncios (9 tools).
+ *
+ * Operadas exclusivamente por gestores e administradores humanos (`requiresRole: "manager"` ou `"admin"`,
+ * `apenasHumano: true` no catálogo). Toda consulta e mutação filtra explicitamente
+ * `organization_id = ctx.organizationId`, protege dados pessoais e segredos de mídia, e audita toda escrita.
+ */
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+
+import { ApiError } from "@/lib/api/types";
+import { audit } from "@/lib/audit";
+import { roleAtLeast } from "@/lib/auth/types";
+import {
+  agendarAcao,
+  cancelarAcao,
+  carregarCampanha,
+  iniciarAcao,
+  pausarAcao,
+  prepararAcao,
+} from "@/lib/campanhas/acoes";
+import { FILTRO_VAZIO, filtroDeAudienciaSchema } from "@/lib/campanhas/audiencia";
+import {
+  decidirConteudo,
+  decidirVelocidade,
+  lerModoDoCanal,
+} from "@/lib/campanhas/conteudo-do-canal";
+import { baseLegalValida } from "@/lib/campanhas/elegibilidade";
+import {
+  enderecoValido,
+  finalDoEndereco,
+  hashDoEndereco,
+} from "@/lib/campanhas/exclusoes";
+import { ehEditavel } from "@/lib/campanhas/maquina-de-estados";
+import { variaveisDaCampanhaSchema } from "@/lib/campanhas/modelo";
+import { gravarPool, lerPoolExtra } from "@/lib/campanhas/pool-de-numeros";
+import { preverAudiencia } from "@/lib/campanhas/preparacao";
+import { TEXTO_DA_EXCLUSAO } from "@/lib/campanhas/tipos";
+import {
+  contaEnviadas,
+  lerEstadoDaConexao,
+  lerPendencias,
+} from "@/lib/conversoes/estado-da-conexao";
+import { listarRegrasGoogle } from "@/lib/conversoes/regras-google";
+import { listarRegrasMeta } from "@/lib/conversoes/regras-meta";
+import { normalizarUtm } from "@/lib/leads/origem-do-site";
+import type { McpContext, McpToolDefinition } from "@/lib/mcp/types";
+import { lerEstadoDaConexaoGoogle } from "@/lib/plataformas-de-anuncio/google/estado-da-conexao";
+import { linkSchema } from "@/lib/plataformas-de-anuncio/rastreio/contrato";
+import { listarLinks, metricasLinks } from "@/lib/plataformas-de-anuncio/rastreio/links";
+import {
+  campaignConfigSchema,
+  normalizeProspectPhone,
+  searchSchema,
+} from "@/lib/prospecting/schema";
+
+function atorDoContexto(ctx: McpContext): {
+  actorUserId: string | null;
+  actorApiTokenId: string | undefined;
+} {
+  return {
+    actorUserId: ctx.actor.type === "user" ? ctx.actor.id : null,
+    actorApiTokenId:
+      (ctx.apiTokenId || (ctx.actor.type === "api_token" ? ctx.actor.id : undefined)) || undefined,
+  };
+}
+
+// ─── 1. crm_list_and_get_campaigns ───────────────────────────────────────────
+
+const listAndGetCampaignsShape = {
+  campaign_id: z
+    .string()
+    .uuid()
+    .optional()
+    .describe("ID de uma campanha específica para obter resumo detalhado de destinatários."),
+  status: z
+    .enum(["draft", "preparing", "ready", "scheduled", "running", "paused", "completed", "cancelled", "failed"])
+    .optional()
+    .describe("Filtra campanhas pelo status atual."),
+  include_templates: z
+    .boolean()
+    .default(true)
+    .describe("Se verdadeiro, inclui os modelos de texto salvos em campaign_templates."),
+  limit: z.number().int().min(1).max(100).default(30).describe("Máximo de campanhas retornadas."),
+};
+
+export const crmListAndGetCampaigns: McpToolDefinition<typeof listAndGetCampaignsShape> = {
+  name: "crm_list_and_get_campaigns",
+  description:
+    "Lista campanhas de disparo (campaigns), métricas agregadas de destinatários (campaign_recipients) e modelos salvos (campaign_templates) da organização.",
+  inputSchema: listAndGetCampaignsShape,
+  category: "read",
+  requiresRole: "manager",
+  requiresScope: "mcp:read",
+  handler: async (input, ctx) => {
+    let query = ctx.supabase
+      .from("campaigns")
+      .select(
+        "id, name, description, status, channel_session_id, message_mode, message_body, provider_template_name, provider_template_language, base_legal, lia_ref, audience_filter, velocidade, split_messages, intervalo_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario, snapshot_total, snapshot_eligible, snapshot_excluded, scheduled_at, started_at, paused_at, completed_at, cancelled_at, failure_code, failure_detail, created_at, updated_at",
+      )
+      .eq("organization_id", ctx.organizationId)
+      .order("created_at", { ascending: false })
+      .limit(input.limit);
+
+    if (input.campaign_id) query = query.eq("id", input.campaign_id);
+    if (input.status) query = query.eq("status", input.status);
+
+    const [campanhasRes, templatesRes] = await Promise.all([
+      query,
+      input.include_templates
+        ? ctx.supabase
+            .from("campaign_templates")
+            .select("id, name, body, created_at, updated_at")
+            .eq("organization_id", ctx.organizationId)
+            .order("name", { ascending: true })
+            .limit(100)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+
+    if (campanhasRes.error) {
+      throw new Error(`crm_list_and_get_campaigns: ${campanhasRes.error.message}`);
+    }
+    if (templatesRes.error) {
+      throw new Error(`crm_list_and_get_campaigns (templates): ${templatesRes.error.message}`);
+    }
+
+    const campanhas = campanhasRes.data ?? [];
+    if (campanhas.length === 0) {
+      return {
+        campaigns: [],
+        total: 0,
+        templates: templatesRes.data ?? [],
+      };
+    }
+
+    const ids = campanhas.map((c) => c.id);
+    const { data: destinatarios, error: erroDest } = await ctx.supabase
+      .from("campaign_recipients")
+      .select("campaign_id, status, eligibility_status, delivered_at, read_at, replied_at, opted_out_at")
+      .eq("organization_id", ctx.organizationId)
+      .in("campaign_id", ids)
+      .limit(10000);
+
+    if (erroDest) {
+      throw new Error(`crm_list_and_get_campaigns (recipients): ${erroDest.message}`);
+    }
+
+    interface MetricasDestinatarios {
+      total_rows: number;
+      eligible: number;
+      excluded: number;
+      pending: number;
+      sent: number;
+      delivered: number;
+      read: number;
+      replied: number;
+      failed: number;
+      cancelled: number;
+      opted_out: number;
+    }
+
+    const metricasPorCampanha = new Map<string, MetricasDestinatarios>();
+    for (const r of destinatarios ?? []) {
+      const m = metricasPorCampanha.get(r.campaign_id) ?? {
+        total_rows: 0,
+        eligible: 0,
+        excluded: 0,
+        pending: 0,
+        sent: 0,
+        delivered: 0,
+        read: 0,
+        replied: 0,
+        failed: 0,
+        cancelled: 0,
+        opted_out: 0,
+      };
+      m.total_rows += 1;
+      if (r.eligibility_status === "eligible") m.eligible += 1;
+      else m.excluded += 1;
+
+      if (r.status === "pending" || r.status === "queued" || r.status === "sending") m.pending += 1;
+      else if (r.status === "sent") m.sent += 1;
+      else if (r.status === "failed") m.failed += 1;
+      else if (r.status === "cancelled") m.cancelled += 1;
+
+      if (r.delivered_at) m.delivered += 1;
+      if (r.read_at) m.read += 1;
+      if (r.replied_at) m.replied += 1;
+      if (r.opted_out_at) m.opted_out += 1;
+
+      metricasPorCampanha.set(r.campaign_id, m);
+    }
+
+    const resultado = campanhas.map((c) => ({
+      ...c,
+      recipient_metrics: metricasPorCampanha.get(c.id) ?? {
+        total_rows: 0,
+        eligible: c.snapshot_eligible,
+        excluded: c.snapshot_excluded,
+        pending: 0,
+        sent: 0,
+        delivered: 0,
+        read: 0,
+        replied: 0,
+        failed: 0,
+        cancelled: 0,
+        opted_out: 0,
+      },
+    }));
+
+    return {
+      campaigns: resultado,
+      total: resultado.length,
+      templates: templatesRes.data ?? [],
+    };
+  },
+};
+
+// ─── 2. crm_preview_campaign_audience ────────────────────────────────────────
+
+const previewCampaignAudienceShape = {
+  com_alguma_tag: z
+    .array(z.string().trim().min(1).max(40))
+    .max(10)
+    .optional()
+    .describe("Contatos que tenham pelo menos um destes marcadores."),
+  com_todas_tags: z
+    .array(z.string().trim().min(1).max(40))
+    .max(10)
+    .optional()
+    .describe("Contatos que tenham todos estes marcadores."),
+  sem_tags: z
+    .array(z.string().trim().min(1).max(40))
+    .max(10)
+    .optional()
+    .describe("Excluir contatos com qualquer um destes marcadores."),
+  origens: z
+    .array(z.string().trim().min(1).max(40))
+    .max(20)
+    .optional()
+    .describe("Filtrar pela origem do contato (contacts.source)."),
+  funis: z
+    .array(z.string().uuid())
+    .max(20)
+    .optional()
+    .describe("IDs de funis onde o contato possui negócio."),
+  etapas: z
+    .array(z.string().uuid())
+    .max(50)
+    .optional()
+    .describe("IDs de etapas de funil onde o contato possui negócio."),
+  situacoes_do_negocio: z
+    .array(z.enum(["open", "won", "lost"]))
+    .max(3)
+    .optional()
+    .describe("Situações do negócio ('open', 'won', 'lost')."),
+  sem_interacao_ha_dias: z
+    .number()
+    .int()
+    .min(1)
+    .max(3650)
+    .optional()
+    .describe("Contatos sem interação há pelo menos N dias."),
+  com_interacao_ha_dias: z
+    .number()
+    .int()
+    .min(0)
+    .max(3650)
+    .optional()
+    .describe("Contatos com interação nos últimos N dias."),
+  message_body: z
+    .string()
+    .max(4096)
+    .optional()
+    .describe("Texto opcional da mensagem para conferir se alguma variável falta nos contatos."),
+  limite: z
+    .number()
+    .int()
+    .min(1)
+    .max(5000)
+    .default(500)
+    .describe("Teto da amostra avaliada (máximo 5000)."),
+};
+
+export const crmPreviewCampaignAudience: McpToolDefinition<typeof previewCampaignAudienceShape> = {
+  name: "crm_preview_campaign_audience",
+  description:
+    "Calcula sem gravar quantos contatos ativos (não bloqueados e não suprimidos) são elegíveis para uma campanha conforme filtros de marcadores, origem, etapa de funil ou dias sem interação.",
+  inputSchema: previewCampaignAudienceShape,
+  category: "read",
+  requiresRole: "manager",
+  requiresScope: "mcp:read",
+  handler: async (input, ctx) => {
+    const filtroCru = {
+      ...FILTRO_VAZIO,
+      ...(input.com_alguma_tag ? { com_alguma_tag: input.com_alguma_tag } : {}),
+      ...(input.com_todas_tags ? { com_todas_tags: input.com_todas_tags } : {}),
+      ...(input.sem_tags ? { sem_tags: input.sem_tags } : {}),
+      ...(input.origens ? { origens: input.origens } : {}),
+      ...(input.funis ? { funis: input.funis } : {}),
+      ...(input.etapas ? { etapas: input.etapas } : {}),
+      ...(input.situacoes_do_negocio ? { situacoes_do_negocio: input.situacoes_do_negocio } : {}),
+      ...(input.sem_interacao_ha_dias !== undefined
+        ? { sem_interacao_ha_dias: input.sem_interacao_ha_dias }
+        : {}),
+      ...(input.com_interacao_ha_dias !== undefined
+        ? { com_interacao_ha_dias: input.com_interacao_ha_dias }
+        : {}),
+      limite: input.limite,
+    };
+
+    const validado = filtroDeAudienciaSchema.safeParse(filtroCru);
+    if (!validado.success) {
+      return {
+        error:
+          validado.error.issues[0]?.message ??
+          "Informe pelo menos um critério de recorte (marcadores, origem, funil/etapa ou dias de interação).",
+      };
+    }
+
+    const previa = await preverAudiencia(ctx.supabase, {
+      organizationId: ctx.organizationId,
+      filtro: validado.data,
+      corpo: input.message_body ?? "",
+      agora: new Date(),
+    });
+
+    const motivosDetalhados = Object.entries(previa.motivos).map(([codigo, quantidade]) => ({
+      code: codigo,
+      label: TEXTO_DA_EXCLUSAO[codigo as keyof typeof TEXTO_DA_EXCLUSAO] ?? codigo,
+      count: quantidade ?? 0,
+    }));
+
+    return {
+      total_matched: previa.total,
+      eligible_count: previa.elegiveis,
+      excluded_count: previa.excluidos,
+      truncated: previa.truncado,
+      exclusion_reasons: motivosDetalhados,
+      sample: previa.amostra,
+    };
+  },
+};
+
+// ─── 3. crm_create_or_update_campaign_draft ──────────────────────────────────
+
+const createOrUpdateCampaignDraftShape = {
+  campaign_id: z
+    .string()
+    .uuid()
+    .optional()
+    .describe("ID da campanha existente em rascunho para atualizar; omita para criar nova."),
+  name: z
+    .string()
+    .trim()
+    .min(2)
+    .max(160)
+    .optional()
+    .describe("Nome da campanha (obrigatório ao criar)."),
+  description: z.string().trim().max(500).nullable().optional().describe("Descrição interna."),
+  channel_session_id: z
+    .string()
+    .uuid()
+    .optional()
+    .describe("ID da conexão de canal principal da organização (obrigatório ao criar)."),
+  extra_channel_session_ids: z
+    .array(z.string().uuid())
+    .max(20)
+    .optional()
+    .describe("IDs extras de conexões da organização para rodízio de envio."),
+  base_legal: z
+    .enum(["consent", "legitimate_interest"])
+    .optional()
+    .describe("Base legal LGPD ('consent' ou 'legitimate_interest')."),
+  lia_ref: z
+    .string()
+    .trim()
+    .max(240)
+    .nullable()
+    .optional()
+    .describe("Referência do relatório de legítimo interesse (obrigatória quando base_legal='legitimo_interesse')."),
+  message_mode: z
+    .enum(["text", "template"])
+    .optional()
+    .describe("Modo da mensagem conforme capacidade da conexão ('text' ou 'template')."),
+  message_body: z
+    .string()
+    .max(4096)
+    .nullable()
+    .optional()
+    .describe("Texto da campanha (para conexões de texto livre)."),
+  provider_template_name: z
+    .string()
+    .trim()
+    .max(120)
+    .nullable()
+    .optional()
+    .describe("Nome do modelo aprovado na conexão oficial."),
+  provider_template_language: z
+    .string()
+    .trim()
+    .max(20)
+    .nullable()
+    .optional()
+    .describe("Idioma do modelo aprovado (ex.: 'pt_BR')."),
+  provider_template_variables: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe("Mapa de variáveis do modelo oficial."),
+  audience_filter: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe("Filtro de público estruturado (com_alguma_tag, com_todas_tags, sem_tags, funis, etapas, origens, sem_interacao_ha_dias, limite)."),
+  velocidade: z
+    .enum(["gradual", "rapida"])
+    .optional()
+    .describe("Velocidade de disparo ('gradual' ou 'rapida' para modelo oficial)."),
+  split_messages: z
+    .boolean()
+    .optional()
+    .describe("Se verdadeiro, divide parágrafos em balões separados."),
+  intervalo_segundos: z
+    .number()
+    .int()
+    .min(15)
+    .max(3600)
+    .nullable()
+    .optional()
+    .describe("Intervalo em segundos entre envios."),
+  janela_inicio_hora: z
+    .number()
+    .int()
+    .min(0)
+    .max(23)
+    .nullable()
+    .optional()
+    .describe("Hora de início da janela diária (0 a 23)."),
+  janela_fim_hora: z
+    .number()
+    .int()
+    .min(1)
+    .max(24)
+    .nullable()
+    .optional()
+    .describe("Hora de término da janela diária (1 a 24)."),
+  teto_diario: z
+    .number()
+    .int()
+    .min(1)
+    .max(10000)
+    .nullable()
+    .optional()
+    .describe("Limite máximo de envios por dia."),
+  teto_horario: z
+    .number()
+    .int()
+    .min(1)
+    .max(1000)
+    .nullable()
+    .optional()
+    .describe("Limite máximo de envios por hora."),
+};
+
+export const crmCreateOrUpdateCampaignDraft: McpToolDefinition<
+  typeof createOrUpdateCampaignDraftShape
+> = {
+  name: "crm_create_or_update_campaign_draft",
+  description:
+    "Cria uma nova campanha em rascunho (status = 'draft') ou atualiza os dados de uma campanha editável em campaigns, validando conexão, base legal LGPD e filtro de público.",
+  inputSchema: createOrUpdateCampaignDraftShape,
+  category: "write",
+  requiresRole: "manager",
+  requiresScope: "mcp:write",
+  handler: async (input, ctx) => {
+    const { actorUserId, actorApiTokenId } = atorDoContexto(ctx);
+
+    let filtroValidado: Record<string, unknown> | undefined;
+    if (input.audience_filter !== undefined) {
+      const f = filtroDeAudienciaSchema.safeParse({
+        ...FILTRO_VAZIO,
+        ...input.audience_filter,
+      });
+      if (!f.success) {
+        return { error: `audience_filter inválido: ${f.error.issues[0]?.message ?? "verifique os campos"}` };
+      }
+      filtroValidado = f.data;
+    }
+
+    let variaveisValidadas: z.infer<typeof variaveisDaCampanhaSchema> | undefined;
+    if (input.provider_template_variables !== undefined) {
+      const v = variaveisDaCampanhaSchema.safeParse(input.provider_template_variables);
+      if (!v.success) {
+        return { error: "provider_template_variables inválido." };
+      }
+      variaveisValidadas = v.data;
+    }
+
+    if (input.campaign_id) {
+      const carregada = await carregarCampanha(ctx.supabase, ctx.organizationId, input.campaign_id);
+      if (!carregada.ok) return { error: carregada.mensagem };
+      const atual = carregada.campanha;
+
+      if (!ehEditavel(atual.status)) {
+        return {
+          error: `Esta campanha está em "${atual.status}" e não pode ser editada como rascunho.`,
+        };
+      }
+
+      const baseLegalFinal = input.base_legal ?? atual.base_legal;
+      const liaRefFinal = input.lia_ref !== undefined ? input.lia_ref : atual.lia_ref;
+      if (!baseLegalValida({ baseLegal: baseLegalFinal, liaRef: liaRefFinal })) {
+        return {
+          error:
+            "Quando base_legal é 'legitimo_interesse', é obrigatório preencher lia_ref (mínimo 3 caracteres).",
+        };
+      }
+
+      const inicioFinal =
+        input.janela_inicio_hora !== undefined ? input.janela_inicio_hora : atual.janela_inicio_hora;
+      const fimFinal =
+        input.janela_fim_hora !== undefined ? input.janela_fim_hora : atual.janela_fim_hora;
+      if ((inicioFinal === null) !== (fimFinal === null)) {
+        return { error: "Informe início e fim da janela juntos, ou deixe ambos nulos." };
+      }
+      if (inicioFinal !== null && fimFinal !== null && inicioFinal >= fimFinal) {
+        return { error: "janela_inicio_hora precisa ser menor que janela_fim_hora." };
+      }
+
+      const canalPrincipal = input.channel_session_id ?? atual.channel_session_id;
+      const canalInfo = await lerModoDoCanal(ctx.supabase, ctx.organizationId, canalPrincipal);
+      if (!canalInfo.existe) {
+        return { error: "Conexão de canal não encontrada nesta organização." };
+      }
+
+      const extrasAtuais =
+        input.extra_channel_session_ids !== undefined
+          ? input.extra_channel_session_ids
+          : await lerPoolExtra(ctx.supabase, ctx.organizationId, atual.id);
+
+      const conteudo = await decidirConteudo(ctx.supabase, {
+        organizationId: ctx.organizationId,
+        channelSessionId: canalPrincipal,
+        extras: extrasAtuais,
+        modoDoCanal: canalInfo.modo,
+        pedido: {
+          message_mode: input.message_mode,
+          message_body: input.message_body !== undefined ? input.message_body : atual.message_body,
+          provider_template_name:
+            input.provider_template_name !== undefined
+              ? input.provider_template_name
+              : atual.provider_template_name,
+          provider_template_language:
+            input.provider_template_language !== undefined
+              ? input.provider_template_language
+              : atual.provider_template_language,
+          provider_template_variables:
+            variaveisValidadas ??
+            (atual.provider_template_variables as z.infer<typeof variaveisDaCampanhaSchema>),
+        },
+      });
+      if (!conteudo.ok) return { error: conteudo.mensagem };
+
+      const vel = decidirVelocidade({
+        pedida: input.velocidade,
+        atual: atual.velocidade,
+        modo: conteudo.modo,
+      });
+      if (!vel.ok) return { error: vel.mensagem };
+
+      const mudouConteudo =
+        input.message_body !== undefined ||
+        input.provider_template_name !== undefined ||
+        input.provider_template_language !== undefined ||
+        input.provider_template_variables !== undefined;
+
+      const patch: Record<string, unknown> = {
+        status: "draft",
+        prepared_at: null,
+        scheduled_at: null,
+        channel_session_id: canalPrincipal,
+        base_legal: baseLegalFinal,
+        lia_ref: liaRefFinal,
+        ...conteudo.colunas,
+        velocidade: vel.velocidade,
+        updated_by: actorUserId,
+        updated_at: new Date().toISOString(),
+      };
+      if (input.name !== undefined) patch.name = input.name;
+      if (input.description !== undefined) patch.description = input.description;
+      if (input.message_body !== undefined) patch.message_body = input.message_body;
+      if (filtroValidado !== undefined) patch.audience_filter = filtroValidado;
+      if (input.split_messages !== undefined) patch.split_messages = input.split_messages;
+      if (input.intervalo_segundos !== undefined) patch.intervalo_segundos = input.intervalo_segundos;
+      if (input.janela_inicio_hora !== undefined) patch.janela_inicio_hora = input.janela_inicio_hora;
+      if (input.janela_fim_hora !== undefined) patch.janela_fim_hora = input.janela_fim_hora;
+      if (input.teto_diario !== undefined) patch.teto_diario = input.teto_diario;
+      if (input.teto_horario !== undefined) patch.teto_horario = input.teto_horario;
+      if (mudouConteudo) patch.content_version = atual.content_version + 1;
+
+      const { data: atualizada, error } = await ctx.supabase
+        .from("campaigns")
+        .update(patch)
+        .eq("organization_id", ctx.organizationId)
+        .eq("id", atual.id)
+        .select(
+          "id, name, status, channel_session_id, message_mode, base_legal, velocidade, content_version, updated_at",
+        )
+        .single();
+
+      if (error) throw new Error(`crm_create_or_update_campaign_draft (update): ${error.message}`);
+
+      if (input.extra_channel_session_ids !== undefined) {
+        await gravarPool(ctx.supabase, {
+          organizationId: ctx.organizationId,
+          campanhaId: atual.id,
+          principal: canalPrincipal,
+          extras: input.extra_channel_session_ids,
+        });
+      }
+
+      return { action: "updated", campaign: atualizada };
+    }
+
+    // Criação de novo rascunho
+    if (!input.name || !input.channel_session_id || !input.base_legal) {
+      return {
+        error:
+          "Para criar uma campanha em rascunho, informe name, channel_session_id e base_legal.",
+      };
+    }
+    if (!baseLegalValida({ baseLegal: input.base_legal, liaRef: input.lia_ref ?? null })) {
+      return {
+        error:
+          "Quando base_legal é 'legitimo_interesse', informe lia_ref com pelo menos 3 caracteres.",
+      };
+    }
+
+    const inicio = input.janela_inicio_hora ?? null;
+    const fim = input.janela_fim_hora ?? null;
+    if ((inicio === null) !== (fim === null)) {
+      return { error: "Informe janela_inicio_hora e janela_fim_hora juntos, ou omita ambos." };
+    }
+    if (inicio !== null && fim !== null && inicio >= fim) {
+      return { error: "janela_inicio_hora precisa ser menor que janela_fim_hora." };
+    }
+
+    const canalInfo = await lerModoDoCanal(
+      ctx.supabase,
+      ctx.organizationId,
+      input.channel_session_id,
+    );
+    if (!canalInfo.existe) {
+      return { error: "Conexão (channel_session_id) não encontrada nesta organização." };
+    }
+
+    const extras = input.extra_channel_session_ids ?? [];
+    const conteudo = await decidirConteudo(ctx.supabase, {
+      organizationId: ctx.organizationId,
+      channelSessionId: input.channel_session_id,
+      extras,
+      modoDoCanal: canalInfo.modo,
+      pedido: {
+        message_mode: input.message_mode,
+        message_body: input.message_body,
+        provider_template_name: input.provider_template_name,
+        provider_template_language: input.provider_template_language,
+        provider_template_variables: variaveisValidadas,
+      },
+    });
+    if (!conteudo.ok) return { error: conteudo.mensagem };
+
+    const vel = decidirVelocidade({
+      pedida: input.velocidade,
+      atual: "gradual",
+      modo: conteudo.modo,
+    });
+    if (!vel.ok) return { error: vel.mensagem };
+
+    const { data: criada, error } = await ctx.supabase
+      .from("campaigns")
+      .insert({
+        organization_id: ctx.organizationId,
+        name: input.name,
+        description: input.description ?? null,
+        status: "draft",
+        channel_session_id: input.channel_session_id,
+        base_legal: input.base_legal,
+        lia_ref: input.lia_ref ?? null,
+        message_body: input.message_body ?? null,
+        ...conteudo.colunas,
+        audience_filter: filtroValidado ?? FILTRO_VAZIO,
+        velocidade: vel.velocidade,
+        split_messages: input.split_messages ?? false,
+        intervalo_segundos: input.intervalo_segundos ?? null,
+        janela_inicio_hora: inicio,
+        janela_fim_hora: fim,
+        teto_diario: input.teto_diario ?? null,
+        teto_horario: input.teto_horario ?? null,
+        created_by: actorUserId,
+        updated_by: actorUserId,
+      })
+      .select("id, name, status, channel_session_id, message_mode, base_legal, velocidade, created_at")
+      .single();
+
+    if (error) throw new Error(`crm_create_or_update_campaign_draft (insert): ${error.message}`);
+
+    if (extras.length > 0) {
+      await gravarPool(ctx.supabase, {
+        organizationId: ctx.organizationId,
+        campanhaId: criada.id,
+        principal: input.channel_session_id,
+        extras,
+      });
+    }
+
+    void audit({
+      action: "campaign.created",
+      actorUserId,
+      actorApiTokenId,
+      organizationId: ctx.organizationId,
+      resourceType: "campaigns",
+      resourceId: criada.id,
+      requestId: ctx.requestId,
+      bypassedRls: true,
+      metadata: {
+        base_legal: criada.base_legal,
+        message_mode: criada.message_mode,
+      },
+    });
+
+    return { action: "created", campaign: criada };
+  },
+};
+
+// ─── 4. crm_control_campaign_status ──────────────────────────────────────────
+
+const controlCampaignStatusShape = {
+  campaign_id: z.string().uuid().describe("ID da campanha em campaigns."),
+  action: z
+    .enum(["prepare", "schedule", "pause", "resume", "cancel"])
+    .describe("Ação sobre o andamento da campanha: preparar público ('prepare'), agendar início ('schedule'), pausar ('pause'), retomar ('resume') ou cancelar ('cancel')."),
+  scheduled_at: z
+    .string()
+    .datetime()
+    .optional()
+    .describe("Data/hora ISO-8601 UTC no futuro para iniciar a campanha (obrigatória quando action='schedule')."),
+};
+
+export const crmControlCampaignStatus: McpToolDefinition<typeof controlCampaignStatusShape> = {
+  name: "crm_control_campaign_status",
+  description:
+    "Controla o ciclo de vida de uma campanha em campaigns: prepara o snapshot de destinatários, agenda o horário de início, pausa envios, retoma campanha pausada ou cancela definitivamente.",
+  inputSchema: controlCampaignStatusShape,
+  category: "write",
+  requiresRole: "manager",
+  requiresScope: "mcp:write",
+  handler: async (input, ctx) => {
+    const { actorUserId, actorApiTokenId } = atorDoContexto(ctx);
+    const agora = new Date();
+
+    let carregada = await carregarCampanha(ctx.supabase, ctx.organizationId, input.campaign_id);
+    if (!carregada.ok) return { error: carregada.mensagem };
+
+    if (input.action === "prepare") {
+      const r = await prepararAcao(ctx.supabase, carregada.campanha, agora);
+      if (!r.ok) return { error: r.mensagem };
+
+      void audit({
+        action: "campaign.prepared",
+        actorUserId,
+        actorApiTokenId,
+        organizationId: ctx.organizationId,
+        resourceType: "campaigns",
+        resourceId: input.campaign_id,
+        requestId: ctx.requestId,
+        bypassedRls: true,
+        metadata: r.resumo,
+      });
+
+      return { action: "prepared", campaign_id: input.campaign_id, snapshot: r.resumo };
+    }
+
+    if (input.action === "schedule") {
+      if (!input.scheduled_at) {
+        return { error: "Informe scheduled_at (ISO-8601 no futuro) para agendar a campanha." };
+      }
+      const quando = new Date(input.scheduled_at);
+      if (Number.isNaN(quando.getTime())) {
+        return { error: "scheduled_at inválido." };
+      }
+
+      // Se ainda estiver em rascunho, prepara automaticamente antes de agendar
+      if (carregada.campanha.status === "draft") {
+        const prep = await prepararAcao(ctx.supabase, carregada.campanha, agora);
+        if (!prep.ok) return { error: prep.mensagem };
+        void audit({
+          action: "campaign.prepared",
+          actorUserId,
+          actorApiTokenId,
+          organizationId: ctx.organizationId,
+          resourceType: "campaigns",
+          resourceId: input.campaign_id,
+          requestId: ctx.requestId,
+          bypassedRls: true,
+          metadata: prep.resumo,
+        });
+        carregada = await carregarCampanha(ctx.supabase, ctx.organizationId, input.campaign_id);
+        if (!carregada.ok) return { error: carregada.mensagem };
+      }
+
+      const r = await agendarAcao(ctx.supabase, carregada.campanha, quando, agora);
+      if (!r.ok) return { error: r.mensagem };
+
+      void audit({
+        action: "campaign.scheduled",
+        actorUserId,
+        actorApiTokenId,
+        organizationId: ctx.organizationId,
+        resourceType: "campaigns",
+        resourceId: input.campaign_id,
+        requestId: ctx.requestId,
+        bypassedRls: true,
+        metadata: { scheduled_at: quando.toISOString() },
+      });
+
+      return {
+        action: "scheduled",
+        campaign_id: input.campaign_id,
+        status: "scheduled",
+        scheduled_at: quando.toISOString(),
+      };
+    }
+
+    if (input.action === "pause") {
+      const r = await pausarAcao(ctx.supabase, carregada.campanha, agora);
+      if (!r.ok) return { error: r.mensagem };
+
+      void audit({
+        action: "campaign.paused",
+        actorUserId,
+        actorApiTokenId,
+        organizationId: ctx.organizationId,
+        resourceType: "campaigns",
+        resourceId: input.campaign_id,
+        requestId: ctx.requestId,
+        bypassedRls: true,
+      });
+
+      return { action: "paused", campaign_id: input.campaign_id, status: "paused" };
+    }
+
+    if (input.action === "resume") {
+      if (carregada.campanha.status !== "paused") {
+        return { error: "Apenas campanhas pausadas podem ser retomadas por esta ação." };
+      }
+      const r = await iniciarAcao(ctx.supabase, carregada.campanha, agora);
+      if (!r.ok) return { error: r.mensagem };
+
+      void audit({
+        action: "campaign.resumed",
+        actorUserId,
+        actorApiTokenId,
+        organizationId: ctx.organizationId,
+        resourceType: "campaigns",
+        resourceId: input.campaign_id,
+        requestId: ctx.requestId,
+        bypassedRls: true,
+      });
+
+      return { action: "resumed", campaign_id: input.campaign_id, status: "running" };
+    }
+
+    // cancel
+    const r = await cancelarAcao(ctx.supabase, carregada.campanha, agora);
+    if (!r.ok) return { error: r.mensagem };
+
+    void audit({
+      action: "campaign.cancelled",
+      actorUserId,
+      actorApiTokenId,
+      organizationId: ctx.organizationId,
+      resourceType: "campaigns",
+      resourceId: input.campaign_id,
+      requestId: ctx.requestId,
+      bypassedRls: true,
+      metadata: { cancelados: r.cancelados },
+    });
+
+    return {
+      action: "cancelled",
+      campaign_id: input.campaign_id,
+      status: "cancelled",
+      cancelled_recipients: r.cancelados,
+    };
+  },
+};
+
+// ─── 5. crm_manage_campaign_suppressions ─────────────────────────────────────
+
+const manageCampaignSuppressionsShape = {
+  action: z
+    .enum(["add", "remove"])
+    .describe("Adicionar ('add') ou remover ('remove') da lista operacional de não perturbe em campanhas."),
+  phone: z
+    .string()
+    .trim()
+    .min(8)
+    .max(30)
+    .optional()
+    .describe("Número de telefone com DDI/DDD (opcional se informar contact_id com telefone ou suppression_id em remove)."),
+  contact_id: z
+    .string()
+    .uuid()
+    .optional()
+    .describe("ID do contato na organização (resolve o telefone automaticamente se phone não vier)."),
+  suppression_id: z
+    .string()
+    .uuid()
+    .optional()
+    .describe("ID da linha em campaign_suppressions (opcional em 'remove')."),
+  reason: z
+    .string()
+    .trim()
+    .max(240)
+    .optional()
+    .describe("Motivo operacional da exclusão de campanhas."),
+};
+
+export const crmManageCampaignSuppressions: McpToolDefinition<
+  typeof manageCampaignSuppressionsShape
+> = {
+  name: "crm_manage_campaign_suppressions",
+  description:
+    "Adiciona ou remove um telefone/contato da lista operacional de não-perturbe de campanhas (campaign_suppressions), gravando apenas hash SHA-256 e final mascarado.",
+  inputSchema: manageCampaignSuppressionsShape,
+  category: "write",
+  requiresRole: "manager",
+  requiresScope: "mcp:write",
+  redigirParaAuditoria: (args) => {
+    const copia = { ...args };
+    if (typeof copia.phone === "string") {
+      copia.phone = `***${finalDoEndereco(copia.phone)}`;
+    }
+    return copia;
+  },
+  handler: async (input, ctx) => {
+    const { actorUserId, actorApiTokenId } = atorDoContexto(ctx);
+
+    let telefoneBruto = input.phone ?? null;
+    let contactIdValidado: string | null = null;
+
+    if (input.contact_id) {
+      const { data: contato } = await ctx.supabase
+        .from("contacts")
+        .select("id, phone_number")
+        .eq("organization_id", ctx.organizationId)
+        .eq("id", input.contact_id)
+        .maybeSingle();
+      if (!contato) return { error: "Contato não encontrado nesta organização." };
+      contactIdValidado = contato.id;
+      if (!telefoneBruto) telefoneBruto = contato.phone_number;
+    }
+
+    if (input.action === "add") {
+      if (!telefoneBruto || !enderecoValido(telefoneBruto)) {
+        return {
+          error:
+            "Informe um telefone válido com código do país (ex.: +5511999990000) ou um contato com telefone válido.",
+        };
+      }
+
+      const hash = hashDoEndereco(telefoneBruto);
+      const tail = finalDoEndereco(telefoneBruto);
+
+      const { data: gravado, error } = await ctx.supabase
+        .from("campaign_suppressions")
+        .upsert(
+          {
+            organization_id: ctx.organizationId,
+            recipient_address_hash: hash,
+            address_tail: tail,
+            contact_id: contactIdValidado,
+            reason: input.reason ?? null,
+            source: "manual",
+            created_by: actorUserId,
+          },
+          { onConflict: "organization_id,recipient_address_hash" },
+        )
+        .select("id, address_tail, contact_id, reason, source, created_at")
+        .single();
+
+      if (error) throw new Error(`crm_manage_campaign_suppressions (add): ${error.message}`);
+
+      void audit({
+        action: "campaign.suppression_added",
+        actorUserId,
+        actorApiTokenId,
+        organizationId: ctx.organizationId,
+        resourceType: "campaign_suppressions",
+        resourceId: gravado.id,
+        requestId: ctx.requestId,
+        bypassedRls: true,
+        metadata: { address_tail: tail, contact_id: contactIdValidado },
+      });
+
+      return { action: "added", suppression: gravado };
+    }
+
+    // remove
+    let queryBusca = ctx.supabase
+      .from("campaign_suppressions")
+      .select("id, address_tail, contact_id")
+      .eq("organization_id", ctx.organizationId);
+
+    if (input.suppression_id) {
+      queryBusca = queryBusca.eq("id", input.suppression_id);
+    } else if (telefoneBruto && enderecoValido(telefoneBruto)) {
+      queryBusca = queryBusca.eq("recipient_address_hash", hashDoEndereco(telefoneBruto));
+    } else if (contactIdValidado) {
+      queryBusca = queryBusca.eq("contact_id", contactIdValidado);
+    } else {
+      return {
+        error: "Para remover da lista, informe suppression_id, phone válido ou contact_id.",
+      };
+    }
+
+    const { data: alvos, error: erroAlvos } = await queryBusca;
+    if (erroAlvos) throw new Error(`crm_manage_campaign_suppressions: ${erroAlvos.message}`);
+    if (!alvos || alvos.length === 0) {
+      return { error: "Registro não encontrado na lista de exclusão de campanhas." };
+    }
+
+    const idsRemover = alvos.map((a) => a.id);
+    const { error: erroDel } = await ctx.supabase
+      .from("campaign_suppressions")
+      .delete()
+      .eq("organization_id", ctx.organizationId)
+      .in("id", idsRemover);
+
+    if (erroDel) throw new Error(`crm_manage_campaign_suppressions (remove): ${erroDel.message}`);
+
+    for (const alvo of alvos) {
+      void audit({
+        action: "campaign.suppression_removed",
+        actorUserId,
+        actorApiTokenId,
+        organizationId: ctx.organizationId,
+        resourceType: "campaign_suppressions",
+        resourceId: alvo.id,
+        requestId: ctx.requestId,
+        bypassedRls: true,
+        metadata: { address_tail: alvo.address_tail },
+      });
+    }
+
+    return { action: "removed", removed_count: idsRemover.length, ids: idsRemover };
+  },
+};
+
+// ─── 6. crm_list_prospecting_campaigns ───────────────────────────────────────
+
+const listProspectingCampaignsShape = {
+  campaign_id: z
+    .string()
+    .uuid()
+    .optional()
+    .describe("ID de uma campanha de prospecção específica para listar também seus candidatos."),
+  status: z
+    .enum(["draft", "running", "paused", "completed", "failed"])
+    .optional()
+    .describe("Filtra campanhas de prospecção pelo status."),
+  candidate_status: z
+    .enum(["new", "queued", "sent", "skipped", "failed"])
+    .optional()
+    .describe("Filtra os candidatos retornados pelo status de abordagem."),
+  limit: z.number().int().min(1).max(100).default(25).describe("Máximo de campanhas retornadas."),
+  candidates_limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(200)
+    .default(50)
+    .describe("Máximo de candidatos retornados quando campaign_id é informado."),
+};
+
+export const crmListProspectingCampaigns: McpToolDefinition<
+  typeof listProspectingCampaignsShape
+> = {
+  name: "crm_list_prospecting_campaigns",
+  description:
+    "Lista campanhas de prospecção ativa (prospecting_campaigns) e candidatos (prospecting_candidates) da organização.",
+  inputSchema: listProspectingCampaignsShape,
+  category: "read",
+  requiresRole: "manager",
+  requiresScope: "mcp:read",
+  handler: async (input, ctx) => {
+    let query = ctx.supabase
+      .from("prospecting_campaigns")
+      .select(
+        "id, name, status, search_status, search, config, channel_session_id, result_count, skipped_count, cost_usd, next_send_at, error, created_at, updated_at",
+      )
+      .eq("organization_id", ctx.organizationId)
+      .order("created_at", { ascending: false })
+      .limit(input.limit);
+
+    if (input.campaign_id) query = query.eq("id", input.campaign_id);
+    if (input.status) query = query.eq("status", input.status);
+
+    const { data: campanhas, error } = await query;
+    if (error) throw new Error(`crm_list_prospecting_campaigns: ${error.message}`);
+
+    const lista = campanhas ?? [];
+    if (lista.length === 0) {
+      return { campaigns: [], total: 0, candidates: [] };
+    }
+
+    const alvoCandidatosId = input.campaign_id ?? (lista.length === 1 ? lista[0]?.id : undefined);
+    let candidatos: unknown[] = [];
+
+    if (alvoCandidatosId) {
+      let qCand = ctx.supabase
+        .from("prospecting_candidates")
+        .select(
+          "id, campaign_id, place_id, phone, selected, status, automatic_sends, attempted_at, contact_id, lead_id, conversation_id, error, data, created_at",
+        )
+        .eq("organization_id", ctx.organizationId)
+        .eq("campaign_id", alvoCandidatosId)
+        .order("created_at", { ascending: true })
+        .limit(input.candidates_limit);
+
+      if (input.candidate_status) qCand = qCand.eq("status", input.candidate_status);
+
+      const { data: cands, error: erroCand } = await qCand;
+      if (erroCand) {
+        throw new Error(`crm_list_prospecting_campaigns (candidates): ${erroCand.message}`);
+      }
+      candidatos = cands ?? [];
+    }
+
+    return {
+      campaigns: lista,
+      total: lista.length,
+      candidates: candidatos,
+    };
+  },
+};
+
+// ─── 7. crm_create_prospecting_campaign_draft ────────────────────────────────
+
+const initialCandidateSchema = z.object({
+  name: z.string().trim().min(2).max(200),
+  phone: z.string().trim().min(8).max(30).optional(),
+  website: z.string().trim().url().max(500).optional(),
+  category: z.string().trim().max(200).optional(),
+  address: z.string().trim().max(300).optional(),
+});
+
+const createProspectingCampaignDraftShape = {
+  name: z.string().trim().min(2).max(120).describe("Nome da campanha de prospecção."),
+  niche: z.string().trim().min(2).max(120).describe("Nicho ou segmento-alvo da campanha."),
+  location: z
+    .string()
+    .trim()
+    .min(2)
+    .max(160)
+    .describe("Cidade, região ou origem geográfica da prospecção."),
+  initial_status: z
+    .enum(["draft", "paused"])
+    .default("draft")
+    .describe("Estado seguro inicial da campanha ('draft' ou 'paused'; nunca inicia disparo automático sozinho)."),
+  origem_da_lista: z
+    .string()
+    .trim()
+    .min(3)
+    .max(500)
+    .optional()
+    .describe("Descrição da origem da lista para registro LGPD quando candidatos iniciais forem enviados."),
+  avaliar_site: z.boolean().default(true).describe("Se verdadeiro, habilita avaliação de site no preparo."),
+  gerar_previa: z.boolean().default(true).describe("Se verdadeiro, habilita geração de prévia de abordagem."),
+  config: campaignConfigSchema
+    .optional()
+    .describe("Configuração opcional de abordagem (agent_id, channel_session_id, pipeline_id, stage_id, qualified_stage_id, instruction, qualification, legal_basis_ref)."),
+  candidates: z
+    .array(initialCandidateSchema)
+    .max(200)
+    .optional()
+    .describe("Lista opcional de empresas candidatas iniciais para já cadastrar em rascunho."),
+};
+
+export const crmCreateProspectingCampaignDraft: McpToolDefinition<
+  typeof createProspectingCampaignDraftShape
+> = {
+  name: "crm_create_prospecting_campaign_draft",
+  description:
+    "Cria uma campanha de prospecção ativa em rascunho ou pausada em prospecting_campaigns (e opcionalmente registra candidatos iniciais em prospecting_candidates), sem disparar mensagens imediatas.",
+  inputSchema: createProspectingCampaignDraftShape,
+  category: "write",
+  requiresRole: "admin",
+  requiresScope: "mcp:write",
+  handler: async (input, ctx) => {
+    const { actorUserId, actorApiTokenId } = atorDoContexto(ctx);
+
+    if (input.config) {
+      const [agenteRes, canalRes, funilRes, etapaRes, etapaQualifRes] = await Promise.all([
+        ctx.supabase
+          .from("ai_agents")
+          .select("id")
+          .eq("organization_id", ctx.organizationId)
+          .eq("id", input.config.agent_id)
+          .maybeSingle(),
+        ctx.supabase
+          .from("channel_sessions")
+          .select("id")
+          .eq("organization_id", ctx.organizationId)
+          .eq("id", input.config.channel_session_id)
+          .maybeSingle(),
+        ctx.supabase
+          .from("crm_pipelines")
+          .select("id")
+          .eq("organization_id", ctx.organizationId)
+          .eq("id", input.config.pipeline_id)
+          .maybeSingle(),
+        ctx.supabase
+          .from("crm_stages")
+          .select("id")
+          .eq("organization_id", ctx.organizationId)
+          .eq("pipeline_id", input.config.pipeline_id)
+          .eq("id", input.config.stage_id)
+          .maybeSingle(),
+        ctx.supabase
+          .from("crm_stages")
+          .select("id")
+          .eq("organization_id", ctx.organizationId)
+          .eq("pipeline_id", input.config.pipeline_id)
+          .eq("id", input.config.qualified_stage_id)
+          .maybeSingle(),
+      ]);
+
+      if (!agenteRes.data) return { error: "Agente (agent_id) não pertence a esta organização." };
+      if (!canalRes.data) return { error: "Conexão (channel_session_id) não pertence a esta organização." };
+      if (!funilRes.data) return { error: "Funil (pipeline_id) não pertence a esta organização." };
+      if (!etapaRes.data || !etapaQualifRes.data) {
+        return { error: "Etapa inicial ou etapa qualificada não pertence ao funil informado." };
+      }
+    }
+
+    const temCandidatosManuais = (input.candidates?.length ?? 0) > 0;
+    const searchValidado = searchSchema.parse({
+      name: input.name,
+      niche: input.niche,
+      location: input.location,
+      limit: Math.min(Math.max(input.candidates?.length ?? 20, 1), 100),
+      budget_usd: 1,
+      enrich: input.avaliar_site,
+      avaliar_site: input.avaliar_site,
+      gerar_previa: input.avaliar_site && input.gerar_previa,
+    });
+
+    const searchJson = temCandidatosManuais
+      ? {
+          origem: "importacao",
+          name: input.name,
+          niche: input.niche,
+          location: input.location,
+          linhas: input.candidates!.length,
+          origem_da_lista: input.origem_da_lista ?? "Cadastro via ferramenta administrativa",
+          avaliar_site: input.avaliar_site,
+          gerar_previa: input.avaliar_site && input.gerar_previa,
+        }
+      : searchValidado;
+
+    const statusInicial = input.initial_status === "paused" && input.config ? "paused" : "draft";
+    const requestIdCampanha = randomUUID();
+
+    const { data: campanha, error } = await ctx.supabase
+      .from("prospecting_campaigns")
+      .insert({
+        organization_id: ctx.organizationId,
+        request_id: requestIdCampanha,
+        name: input.name,
+        status: statusInicial,
+        search_status: "succeeded",
+        search: searchJson,
+        config: input.config ?? null,
+        channel_session_id: input.config?.channel_session_id ?? null,
+        result_count: input.candidates?.length ?? 0,
+      })
+      .select("id, name, status, search_status, result_count, created_at")
+      .single();
+
+    if (error) {
+      throw new Error(`crm_create_prospecting_campaign_draft: ${error.message}`);
+    }
+
+    let candidatosInseridos = 0;
+    if (temCandidatosManuais && input.candidates) {
+      const linhasCandidatos = input.candidates.map((cand, idx) => {
+        const telNormalizado = cand.phone ? normalizeProspectPhone(cand.phone) : null;
+        return {
+          organization_id: ctx.organizationId,
+          campaign_id: campanha.id,
+          place_id: `manual:${campanha.id}:${idx + 1}`,
+          phone: telNormalizado,
+          selected: Boolean(telNormalizado),
+          status: telNormalizado ? "new" : "skipped",
+          error: telNormalizado ? null : "Telefone ausente ou fora do padrão internacional.",
+          data: {
+            name: cand.name,
+            category: cand.category ?? input.niche,
+            address: cand.address ?? input.location,
+            website: cand.website ?? null,
+            maps_url: null,
+            rating: null,
+            reviews: null,
+            emails: [],
+            socials: [],
+          },
+        };
+      });
+
+      const { data: inseridos, error: erroCand } = await ctx.supabase
+        .from("prospecting_candidates")
+        .insert(linhasCandidatos)
+        .select("id");
+
+      if (erroCand) {
+        throw new Error(`crm_create_prospecting_campaign_draft (candidates): ${erroCand.message}`);
+      }
+      candidatosInseridos = (inseridos ?? []).length;
+    }
+
+    void audit({
+      action: "prospecting.changed",
+      actorUserId,
+      actorApiTokenId,
+      organizationId: ctx.organizationId,
+      resourceType: "prospecting_campaigns",
+      resourceId: campanha.id,
+      requestId: ctx.requestId,
+      bypassedRls: true,
+      metadata: {
+        acao: "create_draft",
+        status: statusInicial,
+        candidates_inserted: candidatosInseridos,
+      },
+    });
+
+    return {
+      action: "created",
+      campaign: campanha,
+      candidates_inserted: candidatosInseridos,
+    };
+  },
+};
+
+// ─── 8. crm_list_ads_performance_and_rules ───────────────────────────────────
+
+const listAdsPerformanceAndRulesShape = {
+  platform: z
+    .enum(["all", "meta_ads", "google_ads"])
+    .default("all")
+    .describe("Filtra plataforma de anúncios ('all', 'meta_ads' ou 'google_ads')."),
+  hierarchy_limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(200)
+    .default(50)
+    .describe("Máximo de anúncios retornados do cache de estrutura (ad_hierarchy_cache)."),
+};
+
+export const crmListAdsPerformanceAndRules: McpToolDefinition<
+  typeof listAdsPerformanceAndRulesShape
+> = {
+  name: "crm_list_ads_performance_and_rules",
+  description:
+    "Consulta o estado seguro das conexões de anúncios (ad_platform_connections, sem expor tokens), hierarquia sincronizada (ad_hierarchy_cache), despachos de conversão e regras por etapa (meta_ads_conversion_rules e google_ads_conversion_rules).",
+  inputSchema: listAdsPerformanceAndRulesShape,
+  category: "read",
+  requiresRole: "manager",
+  requiresScope: "mcp:read",
+  handler: async (input, ctx) => {
+    const querMeta = input.platform === "all" || input.platform === "meta_ads";
+    const querGoogle = input.platform === "all" || input.platform === "google_ads";
+
+    let qCache = ctx.supabase
+      .from("ad_hierarchy_cache")
+      .select(
+        "id, platform, campaign_id, campaign_name, adset_id, adset_name, ad_id, ad_name, fetched_at, updated_at",
+      )
+      .eq("organization_id", ctx.organizationId)
+      .order("updated_at", { ascending: false })
+      .limit(input.hierarchy_limit);
+
+    if (input.platform !== "all") {
+      qCache = qCache.eq("platform", input.platform);
+    }
+
+    const [
+      estadoMeta,
+      estadoGoogle,
+      regrasMeta,
+      regrasGoogle,
+      enviadasCount,
+      pendencias,
+      hierarquiaRes,
+    ] = await Promise.all([
+      querMeta ? lerEstadoDaConexao(ctx.supabase, ctx.organizationId, "meta_ads") : Promise.resolve(null),
+      querGoogle ? lerEstadoDaConexaoGoogle(ctx.supabase, ctx.organizationId) : Promise.resolve(null),
+      querMeta ? listarRegrasMeta(ctx.supabase, ctx.organizationId) : Promise.resolve([]),
+      querGoogle ? listarRegrasGoogle(ctx.supabase, ctx.organizationId) : Promise.resolve([]),
+      contaEnviadas(ctx.supabase, ctx.organizationId),
+      lerPendencias(ctx.supabase, ctx.organizationId, 25),
+      qCache,
+    ]);
+
+    if (hierarquiaRes.error) {
+      throw new Error(`crm_list_ads_performance_and_rules: ${hierarquiaRes.error.message}`);
+    }
+
+    return {
+      connections: {
+        meta_ads: estadoMeta,
+        google_ads: estadoGoogle,
+      },
+      conversion_rules: {
+        meta_ads: regrasMeta,
+        google_ads: regrasGoogle,
+      },
+      conversions_summary: {
+        sent_total: enviadasCount,
+        pending_or_failed: pendencias,
+      },
+      ad_hierarchy_cache: hierarquiaRes.data ?? [],
+    };
+  },
+};
+
+// ─── 9. crm_manage_tracking_links (ÚLTIMA TOOL = WRITE, ADMIN) ───────────────
+
+const manageTrackingLinksShape = {
+  action: z
+    .enum(["list", "save"])
+    .default("list")
+    .describe("Use 'list' para listar links rastreáveis com métricas de cliques/contatos/oportunidades, ou 'save' para criar/atualizar em ad_tracking_links."),
+  id: z
+    .string()
+    .uuid()
+    .optional()
+    .describe("ID de um link existente em ad_tracking_links para atualizar (em action='save')."),
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe("Nome identificador do link rastreável (obrigatório em action='save')."),
+  whatsapp_e164: z
+    .string()
+    .trim()
+    .regex(/^\+[1-9][0-9]{7,14}$/, "Use formato internacional E.164, ex.: +5511999990000.")
+    .optional()
+    .describe("Número de destino em formato internacional +DDI... (obrigatório em action='save')."),
+  message_template: z
+    .string()
+    .trim()
+    .min(1)
+    .max(900)
+    .optional()
+    .describe("Mensagem inicial pré-preenchida ao abrir a conversa (obrigatória em action='save')."),
+  use_case: z
+    .enum(["site", "anuncio", "organico"])
+    .optional()
+    .describe("Finalidade do link ('site', 'anuncio' ou 'organico')."),
+  utm: z
+    .record(z.string(), z.string().max(200))
+    .optional()
+    .describe("Parâmetros UTM fixos opcionais (ex.: utm_source, utm_medium, utm_campaign)."),
+  enabled: z
+    .boolean()
+    .optional()
+    .describe("Se o link rastreável está ativo para redirecionamento."),
+};
+
+export const crmManageTrackingLinks: McpToolDefinition<typeof manageTrackingLinksShape> = {
+  name: "crm_manage_tracking_links",
+  description:
+    "Lista links rastreáveis com métricas de cliques e conversões ou cria/atualiza um link rastreável em ad_tracking_links.",
+  inputSchema: manageTrackingLinksShape,
+  category: "write",
+  requiresRole: "manager",
+  requiresScope: "mcp:write",
+  handler: async (input, ctx) => {
+    const { actorUserId, actorApiTokenId } = atorDoContexto(ctx);
+
+    if (input.action === "list") {
+      const [links, metricas] = await Promise.all([
+        listarLinks(ctx.supabase, ctx.organizationId),
+        metricasLinks(ctx.supabase, ctx.organizationId).catch(() => []),
+      ]);
+      const mapaMetricas = new Map(metricas.map((m) => [m.link_id, m]));
+      return {
+        links: links.map((l) => ({
+          ...l,
+          metrics: mapaMetricas.get(l.id) ?? { clicks: 0, contacts: 0, leads: 0 },
+        })),
+        total: links.length,
+      };
+    }
+
+    if (!roleAtLeast(ctx.role, "admin")) {
+      throw new ApiError(
+        403,
+        "forbidden",
+        undefined,
+        ctx.requestId,
+        "Apenas administradores podem criar ou atualizar links rastreáveis.",
+      );
+    }
+
+    // save
+    const validado = linkSchema.safeParse({
+      ...(input.id ? { id: input.id } : {}),
+      name: input.name,
+      whatsapp_e164: input.whatsapp_e164,
+      message_template: input.message_template,
+      use_case: input.use_case ?? "anuncio",
+      utm: input.utm ?? {},
+      enabled: input.enabled ?? true,
+    });
+
+    if (!validado.success) {
+      return {
+        error:
+          validado.error.issues[0]?.message ??
+          "Para salvar um link rastreável, informe name, whatsapp_e164 (+DDI...), message_template e use_case válidos.",
+      };
+    }
+
+    const { id, ...campos } = validado.data;
+    const linha = {
+      ...campos,
+      utm: normalizarUtm(campos.utm),
+      organization_id: ctx.organizationId,
+    };
+
+    const operacao = id
+      ? ctx.supabase
+          .from("ad_tracking_links")
+          .update({ ...linha, updated_at: new Date().toISOString() })
+          .eq("organization_id", ctx.organizationId)
+          .eq("id", id)
+      : ctx.supabase.from("ad_tracking_links").insert(linha);
+
+    const { data: salvo, error } = await operacao
+      .select("id, name, whatsapp_e164, message_template, use_case, utm, enabled, updated_at")
+      .maybeSingle();
+
+    if (error) throw new Error(`crm_manage_tracking_links (save): ${error.message}`);
+    if (!salvo) return { error: "Link rastreável não encontrado nesta organização." };
+
+    void audit({
+      action: "ad_tracking_link.saved",
+      actorUserId,
+      actorApiTokenId,
+      organizationId: ctx.organizationId,
+      resourceType: "ad_tracking_links",
+      resourceId: salvo.id,
+      requestId: ctx.requestId,
+      bypassedRls: true,
+      metadata: { enabled: salvo.enabled, use_case: salvo.use_case },
+    });
+
+    return {
+      action: id ? "updated" : "created",
+      link: salvo,
+    };
+  },
+};
+
+export const TOOLS_HANDLER_MAESTRO_CRESCIMENTO_MARKETING = [
+  crmListAndGetCampaigns,
+  crmPreviewCampaignAudience,
+  crmCreateOrUpdateCampaignDraft,
+  crmControlCampaignStatus,
+  crmManageCampaignSuppressions,
+  crmListProspectingCampaigns,
+  crmCreateProspectingCampaignDraft,
+  crmListAdsPerformanceAndRules,
+  crmManageTrackingLinks,
+];

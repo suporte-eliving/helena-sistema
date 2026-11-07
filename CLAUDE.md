@@ -783,3 +783,14 @@ Antes de declarar uma task pronta:
     extensão não autoriza remover nem desligar o que já foi distribuído.
 
 Um staff engineer aprovaria? Se não, itera.
+
+---
+
+## Ambiente de Produção Ativo (VPS + Easypanel)
+
+Quando a tarefa pedir para subir, atualizar ou diagnosticar a instalação online já publicada desta instância:
+
+- **Guia completo e comandos prontos:** [`EASYPANEL.md`](EASYPANEL.md) e [`.agents/rules/deploy-vps-easypanel.md`](.agents/rules/deploy-vps-easypanel.md).
+- **Onde roda:** `https://helena.d9v63q.easypanel.host` na VPS `root@72.60.159.48` (chave SSH `~/.ssh/id_claude_helena`), diretório `/opt/helena-eliving` (7 contêineres Docker Compose conectados ao Supabase configurado em `/opt/helena-eliving/.env`).
+- **Ponte no Easypanel (`72.60.159.48:3000`):** o serviço Swarm `helena-automation_painel-helena` é apenas um card visual de monitoramento/redirecionamento para o painel do Easypanel — o sistema real vive em `/opt/helena-eliving`.
+- **Atualização segura:** preserve sempre `/opt/helena-eliving/.env`, nunca rode `down -v` (mantém a sessão pareada do WhatsApp em `helena-eliving_waha-data`), não toque nos outros projetos da VPS (`easypanel`, `helena-automation`, `ids-app`) e use o script `/opt/helena-eliving/atualizar-servicos.sh` na VPS (que já encadeia os 4 arquivos obrigatórios: `docker-compose.prod.yml`, `docker-compose.traefik.yml`, `docker-compose.build.yml` e `docker-compose.estudio.yml`).

@@ -25,6 +25,11 @@ interface NavHubProps {
   /** Capacidades que a organização ligou. Ausente = o hub não filtra por capacidade. */
   capacidadesLigadas?: readonly CapacidadeDaOrganizacao[];
   group: NavGroupId;
+  /**
+   * Grupos adicionais exibidos antes das seções do grupo principal (ex.: em
+   * `/app/settings`, `canais` e `ia` aparecem reunidos em Configurações).
+   */
+  extraGroups?: readonly NavGroupId[];
   isPlatformAdmin: boolean;
   role: Role | null;
   title: string;
@@ -74,6 +79,7 @@ function slug(texto: string): string {
 
 export function NavHub({
   group,
+  extraGroups,
   isPlatformAdmin,
   role,
   title,
@@ -85,7 +91,17 @@ export function NavHub({
   extensionGuides = [],
   extensionsUnavailable = false,
 }: NavHubProps) {
-  const secoes = hubSections(group, isPlatformAdmin, role, interfaceSettings, modulosLigados, capacidadesLigadas);
+  const grupos = extraGroups && extraGroups.length > 0 ? [...extraGroups, group] : [group];
+  const secoes = grupos.flatMap((groupId) =>
+    hubSections(
+      groupId,
+      isPlatformAdmin,
+      role,
+      interfaceSettings,
+      modulosLigados,
+      capacidadesLigadas,
+    ).map((secao) => ({ groupId, ...secao })),
+  );
 
   return (
     <div className="flex h-full flex-col gap-8 p-6">
@@ -94,14 +110,14 @@ export function NavHub({
         {subtitle && <p className="text-sm text-muted-foreground">{traduzir(subtitle, locale)}</p>}
       </header>
 
-      {secoes.map(({ section, items }) => (
+      {secoes.map(({ groupId, section, items }) => (
         <section
-          key={section}
-          aria-labelledby={`hub-${group}-${slug(section)}`}
+          key={`${groupId}-${section}`}
+          aria-labelledby={`hub-${groupId}-${slug(section)}`}
           className="space-y-3"
         >
           <h2
-            id={`hub-${group}-${slug(section)}`}
+            id={`hub-${groupId}-${slug(section)}`}
             className="text-xs font-medium tracking-wider text-muted-foreground uppercase"
           >
             {traduzir(section, locale)}

@@ -18,6 +18,7 @@
  * conta: a moeda da organização primeiro, as demais em ordem alfabética.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { Fragment, useState } from "react";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
@@ -26,8 +27,18 @@ import { diaDeHojeLocal } from "@/lib/ai/pacing-knobs";
 import { apiClient } from "@/lib/api/client";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { formatCents } from "@/lib/money";
+import { Gear } from "@/lib/ui/icons";
 
-import { ListaDeLancamentos, type Conta, type Lancamento } from "./_lancamentos";
+import { AbaDreGerencial } from "./_dre";
+import { AbaFluxoProjetado } from "./_fluxo-projetado";
+import {
+  ListaDeLancamentos,
+  type Conta,
+  type FornecedorOpcao,
+  type Lancamento,
+  type PlanoResumo,
+} from "./_lancamentos";
+import { AbaOrcamento } from "./_orcamento";
 import { rotuloDoMembro } from "@/lib/users/rotulo-do-atendente";
 
 type Forma = { nome: string; quantidade: number; total_cents: number };
@@ -92,15 +103,22 @@ function blocosPorMoeda(r: Relatorio, moedaDaOrg: string): Array<[string, Totais
   );
 }
 
+type AbaFinanceira = "visao_geral" | "dre" | "orcamento" | "fluxo_projetado";
+
 export function Faturamento({
   podeLancar,
+  podeGerirOrcamento = false,
   moedaDaOrg,
+  moduloOperacoesAtivo = false,
 }: {
   podeLancar: boolean;
+  podeGerirOrcamento?: boolean;
   moedaDaOrg: string;
+  moduloOperacoesAtivo?: boolean;
 }) {
   const t = useT();
   const qc = useQueryClient();
+  const [aba, setAba] = useState<AbaFinanceira>("visao_geral");
   const [de, setDe] = useState(primeiroDoMes);
   const [ate, setAte] = useState(hoje);
 
@@ -161,12 +179,34 @@ export function Faturamento({
       (await apiClient.get<{ data: Conta[] }>("/api/v1/financeiro/catalogo/contas")).data,
   });
 
+  const planos = useQuery({
+    enabled: podeLancar,
+    queryKey: ["financeiro", "catalogo", "planos_de_conta"],
+    queryFn: async () =>
+      (await apiClient.get<{ data: PlanoResumo[] }>("/api/v1/financeiro/catalogo/planos_de_conta"))
+        .data,
+  });
+
+  const fornecedores = useQuery({
+    enabled: moduloOperacoesAtivo,
+    queryKey: ["operacoes", "fornecedores", "ativos"],
+    queryFn: async () =>
+      (
+        await apiClient.get<{ data: FornecedorOpcao[] }>(
+          "/api/v1/operacoes/fornecedores?ativos=true",
+        )
+      ).data,
+  });
+
   // O RELATÓRIO ENTRA NA INVALIDAÇÃO junto com a lista, e não só ela: lançar uma
   // saída muda o saldo do período, e deixar o cartão com o número velho seria a
   // tela se contradizendo a três centímetros de distância.
   const recarregar = () => {
     void qc.invalidateQueries({ queryKey: ["lancamentos"] });
     void qc.invalidateQueries({ queryKey: ["relatorio", "financeiro"] });
+    void qc.invalidateQueries({ queryKey: ["relatorio", "dre"] });
+    void qc.invalidateQueries({ queryKey: ["relatorio", "orcamento"] });
+    void qc.invalidateQueries({ queryKey: ["relatorio", "fluxo-projetado"] });
   };
 
   const criar = useMutation({
@@ -183,6 +223,13 @@ export function Faturamento({
     onError: showApiError,
   });
 
+  const classificar = useMutation({
+    mutationFn: ({ id, corpo }: { id: string; corpo: Record<string, unknown> }) =>
+      apiClient.patch(`/api/v1/financeiro/lancamentos/${id}`, corpo),
+    onSuccess: recarregar,
+    onError: showApiError,
+  });
+
   const remover = useMutation({
     mutationFn: (id: string) => apiClient.delete(`/api/v1/financeiro/lancamentos/${id}`),
     onSuccess: recarregar,
@@ -195,75 +242,153 @@ export function Faturamento({
 
   return (
     <div className="flex flex-col gap-4">
-      <form className="flex flex-wrap items-end gap-2">
-        <label className="flex flex-col gap-1 text-xs text-text-muted">
-          {t("De")}
-          <input
-            type="date"
-            value={de}
-            data-testid="periodo-de"
-            onChange={(e) => setDe(e.target.value)}
-            className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-text-muted">
-          {t("Até")}
-          <input
-            type="date"
-            value={ate}
-            data-testid="periodo-ate"
-            onChange={(e) => setAte(e.target.value)}
-            className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
-          />
-        </label>
-      </form>
+      <nav
+        aria-label={t("Visões do financeiro")}
+        className="flex flex-wrap items-center gap-1 border-b border-border pb-2"
+      >
+        <button
+          type="button"
+          onClick={() => setAba("visao_geral")}
+          data-testid="aba-btn-visao-geral"
+          className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+            aba === "visao_geral"
+              ? "bg-surface-elevated text-text shadow-xs"
+              : "text-text-muted hover:text-text"
+          }`}
+        >
+          {t("Visão Geral")}
+        </button>
+        <button
+          type="button"
+          onClick={() => setAba("dre")}
+          data-testid="aba-btn-dre"
+          className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+            aba === "dre"
+              ? "bg-surface-elevated text-text shadow-xs"
+              : "text-text-muted hover:text-text"
+          }`}
+        >
+          {t("DRE Gerencial")}
+        </button>
+        <button
+          type="button"
+          onClick={() => setAba("orcamento")}
+          data-testid="aba-btn-orcamento"
+          className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+            aba === "orcamento"
+              ? "bg-surface-elevated text-text shadow-xs"
+              : "text-text-muted hover:text-text"
+          }`}
+        >
+          {t("Orçamento (Orçado × Realizado)")}
+        </button>
+        <button
+          type="button"
+          onClick={() => setAba("fluxo_projetado")}
+          data-testid="aba-btn-fluxo-projetado"
+          className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+            aba === "fluxo_projetado"
+              ? "bg-surface-elevated text-text shadow-xs"
+              : "text-text-muted hover:text-text"
+          }`}
+        >
+          {t("Fluxo de Caixa Projetado")}
+        </button>
+        <Link
+          href="/app/settings/tenant/financeiro"
+          className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-elevated px-3 py-1.5 text-xs font-medium text-text-muted transition-colors hover:text-text"
+        >
+          <Gear size={14} aria-hidden />
+          {t("Contas e categorias")}
+        </Link>
+      </nav>
 
-      {relatorio.isError ? (
-        <p className="text-sm text-danger">{t("Não foi possível carregar o período.")}</p>
+      {aba === "visao_geral" || aba === "dre" ? (
+        <form className="flex flex-wrap items-end gap-2">
+          <label className="flex flex-col gap-1 text-xs text-text-muted">
+            {t("De")}
+            <input
+              type="date"
+              value={de}
+              data-testid="periodo-de"
+              onChange={(e) => setDe(e.target.value)}
+              className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-text-muted">
+            {t("Até")}
+            <input
+              type="date"
+              value={ate}
+              data-testid="periodo-ate"
+              onChange={(e) => setAte(e.target.value)}
+              className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
+            />
+          </label>
+        </form>
       ) : null}
 
-      {variasMoedas ? (
-        <p className="text-sm text-text-muted">
-          {t("Moedas diferentes não se somam: cada uma tem o seu bloco.")}
-        </p>
-      ) : null}
+      {aba === "dre" ? (
+        <AbaDreGerencial
+          de={de}
+          ate={ate}
+          moedaDaOrg={moedaDaOrg}
+          onIrParaClassificacao={() => setAba("visao_geral")}
+        />
+      ) : aba === "orcamento" ? (
+        <AbaOrcamento moedaDaOrg={moedaDaOrg} podeGerirOrcamento={podeGerirOrcamento} />
+      ) : aba === "fluxo_projetado" ? (
+        <AbaFluxoProjetado moedaDaOrg={moedaDaOrg} />
+      ) : (
+        <>
+          {relatorio.isError ? (
+            <p className="text-sm text-danger">{t("Não foi possível carregar o período.")}</p>
+          ) : null}
 
-      {/*
-        Com UMA moeda o bloco entra sem moldura nem título: a tela fica
-        exatamente como era. A moldura só aparece quando há o que separar.
-      */}
-      {blocos.map(([moeda, totais], i) => {
-        const bloco = (
-          <BlocoDaMoeda
-            moeda={moeda}
-            totais={totais}
-            comAviso={i === 0}
-            nomeDe={nomeDe}
-            nomeDoContato={nomeDoContato}
+          {variasMoedas ? (
+            <p className="text-sm text-text-muted">
+              {t("Moedas diferentes não se somam: cada uma tem o seu bloco.")}
+            </p>
+          ) : null}
+
+          {/*
+            Com UMA moeda o bloco entra sem moldura nem título: a tela fica
+            exatamente como era. A moldura só aparece quando há o que separar.
+          */}
+          {blocos.map(([moeda, totais], i) => {
+            const bloco = (
+              <BlocoDaMoeda
+                moeda={moeda}
+                totais={totais}
+                comAviso={i === 0}
+                nomeDe={nomeDe}
+                nomeDoContato={nomeDoContato}
+              />
+            );
+            return variasMoedas ? (
+              <section key={moeda} data-testid={`bloco-${moeda}`} className="flex flex-col gap-4">
+                <h2 className="text-base font-semibold">{moeda}</h2>
+                {bloco}
+              </section>
+            ) : (
+              <Fragment key={moeda}>{bloco}</Fragment>
+            );
+          })}
+
+          <ListaDeLancamentos
+            lancamentos={lancamentos.data ?? []}
+            contas={contas.data ?? []}
+            planos={planos.data ?? []}
+            fornecedores={fornecedores.data ?? []}
+            moeda={moedaDaOrg}
+            podeLancar={podeLancar}
+            onCriar={(corpo) => criar.mutate(corpo)}
+            onPagar={(id) => pagar.mutate(id)}
+            onRemover={(id) => remover.mutate(id)}
+            onClassificar={(id, corpo) => classificar.mutate({ id, corpo })}
           />
-        );
-        return variasMoedas ? (
-          <section key={moeda} data-testid={`bloco-${moeda}`} className="flex flex-col gap-4">
-            <h2 className="text-base font-semibold">{moeda}</h2>
-            {bloco}
-          </section>
-        ) : (
-          <Fragment key={moeda}>{bloco}</Fragment>
-        );
-      })}
-
-      <ListaDeLancamentos
-        lancamentos={lancamentos.data ?? []}
-        contas={contas.data ?? []}
-        // A moeda da organização é a régua do valor digitado (#3367) — mesma
-        // moeda que ordena os blocos acima. A `currency` gravada na linha ainda
-        // nasce no padrão do banco, BRL (ver #3379).
-        moeda={moedaDaOrg}
-        podeLancar={podeLancar}
-        onCriar={(corpo) => criar.mutate(corpo)}
-        onPagar={(id) => pagar.mutate(id)}
-        onRemover={(id) => remover.mutate(id)}
-      />
+        </>
+      )}
     </div>
   );
 }

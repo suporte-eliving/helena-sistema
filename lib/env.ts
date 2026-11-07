@@ -701,6 +701,8 @@ const schema = z.object({
    */
   VAPID_PUBLIC_KEY: z.string().optional().default(""),
   VAPID_PRIVATE_KEY: z.string().optional().default(""),
+  ESTUDIO_INTERNAL_URL: z.string().optional().default(""),
+  ESTUDIO_PROXY_SECRET: z.string().optional().default(""),
 });
 
 let parsed = schema.safeParse(process.env);

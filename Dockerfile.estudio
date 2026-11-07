@@ -1,0 +1,104 @@
+# syntax=docker/dockerfile:1.7
+
+FROM node:22-bookworm-slim AS builder
+
+WORKDIR /build/estudio
+
+RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
+
+COPY estudio/package.json estudio/pnpm-workspace.yaml estudio/pnpm-lock.yaml ./
+COPY estudio/apps/web/package.json ./apps/web/package.json
+COPY estudio/rust ./rust
+
+RUN pnpm install --frozen-lockfile
+
+COPY estudio/ ./
+
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV ESTUDIO_STANDALONE=1
+ENV NEXT_PUBLIC_AI_EDITA_LOCAL_MODE=1
+ENV NEXT_PUBLIC_ESTUDIO_BASE_PATH=/api/v1/estudio/ui
+ENV NODE_OPTIONS=--max-old-space-size=4096
+
+RUN pnpm --filter @opencut/web build
+
+# Runtime compilation loads packages by name after Next's static trace has ended.
+# pnpm deploy retains a self-contained production dependency tree and its links.
+# Reuse the installed store without network access or dependency lifecycle scripts.
+RUN pnpm --filter @opencut/web --prod deploy --prefer-offline --ignore-scripts /build/estudio-runtime
+
+
+FROM node:22-bookworm-slim AS runner
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    ffmpeg \
+    git \
+    libasound2 \
+    libatk-bridge2.0-0 \
+    libatk1.0-0 \
+    libcairo2 \
+    libcups2 \
+    libdbus-1-3 \
+    libgbm1 \
+    libnss3 \
+    libpango-1.0-0 \
+    libxcomposite1 \
+    libxdamage1 \
+    libxfixes3 \
+    libxkbcommon0 \
+    libxrandr2 \
+    python3 \
+    python3-pip \
+  && rm -rf /var/lib/apt/lists/*
+
+# CLIs opcionais para o motor local (Claude / Codex) na VPS; Hermes Agent pode ser
+# instalado em /opt/hermes ou ~/.local/bin dentro do volume persistente /data/home.
+RUN npm install -g @anthropic-ai/claude-code @openai/codex && npm cache clean --force
+
+WORKDIR /srv/estudio
+
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV PORT=3030
+ENV HOSTNAME=0.0.0.0
+ENV AI_EDITA_LOCAL_MODE=1
+ENV NEXT_PUBLIC_AI_EDITA_LOCAL_MODE=1
+ENV NEXT_PUBLIC_ESTUDIO_BASE_PATH=/api/v1/estudio/ui
+ENV ESTUDIO_REQUIRE_PROXY_SIG=1
+ENV AI_EDITA_DATA_DIR=/data/workspaces
+ENV ESTUDIO_PICSART_SKILLS_DIR=/srv/estudio/picsart-skills
+ENV ESTUDIO_OPENCUT_MCP_SCRIPT=/srv/estudio/scripts/opencut-mcp.mjs
+ENV HOME=/data/home
+ENV PATH="/data/home/.local/bin:${PATH}"
+
+COPY --from=builder /build/estudio/apps/web/.next/standalone ./
+# Replace the app dependency tree without disturbing Next's traced root packages.
+RUN rm -rf /srv/estudio/apps/web/node_modules
+COPY --from=builder /build/estudio-runtime/node_modules ./apps/web/node_modules
+COPY --from=builder /build/estudio/apps/web/.next/static ./apps/web/.next/static
+COPY --from=builder /build/estudio/apps/web/public ./apps/web/public
+COPY --from=builder /build/estudio/apps/web/src ./apps/web/src
+COPY --from=builder /build/estudio/scripts ./scripts
+COPY --from=builder /build/estudio/picsart-skills ./picsart-skills
+
+RUN cd /srv/estudio/apps/web \
+    && AI_EDITA_DATA_DIR=/tmp/estudio-bundle-check node --input-type=module -e 'import { serveUrl } from "./src/operations/remotion-jobs.mjs"; await serveUrl();' \
+    && rm -rf /tmp/estudio-bundle-check \
+    && node --input-type=module -e 'import { ensureBrowser } from "@remotion/renderer"; await ensureBrowser();' \
+    && mkdir -p /data/workspaces /data/home \
+    && chown -R node:node /srv/estudio /data
+
+USER node
+
+EXPOSE 3030
+
+HEALTHCHECK --interval=20s --timeout=5s --start-period=25s --retries=3 \
+  CMD headers=$(curl -fsS -D - -o /dev/null "http://127.0.0.1:${PORT}/api/v1/estudio/ui/api/health") \
+    && printf '%s\n' "$headers" | grep -qi '^x-ai-edita-storage: sqlite[[:space:]]*$' \
+    && printf '%s\n' "$headers" | grep -qi '^x-estudio-mode: erp[[:space:]]*$'
+
+CMD ["node", "apps/web/server.js"]
+

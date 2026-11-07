@@ -1,0 +1,486 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+
+import { showApiError } from "@/components/feedback/ApiErrorToast";
+import { Button } from "@/components/ui/button";
+import { useT } from "@/hooks/i18n/useT";
+import { apiClient } from "@/lib/api/client";
+import {
+  DOSSIE_ELIVING_PADRAO,
+  type BrandPalette,
+  type BrandTypography,
+  type DossieMarcaRegistro,
+  type ItemProntidaoDossie,
+  type ProntidaoDossie,
+} from "@/lib/branding/dossie";
+
+type RespostaDossie = {
+  dossie: DossieMarcaRegistro | null;
+  prontidao: ProntidaoDossie;
+};
+
+const PALETA_INICIAL: BrandPalette = {
+  primary: "#0B192C",
+  secondary: "#0EA5E9",
+  accent: "#F59E0B",
+  surface: "#FFFFFF",
+  background: "#F8FAFC",
+  text: "#0B192C",
+  success: "#10B981",
+  warning: "#F59E0B",
+};
+
+const TIPOGRAFIA_INICIAL: BrandTypography = {
+  heading_font: "Sora (SemiBold 600 / Bold 700)",
+  body_font: "Inter (Regular 400 / Medium 500)",
+};
+
+function rotuloDoItem(
+  item: ItemProntidaoDossie,
+  t: (s: string) => string,
+): string {
+  switch (item) {
+    case "purpose":
+      return t("Propósito da marca");
+    case "positioning":
+      return t("Posicionamento de mercado");
+    case "brand_promise":
+      return t("Promessa central");
+    case "target_audience":
+      return t("Público-alvo");
+    case "archetype":
+      return t("Arquétipo");
+    case "tone_of_voice":
+      return t("Tom de voz");
+    case "recommended_vocabulary":
+      return t("Vocabulário recomendado");
+    case "forbidden_words":
+      return t("Termos proibidos");
+    case "key_differentials":
+      return t("Diferenciais competitivos");
+    case "common_objections":
+      return t("Objeções comuns");
+    case "social_proof":
+      return t("Provas sociais");
+    case "flagship_offer":
+      return t("Oferta principal");
+    case "default_cta":
+      return t("Chamada padrão (CTA)");
+    case "palette_json":
+      return t("Paleta cromática (8 cores)");
+    case "typography_json":
+      return t("Tipografia oficial");
+    case "approved_at":
+      return t("Aprovação executiva para a IA");
+  }
+}
+
+export function AbaDossieDaMarca() {
+  const t = useT();
+  const qc = useQueryClient();
+
+  const consulta = useQuery({
+    queryKey: ["marca", "dossie"],
+    queryFn: async () =>
+      (await apiClient.get<{ data: RespostaDossie }>("/api/v1/marca/dossie")).data,
+  });
+
+  const [purpose, setPurpose] = useState("");
+  const [positioning, setPositioning] = useState("");
+  const [brandPromise, setBrandPromise] = useState("");
+  const [targetAudience, setTargetAudience] = useState("");
+  const [archetype, setArchetype] = useState("");
+  const [toneOfVoice, setToneOfVoice] = useState("");
+  const [recommendedVocabulary, setRecommendedVocabulary] = useState("");
+  const [forbiddenWords, setForbiddenWords] = useState("");
+  const [keyDifferentials, setKeyDifferentials] = useState("");
+  const [commonObjections, setCommonObjections] = useState("");
+  const [socialProof, setSocialProof] = useState("");
+  const [flagshipOffer, setFlagshipOffer] = useState("");
+  const [defaultCta, setDefaultCta] = useState("");
+  const [paleta, setPaleta] = useState<BrandPalette>(PALETA_INICIAL);
+  const [tipografia, setTipografia] = useState<BrandTypography>(TIPOGRAFIA_INICIAL);
+  const [hidratado, setHidratado] = useState(false);
+
+  useEffect(() => {
+    if (hidratado || !consulta.data) return;
+    const d = consulta.data.dossie;
+    if (d) {
+      setPurpose(d.purpose ?? "");
+      setPositioning(d.positioning ?? "");
+      setBrandPromise(d.brand_promise ?? "");
+      setTargetAudience(d.target_audience ?? "");
+      setArchetype(d.archetype ?? "");
+      setToneOfVoice(d.tone_of_voice ?? "");
+      setRecommendedVocabulary(d.recommended_vocabulary ?? "");
+      setForbiddenWords(d.forbidden_words ?? "");
+      setKeyDifferentials(d.key_differentials ?? "");
+      setCommonObjections(d.common_objections ?? "");
+      setSocialProof(d.social_proof ?? "");
+      setFlagshipOffer(d.flagship_offer ?? "");
+      setDefaultCta(d.default_cta ?? "");
+      if (d.palette_json) setPaleta(d.palette_json);
+      if (d.typography_json) setTipografia(d.typography_json);
+    }
+    setHidratado(true);
+  }, [consulta.data, hidratado]);
+
+  const carregarPresetELiving = () => {
+    setPurpose(DOSSIE_ELIVING_PADRAO.purpose ?? "");
+    setPositioning(DOSSIE_ELIVING_PADRAO.positioning ?? "");
+    setBrandPromise(DOSSIE_ELIVING_PADRAO.brand_promise ?? "");
+    setTargetAudience(DOSSIE_ELIVING_PADRAO.target_audience ?? "");
+    setArchetype(DOSSIE_ELIVING_PADRAO.archetype ?? "");
+    setToneOfVoice(DOSSIE_ELIVING_PADRAO.tone_of_voice ?? "");
+    setRecommendedVocabulary(DOSSIE_ELIVING_PADRAO.recommended_vocabulary ?? "");
+    setForbiddenWords(DOSSIE_ELIVING_PADRAO.forbidden_words ?? "");
+    setKeyDifferentials(DOSSIE_ELIVING_PADRAO.key_differentials ?? "");
+    setCommonObjections(DOSSIE_ELIVING_PADRAO.common_objections ?? "");
+    setSocialProof(DOSSIE_ELIVING_PADRAO.social_proof ?? "");
+    setFlagshipOffer(DOSSIE_ELIVING_PADRAO.flagship_offer ?? "");
+    setDefaultCta(DOSSIE_ELIVING_PADRAO.default_cta ?? "");
+    if (DOSSIE_ELIVING_PADRAO.palette_json) setPaleta(DOSSIE_ELIVING_PADRAO.palette_json);
+    if (DOSSIE_ELIVING_PADRAO.typography_json) setTipografia(DOSSIE_ELIVING_PADRAO.typography_json);
+    toast.success(t("Base oficial carregada nos campos. Revise e salve para gravar."));
+  };
+
+  const salvar = useMutation({
+    mutationFn: async (aprovar: boolean | undefined) =>
+      apiClient.put("/api/v1/marca/dossie", {
+        purpose: purpose || null,
+        positioning: positioning || null,
+        brand_promise: brandPromise || null,
+        target_audience: targetAudience || null,
+        archetype: archetype || null,
+        tone_of_voice: toneOfVoice || null,
+        recommended_vocabulary: recommendedVocabulary || null,
+        forbidden_words: forbiddenWords || null,
+        key_differentials: keyDifferentials || null,
+        common_objections: commonObjections || null,
+        social_proof: socialProof || null,
+        flagship_offer: flagshipOffer || null,
+        default_cta: defaultCta || null,
+        palette_json: paleta,
+        typography_json: tipografia,
+        ...(aprovar !== undefined ? { approve: aprovar } : {}),
+      }),
+    onSuccess: (_res, aprovar) => {
+      void qc.invalidateQueries({ queryKey: ["marca", "dossie"] });
+      toast.success(
+        aprovar === true
+          ? t("Dossiê aprovado e ativo nos agentes de IA.")
+          : t("Rascunho do dossiê salvo."),
+      );
+    },
+    onError: showApiError,
+  });
+
+  const prontidao = consulta.data?.prontidao ?? {
+    preenchidos: 0,
+    total: 16 as const,
+    aprovado: false,
+    faltantes: [],
+  };
+
+  const pct = Math.round((prontidao.preenchidos / 16) * 100);
+
+  return (
+    <div className="flex max-w-4xl flex-col gap-6" data-testid="aba-dossie-marca">
+      <section className="rounded-lg border border-border bg-surface-elevated p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold">
+              {t("Prontidão Estratégica da Marca")} ({prontidao.preenchidos}/16)
+            </h2>
+            <p className="text-xs text-text-muted">
+              {prontidao.aprovado
+                ? t("Aprovado — o dossiê está sendo injetado automaticamente nos agentes, rascunhos e prospecção.")
+                : t("Enquanto não aprovado, este dossiê fica em rascunho e não altera o atendimento da IA.")}
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={carregarPresetELiving}
+            data-testid="btn-preset-eliving"
+          >
+            {t("Carregar base oficial eLiving")}
+          </Button>
+        </div>
+
+        <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-surface">
+          <div
+            className="h-full rounded-full bg-accent transition-all"
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+
+        {prontidao.faltantes.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {prontidao.faltantes.map((item) => (
+              <span
+                key={item}
+                className="rounded-full border border-border bg-surface px-2.5 py-0.5 text-xs text-text-muted"
+              >
+                {rotuloDoItem(item, t)}
+              </span>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="grid gap-4 rounded-lg border border-border bg-surface-elevated p-4 md:grid-cols-2">
+        <label className="flex flex-col gap-1 text-xs text-text-muted">
+          {t("Propósito da marca")}
+          <textarea
+            rows={3}
+            value={purpose}
+            onChange={(e) => setPurpose(e.target.value)}
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-text-muted">
+          {t("Posicionamento de mercado")}
+          <textarea
+            rows={3}
+            value={positioning}
+            onChange={(e) => setPositioning(e.target.value)}
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-text-muted">
+          {t("Promessa central")}
+          <textarea
+            rows={2}
+            value={brandPromise}
+            onChange={(e) => setBrandPromise(e.target.value)}
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-text-muted">
+          {t("Público-alvo")}
+          <textarea
+            rows={2}
+            value={targetAudience}
+            onChange={(e) => setTargetAudience(e.target.value)}
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-text-muted">
+          {t("Arquétipo")}
+          <input
+            type="text"
+            value={archetype}
+            onChange={(e) => setArchetype(e.target.value)}
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-text-muted">
+          {t("Tom de voz")}
+          <input
+            type="text"
+            value={toneOfVoice}
+            onChange={(e) => setToneOfVoice(e.target.value)}
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-text-muted">
+          {t("Vocabulário recomendado")}
+          <textarea
+            rows={2}
+            value={recommendedVocabulary}
+            onChange={(e) => setRecommendedVocabulary(e.target.value)}
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-text-muted">
+          {t("Termos proibidos")}
+          <textarea
+            rows={2}
+            value={forbiddenWords}
+            onChange={(e) => setForbiddenWords(e.target.value)}
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-text-muted">
+          {t("Diferenciais competitivos")}
+          <textarea
+            rows={2}
+            value={keyDifferentials}
+            onChange={(e) => setKeyDifferentials(e.target.value)}
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-text-muted">
+          {t("Objeções comuns")}
+          <textarea
+            rows={2}
+            value={commonObjections}
+            onChange={(e) => setCommonObjections(e.target.value)}
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-text-muted">
+          {t("Provas sociais")}
+          <textarea
+            rows={2}
+            value={socialProof}
+            onChange={(e) => setSocialProof(e.target.value)}
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-text-muted">
+          {t("Oferta principal")}
+          <textarea
+            rows={2}
+            value={flagshipOffer}
+            onChange={(e) => setFlagshipOffer(e.target.value)}
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-text-muted md:col-span-2">
+          {t("Chamada padrão (CTA)")}
+          <input
+            type="text"
+            value={defaultCta}
+            onChange={(e) => setDefaultCta(e.target.value)}
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+          />
+        </label>
+      </section>
+
+      <section className="rounded-lg border border-border bg-surface-elevated p-4">
+        <h3 className="mb-3 text-sm font-semibold">{t("Paleta cromática (8 cores)")}</h3>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <label className="flex flex-col gap-1 text-xs text-text-muted">
+            {t("Primária")}
+            <input
+              type="color"
+              value={paleta.primary}
+              onChange={(e) => setPaleta({ ...paleta, primary: e.target.value })}
+              className="h-9 w-full cursor-pointer rounded-md border border-border bg-surface p-1"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-text-muted">
+            {t("Secundária")}
+            <input
+              type="color"
+              value={paleta.secondary}
+              onChange={(e) => setPaleta({ ...paleta, secondary: e.target.value })}
+              className="h-9 w-full cursor-pointer rounded-md border border-border bg-surface p-1"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-text-muted">
+            {t("Destaque")}
+            <input
+              type="color"
+              value={paleta.accent}
+              onChange={(e) => setPaleta({ ...paleta, accent: e.target.value })}
+              className="h-9 w-full cursor-pointer rounded-md border border-border bg-surface p-1"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-text-muted">
+            {t("Superfície")}
+            <input
+              type="color"
+              value={paleta.surface}
+              onChange={(e) => setPaleta({ ...paleta, surface: e.target.value })}
+              className="h-9 w-full cursor-pointer rounded-md border border-border bg-surface p-1"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-text-muted">
+            {t("Fundo")}
+            <input
+              type="color"
+              value={paleta.background}
+              onChange={(e) => setPaleta({ ...paleta, background: e.target.value })}
+              className="h-9 w-full cursor-pointer rounded-md border border-border bg-surface p-1"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-text-muted">
+            {t("Texto")}
+            <input
+              type="color"
+              value={paleta.text}
+              onChange={(e) => setPaleta({ ...paleta, text: e.target.value })}
+              className="h-9 w-full cursor-pointer rounded-md border border-border bg-surface p-1"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-text-muted">
+            {t("Sucesso")}
+            <input
+              type="color"
+              value={paleta.success}
+              onChange={(e) => setPaleta({ ...paleta, success: e.target.value })}
+              className="h-9 w-full cursor-pointer rounded-md border border-border bg-surface p-1"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-text-muted">
+            {t("Alerta")}
+            <input
+              type="color"
+              value={paleta.warning}
+              onChange={(e) => setPaleta({ ...paleta, warning: e.target.value })}
+              className="h-9 w-full cursor-pointer rounded-md border border-border bg-surface p-1"
+            />
+          </label>
+        </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <label className="flex flex-col gap-1 text-xs text-text-muted">
+            {t("Fonte de títulos")}
+            <input
+              type="text"
+              value={tipografia.heading_font}
+              onChange={(e) => setTipografia({ ...tipografia, heading_font: e.target.value })}
+              className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-text-muted">
+            {t("Fonte de leitura")}
+            <input
+              type="text"
+              value={tipografia.body_font}
+              onChange={(e) => setTipografia({ ...tipografia, body_font: e.target.value })}
+              className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            />
+          </label>
+        </div>
+      </section>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={salvar.isPending}
+          onClick={() => salvar.mutate(undefined)}
+        >
+          {t("Salvar rascunho")}
+        </Button>
+        <Button
+          type="button"
+          disabled={salvar.isPending}
+          onClick={() => salvar.mutate(true)}
+          data-testid="btn-aprovar-dossie"
+        >
+          {t("Salvar e aprovar para a IA")}
+        </Button>
+        {prontidao.aprovado && (
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={salvar.isPending}
+            onClick={() => salvar.mutate(false)}
+          >
+            {t("Pausar uso na IA")}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+

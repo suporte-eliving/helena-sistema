@@ -83,7 +83,16 @@ const FRONTEIRAS: Fronteira[] = [
       "https://supabase.com/docs/guides/storage/uploads/file-limits — seção «File name restrictions»",
     lacuna:
       "a mesma página documenta o alfabeto do nome de arquivo e não documenta teto de comprimento da chave. Forma entra no teste; número, não.",
-    medir: () => [ORG, VERSAO, "minha skill", "SKILL.md", "assets", "referencia.md"],
+    medir: () => [
+      ORG,
+      VERSAO,
+      "minha skill",
+      "SKILL.md",
+      "assets",
+      "referencia.md",
+      "social-posts",
+      `out-${VERSAO}.mp4`,
+    ],
   },
   {
     id: "api.idempotency-key",
@@ -202,6 +211,8 @@ const SITES: { arquivo: string; fronteira: string; papel?: "gerador" | "validado
   { arquivo: "app/api/v1/leads/[id]/attachments/route.ts", fronteira: "storage.chave-de-objeto" },
   { arquivo: "app/api/v1/ai/knowledge/sources/upload/route.ts", fronteira: "storage.chave-de-objeto" },
   { arquivo: "app/api/v1/ai/knowledge/sources/route.ts", fronteira: "storage.chave-de-objeto" },
+  // Ferramenta MCP do Maestro para fontes textuais: mesmo molde exato de knowledge/sources/route.ts (`<org>/<uuid>.md`).
+  { arquivo: "lib/mcp/tools/maestro-arquitetura-ia.ts", fronteira: "storage.chave-de-objeto" },
   // O PDF da proposta comercial (#1832): `<org>/<proposta>.pdf`, dois uuids.
   { arquivo: "lib/propostas/storage.ts", fronteira: "storage.chave-de-objeto" },
   // A foto do produto por URL na planilha (#3587, fatia 1): a chave é
@@ -210,6 +221,13 @@ const SITES: { arquivo: string; fronteira: string; papel?: "gerador" | "validado
   // do nome nem da URL) e o `org`/`produto` são uuids já resolvidos. Nenhum
   // texto da planilha entra na chave — a URL do cliente só escolhe o conteúdo.
   { arquivo: "lib/catalogo/fotos-por-url.ts", fronteira: "storage.chave-de-objeto" },
+  // Saídas de mídia do Estúdio para WhatsApp e redes sociais: chaves formadas
+  // exclusivamente por UUIDs resolvidos (`orgId`, `conversationId`/`randomUUID`)
+  // e sufixo fixo (`social-posts`, `out-<uuid>.<ext>`) com extensão inferida dos
+  // bytes/MIME validado — nenhum nome de arquivo ou texto do usuário entra na chave.
+  { arquivo: "app/api/v1/estudio/enviar-whatsapp/route.ts", fronteira: "storage.chave-de-objeto" },
+  { arquivo: "app/api/v1/estudio/social/route.ts", fronteira: "storage.chave-de-objeto" },
+  { arquivo: "app/api/v1/estudio/whatsapp-destinos/route.ts", fronteira: "storage.chave-de-objeto" },
   // Chave de idempotência: os geradores (manda UUID) e os validadores (exige UUID).
   { arquivo: "app/onboarding/connect-whatsapp/_client.tsx", fronteira: "api.idempotency-key", papel: "gerador" },
   { arquivo: "components/extensions/ExtensionsManager.tsx", fronteira: "api.idempotency-key", papel: "gerador" },

@@ -200,14 +200,27 @@ describe("o grupo é o que está NA TELA, não o rótulo do modelo de dados", ()
     expect(onde[0]!.label).toBe("Dados externos");
   });
 
-  it("toda porta de módulo é de hub hoje — se alguma subir ao menu, este caso avisa", () => {
-    // Controle de vivacidade com dente: se um dia uma porta de módulo ganhar `sidebar: true`, ela
-    // deixa de precisar do passo do hub e este caso fica vermelho, forçando a revisão do texto.
+  it("portas com sidebar sobem direto ao menu lateral; as demais fora de Configurações pedem o hub", () => {
+    // Estúdio e ERP têm `sidebar: true` e sobem direto ao menu lateral (sem passo de hub).
+    expect(ondeOModuloAparece("estudio_conteudo")).toEqual([
+      { href: "/app/estudio", grupo: "CRM", label: "Estúdio" },
+    ]);
+    expect(ondeOModuloAparece("erp_operacoes")).toEqual([
+      { href: "/app/operacoes", grupo: "Financeiro", label: "ERP" },
+    ]);
+
     const comHub = MODULOS_OPCIONAIS.flatMap((m) => ondeOModuloAparece(m)).filter((p) => p.hub);
     const semHub = MODULOS_OPCIONAIS.flatMap((m) => ondeOModuloAparece(m)).filter((p) => !p.hub);
-    // As de `organizacao` (rodapé) não têm `hub`; todas as outras têm.
+    // Só ficam sem `hub` as portas reunidas em Configurações ou as que sobem direto à Sidebar.
     expect(comHub.length).toBeGreaterThan(0);
-    expect(semHub.every((p) => p.grupo === "Configurações")).toBe(true);
+    expect(
+      semHub.every(
+        (p) =>
+          p.grupo === "Configurações" ||
+          p.href === "/app/estudio" ||
+          p.href === "/app/operacoes",
+      ),
+    ).toBe(true);
   });
 
   it("⭐ grupo do rodapé: diz 'Configurações', que é o que o menu escreve", () => {
@@ -219,10 +232,26 @@ describe("o grupo é o que está NA TELA, não o rótulo do modelo de dados", ()
     expect(ondeOModuloAparece("propostas")[0]!.grupo).toBe("Configurações");
   });
 
-  it("os outros grupos seguem pelo próprio rótulo (controle)", () => {
+  it("os grupos operacionais seguem pelo próprio rótulo e IA cai em Configurações (controle)", () => {
     expect(ondeOModuloAparece("crm_b2b")[0]!.grupo).toBe("CRM");
-    expect(ondeOModuloAparece("fluxos_atendimento")[0]!.grupo).toBe("Agente de IA");
-    expect(ondeOModuloAparece("honorarios")[0]!.grupo).toBe("Análise");
+    expect(ondeOModuloAparece("fluxos_atendimento")[0]!.grupo).toBe("Configurações");
+    expect(ondeOModuloAparece("fluxos_atendimento")[0]!.hub).toBeUndefined();
+    expect(ondeOModuloAparece("honorarios")).toEqual([
+      {
+        href: "/app/honorarios",
+        grupo: "Financeiro",
+        hub: "Ver tudo em Financeiro",
+        label: "Honorários",
+      },
+    ]);
+    expect(ondeOModuloAparece("financeiro")).toEqual([
+      {
+        href: "/app/comandas",
+        grupo: "Financeiro",
+        hub: "Ver tudo em Financeiro",
+        label: "Comandas",
+      },
+    ]);
   });
 });
 
@@ -356,11 +385,11 @@ describe("a spec de e2e cita o caminho que a fonte produz", () => {
  * o caminho passa a ser DERIVADO do catálogo, e o texto livre fica proibido de conter `›`.
  */
 describe("nenhum caminho de menu é escrito à mão", () => {
-  it("⭐ o painel do login por assinatura declara o caminho DERIVADO, com o passo do hub", () => {
+  it("⭐ o painel do login por assinatura declara o caminho DERIVADO em Configurações, sem passo extra de hub", () => {
     const onde = caminhoDaPorta("/app/ai/credentials");
     expect(onde).not.toBeNull();
-    expect(onde!.grupo).toBe("Agente de IA");
-    expect(onde!.hub).toBe("Ver tudo em IA");
+    expect(onde!.grupo).toBe("Configurações");
+    expect(onde!.hub).toBeUndefined();
     expect(onde!.label).toBe("Credenciais");
   });
 

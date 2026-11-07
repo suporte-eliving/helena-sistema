@@ -63,6 +63,9 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (!contactId) {
     return fail("validation_failed", "Informe o contato.", 422, { requestId });
   }
+  if (!z.string().uuid().safeParse(contactId).success) {
+    return fail("validation_failed", "Contato inválido.", 422, { requestId });
+  }
 
   const supabase = await createClient();
 
@@ -75,6 +78,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   const { data: extrato, error } = await supabase
     .from("loyalty_ledger")
     .select("id, points, reason, sale_id, created_at")
+    .eq("organization_id", authz.org.orgId)
     .eq("contact_id", contactId)
     .order("created_at", { ascending: false })
     .limit(LIMITE_DO_EXTRATO);

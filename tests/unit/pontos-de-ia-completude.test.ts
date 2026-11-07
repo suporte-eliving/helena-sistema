@@ -61,12 +61,14 @@ function purposesDoTexto(texto: string, arquivo = "source.ts"): string[] {
         object.properties.some(p => ts.isPropertyAssignment(p) && p.name.getText(ast) === "kind" &&
           ts.isStringLiteralLike(p.initializer) && p.initializer.text === "enqueue_turn");
       // Ícone do manifest (`{ src, sizes, purpose: "maskable" }`, ImageResource
-      // da especificação do Web App Manifest) também não é chamada: mesma régua
+      // da especificação do Web App Manifest) e dossiê de marca (`{ purpose,
+      // positioning, brand_promise }`) também não são chamadas: mesma régua
       // de forma, pelas propriedades irmãs.
       const temIrma = (nome: string) => ts.isObjectLiteralExpression(object) &&
         object.properties.some(p => ts.isPropertyAssignment(p) && p.name.getText(ast).replace(/["']/g, "") === nome);
       const iconeDoManifest = temIrma("src") && temIrma("sizes");
-      if (!enqueueResult && !iconeDoManifest) result.push(...literals(node.initializer));
+      const dossieDeMarca = temIrma("positioning") && temIrma("brand_promise");
+      if (!enqueueResult && !iconeDoManifest && !dossieDeMarca) result.push(...literals(node.initializer));
     }
     ts.forEachChild(node, visit);
   };
@@ -160,6 +162,8 @@ describe("registro de pontos de IA × código", () => {
     expect(purposesDoTexto(`runModelCall(db, cfg, { purpose: "send_message" });`)).toEqual(["send_message"]);
     expect(purposesDoTexto(`const icons = [{ src: "/i", sizes: "512x512", purpose: "maskable" }];`)).toEqual([]);
     expect(purposesDoTexto(`runModelCall(db, cfg, { src: "x", purpose: "agent_turn" });`)).toEqual(["agent_turn"]);
+    expect(purposesDoTexto(`const dossie = { purpose: "Transformar vidas", positioning: "Premium", brand_promise: "Clareza" };`)).toEqual([]);
+    expect(purposesDoTexto(`runModelCall(db, cfg, { positioning: "x", purpose: "agent_turn" });`)).toEqual(["agent_turn"]);
   });
 
   it("a varredura enxerga o código (controle positivo)", () => {

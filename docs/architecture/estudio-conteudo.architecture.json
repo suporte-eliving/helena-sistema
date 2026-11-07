@@ -1,0 +1,135 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Estúdio de Conteúdo — linha do tempo local + Hermes & Picsart em segundo plano",
+    "subtitle": "isolamento multi-tenant assinado por HMAC, herança de marca da empresa e entrega direta no WhatsApp",
+    "output": "estudio-conteudo.html",
+    "quality_profile": "standard"
+  },
+  "lanes": [
+    { "id": "instalacao", "label": "Instalação e Navegação" },
+    { "id": "tela", "label": "Interface do Operador (/app/estudio)" },
+    { "id": "borda", "label": "Borda Autenticada do CRM (/api/v1/estudio)" },
+    { "id": "estudio", "label": "Serviço Interno do Estúdio (porta 3030)" },
+    { "id": "motores", "label": "Motores de Edição (2 opções na Etapa 3)" },
+    { "id": "entrega", "label": "Canais de Saída e Auditoria" }
+  ],
+  "mainPath": [
+    "adminsistema",
+    "navcatalogo",
+    "telaestudio",
+    "proxyui",
+    "workspaceapi",
+    "hermesrunner",
+    "enviarwhatsapp",
+    "inboxconversa"
+  ],
+  "nodes": [
+    {
+      "id": "adminsistema",
+      "lane": "instalacao",
+      "label": "/admin/sistema (estudio_conteudo)",
+      "sublabel": "MODULO_ESTUDIO_CONTEUDO em platform_config · ligado por padrão"
+    },
+    {
+      "id": "navcatalogo",
+      "lane": "instalacao",
+      "label": "lib/navigation/catalogo.ts",
+      "sublabel": "porta /app/estudio em CRM › Preparar a venda · minRole agent"
+    },
+    {
+      "id": "telaestudio",
+      "lane": "tela",
+      "label": "app/app/estudio/_client.tsx",
+      "sublabel": "8 áreas rápidas + supervisor do motor + modal Enviar no WhatsApp"
+    },
+    {
+      "id": "statusapi",
+      "lane": "borda",
+      "label": "GET/POST /api/v1/estudio/status",
+      "sublabel": "consulta saúde, inicia supervisor sob demanda e lista MP4s exportados"
+    },
+    {
+      "id": "proxyui",
+      "lane": "borda",
+      "label": "/api/v1/estudio/ui/[[...path]]",
+      "sublabel": "requireRole('agent') + requireSupportWrite + cabeçalhos HMAC por orgId + marcaDaSaida"
+    },
+    {
+      "id": "contasiaapi",
+      "lane": "borda",
+      "label": "GET/POST /api/v1/estudio/ai",
+      "sublabel": "contas-ia.ts · cofre + OAuth SIWC · preferência de conexão/modelo por organização · executor MCP"
+    },
+    {
+      "id": "publicmedia",
+      "lane": "borda",
+      "label": "/api/v1/estudio/public-media/[token]",
+      "sublabel": "token SHA-256 efêmero de 64 hex para leitura externa controlada (Meta / Picsart)"
+    },
+    {
+      "id": "enviarwhatsapp",
+      "lane": "borda",
+      "label": "POST /api/v1/estudio/enviar-whatsapp",
+      "sublabel": "baixa MP4 assinado da empresa, valida <=50MB e publica em whatsapp-media"
+    },
+    {
+      "id": "workspaceapi",
+      "lane": "estudio",
+      "label": "estudio /api/workspace + store.mjs",
+      "sublabel": "AsyncLocalStorage por x-estudio-org-id · /data/workspaces/tenants/<orgId>"
+    },
+    {
+      "id": "localrunner",
+      "lane": "motores",
+      "label": "Opção 1: local-agent-runner.mjs",
+      "sublabel": "Assinatura Claude ou OpenAI · Codex + opencut-mcp.mjs + timeline WebAssembly"
+    },
+    {
+      "id": "hermesrunner",
+      "lane": "motores",
+      "label": "Opção 2: hermes-picsart-runner.mjs",
+      "sublabel": "Hermes Agent + Picsart GenAI MCP (57 skills e 73 scripts Python) 100% no servidor"
+    },
+    {
+      "id": "inboxconversa",
+      "lane": "entrega",
+      "label": "sendMessageHandler + Conversa WhatsApp",
+      "sublabel": "envia MP4 com legenda, assume conversa e registra estudio.whatsapp_sent"
+    },
+    {
+      "id": "auditlog",
+      "lane": "entrega",
+      "label": "api_audit_log",
+      "sublabel": "estudio.service_started e estudio.whatsapp_sent com X-Request-Id"
+    }
+  ],
+  "edges": [
+    { "id": "e1", "from": "adminsistema", "to": "navcatalogo", "label": "habilita a porta no hub de CRM quando ligado" },
+    { "id": "e2", "from": "adminsistema", "to": "telaestudio", "label": "app/app/estudio/layout.tsx responde 404 quando desligado" },
+    { "id": "e3", "from": "navcatalogo", "to": "telaestudio", "label": "abre /app/estudio para agent+" },
+    { "id": "e4", "from": "telaestudio", "to": "statusapi", "label": "consulta estado do serviço e exportações da empresa" },
+    { "id": "e5", "from": "statusapi", "to": "workspaceapi", "label": "snapshot assinado por orgId" },
+    { "id": "e6", "from": "statusapi", "to": "auditlog", "label": "registra estudio.service_started" },
+    { "id": "e7", "from": "telaestudio", "to": "proxyui", "label": "carrega as 8 áreas em iframe SAMEORIGIN" },
+    { "id": "e8", "from": "proxyui", "to": "workspaceapi", "label": "injeta x-estudio-proxy-sig + x-estudio-org-id + marca" },
+    { "id": "e9", "from": "workspaceapi", "to": "localrunner", "label": "engine = local_vps (claude | openai)" },
+    { "id": "e10", "from": "localrunner", "to": "workspaceapi", "label": "aplica plano editorial e grava kind=export" },
+    { "id": "e11", "from": "workspaceapi", "to": "hermesrunner", "label": "engine = hermes_picsart em segundo plano na VPS" },
+    { "id": "e12", "from": "hermesrunner", "to": "publicmedia", "label": "expõe insumo temporário por token SHA-256 para a Picsart" },
+    { "id": "e13", "from": "publicmedia", "to": "workspaceapi", "label": "resolve stream do token válido sem expor pastas" },
+    { "id": "e14", "from": "hermesrunner", "to": "workspaceapi", "label": "probeMedia + importAssetFile(kind='export')" },
+    { "id": "e15", "from": "telaestudio", "to": "enviarwhatsapp", "label": "postMessage estudio:send-whatsapp abre modal e envia" },
+    { "id": "e16", "from": "enviarwhatsapp", "to": "workspaceapi", "label": "lê bytes do MP4 isolado da organização ativa" },
+    { "id": "e17", "from": "enviarwhatsapp", "to": "inboxconversa", "label": "upload em whatsapp-media + sendMessageHandler" },
+    { "id": "e18", "from": "enviarwhatsapp", "to": "auditlog", "label": "registra estudio.whatsapp_sent" },
+    { "id": "e19", "from": "inboxconversa", "to": "telaestudio", "label": "confirma entrega ao operador" },
+    { "id": "e20", "from": "auditlog", "to": "adminsistema", "label": "governança da instalação acompanha uso do módulo" },
+    { "id": "e21", "from": "telaestudio", "to": "contasiaapi", "label": "lê conexões e catálogos; administrador salva assinatura/API e modelo do editor" },
+    { "id": "e22", "from": "contasiaapi", "to": "localrunner", "label": "executa as 57 tools MCP da Opção 1 com a conta validada da empresa" },
+    { "id": "e23", "from": "contasiaapi", "to": "auditlog", "label": "registra conexão/desconexão, login OAuth e preferência OpenAI do editor" },
+    { "id": "e24", "from": "contasiaapi", "to": "telaestudio", "label": "confirma preferência salva ou falha visível de catálogo/conexão, sem trocar cobrança" }
+  ]
+}
+

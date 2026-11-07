@@ -55,6 +55,13 @@ export function modeloEmVigor(agent: AgentRow): string {
 export function AgentCard({ agent, canWrite }: Props) {
   const t = useT();
   const status = deriveAgentStatus(agent);
+  const cfg = (agent.config ?? {}) as Record<string, unknown>;
+  const papelMaestro =
+    cfg.maestro_role === "orchestrator"
+      ? "orchestrator"
+      : cfg.maestro_role === "specialist"
+        ? "specialist"
+        : null;
 
   return (
     <Card className="flex h-full flex-col gap-3 p-4">
@@ -84,6 +91,13 @@ export function AgentCard({ agent, canWrite }: Props) {
           {canWrite && <AgentRowMenu agent={agent} />}
         </div>
       </div>
+      {papelMaestro ? (
+        <div className="rounded-md border border-accent/30 bg-accent/5 px-2.5 py-1.5 text-[11px] font-medium text-foreground">
+          {papelMaestro === "orchestrator"
+            ? t("Canal executivo interno + Voz")
+            : t("Esquadrão Maestro · Missões delegadas")}
+        </div>
+      ) : null}
       {agent.description && (
         <p className="line-clamp-2 text-xs text-muted-foreground">{agent.description}</p>
       )}

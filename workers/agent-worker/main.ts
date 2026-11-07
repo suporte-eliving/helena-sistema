@@ -111,6 +111,7 @@ import { rodarLoopDaFila } from "@/lib/agent-engine/queue/loop";
 import { criarSonecaDaFila } from "@/lib/agent-engine/queue/soneca";
 import { createHealthzServer } from "./healthz";
 import { desligarNoPrazo } from "./desligamento-no-prazo";
+import { claimAndRunPendingMaestroMissions } from "@/lib/maestro/executor";
 import {
   adiarAteORecarregar,
   avisarFaltaDeSaldo,
@@ -265,6 +266,11 @@ export async function startWorker(
         if (reaped.revived + reaped.dead > 0) log.warn("reaper devolveu jobs órfãos", reaped);
       })
       .catch((err: unknown) => log.error("reaper falhou", { error: errMsg(err) }));
+    claimAndRunPendingMaestroMissions({ limit: 3, workerId })
+      .then((mRes) => {
+        if (mRes.claimed > 0) log.info("missões pendentes do Maestro processadas", mRes);
+      })
+      .catch((err: unknown) => log.error("drenagem de missões do Maestro falhou", { error: errMsg(err) }));
     // O AVISO DE LAÇO PARADO (#2505) sai do relógio do reaper, e não do laço:
     // um laço travado não pode ser quem avisa de si mesmo. No caso saudável o
     // custo é um UPDATE que casa zero linhas, e `sincronizarAvisoDoDrain` nunca

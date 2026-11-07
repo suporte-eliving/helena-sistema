@@ -15,12 +15,13 @@ export async function socialRequest(
   path: string,
   body?: unknown,
   method: "GET" | "POST" | "PUT" | "DELETE" = body === undefined ? "GET" : "POST",
+  timeoutMs = 15_000,
 ): Promise<unknown> {
   const response = await fetch(`${zernioBaseUrl()}/v1/${path}`, {
     method,
     redirect: "error",
     cache: "no-store",
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(timeoutMs),
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });

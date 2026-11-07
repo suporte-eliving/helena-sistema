@@ -1,0 +1,48 @@
+# =============================================================================
+# Overlay opcional — Estúdio de Conteúdo + Hermes & Picsart GenAI na VPS
+# =============================================================================
+# Como subir junto da pilha principal:
+#   docker compose -f docker-compose.prod.yml -f docker-compose.estudio.yml --env-file .env up -d --build estudio app
+#
+# Segurança de borda:
+#   - Sem `ports:` publicados no host (acessível apenas pela rede `internal`).
+#   - Todo tráfego humano passa por `/api/v1/estudio/ui/*` no `app`, autenticado
+#     pela sessão do CRM (`requireRole("agent")`) e assinado via HMAC por empresa.
+#   - Apenas mídias de entrada efêmeras recebem token SHA-256 temporário em
+#     `/api/v1/estudio/public-media/[token]` para leitura externa da Picsart/Meta.
+# =============================================================================
+
+services:
+  app:
+    environment:
+      ESTUDIO_INTERNAL_URL: ${ESTUDIO_INTERNAL_URL:-http://estudio:3030}
+      ESTUDIO_PROXY_SECRET: ${ESTUDIO_PROXY_SECRET:-${INTERNAL_SECRET}}
+
+  estudio:
+    build:
+      context: .
+      dockerfile: Dockerfile.estudio
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "3030"
+      HOSTNAME: 0.0.0.0
+      AI_EDITA_LOCAL_MODE: "1"
+      NEXT_PUBLIC_AI_EDITA_LOCAL_MODE: "1"
+      NEXT_PUBLIC_ESTUDIO_BASE_PATH: /api/v1/estudio/ui
+      AI_EDITA_DATA_DIR: /data/workspaces
+      HOME: /data/home
+      ESTUDIO_PROXY_SECRET: ${ESTUDIO_PROXY_SECRET:-${INTERNAL_SECRET}}
+      ESTUDIO_REQUIRE_PROXY_SIG: "1"
+      ESTUDIO_PUBLIC_MEDIA_BASE_URL: ${NEXT_PUBLIC_APP_URL}/api/v1/estudio/public-media
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    volumes:
+      - estudio_data:/data
+    networks:
+      - internal
+
+volumes:
+  estudio_data:
+

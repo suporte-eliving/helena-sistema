@@ -108,13 +108,17 @@ export function renderOrgMemory(mem: LoadedOrgMemory): string {
   return parts.join('\n');
 }
 
-/** Ordem canônica do prefixo: playbook → memória da org → índice de skills. */
+/** Ordem canônica do prefixo: playbook → dossiê/personagem → memória da org → índice de skills. */
 export function composeSystemPrompt(input: {
   playbookPrompt: string;
   orgMemoryBlock: string;
   skillIndex: string;
+  brandAndCharacterBlock?: string;
 }): string {
   const blocks = [input.playbookPrompt];
+  if (input.brandAndCharacterBlock && input.brandAndCharacterBlock !== '') {
+    blocks.push(input.brandAndCharacterBlock);
+  }
   if (input.orgMemoryBlock !== '') blocks.push(input.orgMemoryBlock);
   if (input.skillIndex !== '') {
     blocks.push(

@@ -31,6 +31,7 @@ import {
   type Pontuacao,
 } from "./estrategia-site";
 import {
+  blocoVozCompletaProspeccao,
   blocoVozVendedor,
   personalizacaoDaOrganizacao,
   type PersonalizacaoProspeccao,
@@ -70,6 +71,8 @@ export async function gerarPreviaDoCandidato(
   opcoes: {
     /** Já lida pelo chamador (o preparo lê UMA vez por rodada, não por candidato). */
     personalizacao?: PersonalizacaoProspeccao;
+    /** Voz completa (vendedor + dossiê de marca + personagem) pré-lida por campanha no preparo. */
+    vozCompleta?: string;
   } = {},
 ): Promise<ResultadoDaPrevia> {
   // A prévia usa o MESMO veredito que a tela mostra. Quem não tem site próprio
@@ -86,6 +89,12 @@ export async function gerarPreviaDoCandidato(
   // vale se for byte a byte o que o tick mandaria. A estratégia vem da MESMA
   // fonte que o worker usa (`estrategiaDoCandidato`).
   const personalizacao = opcoes.personalizacao ?? (await personalizacaoDaOrganizacao(pool, org));
+  const vozCompleta =
+    opcoes.vozCompleta !== undefined
+      ? opcoes.vozCompleta
+      : opcoes.personalizacao !== undefined
+        ? blocoVozVendedor(personalizacao)
+        : await blocoVozCompletaProspeccao(pool, org, cfg.data.agent_id, personalizacao);
   const estrategia = estrategiaDoCandidato(linha.data, site, {
     ofertas,
     nicho: linha.search?.niche ?? linha.data.category ?? "",
@@ -99,7 +108,7 @@ export async function gerarPreviaDoCandidato(
     instrucao: instrucaoDeAbordagemFria(
       cfg.data.instruction,
       cfg.data.qualification,
-      blocoVozVendedor(personalizacao) || undefined,
+      vozCompleta || undefined,
       estrategia,
       // A mesma regra do envio: a prévia é byte a byte o que o tick mandaria.
       cfg.data.exit_offer !== "first_message",

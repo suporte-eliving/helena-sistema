@@ -35,11 +35,15 @@ import { entradaDoCatalogo } from "./catalogos";
 import type { Idioma } from "./idiomas";
 import { TEXTOS_AGENDA_CONFIGURACAO } from "./agenda-configuracao";
 import { TEXTOS_AGENDA_SERVICOS } from "./agenda-servicos";
+import { TEXTOS_ARQUITETURA_INTEGRADA } from "./arquitetura-integrada";
+import { TEXTOS_MAESTRO } from "./maestro";
 
 /** `pt-BR` não aparece: é a chave. Só o que DIFERE precisa de linha. */
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
 
 export const DICIONARIO: Traducoes = {
+  ...TEXTOS_ARQUITETURA_INTEGRADA,
+  ...TEXTOS_MAESTRO,
   "Custo AI / dia (US$)": { es: "Costo IA / día (US$)" },
   "chamadas sem preço": { es: "llamadas sin precio" },
   "A empresa ativa mudou. Recarregue a página antes de continuar.": { es: "La empresa activa cambió. Recarga la página antes de continuar." },
@@ -19871,6 +19875,286 @@ export const DICIONARIO: Traducoes = {
   "Com ela, cada empresa conecta o número oficial do WhatsApp com um clique, sem ter conta no provedor. Os números ficam na conta da instalação e entram na fatura dela.": { es: "Con ella, cada empresa conecta el número oficial de WhatsApp con un clic, sin tener cuenta en el proveedor. Los números quedan en la cuenta de la instalación y entran en su factura." },
   // Abrir a conversa pelo canal escolhido quando ele não serve (#3483).
   "Este canal está desligado ou fora do ar. Reative a conexão ou escolha outro canal.": { es: "Este canal está desactivado o fuera de línea. Reactiva la conexión o elige otro canal." },
+
+  // ─── Estúdio de Conteúdo e Vídeos (local_vps + Hermes & Picsart) ───────────
+  "Estúdio de Conteúdo e Vídeos": { es: "Estudio de Contenido y Videos" },
+  "Edição de vídeos e Reels dentro do CRM, com linha do tempo ou Hermes + Picsart em segundo plano, agenda de Instagram e envio pelo WhatsApp.": {
+    es: "Edición de videos y Reels dentro del CRM, con línea de tiempo o Hermes + Picsart en segundo plano, agenda de Instagram y envío por WhatsApp.",
+  },
+  "Ligado, cada empresa ganha a tela Estúdio de Conteúdo: envio de vídeos brutos com escolha entre edição na linha do tempo (Claude ou OpenAI) e Hermes + Picsart em segundo plano no servidor, cérebro editorial, agenda de Instagram e envio do MP4 pronto direto nas conversas de WhatsApp. Desligado, a tela e o menu somem.": {
+    es: "Activado, cada empresa obtiene la pantalla Estudio de Contenido: carga de videos sin editar eligiendo entre edición en línea de tiempo (Claude u OpenAI) y Hermes + Picsart en segundo plano en el servidor, cerebro editorial, agenda de Instagram y envío del MP4 listo directo en las conversaciones de WhatsApp. Desactivado, la pantalla y el menú desaparecen.",
+  },
+  "Estúdio de Conteúdo": { es: "Estudio de Contenido" },
+  "Edite vídeos e Reels com IA (Estúdio ou Hermes + Picsart), agende no Instagram e envie no WhatsApp.": {
+    es: "Edita videos y Reels con IA (Estudio o Hermes + Picsart), agenda en Instagram y envía por WhatsApp.",
+  },
+  "Áreas do Estúdio de Conteúdo": { es: "Áreas del Estudio de Contenido" },
+  Conteúdos: { es: "Contenidos" },
+  Cérebro: { es: "Cerebro" },
+  Editor: { es: "Editor" },
+  Insights: { es: "Estadísticas" },
+  "Motor online": { es: "Motor en línea" },
+  "Motor parado": { es: "Motor detenido" },
+  "Enviar no WhatsApp": { es: "Enviar por WhatsApp" },
+  "Recarregar Estúdio": { es: "Recargar Estudio" },
+  "Carregando o Estúdio de Conteúdo...": { es: "Cargando el Estudio de Contenido..." },
+  "O motor do Estúdio está desligado neste momento": { es: "El motor del Estudio está apagado en este momento" },
+  "Inicie o serviço para abrir a linha do tempo, enviar vídeos com Claude/OpenAI ou rodar edições em segundo plano com Hermes + Picsart.": {
+    es: "Inicia el servicio para abrir la línea de tiempo, enviar videos con Claude/OpenAI o ejecutar ediciones en segundo plano con Hermes + Picsart.",
+  },
+  "Iniciando...": { es: "Iniciando..." },
+  "Iniciar Estúdio": { es: "Iniciar Estudio" },
+  "Verificar novamente": { es: "Verificar de nuevo" },
+  "Enviar vídeo no WhatsApp": { es: "Enviar video por WhatsApp" },
+  "Escolha um MP4 exportado no Estúdio desta empresa e envie direto para uma conversa aberta.": {
+    es: "Elige un MP4 exportado en el Estudio de esta empresa y envíalo directo a una conversación abierta.",
+  },
+  "Vídeo pronto": { es: "Video listo" },
+  "Nenhum MP4 exportado ainda nesta empresa. Finalize uma edição na Fila ou no Editor para liberar o envio.": {
+    es: "Todavía no hay ningún MP4 exportado en esta empresa. Finaliza una edición en la Cola o en el Editor para habilitar el envío.",
+  },
+  "Selecione um vídeo": { es: "Selecciona un video" },
+  "Conversa de destino": { es: "Conversación de destino" },
+  "Filtrar conversa por nome ou telefone...": { es: "Filtrar conversación por nombre o teléfono..." },
+  "Carregando conversas abertas...": { es: "Cargando conversaciones abiertas..." },
+  "Nenhuma conversa aberta encontrada.": { es: "No se encontró ninguna conversación abierta." },
+  "Legenda opcional para acompanhar o vídeo...": { es: "Leyenda opcional para acompañar el video..." },
+  "Vídeo enviado na conversa com sucesso!": { es: "¡Video enviado en la conversación con éxito!" },
+  "Enviar vídeo": { es: "Enviar video" },
+  "Não foi possível enviar o vídeo na conversa.": { es: "No se pudo enviar el video en la conversación." },
+  "O motor do Estúdio não está respondendo no momento.": { es: "El motor del Estudio no responde en este momento." },
+  "Vídeo exportado não encontrado no Estúdio desta empresa.": { es: "No se encontró el video exportado en el Estudio de esta empresa." },
+  "O vídeo excede o limite de 50 MB permitido no WhatsApp.": { es: "El video supera el límite de 50 MB permitido en WhatsApp." },
+  "Erro ao subir o vídeo para envio.": { es: "Error al subir el video para el envío." },
+  "O motor do Estúdio ainda não respondeu. Confira o contêiner estudio na VPS.": {
+    es: "El motor del Estudio aún no respondió. Revisa el contenedor estudio en el VPS.",
+  },
+  Estúdio: { es: "Estudio" },
+  "Estúdio online": { es: "Estudio en línea" },
+  "Estúdio parado": { es: "Estudio detenido" },
+  "Este vídeo ultrapassa o limite de 50 MB suportado pelo WhatsApp. Exporte uma versão mais curta ou compacta antes de enviar.": {
+    es: "Este video supera el límite de 50 MB admitido por WhatsApp. Exporta una versión más corta o compacta antes de enviarlo.",
+  },
+  ERP: { es: "ERP" },
+  "Operações e retaguarda: fornecedores, obrigações fiscais, contratos, ativos, entregas e quadro societário integrados ao caixa.": {
+    es: "Operaciones y backoffice: proveedores, obligaciones fiscales, contratos, activos, entregas y cuadro societario integrados a la caja.",
+  },
+  "Canais e integrações": { es: "Canales e integraciones" },
+
+  // ─── Grupo Financeiro e Hub (/app/financeiro) ───────────────────────────────
+  "Ver tudo em Financeiro": { es: "Ver todo en Finanzas" },
+  "Caixa e resultado": { es: "Caja y resultado" },
+  "Retaguarda e estrutura": { es: "Backoffice y estructura" },
+  "Contas e categorias": { es: "Cuentas y categorías" },
+  "Contas, formas de pagamento, plano de contas do DRE e despesas fixas de todo mês.": {
+    es: "Cuentas, formas de pago, plan de cuentas del estado de resultados y gastos fijos mensuales.",
+  },
+  "Caixa, contas a pagar e receber, DRE, retaguarda operacional e consolidação do negócio.": {
+    es: "Caja, cuentas por pagar y cobrar, estado de resultados, backoffice operativo y consolidación del negocio.",
+  },
+
+  // ─── Maestro Conversacional Contínuo, Voz Google Chirp 3: HD & Memória Viva ──
+  "Pressione Enter para enviar esta ordem direto ao Maestro.": {
+    es: "Presiona Enter para enviar esta orden directo al Maestro.",
+  },
+  "Conversa por voz pausada por ausência de fala.": {
+    es: "Conversación por voz en pausa por ausencia de voz.",
+  },
+  "Clique em Ouvir resposta para reproduzir o áudio permitido pelo navegador.": {
+    es: "Haz clic en Escuchar respuesta para reproducir el audio permitido por el navegador.",
+  },
+  "Olá! Eu sou o Maestro com voz Google Chirp 3 HD. Estou pronto para coordenar sua operação com precisão.": {
+    es: "¡Hola! Soy el Maestro con voz Google Chirp 3 HD. Estoy listo para coordinar tu operación con precisión.",
+  },
+  "Chave Google validada e timbre Chirp 3: HD ativado com sucesso.": {
+    es: "Clave de Google validada y timbre Chirp 3: HD activado con éxito.",
+  },
+  "Nova conversa contínua iniciada.": { es: "Nueva conversación continua iniciada." },
+  "Preferência salva na memória do Maestro.": {
+    es: "Preferencia guardada en la memoria del Maestro.",
+  },
+  "Preferência arquivada.": { es: "Preferencia archivada." },
+  "Regra institucional adicionada à memória da empresa.": {
+    es: "Regla institucional agregada a la memoria de la empresa.",
+  },
+  "Feminina · Firme, executiva e cristalina": {
+    es: "Femenina · Firme, ejecutiva y cristalina",
+  },
+  "Masculina · Grave, analítica e serena": { es: "Masculina · Grave, analítica y serena" },
+  "Feminina · Calorosa, fluida e natural": { es: "Femenina · Cálida, fluida y natural" },
+  "Masculina · Dinâmica, direta e enérgica": {
+    es: "Masculina · Dinámica, directa y enérgica",
+  },
+  "Masculina · Sólida, corporativa e objetiva": {
+    es: "Masculina · Sólida, corporativa y objetiva",
+  },
+  "Feminina · Articulada, leve e ágil": { es: "Femenina · Articulada, ligera y ágil" },
+  "Masculina · Conversacional, próxima e expressiva": {
+    es: "Masculina · Conversacional, cercana y expresiva",
+  },
+  "Feminina · Suave, acolhedora e equilibrada": {
+    es: "Femenina · Suave, acogedora y equilibrada",
+  },
+  "Timbre neural de alta definição": { es: "Timbre neural de alta definición" },
+  Preferência: { es: "Preferencia" },
+  Rotina: { es: "Rutina" },
+  "Apelido / Atalho": { es: "Apodo / Atajo" },
+  "Contexto pessoal": { es: "Contexto personal" },
+  Tarefa: { es: "Tarea" },
+  "Em foco": { es: "En foco" },
+  "Conversa contínua ativa": { es: "Conversación continua activa" },
+  turno: { es: "turno" },
+  turnos: { es: "turnos" },
+  "O Maestro mantém o fio da meada entre os pedidos para você continuar falando naturalmente.": {
+    es: "El Maestro mantiene el hilo conductor entre tus solicitudes para que sigas hablando con naturalidad.",
+  },
+  "Alternar conversa do Maestro": { es: "Alternar conversación del Maestro" },
+  "Conversa sem título": { es: "Conversación sin título" },
+  "Memória Contínua": { es: "Memoria Continua" },
+  "Voz Chirp 3: HD": { es: "Voz Chirp 3: HD" },
+  "Encerrar conversa por voz": { es: "Finalizar conversación por voz" },
+  "Conversar por voz (Chirp 3: HD)": { es: "Conversar por voz (Chirp 3: HD)" },
+  "Em foco nesta conversa:": { es: "En foco en esta conversación:" },
+  "Remover item do foco da conversa": {
+    es: "Quitar elemento del foco de la conversación",
+  },
+  "Maestro falando": { es: "Maestro hablando" },
+  "Timbre neural Google Chirp 3: HD ativo": {
+    es: "Timbre neural Google Chirp 3: HD activo",
+  },
+  "Síntese de voz ativa": { es: "Síntesis de voz activa" },
+  "Interromper e falar": { es: "Interrumpir y hablar" },
+  Silenciar: { es: "Silenciar" },
+  "Transcrevendo e executando com os especialistas...": {
+    es: "Transcribiendo y ejecutando con los especialistas...",
+  },
+  "Ouvindo você...": { es: "Escuchándote..." },
+  "Enviar agora": { es: "Enviar ahora" },
+  "Modo mãos-livres conectado. Pronto para o próximo turno.": {
+    es: "Modo manos libres conectado. Listo para el siguiente turno.",
+  },
+  "Falar agora": { es: "Hablar ahora" },
+  "Voz Oficial Google Chirp 3: HD": { es: "Voz Oficial Google Chirp 3: HD" },
+  "Google Chirp 3: HD conectado": { es: "Google Chirp 3: HD conectado" },
+  "Usando voz provisória OpenAI": { es: "Usando voz provisional de OpenAI" },
+  "Aguardando chave de voz": { es: "Esperando clave de voz" },
+  "Escolha quem fala com você nas reuniões operacionais, ajuste a cadência e ative a resposta falada em tempo real.": {
+    es: "Elige quién te habla en las reuniones operativas, ajusta la cadencia y activa la respuesta hablada en tiempo real.",
+  },
+  "Ouvir amostra desta voz": { es: "Escuchar muestra de esta voz" },
+  "Timbre oficial Google Chirp 3: HD ativo na organização": {
+    es: "Timbre oficial Google Chirp 3: HD activo en la organización",
+  },
+  "Trocar chave Google": { es: "Cambiar clave de Google" },
+  "Atualizar chave do Google para o Chirp 3: HD": {
+    es: "Actualizar clave de Google para Chirp 3: HD",
+  },
+  "Ative o timbre ultrarrealista Google Chirp 3: HD em 1 passo": {
+    es: "Activa el timbre ultrarrealista Google Chirp 3: HD en 1 paso",
+  },
+  "O Maestro já está falando com voz provisória da OpenAI. Para ativar as 8 vozes oficiais Google Chirp 3: HD em português brasileiro, cole sua chave AIza... abaixo.": {
+    es: "El Maestro ya está hablando con voz provisional de OpenAI. Para activar las 8 voces oficiales Google Chirp 3: HD, pega tu clave AIza... abajo.",
+  },
+  "Cole sua chave AIza... do Google para liberar imediatamente as 8 vozes neurais Chirp 3: HD.": {
+    es: "Pega tu clave AIza... de Google para habilitar de inmediato las 8 voces neurales Chirp 3: HD.",
+  },
+  "Cole sua chave AIza...": { es: "Pega tu clave AIza..." },
+  "Chave de API do Google": { es: "Clave de API de Google" },
+  "Ativar Google Chirp 3: HD": { es: "Activar Google Chirp 3: HD" },
+  "Peça a um administrador da empresa para colar a chave Google aqui e ativar o timbre Chirp 3: HD.": {
+    es: "Pide a un administrador de la empresa que pegue la clave de Google aquí para activar el timbre Chirp 3: HD.",
+  },
+  "Escolha a voz do Maestro (8 timbres Chirp 3: HD)": {
+    es: "Elige la voz del Maestro (8 timbres Chirp 3: HD)",
+  },
+  Feminina: { es: "Femenina" },
+  Masculina: { es: "Masculina" },
+  "Velocidade da fala:": { es: "Velocidad del habla:" },
+  "Responder sempre com voz": { es: "Responder siempre con voz" },
+  "Detectar silêncio automaticamente": { es: "Detectar silencio automáticamente" },
+  "Memória Contínua do Maestro": { es: "Memoria Continua del Maestro" },
+  "Veja e ensine exatamente o que o Maestro lembra nesta conversa, nas suas preferências pessoais e nas regras da empresa.": {
+    es: "Consulta y enseña exactamente lo que el Maestro recuerda en esta conversación, en tus preferencias personales y en las reglas de la empresa.",
+  },
+  "Atualizar memória": { es: "Actualizar memoria" },
+  "1. Em foco nesta conversa": { es: "1. En foco en esta conversación" },
+  "Conforme você cita clientes, funis, propostas ou tarefas, eles ficam ancorados aqui para os próximos pedidos.": {
+    es: "A medida que mencionas clientes, embudos, propuestas o tareas, quedan anclados aquí para las siguientes solicitudes.",
+  },
+  "Resumo vivo da sessão:": { es: "Resumen vivo de la sesión:" },
+  "Ainda não há resumo acumulado nesta conversa. Envie o primeiro comando para iniciar o histórico contínuo.": {
+    es: "Todavía no hay un resumen acumulado en esta conversación. Envía el primer comando para iniciar el historial continuo.",
+  },
+  "2. Suas preferências pessoais": { es: "2. Tus preferencias personales" },
+  "Nenhuma preferência pessoal salva ainda. Ensine abaixo como você gosta de trabalhar.": {
+    es: "Todavía no hay ninguna preferencia personal guardada. Enseña abajo cómo prefieres trabajar.",
+  },
+  "Arquivar preferência": { es: "Archivar preferencia" },
+  "Ensinar preferência ao Maestro": { es: "Enseñar preferencia al Maestro" },
+  "Categoria da preferência": { es: "Categoría de la preferencia" },
+  "Título curto (ex.: Resumo matinal)": { es: "Título corto (ej.: Resumen matutino)" },
+  "Instrução (ex.: Sempre priorize negócios acima de R$ 20 mil e responda em tópicos curtos)": {
+    es: "Instrucción (ej.: Prioriza siempre negocios superiores a R$ 20 mil y responde en puntos breves)",
+  },
+  "Salvar preferência": { es: "Guardar preferencia" },
+  "3. Memória institucional da empresa": { es: "3. Memoria institucional de la empresa" },
+  "Política Principal da Empresa": { es: "Política Principal de la Empresa" },
+  "Diretrizes e regras institucionais consultadas pelo Maestro e pelos 8 especialistas antes de agir.": {
+    es: "Directrices y reglas institucionales consultadas por el Maestro y los 8 especialistas antes de actuar.",
+  },
+  "Nova regra institucional": { es: "Nueva regla institucional" },
+  "Título da regra (ex.: Alçada de desconto)": {
+    es: "Título de la regla (ej.: Límite de descuento)",
+  },
+  "Regra da empresa (ex.: Descontos acima de 10% exigem aprovação da diretoria comercial)": {
+    es: "Regla de la empresa (ej.: Los descuentos superiores al 10% requieren aprobación de la dirección comercial)",
+  },
+  "Salvar regra da empresa": { es: "Guardar regla de la empresa" },
+  "Gestores e administradores podem cadastrar novas regras da empresa.": {
+    es: "Gerentes y administradores pueden registrar nuevas reglas de la empresa.",
+  },
+  "Parar áudio": { es: "Detener audio" },
+  "Ouvir resposta": { es: "Escuchar respuesta" },
+  "Falar com o Maestro": { es: "Hablar con el Maestro" },
+  "Falar por voz com o Maestro": { es: "Hablar por voz con el Maestro" },
+  "Maestro — Orquestrador Geral": { es: "Maestro — Orquestador General" },
+  "Memória contínua · 8 especialistas ativos": {
+    es: "Memoria continua · 8 especialistas activos",
+  },
+  "Abrir Console completo": { es: "Abrir Consola completa" },
+  "Minimizar assistente": { es: "Minimizar asistente" },
+  "Contexto desta tela conectado automaticamente": {
+    es: "Contexto de esta pantalla conectado automáticamente",
+  },
+  "Sou o Maestro, orquestrador geral da sua empresa. Peça por texto ou voz e eu aciono os especialistas certos.": {
+    es: "Soy el Maestro, orquestador general de tu empresa. Pide por texto o voz y activaré a los especialistas adecuados.",
+  },
+  "Resuma os negócios abertos e prioridades de hoje": {
+    es: "Resume los negocios abiertos y las prioridades de hoy",
+  },
+  "Quais tarefas e retornos estão pendentes?": {
+    es: "¿Qué tareas y seguimientos están pendientes?",
+  },
+  "Como está o financeiro desta semana?": {
+    es: "¿Cómo están las finanzas de esta semana?",
+  },
+  "Acionando especialistas...": { es: "Activando especialistas..." },
+  "Consultando dados agora...": { es: "Consultando datos ahora..." },
+  "Delegando tarefa aos especialistas...": {
+    es: "Delegando tarea a los especialistas...",
+  },
+  "Sou o Maestro, orquestrador geral da sua empresa. Consultas eu respondo na hora; tarefas e execuções eu delego aos especialistas.": {
+    es: "Soy el Maestro, orquestador general de tu empresa. Las consultas las respondo al instante; las tareas y ejecuciones las delego a los especialistas.",
+  },
+  "Aguardando sua confirmação": { es: "Esperando tu confirmación" },
+  "Confirmar e executar": { es: "Confirmar y ejecutar" },
+  "Falha na execução": { es: "Error en la ejecución" },
+  "Peça qualquer coisa ao Maestro... (Enter envia)": {
+    es: "Pide cualquier cosa al Maestro... (Enter envía)",
+  },
+  "Voz ligada": { es: "Voz activada" },
+  "Só texto": { es: "Solo texto" },
+  "Gravar pedido por voz": { es: "Grabar solicitud por voz" },
 };
 
 /**

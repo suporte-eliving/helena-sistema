@@ -78,6 +78,10 @@ const nextConfig: NextConfig = {
   typedRoutes: true,
   experimental: {
     optimizePackageImports: ["@phosphor-icons/react", "lucide-react", "date-fns"],
+    // Vídeos enviados pelo wizard do Estúdio chegam a 500 MB (ex.: MP4 4K bruto de
+    // 140 MB+). Sem este teto, o Next 16 trunca silenciosamente o stream clonado pelo
+    // `proxy.ts` em 10 MB e o `fetch` upstream falha com Content-Length mismatch (502).
+    proxyClientMaxBodySize: "550mb",
   },
   images: {
     // O app não usa next/image de fato (só <img> raw); desligar o otimizador
@@ -108,13 +112,40 @@ const nextConfig: NextConfig = {
           // usa getUserMedia({audio}); microphone=() bloquearia em TODA origem,
           // inclusive a própria — daria "microphone is not allowed in this document".
           // Câmera e geolocalização seguem bloqueadas (não usadas).
-          // notifications=(self): bandeja do SO quando a janela está minimizada.
           {
             key: "Permissions-Policy",
-            value: "camera=(), microphone=(self), geolocation=(), notifications=(self)",
+            value: "camera=(), microphone=(self), geolocation=()",
           },
         ],
       },
+      {
+        source: "/api/v1/estudio/ui/:path*",
+        headers: [
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+        ],
+      },
+    ];
+  },
+  async rewrites() {
+    const estudioUi = "/api/v1/estudio/ui";
+    return [
+      { source: "/editing-templates/:path*", destination: `${estudioUi}/editing-templates/:path*` },
+      { source: "/effects/:path*", destination: `${estudioUi}/effects/:path*` },
+      { source: "/flags/:path*", destination: `${estudioUi}/flags/:path*` },
+      { source: "/fonts/:path*", destination: `${estudioUi}/fonts/:path*` },
+      { source: "/icons/:path*", destination: `${estudioUi}/icons/:path*` },
+      { source: "/logos/:path*", destination: `${estudioUi}/logos/:path*` },
+      { source: "/mediapipe/:path*", destination: `${estudioUi}/mediapipe/:path*` },
+      { source: "/open-graph/:path*", destination: `${estudioUi}/open-graph/:path*` },
+      { source: "/platform-guides/:path*", destination: `${estudioUi}/platform-guides/:path*` },
+      { source: "/shapes/:path*", destination: `${estudioUi}/shapes/:path*` },
+      { source: "/sound-library/:path*", destination: `${estudioUi}/sound-library/:path*` },
+      { source: "/vendor/:path*", destination: `${estudioUi}/vendor/:path*` },
+      { source: "/wasm/:path*", destination: `${estudioUi}/wasm/:path*` },
+      { source: "/ai-edita-app-icon.png", destination: `${estudioUi}/ai-edita-app-icon.png` },
+      { source: "/ai-edita.svg", destination: `${estudioUi}/ai-edita.svg` },
+      { source: "/landing-page-dark.png", destination: `${estudioUi}/landing-page-dark.png` },
+      { source: "/browserconfig.xml", destination: `${estudioUi}/browserconfig.xml` },
     ];
   },
 };

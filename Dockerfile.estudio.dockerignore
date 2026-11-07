@@ -1,0 +1,17 @@
+# Contexto enxuto para o build de Dockerfile.estudio: entra apenas estudio/.
+*
+!estudio/
+!estudio/**
+estudio/node_modules
+estudio/**/node_modules
+estudio/apps/web/.next
+estudio/apps/web/.turbo
+estudio/**/.next-portable
+estudio/.data
+estudio/.estudio-data
+estudio/.ai-edita
+estudio/.build-backups
+estudio/**/.env
+estudio/**/.env.*
+estudio/**/.DS_Store
+

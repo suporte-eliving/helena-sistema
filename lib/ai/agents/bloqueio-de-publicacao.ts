@@ -69,6 +69,8 @@ export interface EntradaDoBloqueio {
   numero: NumeroDaVersao;
   /** Membro de um roteador: o canal de entrada pertence ao roteador, não à versão. */
   roteador?: { estadoDoCanal: string | null } | null;
+  /** Membro do Esquadrão Maestro: opera por canal executivo interno ou delegação sem exigir número externo conectado. */
+  membroDoMaestro?: boolean;
 }
 
 export type MotivoDeBloqueio =
@@ -123,7 +125,10 @@ export function bloqueioDePublicacao(e: EntradaDoBloqueio): MotivoDeBloqueio | n
   // roteador pode fornecer o estado do seu canal; o servidor revalida org,
   // associação e WORKING na publicação (não confiar apenas no cliente).
   const estado = e.numero.estado ?? e.roteador?.estadoDoCanal ?? null;
-  if (estado === null) return { codigo: "sem_numero" };
+  if (estado === null) {
+    if (e.membroDoMaestro === true) return null;
+    return { codigo: "sem_numero" };
+  }
   if (!canalNoAr(estado)) {
     return { codigo: "numero_desconectado", estado };
   }

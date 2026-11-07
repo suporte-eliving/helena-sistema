@@ -13,6 +13,8 @@
  */
 import { z } from "zod";
 
+import { GRUPOS_DRE } from "./gerencial";
+
 /** As três tabelas do catálogo, e o que a rota aceita em `tipo`. */
 export const ENTIDADES_DO_CATALOGO = {
   contas: "financial_accounts",
@@ -73,6 +75,7 @@ export const formaDePagamentoSchema = z.object({
 });
 
 export const planoDeContaSchema = z.object({
+  code: z.string().trim().min(1).max(24).nullish(),
   name: nome,
   /**
    * Sem default, de propósito. No sistema de origem as 17 linhas eram todas
@@ -82,6 +85,7 @@ export const planoDeContaSchema = z.object({
    * ponto.
    */
   direction: z.enum(DIRECOES),
+  dre_group: z.enum(GRUPOS_DRE).optional(),
 });
 
 /**
@@ -124,6 +128,7 @@ export const recorrenciaSchema = z.object({
   name: nome,
   account_id: z.string().uuid(),
   account_plan_id: z.string().uuid().nullish(),
+  supplier_id: z.string().uuid().nullish(),
   direction: z.enum(DIRECOES),
   amount_cents: z.number().int().min(1).max(1_000_000_000),
   day_of_month: z.number().int().min(1).max(31),
@@ -196,11 +201,11 @@ export function lerAlteracao(
 export const COLUNAS_POR_ENTIDADE: Record<EntidadeDoCatalogo, string> = {
   contas: "id, name, kind, opening_balance_cents, currency, is_active, created_at",
   formas_de_pagamento: "id, name, account_id, is_active, created_at",
-  planos_de_conta: "id, name, direction, is_active, created_at",
+  planos_de_conta: "id, code, name, direction, dre_group, is_active, created_at",
   regras_de_comissao:
     "id, name, attendant_user_id, event_type_id, percent, is_active, created_at",
   recorrencias:
-    "id, name, account_id, account_plan_id, direction, amount_cents, currency, day_of_month, is_active, created_at",
+    "id, name, account_id, account_plan_id, supplier_id, direction, amount_cents, currency, day_of_month, is_active, created_at",
 };
 
 /** O que a tela chama cada coisa. Nunca o nome da tabela. */

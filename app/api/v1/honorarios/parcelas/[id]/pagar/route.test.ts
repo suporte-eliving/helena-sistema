@@ -175,6 +175,24 @@ describe("POST /api/v1/honorarios/parcelas/[id]/pagar", () => {
     const body = await res.json();
     expect(body.error.code).toBe("module_not_installed");
   });
+
+  it("RPC ausente quando módulo não está instalado (PGRST202 / 42883) → 409 module_not_installed, não 500", async () => {
+    for (const code of ["PGRST202", "42883"]) {
+      autorizadoComoManager();
+      vi.mocked(createClient).mockResolvedValue(
+        fakeSupabase({
+          error: { message: "Could not find the function public.fn_honorarios_parcela_pagar", code },
+        }) as never,
+      );
+
+      const { POST } = await import("./route");
+      const res = await POST(postReq({ account_id: ACCOUNT_ID }), params);
+
+      expect(res.status).toBe(409);
+      const body = await res.json();
+      expect(body.error.code).toBe("module_not_installed");
+    }
+  });
   it("conta de outra organização (a função recusa com conta_invalida) → 422", async () => {
     autorizadoComoManager();
     vi.mocked(createClient).mockResolvedValue(

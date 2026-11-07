@@ -30,7 +30,13 @@
  * quem desenha passa por `t()`/`traduzir()`.
  */
 import { type Role, visibilidadeRestritaAoAtendente } from "@/lib/auth/types";
-import { MODULOS_OPCIONAIS, MODULOS_OPCIONAIS_POR_FLAG, MODULOS_SO_DA_INSTALACAO, type ModuloOpcional } from "@/lib/instalacao/modulos";
+import {
+  MODULOS_LIGADOS_POR_PADRAO,
+  MODULOS_OPCIONAIS,
+  MODULOS_OPCIONAIS_POR_FLAG,
+  MODULOS_SO_DA_INSTALACAO,
+  type ModuloOpcional,
+} from "@/lib/instalacao/modulos";
 import { NAV_CATALOG, type NavMetadata } from "@/lib/navigation/catalogo";
 import { vendaPeloCanalLigada } from "@/lib/conversoes/venda-pelo-canal";
 import { lerConfigDoJev } from "@/lib/ai/decisao/config";
@@ -162,6 +168,16 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
     nome: "Cold Call (fila de ligações)",
     oQueFaz: "Uma fila para ligar para uma lista de leads, um por vez, com roteiro e o resultado de cada ligação movendo o lead no funil.",
   },
+  estudio_conteudo: {
+    nome: "Estúdio de Conteúdo e Vídeos",
+    oQueFaz:
+      "Edição de vídeos e Reels dentro do CRM, com linha do tempo ou Hermes + Picsart em segundo plano, agenda de Instagram e envio pelo WhatsApp.",
+  },
+  erp_operacoes: {
+    nome: "Operações e Retaguarda (ERP)",
+    oQueFaz:
+      "Gestão operacional integrada ao caixa: fornecedores, obrigações e impostos, contratos, ativos e licenças, entregas e quadro societário com registro de decisões.",
+  },
 };
 
 /**
@@ -177,7 +193,9 @@ const MODULOS: RecursoOpcional[] = MODULOS_OPCIONAIS.map((modulo) => ({
   id: `modulo:${modulo}`,
   ...TEXTO_DO_MODULO[modulo],
   nivel: "instalacao" as const,
-  padrao: "desligado" as const,
+  padrao: (MODULOS_LIGADOS_POR_PADRAO as readonly ModuloOpcional[]).includes(modulo)
+    ? ("ligado" as const)
+    : ("desligado" as const),
   quemDecide: "dono_do_servidor" as const,
   // Módulo por chave liga em /admin/sistema; módulo de tabela (ADR-0002) se instala em /admin/modulos.
   href: (MODULOS_OPCIONAIS_POR_FLAG as readonly ModuloOpcional[]).includes(modulo)

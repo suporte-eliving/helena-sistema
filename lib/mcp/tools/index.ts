@@ -96,6 +96,15 @@ import {
   crmProposeReactivation,
 } from "./retencao";
 import { crmDraftProposal, crmPrepararProposta } from "./propostas";
+import { TOOLS_HANDLER_MAESTRO_AGENDA_TAREFAS } from "./maestro-agenda-tarefas";
+import { TOOLS_HANDLER_MAESTRO_ARQUITETURA_IA } from "./maestro-arquitetura-ia";
+import { TOOLS_HANDLER_MAESTRO_ATENDIMENTO } from "./maestro-atendimento";
+import { TOOLS_HANDLER_MAESTRO_COMERCIAL_B2B } from "./maestro-comercial-b2b";
+import { TOOLS_HANDLER_MAESTRO_CRESCIMENTO_MARKETING } from "./maestro-crescimento-marketing";
+import { TOOLS_HANDLER_MAESTRO_ERP_HOLDING } from "./maestro-erp-holding";
+import { TOOLS_HANDLER_MAESTRO_GOVERNANCA_MODULOS } from "./maestro-governanca-modulos";
+import { TOOLS_HANDLER_MAESTRO_PLATAFORMA_SAAS } from "./maestro-plataforma-saas";
+import { TOOLS_HANDLER_MAESTRO_RECEITA_FINANCEIRO } from "./maestro-receita-financeiro";
 
 // Cast via `unknown` porque McpToolDefinition<TInput> nao e covariante
 // em TInput (handler usa TInput em posicao contravariante). Coletar
@@ -187,6 +196,16 @@ export const allTools: ReadonlyArray<McpToolDefinition> = [
   crmDraftProposal,
   // handoff (special)
   crmRequestHumanHandoff,
+  // Maestro & Esquadrão de Especialistas (operação autônoma por papel do solicitante)
+  ...TOOLS_HANDLER_MAESTRO_ATENDIMENTO,
+  ...TOOLS_HANDLER_MAESTRO_COMERCIAL_B2B,
+  ...TOOLS_HANDLER_MAESTRO_AGENDA_TAREFAS,
+  ...TOOLS_HANDLER_MAESTRO_RECEITA_FINANCEIRO,
+  ...TOOLS_HANDLER_MAESTRO_ERP_HOLDING,
+  ...TOOLS_HANDLER_MAESTRO_CRESCIMENTO_MARKETING,
+  ...TOOLS_HANDLER_MAESTRO_ARQUITETURA_IA,
+  ...TOOLS_HANDLER_MAESTRO_GOVERNANCA_MODULOS,
+  ...TOOLS_HANDLER_MAESTRO_PLATAFORMA_SAAS,
 ] as unknown as ReadonlyArray<McpToolDefinition>;
 
 // Sanity: catalogo estatico (importavel por client) deve cobrir 1:1 os handlers.

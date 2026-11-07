@@ -236,6 +236,29 @@ export const PUBLIC_PATHS: RegExp[] = [
   // dois nomes de propósito: `/^\/legal/` deixaria qualquer sub-path futuro
   // nascer público de carona.
   /^\/legal\/(terms|privacy)$/,
+  // Entrega temporária de mídia confirmada para a Meta Graph API e Picsart GenAI
+  // (módulo opcional `estudio_conteudo`). O provedor externo baixa a mídia sem
+  // cookie de sessão usando um token efêmero de 256 bits (64 hex, com sufixo de
+  // extensão opcional exigido pela Picsart) válido apenas na janela ativa; a rota
+  // confere o módulo ligado e o token exato.
+  /^\/api\/v1\/estudio\/public-media\/[0-9a-f]{64}(?:\.(?:mp4|mov|webm|mp3|wav|png|jpg|jpeg|webp))?$/,
+  // Ponte interna assinada (HMAC com timingSafeEqual sobre `segredoDoProxyEstudio`)
+  // OU sessão de navegador (`requireRole`) das rotas de IA, publicação social e
+  // destinos de conversa do Estúdio de Conteúdo. Sem esta entrada o proxy barra
+  // com 401 as chamadas server-to-server do agendador do Estúdio que não trazem
+  // cookie; cada rota valida internamente o HMAC ou a sessão e resolve a empresa
+  // exclusivamente de fonte confiável. Ancorado com `$` nos três caminhos.
+  /^\/api\/v1\/estudio\/(?:ai|social|whatsapp-destinos)$/,
+  // Volta do consentimento OAuth 2.1 + PKCE da Picsart GenAI MCP no Estúdio de
+  // Conteúdo. O navegador retorna de `accounts.picsart.com` sem o cookie de
+  // sessão (`sameSite: "strict"`); a rota valida internamente o `state` HMAC,
+  // o cookie de vínculo `SameSite=Lax` anti-CSRF e `supportCallbackWriteAllowed`.
+  /^\/api\/v1\/estudio\/oauth\/picsart\/callback$/,
+  // Ponte JSON-RPC do servidor MCP do Estúdio de Conteúdo para Claude e OpenAI
+  // (Codex), que operam fora do navegador e não possuem cookie de sessão. A rota
+  // exige `Authorization: Bearer <64-hex>` validado por `timingSafeEqual` contra
+  // o cofre cifrado da organização ativa no Estúdio.
+  /^\/api\/v1\/estudio\/mcp$/,
 ];
 
 export function isPublicPath(pathname: string): boolean {

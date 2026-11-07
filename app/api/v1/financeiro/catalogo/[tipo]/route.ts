@@ -28,6 +28,7 @@ import {
   lerAlteracao,
   temColunaDeMoeda,
 } from "@/lib/financeiro/catalogo";
+import { grupoDrePadrao } from "@/lib/financeiro/gerencial";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { moduloLigado } from "@/lib/instalacao/modulos";
@@ -117,6 +118,22 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     ...lido.data,
     organization_id: authz.org.orgId,
   };
+  if (e.tipo === "planos_de_conta" && !linha.dre_group) {
+    linha.dre_group = grupoDrePadrao(linha.direction === "in" ? "in" : "out");
+  }
+  if (e.tipo === "recorrencias" && typeof linha.supplier_id === "string") {
+    const { data: fornecedor, error: erroFornecedor } = await supabase
+      .from("erp_suppliers")
+      .select("id")
+      .eq("id", linha.supplier_id)
+      .eq("organization_id", authz.org.orgId)
+      .maybeSingle();
+    if (erroFornecedor || !fornecedor) {
+      return fail("validation_failed", t("Fornecedor inválido para esta organização."), 422, {
+        requestId,
+      });
+    }
+  }
   if (temColunaDeMoeda(e.tipo)) linha.currency = await moedaDaOrganizacao(supabase, authz.org.orgId);
 
   const { data, error } = await supabase
@@ -189,6 +206,19 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   }
 
   const supabase = await createClient();
+  if (e.tipo === "recorrencias" && typeof campos.supplier_id === "string") {
+    const { data: fornecedor, error: erroFornecedor } = await supabase
+      .from("erp_suppliers")
+      .select("id")
+      .eq("id", campos.supplier_id)
+      .eq("organization_id", authz.org.orgId)
+      .maybeSingle();
+    if (erroFornecedor || !fornecedor) {
+      return fail("validation_failed", t("Fornecedor inválido para esta organização."), 422, {
+        requestId,
+      });
+    }
+  }
   const { data, error } = await supabase
     .from(e.tabela)
     .update(campos)

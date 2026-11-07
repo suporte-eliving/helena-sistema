@@ -57,6 +57,12 @@ function normalizar(texto: string): string {
     .toLowerCase();
 }
 
+export interface ContextoBarraExecutivaDaPaleta {
+  busca: string;
+  definirBusca: (valor: string) => void;
+  fecharPaleta: () => void;
+}
+
 export interface PaletaDeDestinosProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -74,6 +80,12 @@ export interface PaletaDeDestinosProps {
   rotuloLista: string;
   /** Placeholder do campo, já traduzido. */
   placeholder: string;
+  /** Slot opcional para ações executivas no app do tenant (nunca exigido no /admin). */
+  maestroSlot?: React.ReactNode;
+  /** Renderizador opcional da barra executiva integrada à busca atual (ex.: Maestro). */
+  renderBarraExecutiva?: (ctx: ContextoBarraExecutivaDaPaleta) => React.ReactNode;
+  /** Atalho opcional para enviar uma ordem livre direto ao Maestro com Enter quando não houver destino correspondente. */
+  onAskMaestro?: (comando: string, ctx: { fecharPaleta: () => void }) => void | Promise<void>;
 }
 
 export function PaletaDeDestinos({
@@ -84,6 +96,9 @@ export function PaletaDeDestinos({
   titulo,
   rotuloLista,
   placeholder,
+  maestroSlot,
+  renderBarraExecutiva,
+  onAskMaestro,
 }: PaletaDeDestinosProps) {
   const rotuloGrupo = useMemo(() => new Map(grupos.map((g) => [g.id, g.label])), [grupos]);
 
@@ -116,6 +131,9 @@ export function PaletaDeDestinos({
           rotuloGrupo={rotuloGrupo}
           rotuloLista={rotuloLista}
           placeholder={placeholder}
+          maestroSlot={maestroSlot}
+          renderBarraExecutiva={renderBarraExecutiva}
+          onAskMaestro={onAskMaestro}
         />
       </DialogContent>
     </Dialog>
@@ -129,6 +147,9 @@ function Resultados({
   rotuloGrupo,
   rotuloLista,
   placeholder,
+  maestroSlot,
+  renderBarraExecutiva,
+  onAskMaestro,
 }: {
   aoEscolher: () => void;
   destinos: readonly DestinoDaPaleta[];
@@ -136,6 +157,9 @@ function Resultados({
   rotuloGrupo: Map<string, string>;
   rotuloLista: string;
   placeholder: string;
+  maestroSlot?: React.ReactNode;
+  renderBarraExecutiva?: (ctx: ContextoBarraExecutivaDaPaleta) => React.ReactNode;
+  onAskMaestro?: (comando: string, ctx: { fecharPaleta: () => void }) => void | Promise<void>;
 }) {
   const t = useT();
   const router = useRouter();
@@ -202,6 +226,12 @@ function Resultados({
     setDestacado(0);
   }
 
+  function acionarMaestro() {
+    const comando = busca.trim();
+    if (!comando || !onAskMaestro) return;
+    void onAskMaestro(comando, { fecharPaleta: aoEscolher });
+  }
+
   function aoTeclar(e: React.KeyboardEvent) {
     if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -210,6 +240,11 @@ function Resultados({
       e.preventDefault();
       setDestacado((i) => Math.max(i - 1, 0));
     } else if (e.key === "Enter") {
+      if (resultados.length === 0 && busca.trim().length > 0 && onAskMaestro) {
+        e.preventDefault();
+        acionarMaestro();
+        return;
+      }
       e.preventDefault();
       const alvo = resultados[destacado];
       if (alvo) navegar(alvo);
@@ -247,6 +282,13 @@ function Resultados({
           </button>
         )}
       </div>
+
+      {maestroSlot}
+      {renderBarraExecutiva?.({
+        busca,
+        definirBusca: aoDigitar,
+        fecharPaleta: aoEscolher,
+      })}
 
       {/* Categorias rápidas para navegação instantânea */}
       <div className="flex items-center gap-1.5 overflow-x-auto border-b bg-muted/30 px-3 py-2 text-xs">
@@ -290,6 +332,11 @@ function Resultados({
           <p className="mt-1 text-xs">
             {t("Tente buscar por outro termo ou selecione 'Todas' nas categorias.")}
           </p>
+          {onAskMaestro && busca.trim().length > 0 && (
+            <p className="mt-2 text-xs font-medium text-primary">
+              {t("Pressione Enter para enviar esta ordem direto ao Maestro.")}
+            </p>
+          )}
         </div>
       ) : emModoCatalogo ? (
         /* Modo Catálogo Visível: agrupado por departamentos/módulos para ver tudo de relance */

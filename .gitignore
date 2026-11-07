@@ -20,6 +20,7 @@ build/
 !.env.example
 !.env.hostgator.example
 !.env.voip.example
+!.env.easypanel.example
 
 # Asterisk — credenciais reais do trunk SIP/ARI (módulo VoIP, migration 0231),
 # nunca comitar. Templates ficam em asterisk/*.conf.example.
@@ -206,3 +207,16 @@ caddy-sites/*
 
 # Curso ilustrado — fotos e site gerados (curso/capturar.ts, curso/montar.ts)
 curso/saida/
+
+# Estúdio de Conteúdo — artefatos de build e dados locais fora do git
+.estudio-data/
+.data/
+.ai-edita/
+.build-backups/
+estudio/**/node_modules
+estudio/**/node_modules/
+estudio/**/.next/
+estudio/**/.next-portable/
+estudio/**/.content-collections/
+estudio/.estudio-data/
+estudio/.data/
