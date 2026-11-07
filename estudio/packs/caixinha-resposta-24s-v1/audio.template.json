@@ -1,0 +1,18 @@
+{
+  "id": "music",
+  "start": 0,
+  "duration": 24,
+  "content": {
+    "kind": "audio",
+    "asset": {
+      "type": "audio",
+      "uri": "__MUSIC__",
+      "duration": 24
+    },
+    "trim": {
+      "in": 0,
+      "out": 24
+    },
+    "volume": 12
+  }
+}

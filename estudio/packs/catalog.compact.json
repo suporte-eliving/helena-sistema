@@ -1,0 +1,1573 @@
+{
+  "snapshotBuild": "55.104.0",
+  "verifiedAt": "2026-11-07",
+  "note": "Catálogo de descoberta. As entradas não são packs homologados. Não enviar este arquivo inteiro ao modelo em cada edição.",
+  "templates": [
+    {
+      "id": "autumn-nine-panel-grid",
+      "displayName": "Autumn Nine-Panel Grid",
+      "category": "collage",
+      "uri": "scene://autumn-nine-panel-grid",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 16,
+      "tags": [
+        "photos",
+        "grid",
+        "seasonal"
+      ]
+    },
+    {
+      "id": "autumn-polaroid-collage",
+      "displayName": "Autumn Polaroid Collage",
+      "category": "collage",
+      "uri": "scene://autumn-polaroid-collage",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 13,
+      "tags": [
+        "photos",
+        "polaroid",
+        "seasonal"
+      ]
+    },
+    {
+      "id": "bar-chart",
+      "displayName": "Bar chart — category comparison",
+      "category": "infographic",
+      "uri": "scene://bar-chart",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 15,
+      "tags": [
+        "data",
+        "chart",
+        "comparison"
+      ]
+    },
+    {
+      "id": "beat-timeline",
+      "displayName": "Beat timeline — timed agenda",
+      "category": "infographic",
+      "uri": "scene://beat-timeline",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 13,
+      "tags": [
+        "timeline",
+        "sequence"
+      ]
+    },
+    {
+      "id": "before-after-wipe",
+      "displayName": "Before / after — image wipe",
+      "category": "montage",
+      "uri": "scene://before-after-wipe",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 15,
+      "tags": [
+        "photos",
+        "comparison",
+        "reveal"
+      ]
+    },
+    {
+      "id": "brick-car-build-drive",
+      "displayName": "Brick Car: Build and Drive",
+      "category": "motion_graphics",
+      "uri": "scene://brick-car-build-drive",
+      "supportedModes": [
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 4,
+      "tags": [
+        "3d",
+        "vehicle",
+        "build",
+        "drive",
+        "toy",
+        "hero"
+      ]
+    },
+    {
+      "id": "burst",
+      "displayName": "Radial Photo Burst",
+      "category": "montage",
+      "uri": "scene://burst",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 2,
+      "tags": [
+        "photos",
+        "radial"
+      ]
+    },
+    {
+      "id": "cardfan",
+      "displayName": "Card Fan",
+      "category": "montage",
+      "uri": "scene://cardfan",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 11,
+      "tags": [
+        "photos",
+        "cards"
+      ]
+    },
+    {
+      "id": "cell-cycle-grid",
+      "displayName": "Cell cycle grid",
+      "category": "collage",
+      "uri": "scene://cell-cycle-grid",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 15,
+      "tags": [
+        "photos",
+        "video",
+        "grid",
+        "split",
+        "panels",
+        "slideshow",
+        "focus",
+        "variable-list"
+      ]
+    },
+    {
+      "id": "centered-word-build",
+      "displayName": "Centered word build",
+      "category": "typography",
+      "uri": "scene://centered-word-build",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 16,
+      "tags": [
+        "text",
+        "words",
+        "kinetic",
+        "sequence",
+        "blur"
+      ]
+    },
+    {
+      "id": "checklist-card",
+      "displayName": "Checklist card — drawn completion",
+      "category": "infographic",
+      "uri": "scene://checklist-card",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 17,
+      "tags": [
+        "checklist",
+        "variable-list",
+        "completion",
+        "paper"
+      ]
+    },
+    {
+      "id": "closed-media-carousel",
+      "displayName": "Closed media carousel",
+      "category": "montage",
+      "uri": "scene://closed-media-carousel",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 22,
+      "tags": [
+        "photos",
+        "video",
+        "carousel",
+        "loop",
+        "variable-count",
+        "2.5d",
+        "depth"
+      ]
+    },
+    {
+      "id": "code-diff",
+      "displayName": "Code diff — changed-line emphasis",
+      "category": "ui_widget",
+      "uri": "scene://code-diff",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 20,
+      "tags": [
+        "code",
+        "diff",
+        "before-after",
+        "variable-list",
+        "changed-lines"
+      ]
+    },
+    {
+      "id": "collage",
+      "displayName": "Collage",
+      "category": "collage",
+      "uri": "scene://collage",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 6,
+      "tags": [
+        "photos",
+        "grid"
+      ]
+    },
+    {
+      "id": "comparison",
+      "displayName": "Comparison (two-column)",
+      "category": "slide",
+      "uri": "scene://comparison",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 8,
+      "tags": [
+        "comparison",
+        "text"
+      ]
+    },
+    {
+      "id": "countdown",
+      "displayName": "Countdown 3-2-1",
+      "category": "montage",
+      "uri": "scene://countdown",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 2,
+      "tags": [
+        "countdown",
+        "sequence"
+      ]
+    },
+    {
+      "id": "crop",
+      "displayName": "Crop (framed window on a clip)",
+      "category": "framing",
+      "uri": "scene://crop",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 6,
+      "tags": [
+        "photos",
+        "crop"
+      ]
+    },
+    {
+      "id": "cursor-context-menu",
+      "displayName": "Cursor — context menu",
+      "category": "ui_widget",
+      "uri": "scene://cursor-context-menu",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 25,
+      "tags": [
+        "cursor",
+        "menu",
+        "popover",
+        "interaction",
+        "variable-list"
+      ]
+    },
+    {
+      "id": "cursor-drag-drop",
+      "displayName": "Cursor — drag, drop and reflow",
+      "category": "ui_widget",
+      "uri": "scene://cursor-drag-drop",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 22,
+      "tags": [
+        "cursor",
+        "drag",
+        "drop",
+        "interaction",
+        "variable-list",
+        "reflow"
+      ]
+    },
+    {
+      "id": "curved-text-reveal",
+      "displayName": "Curved text reveal",
+      "category": "title_card",
+      "uri": "scene://curved-text-reveal",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 16,
+      "tags": [
+        "typography",
+        "text-path",
+        "reveal",
+        "curve",
+        "transparent"
+      ]
+    },
+    {
+      "id": "decision-tree",
+      "displayName": "Decision tree — drawn branches",
+      "category": "infographic",
+      "uri": "scene://decision-tree",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 9,
+      "tags": [
+        "diagram",
+        "hierarchy"
+      ]
+    },
+    {
+      "id": "editorial-grid-story",
+      "displayName": "Editorial grid story",
+      "category": "editorial",
+      "uri": "scene://editorial-grid-story",
+      "supportedModes": [
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 0,
+      "tags": [
+        "typography",
+        "grid",
+        "multi-beat"
+      ]
+    },
+    {
+      "id": "end-card",
+      "displayName": "End card (CTA)",
+      "category": "title_card",
+      "uri": "scene://end-card",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 8,
+      "tags": [
+        "outro",
+        "call-to-action"
+      ]
+    },
+    {
+      "id": "expanding-card",
+      "displayName": "Expanding card",
+      "category": "ui_widget",
+      "uri": "scene://expanding-card",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 17,
+      "tags": [
+        "cards",
+        "resize",
+        "reveal",
+        "details",
+        "intrinsic"
+      ]
+    },
+    {
+      "id": "focus-swap",
+      "displayName": "Focus swap",
+      "category": "ui_widget",
+      "uri": "scene://focus-swap",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 22,
+      "tags": [
+        "cards",
+        "focus",
+        "comparison",
+        "blur",
+        "intrinsic"
+      ]
+    },
+    {
+      "id": "framed-window-slideshow",
+      "displayName": "Framed window slideshow",
+      "category": "montage",
+      "uri": "scene://framed-window-slideshow",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 29,
+      "tags": [
+        "photos",
+        "slideshow",
+        "frame",
+        "polaroid",
+        "labels",
+        "variable-list"
+      ]
+    },
+    {
+      "id": "gesture-tap",
+      "displayName": "Tap and response",
+      "category": "ui_widget",
+      "uri": "scene://gesture-tap",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 18,
+      "tags": [
+        "tap",
+        "interaction",
+        "controls",
+        "status",
+        "intrinsic"
+      ]
+    },
+    {
+      "id": "gridreveal",
+      "displayName": "Grid Reveal",
+      "category": "montage",
+      "uri": "scene://gridreveal",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 6,
+      "tags": [
+        "photos",
+        "grid",
+        "reveal"
+      ]
+    },
+    {
+      "id": "heart",
+      "displayName": "Heart photo",
+      "category": "mask",
+      "uri": "scene://heart",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 9,
+      "tags": [
+        "photos",
+        "shape-mask"
+      ]
+    },
+    {
+      "id": "ken-burns",
+      "displayName": "Ken Burns photo",
+      "category": "montage",
+      "uri": "scene://ken-burns",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 2,
+      "tags": [
+        "photos",
+        "pan-zoom"
+      ]
+    },
+    {
+      "id": "kinetic-promo-story",
+      "displayName": "Kinetic promo story",
+      "category": "motion_graphics",
+      "uri": "scene://kinetic-promo-story",
+      "supportedModes": [
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 5,
+      "tags": [
+        "typography",
+        "promo",
+        "multi-beat",
+        "media",
+        "variable-count"
+      ]
+    },
+    {
+      "id": "line-chart",
+      "displayName": "Line chart",
+      "category": "infographic",
+      "uri": "scene://line-chart",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 11,
+      "tags": [
+        "data",
+        "chart"
+      ]
+    },
+    {
+      "id": "loud-hero-3d",
+      "displayName": "Loud 3D Hero",
+      "category": "motion_graphics",
+      "uri": "scene://loud-hero-3d",
+      "supportedModes": [
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 1,
+      "tags": [
+        "3d",
+        "title",
+        "hero",
+        "led"
+      ]
+    },
+    {
+      "id": "lower-third-card",
+      "displayName": "Lower third — shared card",
+      "category": "title_card",
+      "uri": "scene://lower-third-card",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 10,
+      "tags": [
+        "overlay",
+        "speaker",
+        "cards"
+      ]
+    },
+    {
+      "id": "lower-third",
+      "displayName": "Lower third",
+      "category": "title_card",
+      "uri": "scene://lower-third",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 7,
+      "tags": [
+        "overlay",
+        "speaker"
+      ]
+    },
+    {
+      "id": "marquee-selection-grid",
+      "displayName": "Marquee selection — editable tile grid",
+      "category": "ui_demo",
+      "uri": "scene://marquee-selection-grid",
+      "supportedModes": [
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 22,
+      "tags": [
+        "cursor",
+        "selection",
+        "grid",
+        "variable-list",
+        "property-binding",
+        "product-demo"
+      ]
+    },
+    {
+      "id": "media-pullback",
+      "displayName": "Media pullback — hero to collection",
+      "category": "montage",
+      "uri": "scene://media-pullback",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 10,
+      "tags": [
+        "media",
+        "photos",
+        "video",
+        "parallax",
+        "shared-element",
+        "reveal",
+        "variable-list"
+      ]
+    },
+    {
+      "id": "montage",
+      "displayName": "Montage",
+      "category": "montage",
+      "uri": "scene://montage",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 5,
+      "tags": [
+        "photos",
+        "sequence"
+      ]
+    },
+    {
+      "id": "news-ticker",
+      "displayName": "News ticker — broadcast message strip",
+      "category": "title_card",
+      "uri": "scene://news-ticker",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 17,
+      "tags": [
+        "overlay",
+        "broadcast",
+        "ticker",
+        "variable-list",
+        "clipped"
+      ]
+    },
+    {
+      "id": "notification-stack",
+      "displayName": "Notification stack — restacking cards",
+      "category": "ui_widget",
+      "uri": "scene://notification-stack",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 10,
+      "tags": [
+        "notifications",
+        "cards",
+        "variable-list"
+      ]
+    },
+    {
+      "id": "onboarding-stepper",
+      "displayName": "Onboarding stepper — timed UI flow",
+      "category": "ui_widget",
+      "uri": "scene://onboarding-stepper",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 16,
+      "tags": [
+        "onboarding",
+        "progress",
+        "variable-list"
+      ]
+    },
+    {
+      "id": "open-path-media-carousel",
+      "displayName": "Open-path media carousel",
+      "category": "montage",
+      "uri": "scene://open-path-media-carousel",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 18,
+      "tags": [
+        "photos",
+        "video",
+        "carousel",
+        "path",
+        "variable-count"
+      ]
+    },
+    {
+      "id": "photo-strip-conveyor",
+      "displayName": "Photo strip conveyor",
+      "category": "montage",
+      "uri": "scene://photo-strip-conveyor",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 30,
+      "tags": [
+        "photos",
+        "carousel",
+        "strip",
+        "conveyor",
+        "film",
+        "feed",
+        "variable-list"
+      ]
+    },
+    {
+      "id": "process-pipeline",
+      "displayName": "Process pipeline — sequential connectors",
+      "category": "infographic",
+      "uri": "scene://process-pipeline",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 10,
+      "tags": [
+        "diagram",
+        "process",
+        "pipeline",
+        "sequence",
+        "variable-list",
+        "intrinsic"
+      ]
+    },
+    {
+      "id": "product-card",
+      "displayName": "Product card",
+      "category": "title_card",
+      "uri": "scene://product-card",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 8,
+      "tags": [
+        "product",
+        "cards"
+      ]
+    },
+    {
+      "id": "product-storyboard",
+      "displayName": "Product storyboard",
+      "category": "product_story",
+      "uri": "scene://product-storyboard",
+      "supportedModes": [
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 0,
+      "tags": [
+        "product",
+        "multi-beat",
+        "call-to-action"
+      ]
+    },
+    {
+      "id": "progress-ring",
+      "displayName": "Progress ring — fractional draw",
+      "category": "infographic",
+      "uri": "scene://progress-ring",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 9,
+      "tags": [
+        "progress",
+        "ring",
+        "fraction",
+        "data",
+        "draw-on",
+        "intrinsic"
+      ]
+    },
+    {
+      "id": "rating-stars",
+      "displayName": "Rating stars — fractional fill",
+      "category": "infographic",
+      "uri": "scene://rating-stars",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 9,
+      "tags": [
+        "rating",
+        "stars",
+        "review",
+        "score",
+        "percentage",
+        "fractional",
+        "ui",
+        "intrinsic"
+      ]
+    },
+    {
+      "id": "rig-face",
+      "displayName": "Cartoon rig: face",
+      "category": "motion_graphics",
+      "uri": "scene://rig-face",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 26,
+      "tags": [
+        "cartoon",
+        "rig",
+        "character",
+        "face",
+        "shape",
+        "transparent"
+      ]
+    },
+    {
+      "id": "rig-humanoid-front",
+      "displayName": "Cartoon rig: humanoid, front",
+      "category": "motion_graphics",
+      "uri": "scene://rig-humanoid-front",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 74,
+      "tags": [
+        "cartoon",
+        "rig",
+        "character",
+        "humanoid",
+        "front",
+        "shape",
+        "transparent"
+      ]
+    },
+    {
+      "id": "rig-humanoid",
+      "displayName": "Cartoon rig: humanoid",
+      "category": "motion_graphics",
+      "uri": "scene://rig-humanoid",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 70,
+      "tags": [
+        "cartoon",
+        "rig",
+        "character",
+        "humanoid",
+        "shape",
+        "transparent"
+      ]
+    },
+    {
+      "id": "skeleton-reveal",
+      "displayName": "Skeleton reveal — loading to content",
+      "category": "ui_widget",
+      "uri": "scene://skeleton-reveal",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 13,
+      "tags": [
+        "loading",
+        "skeleton",
+        "reveal",
+        "variable-list",
+        "intrinsic"
+      ]
+    },
+    {
+      "id": "slide-bullets-anim",
+      "displayName": "Slide — Bullets (animated)",
+      "category": "slide",
+      "uri": "scene://slide-bullets-anim",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 7,
+      "tags": [
+        "presentation",
+        "bullets",
+        "text",
+        "animated"
+      ]
+    },
+    {
+      "id": "slide-bullets",
+      "displayName": "Slide — Bullets",
+      "category": "slide",
+      "uri": "scene://slide-bullets",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 7,
+      "tags": [
+        "presentation",
+        "bullets",
+        "text"
+      ]
+    },
+    {
+      "id": "slide-closing",
+      "displayName": "Slide — Closing",
+      "category": "slide",
+      "uri": "scene://slide-closing",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 7,
+      "tags": [
+        "presentation",
+        "outro"
+      ]
+    },
+    {
+      "id": "slide-photo-caption-anim",
+      "displayName": "Slide — Photo + caption (animated)",
+      "category": "slide",
+      "uri": "scene://slide-photo-caption-anim",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 8,
+      "tags": [
+        "presentation",
+        "photos",
+        "caption",
+        "animated"
+      ]
+    },
+    {
+      "id": "slide-photo-caption",
+      "displayName": "Slide — Photo + caption",
+      "category": "slide",
+      "uri": "scene://slide-photo-caption",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 8,
+      "tags": [
+        "presentation",
+        "photos",
+        "caption"
+      ]
+    },
+    {
+      "id": "slide-quote",
+      "displayName": "Slide — Quote",
+      "category": "slide",
+      "uri": "scene://slide-quote",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 7,
+      "tags": [
+        "presentation",
+        "quote"
+      ]
+    },
+    {
+      "id": "slide-section-anim",
+      "displayName": "Slide — Section divider (animated)",
+      "category": "slide",
+      "uri": "scene://slide-section-anim",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 7,
+      "tags": [
+        "presentation",
+        "section",
+        "animated"
+      ]
+    },
+    {
+      "id": "slide-section",
+      "displayName": "Slide — Section divider",
+      "category": "slide",
+      "uri": "scene://slide-section",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 7,
+      "tags": [
+        "presentation",
+        "section"
+      ]
+    },
+    {
+      "id": "slide-statement-anim",
+      "displayName": "Slide — Statement (animated)",
+      "category": "slide",
+      "uri": "scene://slide-statement-anim",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 4,
+      "tags": [
+        "presentation",
+        "typography",
+        "animated"
+      ]
+    },
+    {
+      "id": "slide-statement",
+      "displayName": "Slide — Statement",
+      "category": "slide",
+      "uri": "scene://slide-statement",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 4,
+      "tags": [
+        "presentation",
+        "typography"
+      ]
+    },
+    {
+      "id": "slide-title-anim",
+      "displayName": "Slide — Title (animated)",
+      "category": "slide",
+      "uri": "scene://slide-title-anim",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 7,
+      "tags": [
+        "presentation",
+        "title",
+        "animated"
+      ]
+    },
+    {
+      "id": "slide-title-photo",
+      "displayName": "Slide — Title over photo",
+      "category": "slide",
+      "uri": "scene://slide-title-photo",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 5,
+      "tags": [
+        "presentation",
+        "title",
+        "photos"
+      ]
+    },
+    {
+      "id": "slide-title",
+      "displayName": "Slide — Title",
+      "category": "slide",
+      "uri": "scene://slide-title",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 7,
+      "tags": [
+        "presentation",
+        "title"
+      ]
+    },
+    {
+      "id": "slit-scan-reveal",
+      "displayName": "Slit scan — temporal slice reveal",
+      "category": "motion_graphics",
+      "uri": "scene://slit-scan-reveal",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 14,
+      "tags": [
+        "time-slice",
+        "reveal",
+        "temporal",
+        "shape",
+        "rows",
+        "columns"
+      ]
+    },
+    {
+      "id": "specs-list",
+      "displayName": "Specs list — staggered rows",
+      "category": "infographic",
+      "uri": "scene://specs-list",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 13,
+      "tags": [
+        "data",
+        "comparison",
+        "variable-list"
+      ]
+    },
+    {
+      "id": "speed-lines",
+      "displayName": "Cartoon speed lines",
+      "category": "motion_graphics",
+      "uri": "scene://speed-lines",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 6,
+      "tags": [
+        "cartoon",
+        "speed",
+        "speed-lines",
+        "shape"
+      ]
+    },
+    {
+      "id": "split-screen",
+      "displayName": "Split screen",
+      "category": "montage",
+      "uri": "scene://split-screen",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 4,
+      "tags": [
+        "photos",
+        "comparison"
+      ]
+    },
+    {
+      "id": "state-chip-rail",
+      "displayName": "State chip rail — timed status handoffs",
+      "category": "ui_widget",
+      "uri": "scene://state-chip-rail",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 15,
+      "tags": [
+        "status",
+        "progress",
+        "variable-list",
+        "cue-timing"
+      ]
+    },
+    {
+      "id": "statement-highlight",
+      "displayName": "Statement — word highlight",
+      "category": "title_card",
+      "uri": "scene://statement-highlight",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 6,
+      "tags": [
+        "typography",
+        "emphasis"
+      ]
+    },
+    {
+      "id": "success-check",
+      "displayName": "Success check — drawn completion",
+      "category": "ui_widget",
+      "uri": "scene://success-check",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 10,
+      "tags": [
+        "completion",
+        "check",
+        "status",
+        "draw-on",
+        "intrinsic"
+      ]
+    },
+    {
+      "id": "tabs-slide-indicator",
+      "displayName": "Tabs — sliding active indicator",
+      "category": "ui_widget",
+      "uri": "scene://tabs-slide-indicator",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 14,
+      "tags": [
+        "tabs",
+        "selection",
+        "variable-list",
+        "masked-ink"
+      ]
+    },
+    {
+      "id": "text-match-cut",
+      "displayName": "Text match cut — continuous motion",
+      "category": "typography",
+      "uri": "scene://text-match-cut",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 12,
+      "tags": [
+        "text",
+        "match-cut",
+        "hard-cut",
+        "continuity",
+        "scale",
+        "slide"
+      ]
+    },
+    {
+      "id": "text-media-carousel",
+      "displayName": "Text and media carousel sequence",
+      "category": "typography",
+      "uri": "scene://text-media-carousel",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 35,
+      "tags": [
+        "text",
+        "photos",
+        "video",
+        "carousel",
+        "masked-ink",
+        "variable-count",
+        "hard-cut"
+      ]
+    },
+    {
+      "id": "text-state-swap",
+      "displayName": "Text state swap",
+      "category": "ui_widget",
+      "uri": "scene://text-state-swap",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 15,
+      "tags": [
+        "status",
+        "text",
+        "replacement",
+        "blur",
+        "intrinsic"
+      ]
+    },
+    {
+      "id": "title-card",
+      "displayName": "Title card",
+      "category": "title_card",
+      "uri": "scene://title-card",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 4,
+      "tags": [
+        "title",
+        "typography"
+      ]
+    },
+    {
+      "id": "ui-app-bar",
+      "displayName": "UI app bar",
+      "category": "ui_widget",
+      "uri": "scene://ui-app-bar",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 31,
+      "tags": [
+        "navigation",
+        "chrome"
+      ]
+    },
+    {
+      "id": "ui-button",
+      "displayName": "UI button",
+      "category": "ui_widget",
+      "uri": "scene://ui-button",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 26,
+      "tags": [
+        "controls",
+        "call-to-action"
+      ]
+    },
+    {
+      "id": "ui-card",
+      "displayName": "UI card",
+      "category": "ui_widget",
+      "uri": "scene://ui-card",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 24,
+      "tags": [
+        "cards"
+      ]
+    },
+    {
+      "id": "ui-chat-composer",
+      "displayName": "UI chat input field",
+      "category": "ui_widget",
+      "uri": "scene://ui-chat-composer",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 35,
+      "tags": [
+        "chat",
+        "input"
+      ]
+    },
+    {
+      "id": "ui-chat-message",
+      "displayName": "UI chat message",
+      "category": "ui_widget",
+      "uri": "scene://ui-chat-message",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 18,
+      "tags": [
+        "chat",
+        "message"
+      ]
+    },
+    {
+      "id": "ui-chat-typing",
+      "displayName": "UI chat typing indicator",
+      "category": "ui_widget",
+      "uri": "scene://ui-chat-typing",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 7,
+      "tags": [
+        "chat",
+        "status"
+      ]
+    },
+    {
+      "id": "ui-code-block",
+      "displayName": "UI code block",
+      "category": "ui_widget",
+      "uri": "scene://ui-code-block",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 16,
+      "tags": [
+        "code",
+        "text"
+      ]
+    },
+    {
+      "id": "ui-cursor",
+      "displayName": "Cursor — vector styles",
+      "category": "ui_widget",
+      "uri": "scene://ui-cursor",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 7,
+      "tags": [
+        "cursor",
+        "pointer",
+        "controls",
+        "intrinsic"
+      ]
+    },
+    {
+      "id": "ui-list-row",
+      "displayName": "UI list row",
+      "category": "ui_widget",
+      "uri": "scene://ui-list-row",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 33,
+      "tags": [
+        "list",
+        "row"
+      ]
+    },
+    {
+      "id": "ui-slider",
+      "displayName": "UI slider",
+      "category": "ui_widget",
+      "uri": "scene://ui-slider",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 17,
+      "tags": [
+        "controls",
+        "input"
+      ]
+    },
+    {
+      "id": "ui-switch",
+      "displayName": "UI switch",
+      "category": "ui_widget",
+      "uri": "scene://ui-switch",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 17,
+      "tags": [
+        "controls",
+        "input"
+      ]
+    },
+    {
+      "id": "ui-window",
+      "displayName": "UI app window",
+      "category": "ui_widget",
+      "uri": "scene://ui-window",
+      "supportedModes": [
+        "reference",
+        "bootstrap",
+        "inline"
+      ],
+      "parameterCount": 15,
+      "tags": [
+        "chrome",
+        "container"
+      ]
+    }
+  ]
+}

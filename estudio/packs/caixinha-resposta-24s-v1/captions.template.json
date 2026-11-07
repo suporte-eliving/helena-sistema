@@ -1,0 +1,35 @@
+{
+  "id": "speech-captions",
+  "start": 0,
+  "duration": 24,
+  "content": {
+    "kind": "captions",
+    "transcript": {
+      "segments": []
+    },
+    "style": {
+      "font": {
+        "family": "montserrat800",
+        "size": 58
+      },
+      "color": "#FFFFFF",
+      "alignment": "center",
+      "wrapWidth": 820,
+      "offset": [
+        0,
+        515
+      ],
+      "stroke": {
+        "color": "#0A0A0A",
+        "width": 3
+      },
+      "decorations": [
+        {
+          "target": "highlighted",
+          "place": "text",
+          "color": "#58CC02"
+        }
+      ]
+    }
+  }
+}

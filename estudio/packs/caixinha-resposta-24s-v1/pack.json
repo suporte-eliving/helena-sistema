@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "caixinha-resposta-24s-v1",
+  "version": 1,
+  "name": "eLiving — Caixinha de Resposta",
+  "status": "prepared_draft_requires_per_job_review",
+  "engine": "picsart-scene-engine-mcp",
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "frames": 720,
+  "sourceSlots": 4,
+  "cardSlots": 4,
+  "maxWordsPerCard": 6,
+  "defaultSourceFrames": [
+    270,
+    150,
+    150,
+    150
+  ],
+  "cardStartFrames": [
+    0,
+    180,
+    360,
+    540
+  ],
+  "signatureFrames": [
+    0,
+    540
+  ],
+  "brandClosingFrames": [
+    600,
+    720
+  ],
+  "logoAssetId": "logo_oficial_png",
+  "logoPolicy": "one official PNG asset; no generated or typed replacement; baked logos in source footage require visual review",
+  "reviewRequired": true,
+  "generativeCredits": 0,
+  "modelInferenceRequired": false,
+  "referenceVideo": "POST-0025 logo oficial, render verificado em 07/11/2026",
+  "scope": "Caixinha de Resposta vertical com quatro fontes. Outras receitas precisam de outro pack validado."
+}
