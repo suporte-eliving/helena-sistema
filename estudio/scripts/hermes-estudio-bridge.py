@@ -2378,7 +2378,8 @@ def empty_compression_loop(home, since):
         with contextlib.closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=1)) as connection:
             count = connection.execute(
                 "SELECT COUNT(*) FROM sessions WHERE source='cli' AND started_at>=? "
-                "AND end_reason='compression' AND tool_call_count=0 AND message_count=0", (since,),
+                "AND end_reason='compression' AND tool_call_count=0 AND message_count=0 "
+                "AND api_call_count<=1", (since,),
             ).fetchone()[0]
             return count >= 2
     except sqlite3.Error:

@@ -59,11 +59,13 @@ class StudioExecutionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder)
             with closing(sqlite3.connect(home / "state.db")) as database, database:
-                database.execute("CREATE TABLE sessions(source,started_at,end_reason,tool_call_count,message_count)")
-                database.executemany("INSERT INTO sessions VALUES(?,?,?,?,?)", [("cli", 5, "compression", 0, 0), ("cli", 12, "compression", 1, 2), ("gateway", 13, "compression", 0, 0), ("cli", 14, "compression", 0, 0)])
+                database.execute("CREATE TABLE sessions(source,started_at,end_reason,tool_call_count,message_count,api_call_count DEFAULT 1)")
+                database.executemany("INSERT INTO sessions(source,started_at,end_reason,tool_call_count,message_count) VALUES(?,?,?,?,?)", [("cli", 5, "compression", 0, 0), ("cli", 12, "compression", 1, 2), ("gateway", 13, "compression", 0, 0), ("cli", 14, "compression", 0, 0)])
+                database.execute("INSERT INTO sessions VALUES('cli',13,'compression',0,0,9)")
+                database.execute("INSERT INTO sessions VALUES('cli',13,'compression',0,0,6)")
             self.assertFalse(bridge.empty_compression_loop(home, 10))
             with closing(sqlite3.connect(home / "state.db")) as database, database:
-                database.execute("INSERT INTO sessions VALUES('cli',15,'compression',0,0)")
+                database.execute("INSERT INTO sessions VALUES('cli',15,'compression',0,0,1)")
             self.assertTrue(bridge.empty_compression_loop(home, 10))
 
     def test_guard_interrupts_wait_instead_of_repeating_paid_calls(self):
