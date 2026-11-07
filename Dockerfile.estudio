@@ -76,15 +76,15 @@ ENV CRM_INTERNAL_URL=http://painel-helena:3000
 ENV HOME=/data/home
 ENV PATH="/data/home/.local/bin:${PATH}"
 
-COPY --from=builder /build/estudio/apps/web/.next/standalone ./
+COPY --from=builder --chown=node:node /build/estudio/apps/web/.next/standalone ./
 # Replace the app dependency tree without disturbing Next's traced root packages.
 RUN rm -rf /srv/estudio/apps/web/node_modules
-COPY --from=builder /build/estudio-runtime/node_modules ./apps/web/node_modules
-COPY --from=builder /build/estudio/apps/web/.next/static ./apps/web/.next/static
-COPY --from=builder /build/estudio/apps/web/public ./apps/web/public
-COPY --from=builder /build/estudio/apps/web/src ./apps/web/src
-COPY --from=builder /build/estudio/scripts ./scripts
-COPY --from=builder /build/estudio/picsart-skills ./picsart-skills
+COPY --from=builder --chown=node:node /build/estudio-runtime/node_modules ./apps/web/node_modules
+COPY --from=builder --chown=node:node /build/estudio/apps/web/.next/static ./apps/web/.next/static
+COPY --from=builder --chown=node:node /build/estudio/apps/web/public ./apps/web/public
+COPY --from=builder --chown=node:node /build/estudio/apps/web/src ./apps/web/src
+COPY --from=builder --chown=node:node /build/estudio/scripts ./scripts
+COPY --from=builder --chown=node:node /build/estudio/picsart-skills ./picsart-skills
 
 RUN node scripts/link-remotion-runtime.mjs apps/web \
     && cd /srv/estudio/apps/web \
@@ -92,7 +92,7 @@ RUN node scripts/link-remotion-runtime.mjs apps/web \
     && rm -rf /tmp/estudio-bundle-check \
     && node --input-type=module -e 'import { ensureBrowser } from "@remotion/renderer"; await ensureBrowser();' \
     && mkdir -p /data/workspaces /data/home \
-    && chown -R node:node /srv/estudio /data
+    && chown -R node:node /srv/estudio/apps/web/node_modules/.remotion /data
 
 USER node
 

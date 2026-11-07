@@ -133,6 +133,16 @@ worker utiliza a mesma rota nativa do CRM. O clique é idempotente, uma tentativ
 comum não herda autorização e fechar a janela consome a aprovação. A fila não
 inicia importação/transcrição de outros vídeos enquanto estiver pausada.
 
+Em templates nativos elegíveis, o worker conclui a transcrição local com tempos
+por palavra **antes de iniciar o agente pago**. `template-transcription.mjs`
+acompanha o progresso do modelo/áudio, conserva heartbeat e cancela explicitamente
+se a pessoa interromper. A preparação tem limite próprio de 15 minutos e não
+consome o limite de 8 minutos do agente. O briefing identifica a transcrição já
+preparada e fornece `transcriptId`; a orientação do executor manda reutilizá-la
+em `get_editing_template_context` e `apply_editing_template`, sem transcrever outra
+vez. Falha nessa preparação não inicia OpenAI/Claude. A primeira inicialização
+do modelo local pode exigir download/cache e mais tempo que as seguintes.
+
 O laço fecha em pedido → heartbeat → execução → projeto salvo/exportação, ou
 erro visível/cancelamento confirmado. Erro não marca pedido como pronto; a pessoa
 pode revisar o projeto parcial ou repetir explicitamente. A interface existente

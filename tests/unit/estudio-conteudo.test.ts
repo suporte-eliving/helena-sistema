@@ -153,7 +153,9 @@ function criarRuntimeFrontendEstudio() {
 
     const codigoFonte = fs.readFileSync(caminhoAbsoluto, "utf8");
     const transpilado = ts.transpileModule(codigoFonte, {
-      fileName: caminhoAbsoluto,
+      // This harness executes CommonJS in a Function. TypeScript preserves ESM
+      // for .mjs filenames even with module=CommonJS; use a neutral source name.
+      fileName: caminhoAbsoluto.replace(/\.mjs$/, ".ts"),
       compilerOptions: {
         module: ts.ModuleKind.CommonJS,
         target: ts.ScriptTarget.ES2022,

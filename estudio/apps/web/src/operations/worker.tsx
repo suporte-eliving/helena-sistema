@@ -30,7 +30,8 @@ import {
 	waitForAgent,
 } from "@/integrations/edit-request";
 import { EDITOR_HANDOFF_SESSION_KEY } from "@/integrations/runtime";
-import { clearOperations, useOperationStore } from "@/integrations/operations";
+import { cancelOperation, clearOperations, getOperation, transcribeTimeline, useOperationStore } from "@/integrations/operations";
+import { prepareTemplateTranscript } from "./template-transcription.mjs";
 import { PreviewPanel } from "@/preview/components";
 import { storageService } from "@/services/storage/service";
 import { editingTemplateAvailability } from "@/templates/editing-commands";
@@ -667,13 +668,29 @@ export function EditWorker({
 				const usesNativeTemplate =
 					templateAvailability.eligible &&
 					Boolean(claimed.templateId || /get_editing_template_context|apply_editing_template/.test(claimed.prompt));
+				let lastPreparationStage = "";
+				const preparedTranscript = usesNativeTemplate && dispatchThisTask ? await prepareTemplateTranscript({
+					start: () => transcribeTimeline({ editor, input: { wordTimestamps: true } }),
+					poll: getOperation,
+					cancel: cancelOperation,
+					signal: abort.signal,
+					onProgress: async (operation: { stage: string; progress: number }) => {
+						check();
+						const detail = `${operation.stage.split(" / ")[0]} · ${Math.round(operation.progress)}%`;
+						if (detail === lastPreparationStage) return;
+						lastPreparationStage = detail;
+						setMessage(detail);
+						await update({ stage: "transcribing", message: `${detail}. Preparação local antes de iniciar a IA.` }).catch(() => {});
+					},
+				}) : null;
+				check();
 				const maxMainClips = compiledClips.length * 2;
 				const multiVideoBlock =
 					isMultiVideo && compiledClips.length > 1
 						? usesNativeTemplate
 							? "\n\n[COMPILAÇÃO COM TEMPLATE NATIVO]\n" +
 								`Os ${compiledClips.length} vídeos brutos já estão em sequência na faixa principal. O motor de templates aceita esta sequência. ` +
-								"Siga o template escolhido com get_editing_template_context, transcribe_timeline com tempos por palavra, get_editing_template_context com transcriptId e apply_editing_template. " +
+								"Use o transcriptId preparado pelo Estúdio quando fornecido, sem transcrever novamente; se não houver, execute transcribe_timeline com tempos por palavra uma vez. Depois use get_editing_template_context e apply_editing_template. " +
 								"O motor aplicará os cortes e o acabamento à sequência inteira. Não faça cortes, cenas, cor, música ou outras alterações preliminares que tornem o template incompatível. " +
 								"Se a transcrição indicar noSpeech, siga o fluxo visual sem fala do pedido. Valide o resultado antes de finish_edit_request."
 							: "\n\n[COMPILAÇÃO DE MÚLTIPLOS VÍDEOS EM 1 ÚNICO REEL]\n" +
@@ -839,6 +856,7 @@ export function EditWorker({
 					editBrief +
 					multiVideoBlock +
 					elevenLabsBlock +
+					(preparedTranscript ? `\n\n[TRANSCRIÇÃO PREPARADA PELO ESTÚDIO]\ntranscriptId: ${preparedTranscript.transcriptId}\nA transcrição já foi executada uma vez com wordTimestamps. Reutilize esse transcriptId em get_editing_template_context e apply_editing_template. Não chame transcribe_timeline novamente para aplicar este template. Se o contexto indicar noSpeech, siga o fluxo visual sem fala.\n` : "") +
 					"\n\nProjeto NOVO, com " +
 					(isMultiVideo
 						? `os ${compiledClips.length} vídeos já importados em sequência na faixa principal e enquadrados em 1080×1920.`
