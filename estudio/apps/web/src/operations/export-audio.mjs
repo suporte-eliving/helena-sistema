@@ -11,7 +11,19 @@ export class ExportNormalizationError extends Error {
 }
 
 async function normalizeFileToAac(filePath, signal) {
-	const ffmpeg = findExecutable("ffmpeg");
+	let ffmpeg = findExecutable("ffmpeg");
+	if (!ffmpeg) {
+		// Portable Windows installs already include Remotion's FFmpeg even when
+		// the operating system PATH has no separately installed executable.
+		try {
+			const { RenderInternals } = await import("@remotion/renderer");
+			const bundled = RenderInternals.getExecutablePath({
+				type: "ffmpeg", indent: false, logLevel: "error", binariesDirectory: null,
+			});
+			await fs.access(bundled);
+			ffmpeg = bundled;
+		} catch { /* The explicit unavailable message below applies to both sources. */ }
+	}
 	if (!ffmpeg) throw new ExportNormalizationError("FFmpeg indisponível para preparar o áudio AAC. Instale o FFmpeg no servidor ou exporte em WebM.", 503);
 	if (signal?.aborted) throw new ExportNormalizationError("Exportação cancelada.");
 	const temporary = `${filePath}.aac-${randomUUID()}.mp4`;
