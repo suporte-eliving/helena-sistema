@@ -13,6 +13,7 @@ import {
 import type { AnimationChannel } from "@/animation/types";
 import { frameRateToFloat } from "@/fps/utils";
 import { mediaTimeToSeconds, type MediaTime } from "@/wasm";
+import { getElementPan, hasAnimatedVolume, isVoiceEnhancementEnabled } from "@/timeline/audio-state";
 import type {
 	RemotionAnimations,
 	RemotionAnimationChannel,
@@ -24,6 +25,11 @@ import type {
 } from "./types";
 
 const asSeconds = (time: MediaTime) => mediaTimeToSeconds({ time });
+
+function needsEditorAudio(element: Extract<TimelineElement, { type: "audio" | "video" }>) {
+	return hasAnimatedVolume({ element }) || getElementPan({ element }) !== 0 ||
+		isVoiceEnhancementEnabled({ element }) || (element.retime?.rate ?? 1) !== 1;
+}
 
 function serializableParams(
 	params: TimelineElement["params"],
@@ -202,6 +208,12 @@ export function buildRemotionSnapshot({
 					`As máscaras de “${element.name}” permanecem salvas, mas ainda não são renderizadas pelo Remotion.`,
 				);
 			}
+			const includeSourceAudio = element.type === "video" && includeAudio &&
+				track.type === "video" && !track.muted && element.isSourceAudioEnabled !== false &&
+				element.params.muted !== true;
+			if (includeSourceAudio && needsEditorAudio(element)) {
+				warnings.add(`O tratamento do áudio de “${element.name}” exige o exportador do editor.`);
+			}
 			visual.push({
 				id: element.id,
 				name: element.name,
@@ -215,13 +227,7 @@ export function buildRemotionSnapshot({
 						? Math.max(0.05, element.retime?.rate ?? 1)
 						: 1,
 				mediaId: element.type === "text" ? undefined : element.mediaId,
-				includeSourceAudio:
-					element.type === "video" &&
-					includeAudio &&
-					track.type === "video" &&
-					!track.muted &&
-					element.isSourceAudioEnabled !== false &&
-					element.params.muted !== true,
+				includeSourceAudio,
 				params: serializableParams(element.params),
 				animations: serializableAnimations(element),
 			});
@@ -232,6 +238,9 @@ export function buildRemotionSnapshot({
 		? tracks.audio.flatMap((track) =>
 				track.elements.flatMap((element) => {
 					const item = buildAudioElement({ element, trackMuted: track.muted });
+					if (item && needsEditorAudio(element)) {
+						warnings.add(`O tratamento da faixa “${element.name}” exige o exportador do editor.`);
+					}
 					if (item?.src) {
 						warnings.add(
 							`O áudio de biblioteca “${element.name}” depende de uma URL externa; a exportação Remotion local exige mídia importada.`,

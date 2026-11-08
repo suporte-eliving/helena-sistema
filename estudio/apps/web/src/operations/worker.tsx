@@ -154,12 +154,13 @@ export function EditWorker({
 			finished = false,
 			succeeded = false,
 			handedOff = false,
+			exportOnly = false,
 			cancelSent = false,
 			releaseSent = false;
 		let stopHeartbeat: (() => void) | undefined;
 		const abort = new AbortController();
 		const cancelRemoteAgent = (opts?: { keepalive?: boolean }) => {
-			if (cancelSent) return;
+			if (cancelSent || exportOnly) return;
 			cancelSent = true;
 			void crmAiPost({ action: "cancel_editor_agent", taskId }, opts).catch(
 				() => {},
@@ -314,6 +315,7 @@ export function EditWorker({
 					throw error;
 				}
 				lease = claimed.lease;
+				exportOnly = claimed.exportOnlyRequested === true;
 				check();
 				const heartbeatGuard = createEditorHeartbeatGuard();
 				stopHeartbeat = startBackgroundInterval(() => {
@@ -330,7 +332,7 @@ export function EditWorker({
 							}
 						});
 				}, EDITING_HEARTBEAT_MS);
-				if (claimed.exportOnlyRequested) {
+				if (exportOnly) {
 					projectId = claimed.projectId ?? "";
 					if (!projectId) throw new Error("Timeline da edição não encontrada.");
 					await initializeGpuRenderer();
