@@ -93,8 +93,8 @@ RUN node scripts/link-remotion-runtime.mjs apps/web \
     && AI_EDITA_DATA_DIR=/tmp/estudio-bundle-check node --input-type=module -e 'import { serveUrl } from "./src/operations/remotion-jobs.mjs"; await serveUrl();' \
     && rm -rf /tmp/estudio-bundle-check \
     && node --input-type=module -e 'import { ensureBrowser } from "@remotion/renderer"; await ensureBrowser();' \
-    && mkdir -p /data/workspaces /data/home \
-    && chown -R node:node /srv/estudio/apps/web/node_modules/.remotion /data
+    && mkdir -p /data/workspaces /data/home node_modules/.cache \
+    && chown -R node:node node_modules/.remotion node_modules/.cache /data
 
 USER node
 

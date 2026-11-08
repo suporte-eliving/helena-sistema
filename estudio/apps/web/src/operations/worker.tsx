@@ -242,7 +242,7 @@ export function EditWorker({
 						throw new Error("O render no servidor falhou. Você pode exportar novamente a timeline salva.");
 					buffer = await downloadRemotionRender({ job });
 				} catch (error) {
-					if (job.status === "queued" || job.status === "running")
+					if (!pageClosing && !disposed && (job.status === "queued" || job.status === "running"))
 						void cancelRemotionRender({ jobId: job.id }).catch(() => {});
 					throw error;
 				}

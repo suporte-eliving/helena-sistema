@@ -335,7 +335,9 @@ function expireStaleEdits(state, timestamp = Date.now()) {
 		delete task.engineRunId;
 		task.updatedAt = now();
 		task.message =
-			"A janela de edição foi interrompida. O projeto parcial foi preservado; tente novamente em um novo projeto.";
+			task.stage === "rendering" && task.projectId && task.engine !== "hermes_picsart"
+				? "A exportação foi interrompida. Abra a timeline salva ou escolha Exportar novamente."
+				: "A janela de edição foi interrompida. O projeto parcial foi preservado.";
 		expiredIds.push(task.id);
 	}
 	return expiredIds;
@@ -722,6 +724,14 @@ export function releaseEdit(input) {
 		}
 		if (!task || task.status !== "editing" || task.lease !== args.lease) {
 			return { ok: true, released: false };
+		}
+		if (task.stage === "rendering" && task.projectId && task.engine !== "hermes_picsart") {
+			task.status = "failed";
+			task.lease = "";
+			task.updatedAt = now();
+			task.message = "A exportação foi interrompida. A timeline está salva para reexportação.";
+			delete task.engineRunId;
+			return { ok: true, released: true };
 		}
 		task.status = "queued";
 		task.stage = "queued";

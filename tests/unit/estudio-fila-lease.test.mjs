@@ -90,8 +90,12 @@ describe("Estúdio · tolerância de rede do editor, retomada e limpeza de órf�
 		expect(retryExport(task.id)).toMatchObject({ id: task.id, projectId, exportOnlyRequested: true, status: "queued" });
 		expect(startEdit(task.id).id).toBe(task.id);
 		expect(readWorkspace().tasks).toHaveLength(1);
-		expect(claimEdit(task.id)).toMatchObject({ projectId, exportOnlyRequested: true, stage: "rendering" });
+		const exporting = claimEdit(task.id);
+		expect(exporting).toMatchObject({ projectId, exportOnlyRequested: true, stage: "rendering" });
 		expect(retryExport(task.id).status).toBe("editing");
+		expect(releaseEdit({ taskId: task.id, lease: exporting.lease })).toMatchObject({ released: true });
+		expect(readWorkspace().tasks[0]).toMatchObject({ projectId, status: "failed", stage: "rendering" });
+		expect(retryExport(task.id)).toMatchObject({ id: task.id, projectId, exportOnlyRequested: true });
 	});
 	it("inicia apenas a tarefa escolhida e preserva o despacho automático pausado", () => {
 		saveSettings({ ...readSettings(), allowEdits: true, localVpsAutoDispatch: false });
