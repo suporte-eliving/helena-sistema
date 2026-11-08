@@ -133,8 +133,11 @@ function nextTask() {
 export async function runNativeServerTick() {
 	if (!nativeServerWorkerEnabled() || runtime.active) return;
 	runtime.active = true;
+	const launchedAt = Date.now();
+	const stageTimes = {};
 	let selected;
 	let browser;
+	let status = "interrupted";
 	try {
 		selected = nextTask();
 		if (!selected) return;
@@ -148,7 +151,13 @@ export async function runNativeServerTick() {
 		const started = Date.now();
 		while (Date.now() - started < maxRuntimeMs) {
 			const task = readTask(selected.orgId, selected.taskId);
-			if (!task || !["queued", "editing"].includes(task.status)) return;
+			if (!task || !["queued", "editing"].includes(task.status)) {
+				status = task?.status || "removed";
+				return;
+			}
+			if (task.stage && !Object.hasOwn(stageTimes, task.stage)) {
+				stageTimes[task.stage] = Date.now() - launchedAt;
+			}
 			if (task.status === "queued" && Date.now() - started > 60_000) break;
 			await delay(2000);
 		}
@@ -172,6 +181,13 @@ export async function runNativeServerTick() {
 		console.warn("Executor nativo do Estúdio interrompido.", error?.name);
 	} finally {
 		try { await browser?.close({ silent: true }); } catch { /* Chromium is already gone. */ }
+		if (selected) console.info(JSON.stringify({
+			event: "estudio.native_worker_finished",
+			taskId: selected.taskId,
+			status,
+			elapsedMs: Date.now() - launchedAt,
+			stageStartsMs: stageTimes,
+		}));
 		runtime.active = false;
 	}
 }

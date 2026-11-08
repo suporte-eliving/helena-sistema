@@ -133,6 +133,7 @@ function TaskRow({
 	const exported = data?.assets.find((asset) => asset.id === task.exportAssetId);
 	const manualStart = task.engine !== "hermes_picsart" && data?.settings.localVpsAutoDispatch === false;
 	const canRetryExport = task.engine !== "hermes_picsart" && task.stage === "rendering" && !!task.projectId && !task.retriedBy;
+	const hermesReviewRequired = task.engine === "hermes_picsart" && task.hermesRunPhase === "submitted";
 	const act = (action: "cancel_edit" | "retry_edit" | "retry_export" | "start_edit") => {
 		setBusy(true);
 		const request =
@@ -196,9 +197,9 @@ function TaskRow({
 							<X size={13} /> Cancelar
 						</button>
 					)}
-					{["failed", "cancelled"].includes(task.status) && (
+					{["failed", "cancelled"].includes(task.status) && !hermesReviewRequired && (
 						<button className="ops-button small primary" disabled={busy} onClick={() => act(canRetryExport ? "retry_export" : manualStart ? "start_edit" : "retry_edit")}>
-							<RotateCcw size={13} /> {canRetryExport ? "Exportar novamente" : manualStart ? "Iniciar novamente esta edição" : "Tentar de novo"}
+							<RotateCcw size={13} /> {canRetryExport ? "Exportar novamente" : task.hermesRunPhase === "result" ? "Concluir MP4 salvo" : manualStart ? "Iniciar novamente esta edição" : "Tentar de novo"}
 						</button>
 					)}
 					{task.projectId &&

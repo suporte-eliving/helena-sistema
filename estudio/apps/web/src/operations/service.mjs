@@ -30,6 +30,7 @@ import {
 } from "./hermes-picsart-runner.mjs";
 import { currentEstudioContext, currentOrgId } from "./request-context.mjs";
 import { EDITING_LEASE_MS } from "./editor-liveness.mjs";
+import { clearHermesResult, readHermesResult } from "./hermes-recovery.mjs";
 export { EDITING_LEASE_MS } from "./editor-liveness.mjs";
 const id = z
 	.string()
@@ -1210,6 +1211,23 @@ export function retryEdit(taskId) {
 	return changeWorkspace((state) => {
 		expireStaleEdits(state);
 		const task = state.tasks.find((t) => t.id === id.parse(taskId));
+		if (task?.engine === "hermes_picsart") {
+			if (task.hermesRunPhase === "result" && ["queued", "editing", "review"].includes(task.status)) return task;
+			if (["failed", "cancelled"].includes(task.status) && readHermesResult(task.id)) {
+				Object.assign(task, {
+					status: "queued",
+					stage: "rendering",
+					hermesRunPhase: "result",
+					updatedAt: now(),
+					message: "Finalização do MP4 salvo solicitada.",
+				});
+				queueMicrotask(() => void hermesPicsartTick().catch(() => {}));
+				return task;
+			}
+			if (["submitted", "result"].includes(task.hermesRunPhase)) {
+				throw new Error("Confira o trabalho no Picsart antes de solicitar uma nova edição.");
+			}
+		}
 		if (!task || !["failed", "cancelled"].includes(task.status))
 			throw new Error(
 				"Só é possível tentar de novo edições que falharam ou foram canceladas.",
@@ -1250,6 +1268,7 @@ export function retryEdit(taskId) {
 			projectId: _projectId,
 			exportAssetId: _exportAssetId,
 			engineRunId: _engineRunId,
+			hermesRunPhase: _hermesRunPhase,
 			message: _message,
 			step: _step,
 			manualStartRequested: _manualStartRequested,
@@ -1328,7 +1347,7 @@ export function deleteTask(input) {
 		typeof input === "object" && input !== null ? input.taskId : input;
 	const parsedId = id.parse(rawId);
 	const orgId = currentOrgId();
-	return changeWorkspace((state) => {
+	const result = changeWorkspace((state) => {
 		const index = state.tasks.findIndex((t) => t.id === parsedId);
 		if (index === -1) throw new Error("Tarefa não encontrada.");
 		const task = state.tasks[index];
@@ -1344,6 +1363,12 @@ export function deleteTask(input) {
 		state.tasks.splice(index, 1);
 		return { ok: true, taskId: parsedId };
 	});
+	try {
+		clearHermesResult(parsedId);
+	} catch {
+		console.warn("Estúdio: não foi possível limpar a cópia de recuperação do Hermes.");
+	}
+	return result;
 }
 
 export function deleteAsset(input) {

@@ -231,6 +231,7 @@ export type ContentAsset = {
 	};
 };
 export type EditTask = {
+	hermesRunPhase?: "preparing" | "submitted" | "result";
 	exportOnlyRequested?: boolean;
 	id: string;
 	assetId?: string;

@@ -25,6 +25,7 @@ import {
 	uploadSingleFileToHermesPicsart,
 } from "./hermes-media-upload.mjs";
 import { probeMedia } from "./probe.mjs";
+import { clearHermesResult, readHermesResult, saveHermesExportUrl, saveHermesResult } from "./hermes-recovery.mjs";
 import { resolveCrmInternalBaseUrl } from "./crm-internal.mjs";
 import {
 	currentEstudioContext,
@@ -1149,6 +1150,16 @@ export function buildHermesBriefing({
 	].join("\n");
 }
 
+async function downloadHermesExport(exportUrl, outputMp4Path, signal, recovering = false) {
+	const timeout = AbortSignal.timeout(5 * 60_000);
+	const download = await fetch(exportUrl, {
+		signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+		...(recovering ? { redirect: "error" } : {}),
+	});
+	if (!download.ok) throw new Error(`Falha ao baixar MP4 exportado pela Picsart (HTTP ${download.status}).`);
+	fs.writeFileSync(outputMp4Path, Buffer.from(await download.arrayBuffer()));
+}
+
 async function runViaHermesHttp({
 	endpointUrl,
 	model,
@@ -1161,6 +1172,7 @@ async function runViaHermesHttp({
 	picsartAuth,
 	picsartMcpUrl,
 	signal,
+	onExportUrl,
 }) {
 	const cleanBase = endpointUrl.replace(/\/+$/, "");
 	const chatUrl = cleanBase.endsWith("/chat/completions")
@@ -1231,17 +1243,8 @@ async function runViaHermesHttp({
 
 	const exportUrl = extractExportUrl(content);
 	if (exportUrl) {
-		const dlTimeout = AbortSignal.timeout(5 * 60_000);
-		const download = await fetch(exportUrl, {
-			signal: signal ? AbortSignal.any([signal, dlTimeout]) : dlTimeout,
-		});
-		if (!download.ok) {
-			throw new Error(
-				`Falha ao baixar MP4 exportado pela Picsart (HTTP ${download.status}).`,
-			);
-		}
-		const buf = Buffer.from(await download.arrayBuffer());
-		fs.writeFileSync(outputMp4Path, buf);
+		onExportUrl(exportUrl);
+		await downloadHermesExport(exportUrl, outputMp4Path, signal);
 		return { summary: "MP4 renderizado na nuvem Picsart e salvo na VPS." };
 	}
 
@@ -1261,6 +1264,7 @@ async function runViaHermesCli({
 	picsartMcpUrl,
 	signal,
 	onSpawnChild,
+	onExportUrl,
 }) {
 	const briefingPath = path.join(workDir, "briefing.md");
 	fs.writeFileSync(briefingPath, briefing, "utf8");
@@ -1337,7 +1341,7 @@ async function runViaHermesCli({
 			signal?.removeEventListener("abort", onAbort);
 			reject(err);
 		});
-		child.once("exit", async (code) => {
+		child.once("close", async (code) => {
 			clearTimeout(timer);
 			signal?.removeEventListener("abort", onAbort);
 			if (signal?.aborted) {
@@ -1354,18 +1358,10 @@ async function runViaHermesCli({
 			const exportUrl = extractExportUrl(stdoutTail);
 			if (exportUrl) {
 				try {
-					const dlTimeout = AbortSignal.timeout(5 * 60_000);
-					const dl = await fetch(exportUrl, {
-						signal: signal ? AbortSignal.any([signal, dlTimeout]) : dlTimeout,
-					});
-					if (dl.ok) {
-						fs.writeFileSync(
-							outputMp4Path,
-							Buffer.from(await dl.arrayBuffer()),
-						);
-						resolve({ stdoutTail });
-						return;
-					}
+					onExportUrl(exportUrl);
+					await downloadHermesExport(exportUrl, outputMp4Path, signal);
+					resolve({ stdoutTail });
+					return;
 				} catch {
 					// Fallthrough para mensagem de erro abaixo.
 				}
@@ -2137,6 +2133,7 @@ async function processHermesTask(taskId) {
 	if (!task || task.status !== "queued" || task.engine !== "hermes_picsart") {
 		return;
 	}
+	const recovered = readHermesResult(taskId);
 	const clipIds =
 		Array.isArray(task.sourceAssetIds) && task.sourceAssetIds.length > 0
 			? [...new Set(task.sourceAssetIds)]
@@ -2144,32 +2141,32 @@ async function processHermesTask(taskId) {
 	const clipAssets = clipIds.map((clipId) =>
 		state.assets.find((item) => item.id === clipId),
 	);
-	if (
-		clipAssets.some((clip) => !clip || !clip.file || !fs.existsSync(clip.file))
-	) {
+	if ((!recovered && ["submitted", "result"].includes(task.hermesRunPhase)) ||
+		(!recovered && clipAssets.some((clip) => !clip || !clip.file || !fs.existsSync(clip.file)))) {
 		changeWorkspace((ws) => {
 			const current = ws.tasks.find((item) => item.id === taskId);
-			if (!current || current.status === "cancelled") return;
+			if (!current || current.status !== "queued") return;
 			current.status = "failed";
 			current.updatedAt = new Date().toISOString();
-			current.message =
-				clipIds.length > 1
+			current.message = ["submitted", "result"].includes(task.hermesRunPhase)
+				? "Confira o trabalho no Picsart antes de solicitar uma nova edição."
+				: clipIds.length > 1
 					? "Um ou mais vídeos selecionados não foram encontrados no servidor."
 					: "Vídeo bruto de origem não encontrado no servidor.";
 		});
 		return;
 	}
-	const sourceAsset = clipAssets[0];
+	const sourceAsset = clipAssets[0] || { name: task.title || "video" };
 	const supportAsset = task.layout?.assetId
 		? state.assets.find((item) => item.id === task.layout.assetId)
 		: null;
 
 	const isTaskCancelled = () => {
 		const current = readWorkspace().tasks.find((item) => item.id === taskId);
-		return !current || current.status === "cancelled";
+		return !current || current.status !== "editing";
 	};
 
-	const updateProgress = (stage, message) => {
+	const updateProgress = (stage, message, phase) => {
 		changeWorkspace((ws) => {
 			const current = ws.tasks.find((item) => item.id === taskId);
 			if (!current || current.status === "cancelled") return;
@@ -2177,6 +2174,7 @@ async function processHermesTask(taskId) {
 				current.stage = stage;
 				current.message = message;
 				current.updatedAt = new Date().toISOString();
+				if (phase) current.hermesRunPhase = phase;
 			}
 		});
 	};
@@ -2187,6 +2185,7 @@ async function processHermesTask(taskId) {
 		if (!current || current.status === "cancelled") return;
 		if (current.status === "queued") {
 			current.status = "editing";
+			current.hermesRunPhase = recovered ? "result" : "preparing";
 			current.stage = "importing";
 			current.message =
 				clipAssets.length > 1
@@ -2221,7 +2220,7 @@ async function processHermesTask(taskId) {
 	}, 25_000);
 	heartbeatTimer.unref?.();
 
-	try {
+	async function requestExternalEdit() {
 		const settings = readSettings();
 		const binding = hermesRuntimeBinding(settings);
 		if (["invalid", "unconfigured"].includes(binding.status)) {
@@ -2264,6 +2263,7 @@ async function processHermesTask(taskId) {
 			updateProgress(
 				"transcribing",
 				"Gerando locução IA na ElevenLabs e hospedando áudio…",
+				"submitted",
 			);
 			voiceover = await synthesizeElevenLabsForHermesTask(
 				activeOrg,
@@ -2404,6 +2404,7 @@ async function processHermesTask(taskId) {
 			clipAssets.length > 1
 				? `Hermes + Picsart compilando ${clipAssets.length} vídeos em 1 único Reel…`
 				: "Hermes + Picsart compondo cenas, trilha e estilo da marca na VPS…",
+			"submitted",
 		);
 
 		const briefing = buildHermesBriefing({
@@ -2426,7 +2427,15 @@ async function processHermesTask(taskId) {
 			remoteRuntime,
 		});
 
-		const outcome = endpointUrl
+		const onExportUrl = (exportUrl) => {
+			if (isTaskCancelled() || taskAbort.signal.aborted) return;
+			const inputUrls = [...hostedClipUrls, hostedSupportUrl, voiceoverUrl, musicUrl];
+			if (inputUrls.includes(exportUrl)) throw new Error("O Hermes retornou mídia de entrada em vez da exportação do Picsart.");
+			if (saveHermesExportUrl(taskId, exportUrl, voiceover?.tempMp3Path)) {
+				updateProgress("rendering", "Exportação do Picsart recebida. Baixando o MP4…", "result");
+			}
+		};
+		return endpointUrl
 			? await runViaHermesHttp({
 					endpointUrl,
 					model: settings.hermesModel || process.env.HERMES_MODEL || "",
@@ -2439,6 +2448,7 @@ async function processHermesTask(taskId) {
 					picsartAuth,
 					picsartMcpUrl,
 					signal: taskAbort.signal,
+					onExportUrl,
 				})
 			: await runViaHermesCli({
 					cliBin,
@@ -2450,16 +2460,34 @@ async function processHermesTask(taskId) {
 					picsartAuth,
 					picsartMcpUrl,
 					signal: taskAbort.signal,
+					onExportUrl,
 					onSpawnChild: (killer) => {
 						activeRecord.killChild = killer;
 					},
 				});
+	}
 
-		if (isTaskCancelled() || taskAbort.signal.aborted) return;
+	try {
+		let outcome;
+		if (recovered) {
+			voiceover = recovered.voiceover ? { tempMp3Path: recovered.voiceover } : null;
+			if (recovered.video) {
+				fs.copyFileSync(recovered.video, tempOutputMp4);
+			} else {
+				await downloadHermesExport(recovered.exportUrl, tempOutputMp4, taskAbort.signal, true);
+				saveHermesResult(taskId, tempOutputMp4, recovered.voiceover);
+			}
+			outcome = { summary: "Exportação do Picsart recuperada e validada na VPS." };
+		} else {
+			outcome = await requestExternalEdit();
+			if (isTaskCancelled() || taskAbort.signal.aborted) return;
+			saveHermesResult(taskId, tempOutputMp4, voiceover?.tempMp3Path);
+		}
 
 		updateProgress(
 			"rendering",
 			"Finalizando mixagem e validando perfil Reels Full HD…",
+			"result",
 		);
 
 		const voiceoverMux = voiceover?.tempMp3Path
@@ -2518,7 +2546,7 @@ async function processHermesTask(taskId) {
 		let savedToReview = false;
 		changeWorkspace((ws) => {
 			const current = ws.tasks.find((item) => item.id === taskId);
-			if (!current || current.status === "cancelled") return;
+			if (!current || current.status !== "editing") return;
 			ws.assets.push({
 				id: exportId,
 				name: `${cleanBaseName}-picsart.mp4`,
@@ -2542,6 +2570,12 @@ async function processHermesTask(taskId) {
 				fs.unlinkSync(finalFile);
 			} catch {
 				// Limpa arquivo órfão caso a task tenha sido cancelada no último instante.
+			}
+		} else {
+			try {
+				clearHermesResult(taskId);
+			} catch {
+				console.warn("Estúdio: não foi possível limpar a cópia de recuperação do Hermes.");
 			}
 		}
 	} catch (error) {
@@ -2571,7 +2605,7 @@ async function processHermesTask(taskId) {
 	}
 }
 
-function recoverOrphanHermesTasks() {
+export function recoverOrphanHermesTasks() {
 	try {
 		fs.mkdirSync(baseDataRoot(), { recursive: true });
 		for (const orgId of listKnownOrgIds()) {
@@ -2586,12 +2620,19 @@ function recoverOrphanHermesTasks() {
 				changeWorkspace((ws) => {
 					for (const task of ws.tasks) {
 						if (task.engine === "hermes_picsart" && task.status === "editing") {
-							task.status = "queued";
-							task.stage = "queued";
+							const result = readHermesResult(task.id);
+							const canRestart = task.hermesRunPhase === "preparing";
+							task.status = result || canRestart ? "queued" : "failed";
+							if (result) task.hermesRunPhase = "result";
+							else if (!canRestart) task.hermesRunPhase = "submitted";
+							task.stage = result ? "rendering" : canRestart ? "queued" : task.stage;
 							task.lease = "";
 							task.updatedAt = new Date().toISOString();
-							task.message =
-								"Servidor reiniciado; tarefa recolocada na fila do Hermes + Picsart.";
+							task.message = result
+								? "Retomando a finalização do MP4 salvo, sem disparar outra edição."
+								: canRestart
+									? "Retomando a preparação antes do envio ao Hermes."
+									: "O servidor reiniciou durante o trabalho externo. Confira o projeto no Picsart antes de pedir uma nova edição.";
 						}
 					}
 				});

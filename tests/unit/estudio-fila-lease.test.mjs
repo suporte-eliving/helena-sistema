@@ -22,6 +22,9 @@ import {
 	retryExport,
 } from "../../estudio/apps/web/src/operations/service.mjs";
 import { createEditorHeartbeatGuard, shouldStartQueuedEdit } from "../../estudio/apps/web/src/operations/editor-liveness.mjs";
+import { recoverOrphanHermesTasks, hermesPicsartTick } from "../../estudio/apps/web/src/operations/hermes-picsart-runner.mjs";
+import { readHermesResult, saveHermesExportUrl, saveHermesResult } from "../../estudio/apps/web/src/operations/hermes-recovery.mjs";
+import { runWithEstudioContext } from "../../estudio/apps/web/src/operations/request-context.mjs";
 
 const tempDirs = [];
 const originalDataDir = process.env.AI_EDITA_DATA_DIR;
@@ -81,6 +84,54 @@ function seedSourceAsset(assetId = "asset-source-1") {
 }
 
 describe("Estúdio · tolerância de rede do editor, retomada e limpeza de órfãs", () => {
+	it("retoma só preparação segura ou MP4 existente após reiniciar o Hermes", () => {
+		const task = (hermesRunPhase) => ({
+			id: randomUUID(), engine: "hermes_picsart", status: "editing",
+			stage: "editing", updatedAt: new Date().toISOString(), hermesRunPhase,
+		});
+		const preparing = task("preparing");
+		const submitted = task("submitted");
+		const legacy = task(undefined);
+		const downloaded = task("submitted");
+		const video = path.join(process.env.AI_EDITA_DATA_DIR, "fixture.mp4");
+		fs.writeFileSync(video, Buffer.alloc(128));
+		saveHermesResult(downloaded.id, video);
+		changeWorkspace((state) => state.tasks.push(preparing, submitted, legacy, downloaded));
+
+		recoverOrphanHermesTasks();
+		expect(readWorkspace().tasks.map(({ status, stage }) => [status, stage])).toEqual([
+			["queued", "queued"], ["failed", "editing"], ["failed", "editing"], ["queued", "rendering"],
+		]);
+		expect(() => retryEdit(submitted.id)).toThrow(/Confira o trabalho no Picsart/);
+		expect(() => retryEdit(legacy.id)).toThrow(/Confira o trabalho no Picsart/);
+		expect(retryEdit(downloaded.id).id).toBe(downloaded.id);
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it("recupera somente a URL de exportação salva e isola a cópia por empresa", async () => {
+		const orgId = randomUUID();
+		const taskId = randomUUID();
+		const exportUrl = "https://cdn.picsart.com/export/clip.mp4";
+		await runWithEstudioContext({ orgId }, async () => {
+			expect(saveHermesExportUrl(taskId, "https://example.com/clip.mp4")).toBe(false);
+			expect(saveHermesExportUrl(taskId, exportUrl)).toBe(true);
+			changeWorkspace((state) => state.tasks.push({
+				id: taskId, engine: "hermes_picsart", status: "editing",
+				stage: "rendering", updatedAt: new Date().toISOString(), hermesRunPhase: "submitted",
+			}));
+		});
+		expect(readHermesResult(taskId)).toBeNull();
+		recoverOrphanHermesTasks();
+		vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 503 }));
+		await hermesPicsartTick();
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(fetch).toHaveBeenCalledWith(exportUrl, expect.objectContaining({ redirect: "error" }));
+		runWithEstudioContext({ orgId }, () => {
+			expect(readWorkspace().tasks[0]).toMatchObject({ id: taskId, status: "failed", hermesRunPhase: "result" });
+			expect(readHermesResult(taskId)).toMatchObject({ exportUrl });
+		});
+	});
+
 	it("reexporta a timeline salva sem criar outro pedido de edição", () => {
 		saveSettings({ ...readSettings(), allowEdits: true, localVpsAutoDispatch: false });
 		const [task] = createEditTasks({ assetIds: [seedSourceAsset()], prompt: "Editar o vídeo." });

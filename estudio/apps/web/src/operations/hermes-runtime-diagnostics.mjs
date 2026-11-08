@@ -142,7 +142,7 @@ const PRIVATE_HOST_RE =
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_SAFE_REDIRECTS = 4;
 
-function isTrustedPicsartCdnUrl(rawUrl) {
+export function isTrustedPicsartCdnUrl(rawUrl) {
 	if (!isSafePublicHttpsUrl(rawUrl)) return false;
 	try {
 		const parsed = new URL(rawUrl.trim());
