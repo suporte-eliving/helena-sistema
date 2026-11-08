@@ -159,6 +159,15 @@ export async function POST(request: Request) {
 		let result: unknown;
 		switch (body.action) {
 			case "snapshot": {
+				const context = currentEstudioContext();
+				if (context.role === "native-editor-worker" && context.viaProxy) {
+					const workspace = safeWorkspace();
+					result = {
+						...workspace,
+						tasks: workspace.tasks.filter((task: { id: string }) => task.id === context.userId),
+					};
+					break;
+				}
 				expireStaleEditsNow();
 				expirePublicationProposals();
 				startScheduler();

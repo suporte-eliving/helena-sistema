@@ -42,7 +42,7 @@ function taskRequestAllowed({ body, taskId }) {
 
 async function bridgeCrm({ body, orgId, taskId }) {
 	const task = readTask(orgId, taskId);
-	if (!crmActions.has(body.action) || !task || task.status !== "editing") return null;
+	if (!crmActions.has(body.action) || !task?.nativeServerExecution || task.status !== "editing") return null;
 	if (body.action === "run_editor_agent" && (
 		body.taskId !== taskId || body.projectId !== task.projectId || task.exportOnlyRequested
 	)) return null;
