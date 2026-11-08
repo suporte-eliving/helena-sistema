@@ -11,6 +11,8 @@ const runtime = globalThis[runtimeKey] ??= { active: false, timer: null, afterOr
 const maxRuntimeMs = 30 * 60_000;
 const taskIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const fontOrigins = new Set(["https://fonts.googleapis.com", "https://fonts.gstatic.com"]);
+const whisperModelPath = /^\/(?:api\/resolve-cache\/models\/)?onnx-community\/whisper-(?:tiny|small|medium|large-v3-turbo)_timestamped\//;
+const whisperCdnOrigins = new Set(["https://us.aws.cdn.hf.co", "https://cas-bridge.xethub.hf.co"]);
 const studioApi = /^(?:\/api\/(?:workspace(?:\/assets|\/editing-guide|\/normalize-export-audio|\/branding)?|integrations|local-storage|remotion\/jobs(?:\/[a-z0-9_-]+(?:\/file)?)?|sounds\/(?:search|status)|element-library))$/;
 const workspaceActions = new Set(["snapshot", "claim_edit", "update_edit", "release_edit"]);
 const crmActions = new Set(["run_editor_agent", "cancel_editor_agent", "list_elevenlabs_voices", "synthesize_elevenlabs_voiceover"]);
@@ -38,6 +40,15 @@ function readTask(orgId, taskId) {
 function taskRequestAllowed({ body, taskId }) {
 	return workspaceActions.has(body.action) &&
 		(body.action === "snapshot" || (body.taskId ?? body.input?.taskId) === taskId);
+}
+
+function allowsExternalRead(url) {
+	if (fontOrigins.has(url.origin)) return true;
+	// Whisper downloads weights and the ONNX runtime. Audio stays in the editor.
+	if (url.origin === "https://huggingface.co") return whisperModelPath.test(url.pathname);
+	if (whisperCdnOrigins.has(url.origin)) return /^\/xet-bridge(?:-us)?\//.test(url.pathname);
+	return url.origin === "https://cdn.jsdelivr.net" &&
+		/^\/npm\/@huggingface\/transformers@[^/]+\/dist\/ort-wasm[^/]+\.(?:wasm|mjs)$/.test(url.pathname);
 }
 
 async function bridgeCrm({ body, orgId, taskId }) {
@@ -76,7 +87,7 @@ async function wirePage({ page, origin, basePath, orgId, taskId }) {
 			const url = new URL(request.url);
 			const deny = () => respond(403, '{"error":"Operação fora do pedido de edição."}');
 			if (url.origin !== origin) {
-				if (request.method === "GET" && fontOrigins.has(url.origin)) {
+				if (request.method === "GET" && allowsExternalRead(url)) {
 					return client.send("Fetch.continueRequest", { requestId });
 				}
 				return deny();
