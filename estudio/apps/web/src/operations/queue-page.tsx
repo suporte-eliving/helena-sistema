@@ -280,14 +280,14 @@ export function QueuePage() {
 	const done = tasks.filter((task) => task.status === "review").length;
 	const failed = tasks.filter((task) => ["failed", "cancelled"].includes(task.status)).length;
 	const active = queued.length > 0 || Boolean(current);
-	const browserActive = tasks.some(
+	const browserActive = !data?.nativeServerWorker && tasks.some(
 		(task) =>
 			task.engine !== "hermes_picsart" &&
 			["queued", "editing"].includes(task.status),
 	);
 	const serverActive = tasks.some(
 		(task) =>
-			task.engine === "hermes_picsart" &&
+			(task.engine === "hermes_picsart" || data?.nativeServerWorker) &&
 			["queued", "editing"].includes(task.status),
 	);
 	const finished = tasks.length > 0 && !active;
@@ -376,7 +376,7 @@ export function QueuePage() {
 				<div className="ops-intake-started" role="status">
 					<Sparkles size={17} />
 					<div>
-						<strong>Rodando em 2º plano na VPS (Hermes + Picsart).</strong>
+						<strong>Processamento em segundo plano na VPS.</strong>
 						<span>
 							O servidor está processando e renderizando seus vídeos autonomamente. Você pode
 							navegar pelo CRM ou até fechar esta janela sem interromper nada.

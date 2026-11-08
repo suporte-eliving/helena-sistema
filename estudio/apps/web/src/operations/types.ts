@@ -445,6 +445,7 @@ export type EnginesDiagnostics = {
 };
 
 export type WorkspaceSnapshot = {
+	nativeServerWorker?: boolean;
 	settings: SharedSettings;
 	editorProjectCount: number;
 	accounts: InstagramAccount[];

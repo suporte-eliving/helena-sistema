@@ -595,6 +595,11 @@ export function createEditTasks(input) {
 }
 export function claimEdit(taskId) {
 	id.parse(taskId);
+	const context = currentEstudioContext();
+	const nativeServerExecution = context.viaProxy && context.role === "native-editor-worker";
+	if (nativeServerExecution && context.userId !== taskId) {
+		throw new Error("O executor pertence a outro pedido.");
+	}
 	return changeWorkspace((state) => {
 		expireStaleEdits(state);
 		if (
@@ -618,6 +623,7 @@ export function claimEdit(taskId) {
 		delete task.engineRunId;
 		Object.assign(task, {
 			status: "editing",
+			nativeServerExecution,
 			lease: randomBytes(32).toString("hex"),
 			updatedAt: now(),
 		});
@@ -637,6 +643,7 @@ export function adoptEdit(input) {
 				"A edição não pode ser aberta neste projeto. Volte ao conteúdo e inicie novamente.",
 			);
 		delete task.engineRunId;
+		delete task.nativeServerExecution;
 		task.lease = randomBytes(32).toString("hex");
 		task.updatedAt = now();
 		task.message = "Edição aberta ao vivo no Editor.";
@@ -730,6 +737,14 @@ export function releaseEdit(input) {
 			task.lease = "";
 			task.updatedAt = now();
 			task.message = "A exportação foi interrompida. A timeline está salva para reexportação.";
+			delete task.engineRunId;
+			return { ok: true, released: true };
+		}
+		if (task.nativeServerExecution) {
+			task.status = "failed";
+			task.lease = "";
+			task.updatedAt = now();
+			task.message = "O executor do servidor foi interrompido. O projeto existente foi preservado.";
 			delete task.engineRunId;
 			return { ok: true, released: true };
 		}

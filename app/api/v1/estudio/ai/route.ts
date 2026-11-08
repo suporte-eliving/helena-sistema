@@ -338,6 +338,20 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
 
   const payload = parsed.data;
+  if (payload.action === "run_editor_agent") {
+    const worker = verificarCabecalhosProxyEstudio(req.headers, segredoDoProxyEstudio());
+    if (worker.ok && worker.context.role === "native-editor-worker" && worker.context.userId === payload.taskId) {
+      const execucao = await dispararAgenteEditorNaVps({
+        orgId: worker.context.orgId,
+        taskId: payload.taskId,
+        projectId: payload.projectId,
+        mcpToken: payload.mcpToken,
+        providerChoice: payload.providerChoice,
+      });
+      return execucao.ok ? ok(execucao, { requestId }) :
+        fail("invalid_credentials", execucao.error, 422, { requestId });
+    }
+  }
   const permitePonteInterna =
     payload.action === "list_elevenlabs_voices" ||
     payload.action === "preview_elevenlabs_voice" ||
