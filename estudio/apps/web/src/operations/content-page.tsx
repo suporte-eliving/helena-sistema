@@ -521,6 +521,7 @@ export function ContentPage() {
 			.filter(
 				(asset) =>
 					!referencedIds.has(asset.id) &&
+					asset.kind !== "brand" &&
 					(isImageAsset(asset) || asset.kind === "export"),
 			)
 			.sort((a, b) => b.createdAt.localeCompare(a.createdAt));

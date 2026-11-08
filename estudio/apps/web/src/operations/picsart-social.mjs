@@ -1876,6 +1876,7 @@ export async function publishPicsartSocial(
 
 	const workspace = readWorkspaceImpl();
 	const asset = (workspace.assets || []).find((item) => item.id === assetId);
+	if (asset?.kind === "brand") throw new Error("A logo do acervo é um recurso de edição.");
 	if (!asset || !asset.file || !fs.existsSync(asset.file)) {
 		throw new Error(
 			"Arquivo de mídia não encontrado no acervo desta organização.",

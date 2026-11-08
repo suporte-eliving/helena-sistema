@@ -208,7 +208,7 @@ export type ContentAsset = {
 	name: string;
 	bytes: number;
 	mimeType: string;
-	kind: "source" | "export";
+	kind: "source" | "export" | "brand";
 	projectId?: string;
 	createdAt: string;
 	media?: {

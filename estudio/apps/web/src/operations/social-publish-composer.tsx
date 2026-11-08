@@ -245,7 +245,7 @@ export function isVideoAsset(asset?: ContentAsset | null): boolean {
 }
 
 export function isPublishableAsset(asset?: ContentAsset | null): boolean {
-	if (!asset) return false;
+	if (!asset || asset.kind === "brand") return false;
 	return asset.kind === "export" || isVideoAsset(asset) || isImageAsset(asset);
 }
 
