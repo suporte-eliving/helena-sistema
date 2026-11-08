@@ -178,7 +178,7 @@ export async function serveUrl() {
 		state.bundlePromise = bundle({
 			entryPoint,
 			outDir: locations.cache,
-			enableCaching: true,
+			enableCaching: process.env.ESTUDIO_REMOTION_VERIFY_BUNDLE !== "1",
 			webpackOverride: (config) => ({
 				...config,
 				resolve: {

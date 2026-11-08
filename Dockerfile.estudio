@@ -90,7 +90,7 @@ COPY --from=builder --chown=node:node /build/estudio/agent-skills ./agent-skills
 
 RUN node scripts/link-remotion-runtime.mjs apps/web \
     && cd /srv/estudio/apps/web \
-    && AI_EDITA_DATA_DIR=/tmp/estudio-bundle-check node --input-type=module -e 'import { serveUrl } from "./src/operations/remotion-jobs.mjs"; await serveUrl();' \
+    && ESTUDIO_REMOTION_VERIFY_BUNDLE=1 AI_EDITA_DATA_DIR=/tmp/estudio-bundle-check node --input-type=module -e 'import { serveUrl } from "./src/operations/remotion-jobs.mjs"; await serveUrl();' \
     && rm -rf /tmp/estudio-bundle-check \
     && node --input-type=module -e 'import { ensureBrowser } from "@remotion/renderer"; await ensureBrowser();' \
     && mkdir -p /data/workspaces /data/home node_modules/.cache \
