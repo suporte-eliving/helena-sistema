@@ -34,6 +34,14 @@ import { cancelOperation, clearOperations, getOperation, transcribeTimeline, use
 import { prepareTemplateTranscript } from "./template-transcription.mjs";
 import { PreviewPanel } from "@/preview/components";
 import { storageService } from "@/services/storage/service";
+import { HttpFileStorageAdapter } from "@/services/storage/http-adapter";
+import { buildRemotionSnapshot } from "@/remotion/snapshot";
+import {
+	cancelRemotionRender,
+	downloadRemotionRender,
+	enqueueRemotionRender,
+	getRemotionRender,
+} from "@/remotion/client";
 import { editingTemplateAvailability } from "@/templates/editing-commands";
 import {
 	createEditorHeartbeatGuard,
@@ -193,6 +201,78 @@ export function EditWorker({
 				opts,
 			);
 		}
+		async function exportSavedProject(name: string, summary = "") {
+			setMessage("Renderizando MP4…");
+			await update({ stage: "rendering", message: "Renderizando o MP4 final." });
+			const duration = editor.timeline.getTotalDuration();
+			const durationSeconds = mediaTimeToSeconds({ time: duration });
+			const timeoutMs = Math.min(900_000, Math.max(240_000, durationSeconds * 10_000));
+			const mediaAssets = editor.media.getAssets();
+			const snapshot = buildRemotionSnapshot({
+				project: editor.project.getActive(),
+				tracks: editor.scenes.getActiveScene().tracks,
+				mediaAssets,
+				duration,
+				includeAudio: true,
+			});
+			const compatible = !snapshot.warnings.length && snapshot.fps >= 23 && snapshot.fps <= 60;
+			let buffer: ArrayBuffer;
+			if (compatible) {
+				await update({ message: "Renderizando no servidor com Remotion." });
+				const files = new HttpFileStorageAdapter(projectId);
+				const stored = new Set(await files.list());
+				for (const asset of mediaAssets) {
+					check();
+					if (!stored.has(asset.id) && asset.file && snapshot.media.some((media) => media.id === asset.id))
+						await files.set({ key: asset.id, value: asset.file });
+				}
+				let job = await enqueueRemotionRender({ snapshot });
+				const deadline = Date.now() + timeoutMs;
+				try {
+					while (job.status === "queued" || job.status === "running") {
+						check();
+						if (Date.now() >= deadline)
+							throw new Error("O Remotion excedeu o prazo. Você pode exportar novamente a timeline salva.");
+						setMessage(job.step);
+						await new Promise((resolve) => setTimeout(resolve, 2000));
+						job = await getRemotionRender({ jobId: job.id });
+					}
+					if (job.status !== "succeeded")
+						throw new Error("O render no servidor falhou. Você pode exportar novamente a timeline salva.");
+					buffer = await downloadRemotionRender({ job });
+				} catch (error) {
+					if (job.status === "queued" || job.status === "running")
+						void cancelRemotionRender({ jobId: job.id }).catch(() => {});
+					throw error;
+				}
+			} else {
+				await update({ message: "Renderizando pelo editor para preservar os recursos da timeline." });
+				const exported = await withTimeout({
+					promise: editor.project.export({
+						options: { format: "mp4", quality: "high", includeAudio: true },
+					}),
+					timeoutMs,
+					label: "A exportação excedeu o prazo. Você pode exportar novamente a timeline salva.",
+				});
+				if (!exported.success || !exported.buffer)
+					throw new Error(exported.error || "Exportação interrompida.");
+				buffer = exported.buffer;
+			}
+			check();
+			const asset = await uploadAsset({
+				file: new File([buffer], name.replace(/\.[^.]+$/, "") + "-editado.mp4", { type: "video/mp4" }),
+				kind: "export",
+				projectId,
+			});
+			await update({
+				status: "review",
+				stage: "done",
+				exportAssetId: asset.id,
+				message: "Prévia pronta. Revise a edição antes de publicar. " + summary.slice(0, 2000),
+			});
+			succeeded = true;
+			setMessage("Pronto para revisão.");
+		}
 		async function execute() {
 			executionStarted = true;
 			try {
@@ -250,6 +330,17 @@ export function EditWorker({
 							}
 						});
 				}, EDITING_HEARTBEAT_MS);
+				if (claimed.exportOnlyRequested) {
+					projectId = claimed.projectId ?? "";
+					if (!projectId) throw new Error("Timeline da edição não encontrada.");
+					await initializeGpuRenderer();
+					editor.renderer.setDegraded(!isGpuAvailable());
+					await loadFontAtlas();
+					await editor.project.loadProject({ id: projectId });
+					check();
+					await exportSavedProject(claimed.title || "video");
+					return;
+				}
 				const state = await workspaceRequest<WorkspaceSnapshot>({
 					action: "snapshot",
 				});
@@ -1006,41 +1097,7 @@ export function EditWorker({
 					setMessage("Pronto para revisão.");
 					return;
 				}
-				setMessage("Renderizando MP4…");
-				await update({
-					stage: "rendering",
-					message: "Renderizando o MP4 final.",
-				});
-				const exported = await withTimeout({
-					promise: editor.project.export({
-						options: { format: "mp4", quality: "high", includeAudio: true },
-					}),
-					timeoutMs: 240_000,
-					label:
-						"A renderização do MP4 excedeu o tempo limite de 4 minutos. O projeto editado foi salvo na timeline.",
-				});
-				check();
-				if (!exported.success || !exported.buffer)
-					throw new Error(exported.error || "Exportação interrompida.");
-				const asset = await uploadAsset({
-					file: new File(
-						[exported.buffer],
-						source.name.replace(/\.[^.]+$/, "") + "-editado.mp4",
-						{ type: "video/mp4" },
-					),
-					kind: "export",
-					projectId,
-				});
-				await update({
-					status: "review",
-					stage: "done",
-					exportAssetId: asset.id,
-					message:
-						"Prévia pronta. Revise a edição antes de publicar. " +
-						result.text.slice(0, 2000),
-				});
-				succeeded = true;
-				setMessage("Pronto para revisão.");
+				await exportSavedProject(source.name, result.text);
 			} catch (error) {
 				if (!handedOff) cancelRemoteAgent({ keepalive: true });
 				clearOperations();

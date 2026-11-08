@@ -1152,7 +1152,36 @@ export function reschedulePublication(input) {
 }
 
 /** Queues a failed or cancelled video again with the same settings (new project). */
+export function retryExport(taskId) {
+	if (!readSettings().allowEdits) throw new Error("Permita edições nas configurações do Estúdio.");
+	return changeWorkspace((state) => {
+		expireStaleEdits(state);
+		const task = state.tasks.find((item) => item.id === id.parse(taskId));
+		if (!task || task.engine === "hermes_picsart" || task.retriedBy || !task.projectId)
+			throw new Error("Não há timeline própria disponível para reexportar.");
+		if (task.exportOnlyRequested && ["queued", "editing", "review"].includes(task.status)) return task;
+		// Older native tasks already entered rendering only after checking the saved timeline.
+		if (!["failed", "cancelled"].includes(task.status) || task.stage !== "rendering")
+			throw new Error("A tarefa precisa ter chegado à exportação para reusar a edição salva.");
+		delete task.lease;
+		delete task.engineRunId;
+		Object.assign(task, {
+			status: "queued",
+			exportOnlyRequested: true,
+			manualStartRequested: true,
+			openInEditor: false,
+			updatedAt: now(),
+			message: "Reexportação da timeline salva solicitada.",
+		});
+		return task;
+	});
+}
+
 export function retryEdit(taskId) {
+	const selected = readWorkspace().tasks.find((task) => task.id === id.parse(taskId));
+	if (selected?.engine !== "hermes_picsart" && selected?.stage === "rendering" &&
+		selected.projectId && ["failed", "cancelled"].includes(selected.status))
+		return retryExport(taskId);
 	return changeWorkspace((state) => {
 		expireStaleEdits(state);
 		const task = state.tasks.find((t) => t.id === id.parse(taskId));
@@ -1199,6 +1228,7 @@ export function retryEdit(taskId) {
 			message: _message,
 			step: _step,
 			manualStartRequested: _manualStartRequested,
+			exportOnlyRequested: _exportOnlyRequested,
 			...settings
 		} = task;
 		const retry = {
@@ -1230,6 +1260,8 @@ export function startEdit(taskId) {
 	const workspace = readWorkspace();
 	const selected = workspace.tasks.find((task) => task.id === parsedId);
 	if (!selected || selected.engine === "hermes_picsart") throw new Error("Selecione uma tarefa do editor nativo.");
+	if (selected.stage === "rendering" && selected.projectId && ["failed", "cancelled"].includes(selected.status))
+		return retryExport(parsedId);
 	const existingRetry = selected.retriedBy && workspace.tasks.find((task) => task.id === selected.retriedBy);
 	if (existingRetry?.status === "editing") return existingRetry;
 	if (existingRetry?.status === "queued" && existingRetry.manualStartRequested === true) return existingRetry;

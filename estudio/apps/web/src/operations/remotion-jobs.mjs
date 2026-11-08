@@ -334,7 +334,7 @@ async function renderJob(job) {
 			// Remotion defaults to ~320 kbps, and the Reels profile this app validates
 			// against caps audio at 128 kbps: every rendered video used to be rejected
 			// right after it was produced.
-			audioBitrate: "128k",
+			audioBitrate: "96k",
 			pixelFormat: "yuv420p",
 			outputLocation: temporaryOutput,
 			overwrite: true,

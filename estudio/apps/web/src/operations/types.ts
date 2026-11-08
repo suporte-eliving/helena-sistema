@@ -231,6 +231,7 @@ export type ContentAsset = {
 	};
 };
 export type EditTask = {
+	exportOnlyRequested?: boolean;
 	id: string;
 	assetId?: string;
 	sourceAssetIds?: string[];

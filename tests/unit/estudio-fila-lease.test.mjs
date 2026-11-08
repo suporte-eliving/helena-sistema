@@ -19,6 +19,7 @@ import {
 	updateEdit,
 	startEdit,
 	retryEdit,
+	retryExport,
 } from "../../estudio/apps/web/src/operations/service.mjs";
 import { createEditorHeartbeatGuard, shouldStartQueuedEdit } from "../../estudio/apps/web/src/operations/editor-liveness.mjs";
 
@@ -80,6 +81,18 @@ function seedSourceAsset(assetId = "asset-source-1") {
 }
 
 describe("Estúdio · tolerância de rede do editor, retomada e limpeza de órfãs", () => {
+	it("reexporta a timeline salva sem criar outro pedido de edição", () => {
+		saveSettings({ ...readSettings(), allowEdits: true, localVpsAutoDispatch: false });
+		const [task] = createEditTasks({ assetIds: [seedSourceAsset()], prompt: "Editar o vídeo." });
+		const projectId = randomUUID();
+		const claimed = claimEdit(task.id);
+		updateEdit({ taskId: task.id, lease: claimed.lease, projectId, stage: "rendering", status: "failed" });
+		expect(retryExport(task.id)).toMatchObject({ id: task.id, projectId, exportOnlyRequested: true, status: "queued" });
+		expect(startEdit(task.id).id).toBe(task.id);
+		expect(readWorkspace().tasks).toHaveLength(1);
+		expect(claimEdit(task.id)).toMatchObject({ projectId, exportOnlyRequested: true, stage: "rendering" });
+		expect(retryExport(task.id).status).toBe("editing");
+	});
 	it("inicia apenas a tarefa escolhida e preserva o despacho automático pausado", () => {
 		saveSettings({ ...readSettings(), allowEdits: true, localVpsAutoDispatch: false });
 		const a = seedSourceAsset("source-selected");

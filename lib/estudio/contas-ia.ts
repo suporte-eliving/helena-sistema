@@ -9,6 +9,7 @@ import {
   type ToolSet,
 } from "ai";
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import { z } from "zod";
 
 import { emitirEstado, verificarEstado } from "@/lib/agenda/google/estado";
 import { createDefaultRegistry } from "@/lib/agent-engine/edge/llm/providers";
@@ -1992,6 +1993,29 @@ export async function dispararAgenteEditorNaVps(params: {
     let chamouFinish = false;
     let executouMutacao = false;
     let inspecoesDeQuadrosRealizadas = 0;
+    let leiturasDeSkill = 0;
+    const consultarSkills = async (body: Record<string, unknown>) => {
+      try {
+        const resposta = await fetch(
+          `${urlInternaDoEstudio()}/api/v1/estudio/ui/api/workspace/native-skills`,
+          {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              ...cabecalhosAssinadosDoEstudio({ orgId: params.orgId, userId: "", role: "native-editor" }),
+            },
+            body: JSON.stringify(body),
+            cache: "no-store",
+            redirect: "error",
+            signal: AbortSignal.any([abortController.signal, AbortSignal.timeout(8_000)]),
+          },
+        );
+        if (resposta.ok) return await resposta.json();
+      } catch {
+        // The editing guide remains available if the optional library is offline.
+      }
+      return { ok: false, error: "Biblioteca de skills do Estúdio indisponível." };
+    };
     try {
       const catalogoResp = await chamarPonteMcpInterna({
         orgId: params.orgId,
@@ -2007,7 +2031,26 @@ export async function dispararAgenteEditorNaVps(params: {
         throw new Error("Nenhuma ferramenta MCP disponível no editor conectado.");
       }
 
-      const toolsSdk: ToolSet = {};
+      const toolsSdk: ToolSet = {
+        list_studio_skills: tool({
+          description: "Lista as orientações do Estúdio nativo. Consulte apenas se precisar de uma técnica adicional ao Cérebro.",
+          inputSchema: z.strictObject({}),
+          execute: () => consultarSkills({ action: "list" }),
+        }),
+        read_studio_skill: tool({
+          description: "Lê um trecho de uma orientação listada em list_studio_skills. Use somente as instruções relevantes e as ferramentas que esta sessão oferece.",
+          inputSchema: z.strictObject({
+            id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,95}$/),
+            file: z.string().max(240).optional(),
+            offset: z.number().int().min(0).max(2_097_152).optional(),
+          }),
+          execute: async (args) => {
+            if (leiturasDeSkill >= 3) return { ok: false, error: "Limite de leituras desta edição atingido." };
+            leiturasDeSkill++;
+            return consultarSkills({ action: "read", ...args, maxCharacters: 4500 });
+          },
+        }),
+      };
       for (const item of listaBruta) {
         if (!item?.name || TOOLS_OCULTAS_DO_AGENTE_VPS.has(item.name)) continue;
         const schemaLimpo = limparJsonSchemaParaTool(item.inputSchema);
