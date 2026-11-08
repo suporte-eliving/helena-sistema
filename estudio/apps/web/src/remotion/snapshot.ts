@@ -208,6 +208,9 @@ export function buildRemotionSnapshot({
 					`As máscaras de “${element.name}” permanecem salvas, mas ainda não são renderizadas pelo Remotion.`,
 				);
 			}
+			if (element.type === "video" && element.cutout) {
+				warnings.add(`O recorte de pessoa em “${element.name}” exige o exportador do editor.`);
+			}
 			const includeSourceAudio = element.type === "video" && includeAudio &&
 				track.type === "video" && !track.muted && element.isSourceAudioEnabled !== false &&
 				element.params.muted !== true;
