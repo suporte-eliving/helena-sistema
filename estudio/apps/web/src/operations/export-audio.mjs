@@ -10,7 +10,7 @@ export class ExportNormalizationError extends Error {
 	constructor(message, status = 400) { super(message); this.status = status; }
 }
 
-async function normalizeFileToAac(filePath, signal) {
+async function normalizeFileToAac(filePath, signal, normalizeVideo = false) {
 	let ffmpeg = findExecutable("ffmpeg");
 	if (!ffmpeg) {
 		// Portable Windows installs already include Remotion's FFmpeg even when
@@ -31,8 +31,10 @@ async function normalizeFileToAac(filePath, signal) {
 		await new Promise((resolve, reject) => {
 			const child = spawnSafe(ffmpeg, [
 				"-nostdin", "-y", "-v", "error", "-protocol_whitelist", "file,pipe", "-f", "mov", "-i", filePath,
-				"-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy", "-c:a", "aac", "-ar", "48000", "-ac", "2",
-				"-b:a", "128k", "-use_editlist", "0", "-movflags", "+faststart", temporary,
+				"-map", "0:v:0", "-map", "0:a:0?",
+				...(normalizeVideo ? ["-r", "30", "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p"] : ["-c:v", "copy"]),
+				"-c:a", "aac", "-ar", "48000", "-ac", "2",
+				"-b:a", "96k", "-use_editlist", "0", "-movflags", "+faststart", temporary,
 			], { stdio: ["ignore", "ignore", "ignore"], windowsHide: true });
 			let aborted = false;
 			let timedOut = false;
@@ -60,8 +62,8 @@ async function normalizeFileToAac(filePath, signal) {
 
 // Agenda preserves its previous boolean recovery contract, sharing the exact
 // same conversion used before browser downloads. Video packets are copied.
-export async function remuxExportAudioToReelsAac(filePath) {
-	try { await normalizeFileToAac(filePath); return true; } catch { return false; }
+export async function remuxExportAudioToReelsAac(filePath, { normalizeVideo = false } = {}) {
+	try { await normalizeFileToAac(filePath, undefined, normalizeVideo); return true; } catch { return false; }
 }
 
 export async function normalizeExportRequest(request, { root, convert = normalizeFileToAac, maxBytes = MAX_EXPORT_BYTES }) {

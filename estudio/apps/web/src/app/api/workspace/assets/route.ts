@@ -16,6 +16,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 export async function POST(request: Request) {
 	let file: string | undefined;
+	let preserveRejectedExport = false;
 	try {
 		requireLocalRequest({ request, browser: true });
 		const kind =
@@ -68,11 +69,15 @@ export async function POST(request: Request) {
 			await handle.close();
 		}
 		if (bytes < 32) throw new Error("Arquivo de vídeo inválido.");
+		preserveRejectedExport = kind === "export";
 		let media: Awaited<ReturnType<typeof probeMedia>>;
 		try {
 			media = await probeMedia(file, kind);
 		} catch (probeErr) {
-			if (kind === "export" && (await remuxExportAudioToReelsAac(file))) {
+			// Re-encode video only for a confirmed frame-rate failure. Keep valid
+			// video packets intact for audio-only repairs; always validate again.
+			const normalizeVideo = probeErr instanceof Error && probeErr.message.includes("taxa de quadros");
+			if (kind === "export" && (await remuxExportAudioToReelsAac(file, { normalizeVideo }))) {
 				bytes = (await fs.promises.stat(file)).size;
 				media = await probeMedia(file, kind);
 			} else {
@@ -96,6 +101,20 @@ export async function POST(request: Request) {
 		const { file: _file, ...safe } = asset;
 		return Response.json(safe, { headers: { "Cache-Control": "no-store" } });
 	} catch (error) {
+		if (file && preserveRejectedExport) {
+			// Tenant-private quarantine: never publish or register rejected media.
+			// Keep only the newest three attempts to bound recovery disk usage.
+			try {
+				const directory = path.join(dataRoot(), "rejected-exports");
+				await fs.promises.mkdir(directory, { recursive: true });
+				const recoveryId = path.basename(file);
+				await fs.promises.rename(file, path.join(directory, recoveryId));
+				file = undefined;
+				const entries = await Promise.all((await fs.promises.readdir(directory)).filter((name) => /^[a-f0-9-]{36}\.mp4$/.test(name)).map(async (name) => ({ name, time: (await fs.promises.stat(path.join(directory, name))).mtimeMs })));
+				for (const entry of entries.sort((a, b) => b.time - a.time).slice(3)) await fs.promises.unlink(path.join(directory, entry.name)).catch(() => {});
+				return workspaceError(new Error(`${error instanceof Error ? error.message : "Falha na exportação."} A timeline está preservada. Abra a timeline e exporte novamente, sem reiniciar a edição por IA. Arquivo retido para recuperação: ${recoveryId}`));
+			} catch { /* Retain the original error if recovery storage is unavailable. */ }
+		}
 		if (file) await fs.promises.unlink(file).catch(() => {});
 		return workspaceError(error);
 	}
