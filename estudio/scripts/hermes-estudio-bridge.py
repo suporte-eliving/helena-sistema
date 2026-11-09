@@ -14,10 +14,12 @@ import hashlib
 import io
 import ipaddress
 import json
+import math
 import os
 from pathlib import Path
 import re
 import shutil
+import shlex
 import signal
 import socket
 import sqlite3
@@ -2088,6 +2090,14 @@ SAFE_BRIDGE_ERROR_CODES = {
     "hermes_recovery_unavailable",
     "hermes_recovery_invalid",
     "hermes_export_failed",
+    "picsart_extra_budget_invalid",
+    "picsart_extra_credit_budget_blocked",
+    "picsart_cost_guard_unavailable",
+    "picsart_cost_guard_unsupported_runtime",
+    "picsart_cost_guard_contract_changed",
+    "picsart_cost_guard_invalid_server",
+    "picsart_cost_guard_empty_allowlist",
+    "picsart_cost_guard_failed",
 }
 
 
@@ -2513,6 +2523,11 @@ def resume_edit_export(home, profile, directory, task_id):
             return checkpoint["exportUrl"]
     if not _valid_export_job(checkpoint.get("job")):
         raise RuntimeError("hermes_recovery_unavailable")
+    if metadata.get("picsartExtraCreditBudget") == 0:
+        proof = _read_edit_json(directory / "cost-export-jobs.json") or {}
+        expected_job = hashlib.sha256(json.dumps(checkpoint["job"], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        if proof.get("policy") != "picsart-extra-zero-20261109-v1" or expected_job not in proof.get("exports", []):
+            raise ValueError("picsart_extra_credit_budget_blocked")
     selected = metadata.get("mcpServer")
     server = profile.get("mcp_servers", {}).get(selected)
     if not isinstance(server, dict) or server.get("url", "").rstrip("/") != PICSART_URL or server.get("disabled") or server.get("enabled") is False:
@@ -2552,6 +2567,46 @@ def communicate_edit(process, home, *, timeout=840, ssh_parent_pid=None, on_chec
                 raise RuntimeError("hermes_context_loop")
 
 
+def picsart_extra_budget(data):
+    if "picsartExtraCreditBudget" not in data:
+        return None  # Existing saved jobs did not carry an explicit budget.
+    value = data["picsartExtraCreditBudget"]
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+        raise ValueError("picsart_extra_budget_invalid")
+    return value
+
+
+def guarded_edit_command(command, toolsets, prompt, directory):
+    guard = Path(__file__).with_name("hermes_picsart_cost_guard.py")
+    if not guard.is_file() or guard.is_symlink():
+        raise ValueError("picsart_cost_guard_unavailable")
+    # A custom shell wrapper might alter authentication or the provider. Never
+    # silently bypass it: this bootstrap supports only the canonical Python CLI.
+    try:
+        entry = command.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        raise ValueError("picsart_cost_guard_unsupported_runtime") from None
+    code = Path(sys.path[0])
+    if entry.startswith("#!/usr/bin/env bash"):
+        # The installed launcher only clears Python search-path overrides and
+        # forwards argv. Preserve exactly that behavior; reject custom wrappers.
+        lines = [line.strip() for line in entry.splitlines()[1:] if line.strip()]
+        try:
+            forwarding = shlex.split(lines[1]) if len(lines) == 2 else []
+        except ValueError:
+            forwarding = []
+        if lines[:1] != ["unset PYTHONPATH PYTHONHOME"] or len(forwarding) != 3 or forwarding[0] != "exec" or forwarding[2] != "$@" or Path(forwarding[1]) != code / "venv/bin/hermes":
+            raise ValueError("picsart_cost_guard_unsupported_runtime")
+        try:
+            entry = Path(forwarding[1]).read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            raise ValueError("picsart_cost_guard_unsupported_runtime") from None
+    if not entry or len(entry) > 4096 or not entry.splitlines()[0].startswith("#!") or "python" not in entry.splitlines()[0] or "from hermes_cli.main import main" not in entry or not (code / "hermes_cli/main.py").is_file():
+        raise ValueError("picsart_cost_guard_unsupported_runtime")
+    return [sys.executable, str(guard), "--code-root", str(code), "--server", toolsets[-1],
+            "--audit-file", str(directory / "cost-events.jsonl"), "--", "--toolsets", ",".join(toolsets), "--oneshot", prompt]
+
+
 def edit(org_id, home, command):
     ssh_parent_pid = os.getppid() if os.environ.get("SSH_ORIGINAL_COMMAND") else None
     raw = sys.stdin.buffer.read(MAX_INPUT + 1)
@@ -2560,6 +2615,7 @@ def edit(org_id, home, command):
     data = json.loads(raw)
     if not isinstance(data, dict) or data.get("schemaVersion") != 1 or data.get("organizationId") != org_id:
         raise ValueError("invalid_briefing")
+    extra_credit_budget = picsart_extra_budget(data)
     task_id = data.get("taskId") or str(uuid.uuid4())
     if not isinstance(task_id, str) or not UUID.fullmatch(task_id):
         raise ValueError("invalid_briefing")
@@ -2627,6 +2683,7 @@ def edit(org_id, home, command):
     _write_edit_json(directory_path, "request.json", {"version": 1, "organizationId": org_id,
         "taskId": task_id, "briefSha256": hashlib.sha256(briefing.encode("utf-8")).hexdigest(),
         "mcpServer": toolsets[-1], "inputUrls": [*seen_video_urls, voiceover_url, music_url],
+        "picsartExtraCreditBudget": extra_credit_budget,
         "submittedAt": datetime.now(timezone.utc).isoformat()})
     with contextlib.nullcontext(str(directory_path)) as directory:
         prompt_file = Path(directory) / "briefing.md"
@@ -2645,9 +2702,21 @@ def edit(org_id, home, command):
             "Omitir campos ainda indisponíveis. Atualize o arquivo após criar a cena, receber o job e obter o MP4. "
             "Isso permite retomar somente a consulta de status sem outra chamada ao modelo. Nunca invente recibos."
         )
+        if extra_credit_budget == 0:
+            prompt += (
+                " Orçamento EXTRA Picsart: 0 créditos, protegido por código. O planejamento por modelo tem autorização e custo separados. "
+                "Monte a cena em JSON com os assets HTTPS já entregues e o catálogo/material local disponível; "
+                "consulte schemas por scene_capabilities, valide, confira layout/contact_sheet e exporte. "
+                "Ferramentas gratuitas com contrato conferido estarão disponíveis; não presuma que scene_patch, importação, transcrição ou outra ferramenta sem preço comprovado seja gratuita. "
+                "Não há paridade completa com ferramentas bloqueadas. Se uma operação essencial for recusada, explique a limitação; "
+                "não tente outra ferramenta para contornar o teto nem declare o trabalho completo. job_status só consulta recibos do export gratuito desta execução. "
+                "Não use widgets interativos como substituto de uma edição headless concluída."
+            )
         # argv carries only our small instruction, never shell-interpolated user input.
         ensure_ssh_caller(ssh_parent_pid)
-        process = subprocess.Popen([str(command), "--toolsets", ",".join(toolsets), "--oneshot", prompt], cwd=directory,
+        child_command = guarded_edit_command(command, toolsets, prompt, directory_path) if extra_credit_budget == 0 else [str(command), "--toolsets", ",".join(toolsets), "--oneshot", prompt]
+        child_env = {key: value for key, value in os.environ.items() if key not in {"PYTHONPATH", "PYTHONHOME"}} if extra_credit_budget == 0 else None
+        process = subprocess.Popen(child_command, cwd=directory, env=child_env,
                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, text=True, start_new_session=True)
         def record_diagnostic(stdout, stderr, code):
@@ -2690,9 +2759,16 @@ def edit(org_id, home, command):
             for signum, previous in previous_handlers.items():
                 signal.signal(signum, previous)
         if process.returncode:
+            guarded_error = re.search(r"HERMES_ERR:(picsart_[a-z0-9_]+)", str(stderr or ""))
+            if guarded_error and guarded_error.group(1) in SAFE_BRIDGE_ERROR_CODES:
+                raise RuntimeError(guarded_error.group(1))
             raise RuntimeError(f"hermes_edit_failed exit={process.returncode}")
         exports = _extract_export_urls(stdout)
         if not exports:
+            audit_file = directory_path / "cost-events.jsonl"
+            if extra_credit_budget == 0 and audit_file.is_file() and not audit_file.is_symlink():
+                if '"decision": "blocked"' in audit_file.read_text(encoding="utf-8")[-12000:]:
+                    raise RuntimeError("picsart_extra_credit_budget_blocked")
             raise RuntimeError("export_url_missing")
         print("EXPORT_URL:" + exports[-1])
 

@@ -43,10 +43,18 @@ No nativo, falha de exportação deve retomar a timeline salva. No Hermes, recib
 
 Planejamento por modelo, geração/transcrição externa, render e hospedagem são custos distintos. Ausência de chamada ao modelo em um teste técnico não significa que a preparação desta alteração ou futuros pedidos abertos sejam gratuitos. Operação sem preço confirmado não deve ser descrita como custo zero. Credenciais/provedor não são trocados silenciosamente após um erro de saldo ou autenticação.
 
+No bridge vinculado do Hermes, `picsartExtraCreditBudget: 0` ativa uma barreira no processo de edição, sem copiar o perfil nem trocar `HERMES_HOME`. A lista permitida exige contrato gratuito conferido; operações pagas/desconhecidas são recusadas, inclusive por handlers antigos após atualização do catálogo. Sampling MCP fica desabilitado nesse processo. Consultas de job só acompanham o recibo de um export gratuito permitido. Mudança incompatível no contrato ou runtime bloqueia a execução; não desativa a proteção silenciosamente. O arquivo privado `cost-events.jsonl` registra decisões, sem credenciais ou argumentos de mídia.
+
+Essa política não é um teto financeiro universal: planejamento por modelo permanece separado, valores positivos não recebem a garantia do modo zero e runtimes HTTP/CLI externos sem o bridge não têm essa barreira. O modo zero usa composição JSON, validação e exportação gratuitos; não promete paridade com ferramentas bloqueadas. Ausência de preço conhecido de transcrição não autoriza chamá-la nesse modo.
+
+Silêncio é preservado no modo automático: arquivo sem áudio ou áudio silencioso não recebe uma trilha por conta própria. O pós-processamento só acrescenta música/fundo quando essa opção foi escolhida explicitamente.
+
 ## Validação reproduzível
 
 - `node --test estudio/scripts/studio-quality.test.mjs estudio/scripts/remotion-export-policy.test.mjs estudio/scripts/link-remotion-runtime.test.mjs`
 - `node estudio/scripts/check-export-quality.mjs`: codec real, arquivo truncado, duração incorreta, cancelamento e áudio.
+- `node estudio/scripts/check-soundtrack-policy.mjs`: silêncio preservado byte a byte no modo automático e trilha real somente no modo solicitado.
+- `python -m unittest discover -s estudio/scripts -p 'test_hermes*py'`: bridge, recibos, barreira de orçamento e bootstrap, sem planejamento pago.
 - `estudio/scripts/validate-editorial-scenes.ts`: quadros dos componentes, proporções, limites de texto e seek; resultado não equivale a aprovação de um vídeo completo.
 - `node scripts/check-studio-quality-http.mjs --worker` dentro da imagem nativa: servidor compilado, organização isolada, ponte MCP com agente de teste determinístico, pedido longo, render, acervo e reexportação. Nenhuma chamada paga de planejamento. Executar somente em janela técnica, com portas 3031/3032 disponíveis.
 

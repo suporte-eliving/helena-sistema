@@ -963,6 +963,7 @@ async function runViaHermesCli({
 	onExportUrl,
 	taskId,
 	recoveryOnly = false,
+	picsartExtraCreditBudget,
 	onCheckpoint,
 }) {
 	const briefingPath = path.join(workDir, "briefing.md");
@@ -977,7 +978,9 @@ async function runViaHermesCli({
 			? hermesBoundEditInvocation(binding, briefing, remoteMedia)
 			: null;
 	if (invocation) {
-		invocation.stdin = JSON.stringify({ ...JSON.parse(invocation.stdin), taskId, recoveryOnly }) + "\n";
+		invocation.stdin = JSON.stringify({ ...JSON.parse(invocation.stdin), taskId, recoveryOnly,
+			...(Number.isFinite(picsartExtraCreditBudget) ? { picsartExtraCreditBudget } : {}),
+		}) + "\n";
 	}
 
 	await new Promise((resolve, reject) => {
@@ -1104,6 +1107,17 @@ export function translateHermesBridgeError(stderrText, exitCode) {
 	const innerExit = match?.[2] || "";
 
 	switch (errCode) {
+		case "picsart_extra_budget_invalid":
+			return "O orçamento de créditos Picsart é inválido. Corrija o limite antes de iniciar a edição.";
+		case "picsart_extra_credit_budget_blocked":
+			return "Operação Picsart bloqueada pelo orçamento de créditos extras zero: o preço não foi comprovado como gratuito ou o job não pertence ao export autorizado. O consumo de planejamento do Hermes é separado.";
+		case "picsart_cost_guard_unavailable":
+		case "picsart_cost_guard_unsupported_runtime":
+		case "picsart_cost_guard_contract_changed":
+		case "picsart_cost_guard_invalid_server":
+		case "picsart_cost_guard_empty_allowlist":
+		case "picsart_cost_guard_failed":
+			return "Não foi possível garantir a política de créditos extras zero do Picsart neste runtime. A execução foi bloqueada; confira o diagnóstico do Hermes antes de tentar novamente.";
 		case "hermes_context_loop":
 			return "Hermes interrompido para proteger sua cota: o contexto foi comprimido repetidamente antes de executar ferramentas. Revise o catálogo habilitado e o limite de contexto do modelo antes de tentar novamente.";
 		case "model_context_unavailable":
@@ -1330,9 +1344,6 @@ export async function ensureReelsAndSoundtrackWithFfmpeg({
 				? [sourceAsset]
 				: [];
 	const isMultiClip = effectiveClips.length > 1;
-	const allClipsLackAudio =
-		effectiveClips.length > 0 &&
-		effectiveClips.every((clip) => clip?.media?.hasAudio === false);
 	const isSoundBed =
 		task?.noVoiceMode === "sound_bed" ||
 		promptStr.includes("[AI_EDITA_NO_VOICE:sound_bed]");
@@ -1340,7 +1351,6 @@ export async function ensureReelsAndSoundtrackWithFfmpeg({
 		!hasElevenLabs &&
 		(isSoundBed ||
 			task?.noVoiceMode === "music_sync" ||
-			allClipsLackAudio ||
 			promptStr.includes("[AI_EDITA_NO_VOICE:music_sync]"));
 
 	let needAddSoundtrack = false;
@@ -1353,9 +1363,8 @@ export async function ensureReelsAndSoundtrackWithFfmpeg({
 				tempDir,
 			);
 		}
-		needAddSoundtrack =
-			!probed.hasAudio || (wantsSoundtrack && audioIsSilent);
-	} else {
+		needAddSoundtrack = wantsSoundtrack && (!probed.hasAudio || audioIsSilent);
+	} else if (wantsSoundtrack) {
 		const hasAudible = await hasAudibleAudioStream(
 			ffmpegBin,
 			inputMp4,
@@ -1978,6 +1987,9 @@ async function processHermesTask(taskId) {
 		const maxCredits = Number(
 			task.maxCredits ?? settings.picsartMaxCreditsPerVideo ?? 0,
 		);
+		if (!Number.isFinite(maxCredits) || maxCredits < 0) {
+			throw new Error("O orçamento de créditos Picsart é inválido. Nenhum planejamento foi iniciado.");
+		}
 		const picsartMcpUrl = settings.picsartMcpUrl || PICSART_RESOURCE_URL;
 		const endpointUrl =
 			binding.status === "bound"
@@ -2203,6 +2215,7 @@ async function processHermesTask(taskId) {
 					signal: taskAbort.signal,
 					onExportUrl,
 					taskId,
+					picsartExtraCreditBudget: maxCredits,
 					onCheckpoint: (phase) => {
 						if (!taskAbort.signal.aborted) saveHermesCheckpoint(taskId, phase, voiceover?.tempMp3Path);
 					},
