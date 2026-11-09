@@ -2562,6 +2562,66 @@ export const crmToggleSystemFunction: McpToolDefinition<typeof toggleSystemFunct
       };
     }
 
+    const atualizarOuRepublicarVersaoAgente = async (
+      agentId: string,
+      publishedVersionId: string,
+      patch: Record<string, unknown>,
+    ) => {
+      const { error: errUp } = await ctx.supabase
+        .from("ai_agent_versions")
+        .update(patch)
+        .eq("id", publishedVersionId)
+        .eq("organization_id", ctx.organizationId);
+
+      if (!errUp) return;
+
+      // Trigger trg_ai_agent_versions_content_immutable impede UPDATE direto em status='published'.
+      // Clonamos a versão publicada em uma nova versão e marcamos a anterior como superseded.
+      const { data: verCompleta } = await ctx.supabase
+        .from("ai_agent_versions")
+        .select("*")
+        .eq("id", publishedVersionId)
+        .eq("organization_id", ctx.organizationId)
+        .maybeSingle();
+
+      if (!verCompleta || typeof verCompleta !== "object") return;
+      const base = { ...(verCompleta as Record<string, unknown>) };
+      const versionNumberAtual =
+        typeof base.version_number === "number" ? base.version_number : 1;
+      delete base.id;
+      delete base.created_at;
+
+      await ctx.supabase
+        .from("ai_agent_versions")
+        .update({ status: "superseded", superseded_at: agoraIso })
+        .eq("id", publishedVersionId)
+        .eq("organization_id", ctx.organizationId);
+
+      const { data: novaVer } = await ctx.supabase
+        .from("ai_agent_versions")
+        .insert({
+          ...base,
+          ...patch,
+          version_number: versionNumberAtual + 1,
+          status: "published",
+          published_at: agoraIso,
+          superseded_at: null,
+        })
+        .select("id")
+        .single();
+
+      if (novaVer && typeof (novaVer as { id?: unknown }).id === "string") {
+        await ctx.supabase
+          .from("ai_agents")
+          .update({
+            published_version_id: (novaVer as { id: string }).id,
+            updated_at: agoraIso,
+          })
+          .eq("id", agentId)
+          .eq("organization_id", ctx.organizationId);
+      }
+    };
+
     if (input.target_kind === "ferramenta_agente") {
       const toolId = input.target_key.trim();
       if (!VALID_TOOLS_SET.has(toolId)) {
@@ -2642,14 +2702,10 @@ export const crmToggleSystemFunction: McpToolDefinition<typeof toggleSystemFunct
             : [...opAtuais, toolId].slice(-27)
           : opAtuais.filter((t) => t !== toolId);
 
-        await ctx.supabase
-          .from("ai_agent_versions")
-          .update({
-            tool_ids: novasTools,
-            operator_tool_ids: novasOpTools,
-          })
-          .eq("id", ver.id)
-          .eq("organization_id", ctx.organizationId);
+        await atualizarOuRepublicarVersaoAgente(ag.id, ver.id, {
+          tool_ids: novasTools,
+          operator_tool_ids: novasOpTools,
+        });
 
         afetados.push({ agent_id: ag.id, name: ag.name, tool_count: novasTools.length });
       }
@@ -2741,11 +2797,9 @@ export const crmToggleSystemFunction: McpToolDefinition<typeof toggleSystemFunct
             ver?.followup && typeof ver.followup === "object" && !Array.isArray(ver.followup)
               ? (ver.followup as Record<string, unknown>)
               : { flow_pointer_ids: [], send_window: null };
-          await ctx.supabase
-            .from("ai_agent_versions")
-            .update({ followup: { ...fAtual, enabled: input.enabled } })
-            .eq("id", ag.published_version_id)
-            .eq("organization_id", ctx.organizationId);
+          await atualizarOuRepublicarVersaoAgente(ag.id, ag.published_version_id, {
+            followup: { ...fAtual, enabled: input.enabled },
+          });
           continue;
         }
 
@@ -2782,11 +2836,9 @@ export const crmToggleSystemFunction: McpToolDefinition<typeof toggleSystemFunct
           );
         }
 
-        await ctx.supabase
-          .from("ai_agent_versions")
-          .update({ [col]: input.enabled })
-          .eq("id", ag.published_version_id)
-          .eq("organization_id", ctx.organizationId);
+        await atualizarOuRepublicarVersaoAgente(ag.id, ag.published_version_id, {
+          [col]: input.enabled,
+        });
       }
 
       return {
