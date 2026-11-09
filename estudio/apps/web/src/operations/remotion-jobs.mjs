@@ -1,3 +1,4 @@
+import { validateExportFile } from "./export-quality.mjs";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -137,6 +138,7 @@ function publicJob(job) {
 		step: job.step,
 		error: job.error,
 		warnings: job.warnings ?? [],
+		qualityReport: job.qualityReport ?? null,
 		createdAt: job.createdAt,
 		updatedAt: job.updatedAt,
 		startedAt: job.startedAt,
@@ -163,7 +165,7 @@ function findEntryPoint() {
 }
 
 // Bump when the bundler configuration changes so a running server rebuilds.
-const BUNDLE_VERSION = 5;
+const BUNDLE_VERSION = 6;
 
 export async function serveUrl() {
 	const state = runtime();
@@ -177,6 +179,7 @@ export async function serveUrl() {
 		state.bundleVersion = BUNDLE_VERSION;
 		state.bundlePromise = bundle({
 			entryPoint,
+			publicDir: path.join(path.dirname(entryPoint).endsWith("remotion-source") ? sourceRoot : path.dirname(sourceRoot), "public"),
 			outDir: locations.cache,
 			enableCaching: process.env.ESTUDIO_REMOTION_VERIFY_BUNDLE !== "1",
 			webpackOverride: (config) => ({
@@ -300,6 +303,7 @@ async function renderJob(job) {
 	const temporaryOutput = path.join(job.jobDir, "rendering.mp4");
 	const outputPath = path.join(roots().outputs, `${job.id}.mp4`);
 	let server;
+	const qualityAbort = new AbortController();
 	try {
 		const snapshot = JSON.parse(fs.readFileSync(job.snapshotPath, "utf8"));
 		server = await startAssetServer(job.assetFiles);
@@ -311,7 +315,7 @@ async function renderJob(job) {
 			})),
 		};
 		const { cancelSignal, cancel } = makeCancelSignal();
-		runtime().cancel.set(job.id, cancel);
+		runtime().cancel.set(job.id, () => { qualityAbort.abort(); cancel(); });
 		if (readState().jobs.find((candidate) => candidate.id === job.id)?.cancelRequested) {
 			throw new Error("Renderização cancelada.");
 		}
@@ -353,6 +357,13 @@ async function renderJob(job) {
 				});
 			},
 		});
+		updateJob(job.id, { step: "Verificando o MP4 inteiro", progress: 0.99 });
+		const qualityReport = await validateExportFile(temporaryOutput, { signal: qualityAbort.signal, expected: {
+			width: snapshot.width, height: snapshot.height, fps: snapshot.fps,
+			duration: snapshot.durationInFrames / snapshot.fps,
+			hasAudio: snapshot.includeAudio && (snapshot.audio.length > 0 || snapshot.visual.some((element) => element.includeSourceAudio)),
+		} });
+		if (readState().jobs.find((candidate) => candidate.id === job.id)?.cancelRequested) throw new Error("Renderização cancelada.");
 		fs.rmSync(outputPath, { force: true });
 		fs.renameSync(temporaryOutput, outputPath);
 		updateJob(job.id, {
@@ -360,6 +371,7 @@ async function renderJob(job) {
 			progress: 1,
 			step: "MP4 Remotion pronto",
 			outputPath,
+			qualityReport,
 			finishedAt: new Date().toISOString(),
 		});
 	} catch (error) {

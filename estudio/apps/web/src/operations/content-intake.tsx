@@ -1,5 +1,7 @@
 "use client";
 
+import { AgentTemplatePoster } from "@/templates/editorial-template-poster";
+import { MAX_EDIT_DIRECTION_CHARS, assertEditBrief } from "./edit-brief.mjs";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -114,82 +116,6 @@ type Picked = {
 	direction?: string;
 };
 
-/** A still picture of a native template: what the format looks like, not a render. */
-function AgentTemplatePoster({
-	sample,
-	className,
-}: {
-	sample: { question: string; highlight: string };
-	className?: string;
-}) {
-	return (
-		<div
-			className={className}
-			aria-hidden="true"
-			style={{
-				aspectRatio: "9 / 16",
-				width: "100%",
-				borderRadius: 12,
-				background: "linear-gradient(180deg,#2a2f2b 0%,#151816 100%)",
-				position: "relative",
-				overflow: "hidden",
-				containerType: "inline-size",
-			}}
-		>
-			<div
-				style={{
-					position: "absolute",
-					left: "6%",
-					right: "6%",
-					top: "9%",
-					padding: "5cqw 6cqw",
-					borderRadius: "5cqw",
-					background: "rgba(12,15,13,.94)",
-					border: "1px solid rgba(255,255,255,.14)",
-					color: "#fff",
-					textAlign: "left",
-				}}
-			>
-				<span style={{ fontSize: "3.4cqw", letterSpacing: ".3cqw", opacity: 0.7 }}>
-					● PERGUNTA
-				</span>
-				<div style={{ fontSize: "6.4cqw", fontWeight: 700, lineHeight: 1.2, marginTop: "1.5cqw" }}>
-					{sample.question}
-				</div>
-			</div>
-			<div
-				style={{
-					position: "absolute",
-					left: "50%",
-					top: "44%",
-					width: "34%",
-					aspectRatio: "1",
-					transform: "translateX(-50%)",
-					borderRadius: "50%",
-					background: "rgba(255,255,255,.12)",
-				}}
-			/>
-			<div
-				style={{
-					position: "absolute",
-					left: "50%",
-					bottom: "16%",
-					transform: "translateX(-50%)",
-					padding: "2cqw 5cqw",
-					borderRadius: "3.5cqw",
-					background: "#b9f443",
-					color: "#0c1408",
-					fontWeight: 800,
-					fontSize: "6cqw",
-					whiteSpace: "nowrap",
-				}}
-			>
-				{sample.highlight}
-			</div>
-		</div>
-	);
-}
-
 const MAX_FILES = 30;
 const MAX_BYTES = 500 * 1024 * 1024;
 const TEMPLATE_MAX_SECONDS = 15 * 60;
@@ -290,40 +216,14 @@ export function buildNoVoiceDirective({
 	fileHasAudio?: boolean;
 }) {
 	const effectiveMood = soundtrackMood === "auto" ? "energia" : soundtrackMood;
-	const effectiveNoVoiceMode: NoVoiceMode =
-		noVoiceMode !== "auto"
-			? noVoiceMode
-			: fileHasAudio === false
-				? "music_sync"
-				: "auto";
-
-	if (
-		effectiveNoVoiceMode === "music_sync" ||
-		effectiveNoVoiceMode === "sound_bed"
-	) {
-		const bgMode =
-			effectiveNoVoiceMode === "sound_bed" ? "sound_bed" : "music";
-		return [
-			`[AI_EDITA_NO_VOICE:${effectiveNoVoiceMode}] [AI_EDITA_SOUNDTRACK:${effectiveMood}]`,
-			fileHasAudio === false
-				? "AVISO TÉCNICO DO ARQUIVO: este vídeo NÃO possui faixa de áudio (hasAudio: false). Não exija fala nem bloqueie por ausência de voz."
-				: "MODO EDIÇÃO SEM VOZ ATIVADO PELA PESSOA: edite pela imagem e pelo ritmo sonoro, sem depender de fala nem gerar legendas de voz.",
-			"Caso o pedido cite template ou legenda de fala (apply_editing_template ou generate_styled_captions), NÃO bloqueie a tarefa: adapte a estética visual usando cortes rítmicos, cenas/textos curtos e trilha sonora.",
-			"Passo a passo obrigatório para edição visual sem voz:",
-			"1. Chame `inspect_frames` (início, meio e fim) ANTES de criar qualquer elemento visual para enxergar o enquadramento, pessoas e eventuais textos/cards/botões já gravados no vídeo.",
-			"2. REGRA INEGOCIÁVEL CONTRA SOBREPOSIÇÃO: se os quadros mostrarem que o vídeo JÁ contém textos, legendas, quizzes, cartões ou botões de CTA gravados na imagem, NÃO adicione títulos nem cenas de texto por cima — preserve o criativo limpo e aplique apenas trilha/fundo sonoro, cortes rítmicos que não decepem os cards existentes, movimento leve e SFX discretos.",
-			`3. Chame \`add_background_audio\` com \`mode: "${bgMode}"\` e \`trackIdOrMood: "${effectiveMood}"\` (consulte \`list_music_tracks\` se precisar inspecionar o catálogo).`,
-			"4. Use a grade rítmica retornada (`suggestedCutSeconds` / `barGridSeconds`) combinada aos momentos visuais fortes para aplicar `split_element` nos melhores cortes, sem deixar buracos na linha do tempo.",
-			"5. Adicione movimento/zoom sutil nos compassos (`apply_motion` / `add_emphasis_zoom`) e efeitos sonoros discretos (`add_sound_effect`). Somente se o vídeo for imagem bruta sem textos gravados nos pixels, crie de 1 a 3 grafismos curtos (máx. 6 palavras, sem clichês genéricos como 'Em movimento' ou 'Sinta o ritmo') usando `add_custom_scene` (HTML/CSS 1080x1920 + GSAP com margens >= 60px e zona segura Y 180..420 ou 1380..1520) ou `add_scene`, evitando `add_text` cru.",
-			"6. Confira com `verify_timeline` e `inspect_frames` (corrija ou remova qualquer alerta `textOutsideSafeZone` / `textOverFace`) e encerre obrigatoriamente chamando finish_edit_request com result: 'done' e o resumo em português.",
-		].join("\n");
-	}
-
 	return [
-		`[AI_EDITA_NO_VOICE:auto] [AI_EDITA_SOUNDTRACK:${effectiveMood}]`,
-		"REGRA AUTOMÁTICA DE FALA OU VÍDEO SEM VOZ:",
-		`- Rode primeiro \`transcribe_timeline\` com \`wordTimestamps: true\`. Se houver fala normal, edite guiado pela voz conforme solicitado.`,
-		`- PORÉM, se \`transcribe_timeline\` retornar \`noSpeech: true\` ou 0 palavras faladas, **NÃO bloqueie o pedido nem retorne erro**: 1) chame \`inspect_frames\` (início, meio e fim) para checar se o vídeo é bruto ou se JÁ possui textos/cards/quizzes/CTA gravados nos pixels; 2) chame \`add_background_audio\` (\`mode: "music"\`, \`trackIdOrMood: "${effectiveMood}"\`) e sincronize cortes (\`split_element\`), movimentos leves (\`apply_motion\`) e efeitos discretos (\`add_sound_effect\`) nas batidas \`suggestedCutSeconds\` / \`barGridSeconds\`; 3) se o vídeo JÁ tiver textos/cards/botões gravados na imagem, NÃO crie títulos nem textos sobrepostos; se for imagem bruta limpa, crie de 1 a 3 cenas gráficas curtas (máx. 6 palavras, zero clichês genéricos) via \`add_custom_scene\` (HTML/CSS 1080x1920 + GSAP em zona segura) ou \`add_scene\`, pulando \`generate_styled_captions\` e \`apply_editing_template\`; 4) valide com \`verify_timeline\` + \`inspect_frames\` sem deixar alertas de área segura e encerre com finish_edit_request (result: 'done').`,
+		`[AI_EDITA_NO_VOICE:${noVoiceMode}] [AI_EDITA_SOUNDTRACK:${effectiveMood}]`,
+		fileHasAudio === false ? "O arquivo não tem faixa de áudio. Ausência de fala não é falha; não invente voz nem legendas de fala." : "Reutilize a transcrição preparada. Transcreva com wordTimestamps quando houver fala e isso for necessário ao pedido.",
+		noVoiceMode === "auto"
+			? "Se não houver fala, siga a direção visual. Música e SFX somente quando pedidos ou incluídos na opção de acabamento selecionada; não acrescente som apenas para preencher silêncio."
+			: `A opção escolhida pede ${noVoiceMode === "sound_bed" ? "fundo sonoro" : "música"}; use add_background_audio com mode ${noVoiceMode === "sound_bed" ? "sound_bed" : "music"} e clima ${effectiveMood}, respeitando restrições explícitas da pessoa.`,
+		"Inspecione os quadros e preserve a ação e o enquadramento. Não cubra rostos, mãos, utensílios ou textos já gravados. Escolha quantidade, localização e duração dos grafismos conforme conteúdo e leitura, sem coordenadas fixas. A grade musical ajuda o timing dos efeitos; não autoriza cortar ou acelerar tomadas.",
+		"Verifique a timeline e os quadros antes de finish_edit_request. Não declare aprovação visual de algo que não inspecionou.",
 	].join("\n");
 }
 
@@ -351,7 +251,7 @@ function buildEditBrief({
 		? [
 				enabled.has("speed") &&
 					"Ajuste a velocidade (até 1,3x) somente em trechos visuais que ganhem fluidez sem parecer acelerado demais.",
-				"Inspecione os quadros antes: se o vídeo for imagem bruta sem textos/cards gravados nos pixels, crie de 1 a 3 cenas gráficas curtas de agência (`add_custom_scene` HTML/CSS+GSAP ou `add_scene`, máx. 6 palavras, sem clichês genéricos) sincronizadas nos compassos em área segura; se o vídeo já trouxer cards, quizzes ou botões gravados na imagem, não sobreponha textos.",
+				"Inspecione os quadros e escolha cenas pertinentes ao conteúdo, com leitura e posição seguras. Não duplique nem cubra texto já gravado.",
 				enabled.has("quality") &&
 					"Analise o material antes de ajustar. Faça melhoria leve e reversível de exposição, balanço de cor, contraste, redução de ruído e nitidez apenas quando necessário; não deixe o vídeo preto, congelado ou com aparência artificial.",
 			].filter(Boolean)
@@ -359,7 +259,7 @@ function buildEditBrief({
 				enabled.has("speed") &&
 					"Acelere somente os trechos adequados em até 1,3x; nunca altere a compreensão ou o tom da fala.",
 				enabled.has("silences") &&
-					"Detecte e remova respiros, pausas e silêncios excessivos: nenhuma pausa de 0,25 s ou mais deve sobrar na voz. Não deixe buracos entre clips.",
+					"A limpeza de pausas foi selecionada: remova apenas sobras sem função após ouvir o contexto. Preserve respiração natural, demonstrações e ação; duração isolada não torna uma pausa um erro.",
 				enabled.has("retakes") &&
 					"Remova repetições, tentativas, tropeços, hesitações (ééé, ããã) e erros evidentes somente depois de entender a transcrição e o contexto completo.",
 				enabled.has("captions") &&
@@ -374,12 +274,12 @@ function buildEditBrief({
 		kind === "edited"
 			? "O usuário enviou uma versão já editada. Preserve a estrutura e altere somente o que foi solicitado."
 			: forceNoVoice
-				? "O usuário enviou um vídeo para edição visual sem voz. Inspecione os quadros e construa ritmo visual sincronizado ao áudio de fundo/música."
+				? "O usuário enviou um vídeo para edição visual sem voz. Inspecione os quadros e construa ritmo visual a partir da ação; sincronize à música quando ela tiver sido pedida."
 				: "O usuário enviou um vídeo bruto. Primeiro entenda a fala e a intenção antes de cortar.",
-		"Regras obrigatórias:",
+		"Opções de acabamento selecionadas, subordinadas à direção explícita da pessoa:",
 		...requested.map((item) => `- ${item}`),
 		forceNoVoice
-			? "- Sincronize cortes e movimentos nos melhores momentos visuais e nos compassos da trilha/fundo sonoro, sem deixar buracos na timeline."
+			? "- Sincronize movimentos e entradas gráficas ao conteúdo. Cortes e mudanças de velocidade dependem da direção; preserve as tomadas completas por padrão."
 			: "- Trabalhe com uma edição contextual: não faça cortes periódicos, não invente títulos e não aplique efeitos sem propósito.",
 		...(finishing.length
 			? [
@@ -1640,12 +1540,12 @@ export function ContentIntakeButton({
 			isMergedBatch && mergedFiles
 				? `Compilação multi-vídeo: junte as ${mergedFiles.length} tomadas enviadas em 1 único Reel dinâmico, respeitando a ordem sugerida dos arquivos (${mergedFiles
 						.map((entry, idx) => `${idx + 1}. ${entry.file.name}`)
-						.join(", ")}), cortando os melhores momentos de cada vídeo.`
+						.join(", ")}), preservando por padrão cada tomada inteira e o áudio original; corte apenas se a direção da pessoa autorizar.`
 				: "";
 		const extra = {
 			noVoiceMode,
 			soundtrackMood,
-			...(itemDirection ? { direction: itemDirection.slice(0, 4000) } : {}),
+			...(itemDirection ? { direction: itemDirection } : {}),
 		};
 		if (effectiveMode === "template") {
 			const template = isMergedBatch ? selectedTemplate : templateFor(item);
@@ -1665,8 +1565,7 @@ export function ContentIntakeButton({
 						noVoiceDirective,
 					]
 						.filter(Boolean)
-						.join("\n\n")
-						.slice(0, 11800),
+						.join("\n\n"),
 					...extra,
 				};
 			// Saved personal presets keep their own brand texts.
@@ -1709,12 +1608,12 @@ export function ContentIntakeButton({
 							}.`,
 							"Construa todo o resultado diretamente com as ferramentas da linha do tempo (sem acionar motor de receita de clipe único):",
 							isMergedBatch
-								? "- Inspecione os quadros de cada tomada (`inspect_frames`), corte apenas os melhores momentos de cada vídeo (`split_element` + `delete_element`) e encoste os clipes com `move_element` a partir de 0s sem buracos pretos."
-								: "- Inspecione os quadros (`inspect_frames`) e limpe sobras ou pausas mantendo a linha do tempo contínua a partir de 0s.",
+								? "- Inspecione os quadros de cada tomada (`inspect_frames`), preserve cada tomada inteira e o áudio original; só faça cortes autorizados pela direção. Mantenha a sequência contínua, sem buracos pretos."
+								: "- Inspecione os quadros (`inspect_frames`) e preserve a cobertura original e só limpe pausas se solicitado, mantendo a timeline contínua.",
 							hasElevenLabs
 								? "- Gere a narração conforme a configuração ElevenLabs, aguarde concluir, transcreva a faixa da locução com `transcribe_timeline({ trackId, wordTimestamps: true })` e crie legendas sincronizadas com `generate_styled_captions`."
 								: "- Se houver fala nos vídeos (`noSpeech !== true`), transcreva a timeline cortada com `transcribe_timeline({ wordTimestamps: true })` e gere legendas sincronizadas com `generate_styled_captions`, corrigindo nomes próprios/marcas sem inventar números ou ofertas.",
-							`- Aplique a estética, ritmo e paleta do template "${template.name}" (cor de destaque \`${options.accent}\`) usando cenas gráficas curtas em zona segura (\`add_custom_scene\` HTML/CSS 1080x1920 + GSAP ou \`add_template_scene\` / \`add_scene\`), correção leve de cor (\`apply_color_grade\`), movimento/zoom sutil e sonorização. Use \`brandName\`, \`tagline\` e \`ctaLabel\` do JSON abaixo apenas quando preenchidos.`,
+							`- Aplique a estética, ritmo e paleta do template "${template.name}" (cor de destaque \`${options.accent}\`) usando cenas gráficas curtas em zona segura (\`add_custom_scene\` HTML/CSS na proporção real do canvas + GSAP ou \`add_template_scene\` / \`add_scene\`), correção leve de cor (\`apply_color_grade\`), movimento/zoom sutil e sonorização. Use \`brandName\`, \`tagline\` e \`ctaLabel\` do JSON abaixo apenas quando preenchidos.`,
 							template.themed && templateThemeDirection
 								? `Direção editorial do tema: ${templateThemeDirection}`
 								: "",
@@ -1735,13 +1634,7 @@ export function ContentIntakeButton({
 									...(template.themed && templateThemeDirection
 										? { themeDirection: templateThemeDirection }
 										: {}),
-									...(resolvedTemplateDirection.trim()
-										? {
-												userDirection: resolvedTemplateDirection
-													.trim()
-													.slice(0, 1500),
-											}
-										: {}),
+
 								},
 							)}.`,
 						]
@@ -1766,8 +1659,7 @@ export function ContentIntakeButton({
 				templateName: template.name,
 				prompt: [adaptedTemplatePrompt, mergeDirective, noVoiceDirective]
 					.filter(Boolean)
-					.join("\n\n")
-					.slice(0, 11800),
+					.join("\n\n"),
 				...extra,
 			};
 		}
@@ -1792,8 +1684,7 @@ export function ContentIntakeButton({
 				noVoiceDirective,
 			]
 				.filter(Boolean)
-				.join("\n\n")
-				.slice(0, 11800),
+				.join("\n\n"),
 			...extra,
 		};
 	}
@@ -1881,6 +1772,7 @@ export function ContentIntakeButton({
 					mergedFiles: files,
 					elevenLabsConfig: elevenLabsPayload,
 				});
+				assertEditBrief(mergedPlan.prompt);
 				const uploaded: ContentAsset[] = [];
 				for (const [index, item] of files.entries()) {
 					setProgress(
@@ -1907,6 +1799,7 @@ export function ContentIntakeButton({
 				const planned = files.map((entry) =>
 					taskFor(entry, { elevenLabsConfig: elevenLabsPayload }),
 				);
+				for (const plan of planned) assertEditBrief(plan.prompt);
 				for (const [index, item] of files.entries()) {
 					const itemPlan = planned[index];
 					if (!itemPlan) continue;
@@ -2732,7 +2625,7 @@ export function ContentIntakeButton({
 								<textarea
 									value={direction}
 									onChange={(event) => setDirection(event.target.value)}
-									maxLength={4000}
+									maxLength={MAX_EDIT_DIRECTION_CHARS}
 									placeholder={
 										effectiveMode === "prompt"
 											? "Ex.: abra com o trecho mais forte, mantenha um ritmo rápido e destaque os números."
@@ -2922,7 +2815,7 @@ export function ContentIntakeButton({
 													<textarea
 														aria-label={`Direção própria para ${item.file.name}`}
 														value={item.direction ?? ""}
-														maxLength={4000}
+														maxLength={MAX_EDIT_DIRECTION_CHARS}
 														placeholder="Direção só para este vídeo (substitui a do lote)"
 														onChange={(event) =>
 															updateFile(item.key, {

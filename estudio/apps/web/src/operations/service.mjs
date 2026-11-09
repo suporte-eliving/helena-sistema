@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { randomUUID, randomBytes } from "node:crypto";
+import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { z } from "zod";
 import {
 	readWorkspace,
@@ -34,6 +34,7 @@ import { EDITING_LEASE_MS } from "./editor-liveness.mjs";
 import { clearHermesResult, readHermesResult } from "./hermes-recovery.mjs";
 import { getDocument } from "./sqlite-store.mjs";
 export { EDITING_LEASE_MS } from "./editor-liveness.mjs";
+import { MAX_EDIT_BRIEF_CHARS, MAX_EDIT_DIRECTION_CHARS } from "./edit-brief.mjs";
 const id = z
 	.string()
 	.min(1)
@@ -403,14 +404,14 @@ const editItem = z
 		sourceAssetIds: z.array(id).min(1).max(30).optional(),
 		multiClipMode: multiClipModeSchema.optional(),
 		elevenLabs: elevenLabsSchema.optional(),
-		prompt: z.string().trim().min(5).max(12000),
+		prompt: z.string().min(5).max(MAX_EDIT_BRIEF_CHARS).refine((value) => value.trim().length >= 5),
 		mode: z.enum(["template", "presets", "prompt"]),
 		templateId: z
 			.string()
 			.regex(/^[a-z0-9][a-z0-9-]{2,99}$/)
 			.optional(),
 		templateName: z.string().trim().max(80).optional(),
-		direction: z.string().trim().max(4000).optional(),
+		direction: z.string().max(MAX_EDIT_DIRECTION_CHARS).optional(),
 		engine: z.enum(["local_vps", "hermes_picsart"]).optional(),
 		providerChoice: z.enum(["claude", "openai"]).optional(),
 		maxCredits: z.number().int().min(0).max(5000).optional(),
@@ -438,7 +439,7 @@ const editTasksInput = z.union([
 	z
 		.object({
 			assetIds: z.array(id).min(1).max(30),
-			prompt: z.string().trim().min(5).max(12000),
+			prompt: z.string().min(5).max(MAX_EDIT_BRIEF_CHARS).refine((value) => value.trim().length >= 5),
 		})
 		.strict()
 		.transform(({ assetIds, prompt }) => ({
@@ -567,6 +568,7 @@ export function createEditTasks(input) {
 				...(elevenLabs && { elevenLabs }),
 				title: primaryAsset.name,
 				prompt: item.prompt,
+				briefReceipt: { version: 1, characters: item.prompt.length, bytes: Buffer.byteLength(item.prompt, "utf8"), sha256: createHash("sha256").update(item.prompt, "utf8").digest("hex") },
 				mode: item.mode,
 				engine,
 				...(engine === "local_vps" ? { providerChoice } : {}),
@@ -1231,13 +1233,14 @@ export function retryEdit(taskId) {
 		const task = state.tasks.find((t) => t.id === id.parse(taskId));
 		if (task?.engine === "hermes_picsart") {
 			if (task.hermesRunPhase === "result" && ["queued", "editing", "review"].includes(task.status)) return task;
-			if (["failed", "cancelled"].includes(task.status) && readHermesResult(task.id)) {
+			const recovery = readHermesResult(task.id);
+			if (["failed", "cancelled"].includes(task.status) && recovery) {
 				Object.assign(task, {
 					status: "queued",
 					stage: "rendering",
-					hermesRunPhase: "result",
+					hermesRunPhase: recovery.checkpoint ? "submitted" : "result",
 					updatedAt: now(),
-					message: "Finalização do MP4 salvo solicitada.",
+					message: recovery.checkpoint ? "Consulta ao job existente solicitada, sem novo planejamento." : "Finalização do MP4 salvo solicitada.",
 				});
 				queueMicrotask(() => void hermesPicsartTick().catch(() => {}));
 				return task;

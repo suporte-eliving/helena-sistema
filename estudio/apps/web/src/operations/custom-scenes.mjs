@@ -14,6 +14,7 @@ import {
 } from "@remotion/renderer";
 import { dataRoot } from "./store.mjs";
 import { availableRenderPort, serveUrl } from "./remotion-jobs.mjs";
+import { BUNDLED_FONTS } from "../fonts/bundled-fonts.mjs";
 
 export const CUSTOM_SCENE_MAX_HTML = 400_000;
 export const CUSTOM_SCENE_MAX_SECONDS = 60;
@@ -115,11 +116,26 @@ const libraryTags = {
 		`document.currentScript.after(m)})();</script>`,
 };
 
+const fontDataCache = new Map();
+/** Only shipped paths from the application manifest are read; user HTML cannot choose a filesystem path. */
+export function bundledSceneFontCss(html) {
+	return BUNDLED_FONTS.filter((font) => html.includes(font.family)).map((font) => {
+		if (!fontDataCache.has(font.file)) {
+			const candidate = [path.join(process.cwd(), "public", font.file), path.join(process.cwd(), "apps", "web", "public", font.file)].find((file) => fs.existsSync(file));
+			if (!candidate) throw new Error(`Fonte empacotada ausente: ${font.family}. Recompile o Estúdio antes de renderizar.`);
+			const ext = path.extname(font.file).toLowerCase();
+			const mime = ext === ".otf" ? "font/otf" : "font/ttf";
+			fontDataCache.set(font.file, `data:${mime};base64,${fs.readFileSync(candidate).toString("base64")}`);
+		}
+		return `@font-face{font-family:"${font.family}";src:url("${fontDataCache.get(font.file)}");font-weight:${font.weight};font-style:${font.style};font-display:block;}`;
+	}).join("\n");
+}
+
 /** The document the render engine loads: the policy and libraries go first. */
 export function prepareSceneDocument({ html, libraries, transparent }) {
 	const head =
 		`<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}">` +
-		`<style>html,body{margin:0;padding:0;overflow:hidden;${transparent ? "background:transparent" : ""}}</style>` +
+		`<style>${bundledSceneFontCss(html)}html,body{margin:0;padding:0;overflow:hidden;${transparent ? "background:transparent" : ""}}</style>` +
 		libraries.map((name) => libraryTags[name]()).join("");
 	const source = html.replace(/^﻿/, "");
 	if (/<head[^>]*>/i.test(source))

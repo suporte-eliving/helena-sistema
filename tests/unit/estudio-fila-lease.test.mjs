@@ -24,7 +24,7 @@ import {
 } from "../../estudio/apps/web/src/operations/service.mjs";
 import { createEditorHeartbeatGuard, shouldStartQueuedEdit } from "../../estudio/apps/web/src/operations/editor-liveness.mjs";
 import { recoverOrphanHermesTasks, hermesPicsartTick } from "../../estudio/apps/web/src/operations/hermes-picsart-runner.mjs";
-import { readHermesResult, saveHermesExportUrl, saveHermesResult } from "../../estudio/apps/web/src/operations/hermes-recovery.mjs";
+import { readHermesResult, saveHermesCheckpoint, saveHermesExportUrl, saveHermesResult } from "../../estudio/apps/web/src/operations/hermes-recovery.mjs";
 import { runWithEstudioContext } from "../../estudio/apps/web/src/operations/request-context.mjs";
 import { setDocument } from "../../estudio/apps/web/src/operations/sqlite-store.mjs";
 
@@ -149,6 +149,28 @@ describe("Estúdio · tolerância de rede do editor, retomada e limpeza de órf�
 			expect(readWorkspace().tasks[0]).toMatchObject({ id: taskId, status: "failed", hermesRunPhase: "result" });
 			expect(readHermesResult(taskId)).toMatchObject({ exportUrl });
 		});
+	});
+
+	it("preserva checkpoint remoto por empresa sem recriar a tarefa ou tratar job como MP4", () => {
+		const orgId = randomUUID();
+		const taskId = randomUUID();
+		runWithEstudioContext({ orgId }, () => {
+			expect(saveHermesCheckpoint(taskId, "job")).toBe(true);
+			expect(saveHermesCheckpoint("../outside", "job")).toBe(false);
+			expect(saveHermesCheckpoint(taskId, "made-up")).toBe(false);
+			const result = readHermesResult(taskId);
+			expect(result).toMatchObject({ checkpoint: { taskId, remote: true, phase: "job" } });
+			expect(result.video).toBeUndefined();
+			expect(result.exportUrl).toBeUndefined();
+			changeWorkspace((state) => state.tasks.push({ id: taskId, engine: "hermes_picsart", status: "editing", stage: "rendering", hermesRunPhase: "submitted" }));
+		});
+		expect(readHermesResult(taskId)).toBeNull();
+		recoverOrphanHermesTasks();
+		runWithEstudioContext({ orgId }, () => {
+			expect(readWorkspace().tasks).toHaveLength(1);
+			expect(readWorkspace().tasks[0]).toMatchObject({ id: taskId, status: "queued" });
+		});
+		expect(fetch).not.toHaveBeenCalled();
 	});
 
 	it("reexporta a timeline salva sem criar outro pedido de edição", () => {

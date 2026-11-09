@@ -1,5 +1,6 @@
 "use client";
 
+import { ExportQualitySummary } from "./export-quality-summary";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -446,6 +447,7 @@ function StandaloneAssetCard({ asset }: { asset: ContentAsset }) {
 						)}
 					</span>
 				</div>
+				<ExportQualitySummary report={asset.qualityReport} />
 				<div className="ops-content-actions" style={{ marginTop: "auto" }}>
 					<button
 						type="button"

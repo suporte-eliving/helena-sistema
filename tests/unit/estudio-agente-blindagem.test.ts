@@ -91,6 +91,20 @@ vi.mock("@/lib/ai/provider-validators", () => ({
 
 vi.mock("@/lib/audit", () => ({ audit: mocks.audit }));
 
+// Exercise real HMAC signing with a deterministic test secret. This suite must
+// not depend on a developer's .env to send the mocked workspace notification.
+vi.mock("@/lib/env", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/env")>();
+  return {
+    ...real,
+    env: {
+      ...real.env,
+      ESTUDIO_PROXY_SECRET: "synthetic-test-proxy-secret-at-least-32-characters",
+      ESTUDIO_INTERNAL_URL: "http://estudio.invalid",
+    },
+  };
+});
+
 vi.mock("@/lib/logger", () => ({
   logger: {
     info: vi.fn(),

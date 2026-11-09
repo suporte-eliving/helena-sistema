@@ -1,3 +1,4 @@
+import { isBundledFont } from "./bundled-fonts.mjs";
 import type { FontAtlas } from "@/fonts/types";
 import { SYSTEM_FONTS } from "@/fonts/system-fonts";
 import { estudioPath } from "@/lib/estudio-path";
@@ -64,10 +65,10 @@ export async function loadFullFont({
 	if (fullLoaded.has(family)) return;
 	// The complete-edit template ships this unmodified font locally so reopening
 	// a project uses the same glyphs even without a Google Fonts connection.
-	if (family === "Montserrat") {
+	if (isBundledFont(family)) {
 		await Promise.all(
 			weights.map((weight) =>
-				document.fonts.load(`${weight} 16px "Montserrat"`),
+				document.fonts.load(`${weight} 16px "${family}"`),
 			),
 		);
 		fullLoaded.add(family);

@@ -486,8 +486,7 @@ export async function executeEditorTool({
 		case "generate_elevenlabs_voiceover":
 			return generateElevenLabsVoiceover(editor, input, source);
 		case "list_scene_templates":
-			schemas[name].parse(input);
-			return { templates: describeAgentTemplates() };
+			return { templates: describeAgentTemplates(schemas[name].parse(input)) };
 		case "get_remotion_render":
 		case "cancel_remotion_render":
 		case "list_workspace_assets":

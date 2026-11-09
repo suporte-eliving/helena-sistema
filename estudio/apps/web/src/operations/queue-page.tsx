@@ -1,5 +1,6 @@
 "use client";
 
+import { ExportQualitySummary } from "./export-quality-summary";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -182,6 +183,7 @@ function TaskRow({
 					].join(" · ")}
 				</small>
 				<StageTrack task={task} compact />
+				<ExportQualitySummary report={exported?.qualityReport} />
 				{(task.status === "failed" || task.status === "cancelled") && task.message && (
 					<p className="error">
 						<CircleAlert size={13} /> {friendlyError(task.message)}
@@ -198,9 +200,9 @@ function TaskRow({
 							<X size={13} /> Cancelar
 						</button>
 					)}
-					{["failed", "cancelled"].includes(task.status) && !hermesReviewRequired && (
+					{["failed", "cancelled"].includes(task.status) && (
 						<button className={canExportSavedEdit ? "ops-button small" : "ops-button small primary"} disabled={busy} onClick={() => act(canRetryExport ? "retry_export" : manualStart ? "start_edit" : "retry_edit")}>
-							<RotateCcw size={13} /> {canRetryExport ? "Exportar novamente" : task.hermesRunPhase === "result" ? "Concluir MP4 salvo" : manualStart ? "Iniciar novamente esta edição" : "Tentar de novo"}
+							<RotateCcw size={13} /> {hermesReviewRequired ? "Consultar trabalho no Picsart" : canRetryExport ? "Exportar novamente" : task.hermesRunPhase === "result" ? "Concluir MP4 salvo" : manualStart ? "Iniciar novamente esta edição" : "Tentar de novo"}
 						</button>
 					)}
 					{["failed", "cancelled"].includes(task.status) && canExportSavedEdit && (

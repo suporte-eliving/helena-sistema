@@ -10,6 +10,7 @@ import argparse
 import asyncio
 import base64
 import contextlib
+import hashlib
 import io
 import ipaddress
 import json
@@ -140,6 +141,8 @@ def _sanitize_error_text(raw, fallback="Falha na operação externa."):
     if not txt:
         return fallback
     txt = SENSITIVE_TOKEN_RE.sub("[REDACTED]", txt)
+    txt = re.sub(r"\bsk-[a-zA-Z0-9_-]+|(?i:Bearer)\s+[^\s\"']+", "[REDACTED]", txt)
+    txt = re.sub(r"(?i)(authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|client_secret)\s*[:=]\s*[\"']?[^\s,\"']+", r"\1=[REDACTED]", txt)
     txt = re.sub(r"(https?://[^\s\"'<>?]+)\?[^\s\"'<>]*", r"\1", txt)
     txt = " ".join(txt.split())
     return txt[:240] if txt else fallback
@@ -2081,6 +2084,10 @@ SAFE_BRIDGE_ERROR_CODES = {
     "model_context_unavailable",
     "picsart_edit_tools_unavailable",
     "export_url_missing",
+    "hermes_recovery_pending",
+    "hermes_recovery_unavailable",
+    "hermes_recovery_invalid",
+    "hermes_export_failed",
 }
 
 
@@ -2405,7 +2412,127 @@ def ensure_ssh_caller(ssh_parent_pid):
         raise InterruptedError("hermes_cancelled")
 
 
-def communicate_edit(process, home, *, timeout=840, ssh_parent_pid=None):
+def _write_edit_json(directory, name, value):
+    destination = directory / name
+    if destination.is_symlink():
+        raise ValueError("hermes_recovery_invalid")
+    temporary = directory / ("." + uuid.uuid4().hex + ".part")
+    try:
+        with temporary.open("x", encoding="utf-8") as stream:
+            temporary.chmod(0o600)
+            json.dump(value, stream, ensure_ascii=False)
+        os.replace(temporary, destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _read_edit_json(file):
+    if file.is_symlink() or not file.is_file() or file.stat().st_size > MAX_INPUT:
+        return None
+    try:
+        value = json.loads(file.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _edit_directory(home, org_id, task_id):
+    if not UUID.fullmatch(org_id) or not UUID.fullmatch(task_id):
+        raise ValueError("hermes_recovery_invalid")
+    directory = home
+    for part in ("studio-recovery", org_id, task_id):
+        directory = directory / part
+        if directory.is_symlink():
+            raise ValueError("hermes_recovery_invalid")
+        directory.mkdir(mode=0o700, exist_ok=True)
+    return directory
+
+
+def _trusted_export_url(value):
+    if not _is_safe_https_media_url(value, resolve_dns=False):
+        return False
+    parsed = urllib.parse.urlparse(value)
+    return bool(re.fullmatch(r"(?:[a-z0-9-]+\.)?picsart\.(?:com|io)", parsed.hostname or "", re.I)
+                and not re.search(r"\.(?:json|html?|txt|js|css)(?:$|/)", parsed.path, re.I))
+
+
+def _valid_export_job(job):
+    # Only the read-only media status contract is accepted. Preserve ctx verbatim.
+    return (isinstance(job, dict) and job.get("kind") == "media"
+            and all(isinstance(job.get(key), str) and 0 < len(job[key]) <= 1024 for key in ("workflow", "id"))
+            and set(job) <= {"kind", "workflow", "id", "ctx", "folderUid", "saveToDrive"}
+            and ("ctx" not in job or isinstance(job["ctx"], dict)))
+
+
+def capture_edit_checkpoint(directory, task_id):
+    """Consume an agent receipt without treating its text as permission to call tools."""
+    receipt = _read_edit_json(directory / "receipt.json")
+    previous = _read_edit_json(directory / "checkpoint.json") or {}
+    if not receipt:
+        return previous
+    checkpoint = dict(previous)
+    if isinstance(receipt.get("scene"), (dict, str)):
+        checkpoint["scene"] = receipt["scene"]
+        checkpoint.setdefault("phase", "scene")
+    if receipt.get("operation") == "picsart_scene_export" and _valid_export_job(receipt.get("job")):
+        if checkpoint.get("job") and checkpoint["job"] != receipt["job"]:
+            raise ValueError("hermes_recovery_invalid")
+        checkpoint.update(job=receipt["job"], phase="export" if _trusted_export_url(checkpoint.get("exportUrl")) else "job")
+    if _trusted_export_url(receipt.get("exportUrl")):
+        checkpoint.update(exportUrl=receipt["exportUrl"], phase="export")
+    if checkpoint != previous:
+        _write_edit_json(directory, "checkpoint.json", checkpoint)
+        print("HERMES_CHECKPOINT:" + json.dumps({"taskId": task_id, "phase": checkpoint["phase"]}), flush=True)
+    return checkpoint
+
+
+def _result_export_urls(payload):
+    result = payload.get("result", payload)
+    if not isinstance(result, dict):
+        return []
+    def values(value):
+        if isinstance(value, str):
+            return [value] if _trusted_export_url(value) else []
+        if isinstance(value, list):
+            return [url for item in value for url in values(item)]
+        if isinstance(value, dict):
+            return [url for item in value.values() for url in values(item)]
+        return []
+    return values(result.get("urls")) or values(result.get("downloadUrls")) or values(result.get("url"))
+
+
+def resume_edit_export(home, profile, directory, task_id):
+    """Never invoke the model, re-export, or switch accounts while recovering."""
+    checkpoint = capture_edit_checkpoint(directory, task_id)
+    metadata = _read_edit_json(directory / "request.json") or {}
+    input_urls = metadata.get("inputUrls", [])
+    if _trusted_export_url(checkpoint.get("exportUrl")):
+        if checkpoint["exportUrl"] in input_urls:
+            raise ValueError("hermes_recovery_invalid")
+        if not _valid_export_job(checkpoint.get("job")):
+            return checkpoint["exportUrl"]
+    if not _valid_export_job(checkpoint.get("job")):
+        raise RuntimeError("hermes_recovery_unavailable")
+    selected = metadata.get("mcpServer")
+    server = profile.get("mcp_servers", {}).get(selected)
+    if not isinstance(server, dict) or server.get("url", "").rstrip("/") != PICSART_URL or server.get("disabled") or server.get("enabled") is False:
+        raise ValueError("hermes_recovery_invalid")
+    bound_profile = {**profile, "mcp_servers": {selected: profile["mcp_servers"][selected]}}
+    payload, failed = asyncio.run(_call_picsart_mcp_tool(home, bound_profile, "picsart_job_status",
+        {"job": checkpoint["job"], "waitSeconds": 20}, timeout_seconds=35))
+    if failed or payload.get("status") in ("FAILED", "CANCELED", "CANCELLED"):
+        raise RuntimeError("hermes_export_failed")
+    if payload.get("status") != "COMPLETED":
+        raise RuntimeError("hermes_recovery_pending")
+    urls = _result_export_urls(payload)
+    if not urls or urls[0] in input_urls:
+        raise RuntimeError("hermes_recovery_invalid")
+    checkpoint.update(exportUrl=urls[0], phase="export")
+    _write_edit_json(directory, "checkpoint.json", checkpoint)
+    return urls[0]
+
+
+def communicate_edit(process, home, *, timeout=840, ssh_parent_pid=None, on_checkpoint=None):
     started = time.time()
     deadline = time.monotonic() + timeout
     while True:
@@ -2414,8 +2541,13 @@ def communicate_edit(process, home, *, timeout=840, ssh_parent_pid=None):
         if remaining <= 0:
             raise subprocess.TimeoutExpired(process.args, timeout)
         try:
-            return process.communicate(timeout=min(5, remaining))
+            result = process.communicate(timeout=min(5, remaining))
+            if on_checkpoint:
+                on_checkpoint()
+            return result
         except subprocess.TimeoutExpired:
+            if on_checkpoint:
+                on_checkpoint()
             if empty_compression_loop(home, started):
                 raise RuntimeError("hermes_context_loop")
 
@@ -2426,8 +2558,22 @@ def edit(org_id, home, command):
     if len(raw) > MAX_INPUT:
         raise ValueError("briefing_too_large")
     data = json.loads(raw)
-    if data.get("schemaVersion") != 1 or data.get("organizationId") != org_id:
+    if not isinstance(data, dict) or data.get("schemaVersion") != 1 or data.get("organizationId") != org_id:
         raise ValueError("invalid_briefing")
+    task_id = data.get("taskId") or str(uuid.uuid4())
+    if not isinstance(task_id, str) or not UUID.fullmatch(task_id):
+        raise ValueError("invalid_briefing")
+    directory_path = _edit_directory(home, org_id, task_id)
+    metadata = _read_edit_json(directory_path / "request.json")
+    import yaml
+    profile = yaml.safe_load((home / "config.yaml").read_text(encoding="utf-8"))
+    if metadata or data.get("recoveryOnly") is True:
+        if not metadata or metadata.get("organizationId") != org_id or metadata.get("taskId") != task_id:
+            raise ValueError("hermes_recovery_unavailable")
+        ensure_ssh_caller(ssh_parent_pid)
+        export_url = resume_edit_export(home, profile, directory_path, task_id)
+        print("EXPORT_URL:" + export_url, flush=True)
+        return
     briefing = data.get("briefing")
     if not isinstance(briefing, str) or not briefing.strip():
         raise ValueError("missing_briefing")
@@ -2468,13 +2614,25 @@ def edit(org_id, home, command):
         if music_url:
             verify_https_video(music_url, kind="audio", client=client, resolve_dns=True)
 
-    import yaml
-    profile = yaml.safe_load((home / "config.yaml").read_text(encoding="utf-8"))
     toolsets = edit_toolsets(profile)
     prepare_edit_context(home, profile)
-    with tempfile.TemporaryDirectory(prefix="estudio-edit-") as directory:
+    # A durable task directory is part of the existing bridge, not another queue.
+    # An exclusive marker prevents a repeated SSH request from starting inference.
+    try:
+        with (directory_path / "submitted.lock").open("x") as marker:
+            marker.write(task_id)
+        (directory_path / "submitted.lock").chmod(0o600)
+    except FileExistsError as exc:
+        raise RuntimeError("hermes_recovery_pending") from exc
+    _write_edit_json(directory_path, "request.json", {"version": 1, "organizationId": org_id,
+        "taskId": task_id, "briefSha256": hashlib.sha256(briefing.encode("utf-8")).hexdigest(),
+        "mcpServer": toolsets[-1], "inputUrls": [*seen_video_urls, voiceover_url, music_url],
+        "submittedAt": datetime.now(timezone.utc).isoformat()})
+    with contextlib.nullcontext(str(directory_path)) as directory:
         prompt_file = Path(directory) / "briefing.md"
         prompt_file.write_text(briefing, encoding="utf-8")
+        prompt_file.chmod(0o600)
+        receipt_file = Path(directory) / "receipt.json"
         prompt = (
             f"Leia integralmente {prompt_file}. Execute a edição solicitada no Estúdio. "
             "Você está na VPS: use todas as URLs HTTPS fornecidas (vídeos, locução e trilha musical gratuita, quando houver) para ler a mídia. "
@@ -2482,12 +2640,26 @@ def edit(org_id, home, command):
             "nem envie mensagens. Finalize somente após exportar o vídeo e imprima na última "
             "linha EXPORT_URL: seguida da URL HTTPS de download do resultado. "
             "Se a mídia não for acessível ou a exportação falhar, relate a falha e não invente URL."
+            f" Antes de aguardar qualquer job, grave com a ferramenta file o recibo real em {receipt_file}. "
+            'Use JSON: {"operation":"picsart_scene_export","scene":<cena ou URL real>,"job":<objeto job original sem alterar>,"exportUrl":<somente após COMPLETED>}. '
+            "Omitir campos ainda indisponíveis. Atualize o arquivo após criar a cena, receber o job e obter o MP4. "
+            "Isso permite retomar somente a consulta de status sem outra chamada ao modelo. Nunca invente recibos."
         )
         # argv carries only our small instruction, never shell-interpolated user input.
         ensure_ssh_caller(ssh_parent_pid)
         process = subprocess.Popen([str(command), "--toolsets", ",".join(toolsets), "--oneshot", prompt], cwd=directory,
                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                   stderr=subprocess.DEVNULL, text=True, start_new_session=True)
+                                   stderr=subprocess.PIPE, text=True, start_new_session=True)
+        def record_diagnostic(stdout, stderr, code):
+            capture_edit_checkpoint(directory_path, task_id)
+            _write_edit_json(directory_path, "diagnostic.json", {"code": code,
+                "exitCode": process.returncode, "stderrTail": _sanitize_error_text(re.sub(r"https?://[^\s\"'<>]+", "[URL]", str(stderr or "")[-6000:])),
+                "at": datetime.now(timezone.utc).isoformat()})
+            exports = [url for url in _extract_export_urls(stdout) if _trusted_export_url(url)]
+            if exports:
+                checkpoint = _read_edit_json(directory_path / "checkpoint.json") or {}
+                checkpoint.update(exportUrl=exports[-1], phase="export")
+                _write_edit_json(directory_path, "checkpoint.json", checkpoint)
         previous_handlers = {}
         def cancel_edit(signum, _frame):
             raise InterruptedError("hermes_cancelled")
@@ -2495,14 +2667,24 @@ def edit(org_id, home, command):
             if signum not in previous_handlers:
                 previous_handlers[signum] = signal.signal(signum, cancel_edit)
         try:
-            stdout, _ = communicate_edit(process, home, ssh_parent_pid=ssh_parent_pid)
+            stdout, stderr = communicate_edit(process, home, ssh_parent_pid=ssh_parent_pid,
+                on_checkpoint=lambda: capture_edit_checkpoint(directory_path, task_id))
+            record_diagnostic(stdout, stderr, "completed")
         except subprocess.TimeoutExpired as exc:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.communicate()
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            stdout, stderr = process.communicate()
+            record_diagnostic(stdout, stderr, "hermes_timeout")
             raise RuntimeError("hermes_timeout") from exc
-        except BaseException:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.communicate()
+        except BaseException as exc:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            stdout, stderr = process.communicate()
+            record_diagnostic(stdout, stderr, _classify_bridge_error_code(exc))
             raise
         finally:
             for signum, previous in previous_handlers.items():

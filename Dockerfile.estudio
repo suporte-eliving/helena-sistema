@@ -57,7 +57,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # CLIs opcionais para o motor local (Claude / Codex) na VPS; Hermes Agent pode ser
 # instalado em /opt/hermes ou ~/.local/bin dentro do volume persistente /data/home.
-RUN npm install -g @anthropic-ai/claude-code @openai/codex && npm cache clean --force
+# Keep the exact CLI versions verified in the existing EasyPanel image. New
+# releases are upgrades to validate, not an implicit side effect of rebuilding.
+RUN npm install -g @anthropic-ai/claude-code@2.1.319 @openai/codex@0.167.0 && npm cache clean --force
 
 WORKDIR /srv/estudio
 

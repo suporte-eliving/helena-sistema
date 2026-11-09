@@ -1,3 +1,4 @@
+import { isRenderFontSupported } from "@/fonts/bundled-fonts.mjs";
 import type { MediaAsset } from "@/media/types";
 import type { TProject } from "@/project/types";
 import type {
@@ -172,6 +173,10 @@ export function buildRemotionSnapshot({
 		for (const element of track.elements) {
 			if ("hidden" in element && element.hidden) continue;
 			collectAnimationWarnings({ element, warnings });
+			if (element.type === "text") {
+				const family = typeof element.params.fontFamily === "string" ? element.params.fontFamily : "Arial";
+				if (!isRenderFontSupported(family)) warnings.add(`A fonte “${family}” exige o exportador do editor; o Remotion não deve substituí-la silenciosamente.`);
+			}
 			if (element.type === "effect") {
 				warnings.add(
 					`O efeito de camada “${element.name}” foi preservado, mas ainda não possui equivalente Remotion.`,

@@ -2035,7 +2035,7 @@ export function addTemplateScene({
 }) {
 	const args = schemas.add_template_scene.parse(input);
 	// Built before anything runs: wrong params are answered at once, with the fix.
-	const scene = buildAgentTemplateScene(args);
+	const scene = buildAgentTemplateScene({ ...args, canvasSize: editor.project.getActive().settings.canvasSize });
 	return addCustomScene({
 		editor,
 		source,
@@ -2044,8 +2044,8 @@ export function addTemplateScene({
 			html: scene.html,
 			startSeconds: args.startSeconds,
 			durationSeconds: args.durationSeconds,
-			designWidth: 1080,
-			libraries: ["gsap"],
+			designWidth: scene.designWidth,
+			libraries: scene.libraries,
 		},
 	});
 }

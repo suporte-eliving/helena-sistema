@@ -17,10 +17,30 @@ export function readHermesResult(taskId) {
 	const info = fs.statSync(video, { throwIfNoEntry: false });
 	const audio = fs.existsSync(voiceover) ? voiceover : null;
 	if (info?.isFile() && info.size > 64) return { video, voiceover: audio };
+	let remoteCheckpoint = null;
+	try {
+		const checkpoint = JSON.parse(fs.readFileSync(path.join(directory, "checkpoint.json"), "utf8"));
+		if (checkpoint.version === 1 && checkpoint.taskId === taskId && checkpoint.remote === true &&
+			["submitted", "scene", "job", "export"].includes(checkpoint.phase)) remoteCheckpoint = checkpoint;
+	} catch { /* Missing/partial receipts never authorize another inference. */ }
 	const receipt = path.join(directory, "export-url");
-	if (!fs.existsSync(receipt)) return null;
-	const exportUrl = fs.readFileSync(receipt, "utf8");
-	return isTrustedPicsartCdnUrl(exportUrl) ? { exportUrl, voiceover: audio } : null;
+	if (fs.existsSync(receipt)) {
+		const exportUrl = fs.readFileSync(receipt, "utf8");
+		if (isTrustedPicsartCdnUrl(exportUrl)) return { exportUrl, voiceover: audio, ...(remoteCheckpoint ? { remoteCheckpoint } : {}) };
+	}
+	return remoteCheckpoint ? { checkpoint: remoteCheckpoint, voiceover: audio } : null;
+}
+
+// Only a remote task identity crosses the process boundary. Opaque Picsart job
+// handles and signed asset URLs stay in the private, organization-bound bridge.
+export function saveHermesCheckpoint(taskId, phase = "submitted", voiceover) {
+	if (!["submitted", "scene", "job", "export"].includes(phase)) return false;
+	const directory = prepareRecoveryDirectory(taskId, voiceover);
+	if (!directory) return false;
+	writeRecoveryFile(directory, "checkpoint.json", (file) => fs.writeFileSync(file,
+		JSON.stringify({ version: 1, taskId, remote: true, phase, updatedAt: new Date().toISOString() }),
+		{ mode: 0o600 }));
+	return true;
 }
 
 function prepareRecoveryDirectory(taskId, voiceover) {

@@ -203,7 +203,13 @@ export type SharedSettings = {
 	hasHermesApiKey?: boolean;
 	appearance: AppearanceSettings;
 };
+export type ExportQualityReport = {
+	version: number; status: "technical_pass"; checkedAt: string; sha256: string; bytes: number;
+	decodedEntireFile: boolean; visualReview: "pending"; warnings: string[];
+	facts: { width?: number; height?: number; duration: number | null; fps: number | null; hasAudio: boolean };
+};
 export type ContentAsset = {
+	qualityReport?: ExportQualityReport;
 	id: string;
 	name: string;
 	bytes: number;
@@ -241,6 +247,7 @@ export type EditTask = {
 	projectId?: string;
 	title: string;
 	prompt: string;
+	briefReceipt?: { version: number; characters: number; bytes: number; sha256: string };
 	status: "queued" | "editing" | "review" | "failed" | "cancelled";
 	createdAt: string;
 	updatedAt: string;

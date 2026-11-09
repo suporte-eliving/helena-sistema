@@ -1,3 +1,4 @@
+import { validateExportFile } from "@/operations/export-quality.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -130,7 +131,9 @@ export async function POST(request: Request) {
 				throw probeErr;
 			}
 		}
+		const qualityReport = kind === "export" ? await validateExportFile(file, { signal: request.signal }) : undefined;
 		const asset = {
+			...(qualityReport ? { qualityReport } : {}),
 			id,
 			name,
 			kind,

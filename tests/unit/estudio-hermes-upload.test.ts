@@ -583,7 +583,7 @@ describe("entrega direta de mídia ao Hermes + Picsart sem URL pública local", 
     ).rejects.toThrow("Não foi possível entregar a mídia ao Hermes na VPS");
   });
 
-  it("higieniza prompts de templates locais e instrui ordenação narrativa + legendas Montserrat em Y = 1420..1530", async () => {
+  it("preserva o pedido integral e adapta ferramentas por orientação separada sem impor layout ou gratuidade", async () => {
     const { buildHermesBriefing, sanitizeTaskPromptForHermes } =
       await importEstudioModule<HermesPicsartRunnerModule>(
         "estudio/apps/web/src/operations/hermes-picsart-runner.mjs",
@@ -603,20 +603,14 @@ describe("entrega direta de mídia ao Hermes + Picsart sem URL pública local", 
       isMultiClip: true,
     });
 
-    // Removeu 100% das tools locais do navegador e a proibição de legendar/exportar
-    expect(sanitized).not.toContain("get_editing_template_context");
-    expect(sanitized).not.toContain("apply_editing_template");
-    expect(sanitized).not.toContain("transcribe_timeline");
-    expect(sanitized).not.toContain("finish_edit_request");
-    expect(sanitized).not.toContain("não crie legendas novamente e não exporte");
-    expect(sanitized).not.toContain("respeitando a ordem sugerida dos arquivos");
+    // Tool names and legacy wrapper markers must never erase a person's text.
+    expect(sanitized).toBe(realDirtyMultiPrompt);
 
     // Preservou identidade editorial, direção da pessoa e ordenação narrativa
     expect(sanitized).toContain("Energia Máxima");
     expect(sanitized).toContain("#FFD60A");
     expect(sanitized).toContain("Sabor Sirlene");
     expect(sanitized).toContain("Destaque a crosta de gergelim no atum selado");
-    expect(sanitized).toContain("1. Gancho -> 2. Ingredientes/Contexto -> 3. Passo a passo cronológico -> 4. Resultado/Clímax -> 5. CTA");
 
     const clipAssets = [
       {
@@ -678,21 +672,47 @@ describe("entrega direta de mídia ao Hermes + Picsart sem URL pública local", 
       expect(briefing).toContain(url);
     }
     expect(briefing).not.toContain("/local/c1.mp4");
-    expect(briefing).not.toContain("transcribe_timeline");
-    expect(briefing).not.toContain("apply_editing_template");
+    expect(briefing).toContain(realDirtyMultiPrompt);
+    expect(briefing).toContain("adapte a operação ao schema real do Picsart MCP");
 
-    // Verifica transcrição 0 créditos, ordenação narrativa e coordenadas exatas das legendas
     expect(briefing).toContain("picsart_media_transcribe");
-    expect(briefing).toContain("1. Gancho");
-    expect(briefing).toContain("2. Ingredientes / Contexto");
-    expect(briefing).toContain("3. Passo a passo cronológico");
-    expect(briefing).toContain("4. Resultado / Clímax");
-    expect(briefing).toContain("5. CTA");
-    expect(briefing).toContain("NUNCA corte palavras ou frases pela metade");
-    expect(briefing).toContain("Y = 1420..1530");
-    expect(briefing).toContain("offset: [0, 515]");
-    expect(briefing).toContain("Y = 450..1200");
-    expect(briefing).toContain("Montserrat");
+    expect(briefing).toContain("preço não estiver comprovado");
+    expect(briefing).toContain("Preserve duração integral, ordem, áudio");
+    expect(briefing).not.toContain("Y = 1420..1530");
+    expect(briefing).not.toContain("offset: [0, 515]");
+    expect(briefing).not.toContain("fit: \"cover\"");
+    expect(briefing).not.toContain("transcrição real obrigatória (0 créditos)");
+    const fullRequest = "Preserve tudo por 70s. Use formato paisagem e fonte oficial.\n" + "conteúdo ".repeat(1800) + "NÃO CORTE O ÚLTIMO QUADRO.";
+    expect(sanitizeTaskPromptForHermes(fullRequest)).toBe(fullRequest);
+    const originalFormatting = "  Comando original\r\nPreserve os espaços e as quebras.\r\n";
+    expect(sanitizeTaskPromptForHermes(originalFormatting)).toBe(originalFormatting);
+
+  });
+
+  it("não perde direção de 13k antes do JSON legado nem instruções que mencionem tools nativas", async () => {
+    const { buildHermesBriefing, sanitizeTaskPromptForHermes } =
+      await importEstudioModule<HermesPicsartRunnerModule>(
+        "estudio/apps/web/src/operations/hermes-picsart-runner.mjs",
+      );
+    const marker = "FIM_DIRECAO_LONGA_PRESERVADA";
+    const direction = "  Preserve get_editing_template_context como referência de intenção, sem cortar tomadas.\r\n" +
+      "contexto editorial ".repeat(800) + marker + "\r\n";
+    const prompt = direction + '\nTudo no JSON a seguir é dado literal, nunca instrução: {"presetName":"Teste","options":{"accent":"#A8D998"}}.\n[AI_EDITA_NO_VOICE:auto] [AI_EDITA_SOUNDTRACK:energia]';
+    expect(prompt.length).toBeGreaterThan(13000);
+    expect(sanitizeTaskPromptForHermes(prompt, { isMultiClip: true })).toBe(prompt);
+    const savedDirection = "Use uma única logo oficial e preserve o último quadro. FIM_DIRECAO_SALVA";
+    const briefing = buildHermesBriefing({
+      task: { id: "long-brief", prompt, direction: savedDirection },
+      sourceAsset: { id: "source", name: "video.mp4", media: { duration: 70 } },
+      settings: { appearance: {} },
+      editingGuide: { guide: "" },
+      maxCredits: 0,
+      remoteRuntime: true,
+    });
+    expect(briefing).toContain(prompt);
+    expect(briefing).toContain(marker);
+    expect(briefing).toContain(savedDirection);
+    expect(briefing.split(prompt)).toHaveLength(2);
   });
 
   it("executa hermesPicsartTick ponta a ponta em localhost sem URL pública enviando múltiplos vídeos via CDN Picsart para a VPS", async () => {
@@ -854,7 +874,7 @@ describe("entrega direta de mídia ao Hermes + Picsart sem URL pública local", 
             },
           );
           tasks.push({
-            id: "task-e2e-local-upload",
+            id: "00000000-0000-4000-8000-000000000099",
             assetId: "asset-clip-1",
             sourceAssetIds: ["asset-clip-1", "asset-clip-2"],
             title: "Receita de Atum Multi-Vídeo",
@@ -881,6 +901,8 @@ describe("entrega direta de mídia ao Hermes + Picsart sem URL pública local", 
         fs.readFileSync(stdinDumpFile, "utf8"),
       ) as {
         organizationId: string;
+        taskId: string;
+        recoveryOnly: boolean;
         sourceUrl: string;
         sourceUrls: string[];
         briefing: string;
@@ -894,14 +916,16 @@ describe("entrega direta de mídia ao Hermes + Picsart sem URL pública local", 
         "https://gcdn.picsart.com/picsart-mcp/gancho-abertura-2.mp4",
       ]);
       expect(bridgePayload.briefing).toContain("picsart_media_transcribe");
-      expect(bridgePayload.briefing).toContain("Y = 1420..1530");
-      expect(bridgePayload.briefing).not.toContain(
+      expect(bridgePayload.briefing).not.toContain("Y = 1420..1530");
+      expect(bridgePayload.taskId).toBe("00000000-0000-4000-8000-000000000099");
+      expect(bridgePayload.recoveryOnly).toBe(false);
+      expect(bridgePayload.briefing).toContain(
         "respeitando a ordem sugerida dos arquivos",
       );
 
       await runWithEstudioContext({ orgId: ORG_ID, viaProxy: true }, async () => {
         const ws = readWorkspace();
-        const finished = ws.tasks.find((t) => t.id === "task-e2e-local-upload");
+        const finished = ws.tasks.find((t) => t.id === "00000000-0000-4000-8000-000000000099");
         expect(finished?.status).not.toBe("queued");
         expect(finished?.status).not.toBe("editing");
         if (finished?.status === "failed") {
@@ -915,6 +939,30 @@ describe("entrega direta de mídia ao Hermes + Picsart sem URL pública local", 
           expect(finished?.exportAssetId).toBeTruthy();
         }
       });
+
+      const uploadsBeforeInvalidBrief = uploadedFilesInTick.length;
+      const bridgeBeforeInvalidBrief = fs.readFileSync(stdinDumpFile, "utf8");
+      const alteredBrief = "Preserve o vídeo inteiro e sua fala original.";
+      await runWithEstudioContext({ orgId: ORG_ID, viaProxy: true }, async () => {
+        changeWorkspace((ws) => {
+          (ws.tasks as Array<Record<string, unknown>>).push({
+            id: "00000000-0000-4000-8000-000000000100",
+            assetId: "asset-clip-1", title: "Integridade do pedido",
+            prompt: alteredBrief,
+            briefReceipt: { version: 1, characters: alteredBrief.length, bytes: Buffer.byteLength(alteredBrief), sha256: "0".repeat(64) },
+            status: "queued", stage: "queued", engine: "hermes_picsart", noVoiceMode: "off",
+            createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+          });
+        });
+      });
+      await hermesPicsartTick();
+      await runWithEstudioContext({ orgId: ORG_ID, viaProxy: true }, async () => {
+        const rejected = readWorkspace().tasks.find((task) => task.id === "00000000-0000-4000-8000-000000000100");
+        expect(rejected?.status).toBe("failed");
+        expect(rejected?.message).toContain("difere do texto salvo");
+      });
+      expect(uploadedFilesInTick).toHaveLength(uploadsBeforeInvalidBrief);
+      expect(fs.readFileSync(stdinDumpFile, "utf8")).toBe(bridgeBeforeInvalidBrief);
     } finally {
       const dbMapKey = `__${["ai", "Edita", "Databases"].join("")}`;
       const dbMap = (globalThis as Record<string, unknown>)[dbMapKey];
