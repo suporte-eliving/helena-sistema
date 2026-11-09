@@ -74,7 +74,7 @@ export function MobileGate({ children }: MobileGateProps) {
 						Desktop only (for now)
 					</h1>
 					<p className="text-muted-foreground text-sm leading-relaxed">
-						AI Edita works best on a desktop browser with a keyboard and mouse.
+						Estúdio works best on a desktop browser with a keyboard and mouse.
 					</p>
 				</div>
 				<div className="flex items-center gap-3">

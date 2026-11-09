@@ -24,7 +24,7 @@ import {
 } from "./edit-request";
 
 /** What the person types to the agent once a request is waiting in the editor. */
-export const AGENT_START_PHRASE = "Edite o vídeo aberto no AI Edita.";
+export const AGENT_START_PHRASE = "Edite o vídeo aberto no Estúdio.";
 
 const RECIPES = [
 	{

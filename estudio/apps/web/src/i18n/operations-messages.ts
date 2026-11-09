@@ -4,7 +4,7 @@ export const OPERATIONS_MESSAGES = Object.fromEntries(
 		["Visão geral", "Overview"],
 		["Cérebro", "Brain"],
 		["Cérebro de edição", "Editing brain"],
-		["Padrão do AI Edita", "AI Edita default"],
+		["Padrão do Estúdio", "Estúdio default"],
 		["Personalizado", "Custom"],
 		["Documento de treinamento", "Training document"],
 		["Importar documento", "Import document"],
@@ -125,7 +125,7 @@ export const OPERATIONS_MESSAGES = Object.fromEntries(
 		["Conectado", "Connected"],
 		["Validar conexão", "Verify connection"],
 		["Conexão com erro", "Connection error"],
-		["Configurações do AI Edita", "AI Edita settings"],
+		["Configurações do Estúdio", "Estúdio settings"],
 		[
 			"Compartilhadas por todos os projetos neste servidor.",
 			"Shared by every project on this server.",
@@ -279,7 +279,7 @@ export const OPERATIONS_MESSAGES = Object.fromEntries(
 			"Permissões necessárias: instagram_business_basic, instagram_business_content_publish e instagram_business_manage_insights. Guarde o token como senha.",
 			"Required permissions: instagram_business_basic, instagram_business_content_publish, and instagram_business_manage_insights. Store the token like a password.",
 		],
-		["Conectar no AI Edita", "Connect in AI Edita"],
+		["Conectar no Estúdio", "Connect in Estúdio"],
 		[
 			"Em Tipo de autorização, mantenha Instagram Login.",
 			"Under Authorization type, keep Instagram Login selected.",
@@ -320,10 +320,10 @@ export const OPERATIONS_MESSAGES = Object.fromEntries(
 		["Salvar publicação", "Save publishing settings"],
 		["Preferências", "Preferences"],
 		[
-			"O editor atual continua sendo o motor de vídeo do AI Edita.",
-			"The current editor remains AI Edita's video engine.",
+			"O editor atual continua sendo o motor de vídeo do Estúdio.",
+			"The current editor remains Estúdio's video engine.",
 		],
-		["Aproveitar o AI Edita anterior", "Reuse the previous AI Edita"],
+		["Aproveitar o Estúdio anterior", "Reuse the previous Estúdio"],
 		[
 			"Importa as credenciais e preferências compatíveis sem alterar o outro sistema. Não copia a fila antiga, para evitar publicações duplicadas.",
 			"Imports compatible credentials and preferences without changing the other system. Does not copy the old queue, to prevent duplicate posts.",

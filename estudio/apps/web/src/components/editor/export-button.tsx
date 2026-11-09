@@ -93,7 +93,7 @@ export function ExportButton() {
 				// Closing the panel no longer cancels: the export keeps running.
 				toast.info("A exportação continua em segundo plano.", {
 					description:
-						"Pode continuar usando o AI Edita. Avisaremos quando o arquivo estiver pronto.",
+						"Pode continuar usando o Estúdio. Avisaremos quando o arquivo estiver pronto.",
 				});
 				setIsExportPopoverOpen(false);
 				return;

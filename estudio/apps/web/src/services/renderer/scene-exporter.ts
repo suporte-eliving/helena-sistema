@@ -59,7 +59,7 @@ async function assertVideoEncoderSupport({
 }): Promise<void> {
 	if (typeof VideoEncoder === "undefined") {
 		throw new Error(
-			"Este navegador não disponibiliza o codificador de vídeo (WebCodecs). Abra o AI Edita no Chrome ou Edge atualizado.",
+			"Este navegador não disponibiliza o codificador de vídeo (WebCodecs). Abra o Estúdio no Chrome ou Edge atualizado.",
 		);
 	}
 	// The encoder is configured with the bare family ("avc" / "vp9") further down
@@ -109,7 +109,7 @@ async function assertVideoEncoderSupport({
 		throw new Error(
 			format === "webm"
 				? "Este navegador não suporta codificação VP9 para WEBM neste tamanho. Tente MP4 ou atualize o navegador."
-				: "Este navegador não suporta codificação H.264 para MP4 neste tamanho. Abra o AI Edita no Chrome ou Edge atualizado.",
+				: "Este navegador não suporta codificação H.264 para MP4 neste tamanho. Abra o Estúdio no Chrome ou Edge atualizado.",
 		);
 	}
 }
