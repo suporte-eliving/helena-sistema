@@ -171,6 +171,14 @@ class ZeroExtraCreditGuard:
                 provenance = "consulta do export gratuito" if tool_name == "picsart_job_status" else "contrato gratuito conferido"
                 self.audit(tool_name, "allowed", provenance)
                 result = original(args, **kwargs)
+                if self.audit_file:
+                    from hermes_editorial_evidence import record_editorial_tool
+                    try:
+                        record_editorial_tool(self.audit_file.parent, tool_name, args, result)
+                    except (ValueError, TypeError, OSError):
+                        # Export may already be accepted: never turn a telemetry
+                        # write failure into a tool retry or another paid job.
+                        self.audit(tool_name, "evidence_unavailable", "A comprovação editorial não pôde ser retida; entrega permanece não verificada.")
                 if tool_name == "picsart_scene_export":
                     self.remember_export_jobs(result)
                 return result

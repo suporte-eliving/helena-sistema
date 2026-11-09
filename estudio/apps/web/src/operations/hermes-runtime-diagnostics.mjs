@@ -535,6 +535,8 @@ export function hermesBoundEditInvocation(binding, briefing, media = {}) {
 			schemaVersion: 1, organizationId: binding.orgId, briefing, outputFileName: "export.mp4",
 			...(typeof media?.sourceUrl === "string" ? { sourceUrl: media.sourceUrl } : {}),
 			...(Array.isArray(media?.sourceUrls) && media.sourceUrls.length > 0 ? { sourceUrls: media.sourceUrls } : {}),
+			...(Array.isArray(media?.sourceMetadata) ? { sourceMetadata: media.sourceMetadata } : {}),
+			...(typeof media?.officialLogoUrl === "string" ? { officialLogoUrl: media.officialLogoUrl } : {}),
 			...(typeof media?.supportUrl === "string" ? { supportUrl: media.supportUrl } : {}),
 			...(typeof media?.voiceoverUrl === "string" && media.voiceoverUrl ? { voiceoverUrl: media.voiceoverUrl } : {}),
 			...(typeof media?.musicUrl === "string" && media.musicUrl ? { musicUrl: media.musicUrl } : {}),

@@ -31,4 +31,15 @@ scratchpad
 evidence
 .superpowers
 *.tsbuildinfo
-estudio
+estudio/**
+!estudio/apps/
+estudio/apps/*
+!estudio/apps/web/
+estudio/apps/web/*
+!estudio/apps/web/src/
+estudio/apps/web/src/*
+!estudio/apps/web/src/operations/
+estudio/apps/web/src/operations/*
+# One shared editorial contract is used by the panel and the Studio image.
+!estudio/apps/web/src/operations/editorial-contract.mjs
+!estudio/apps/web/src/operations/editorial-contract.d.mts

@@ -1,5 +1,6 @@
 import { INSTRUCAO_SISTEMA_EDITOR_VPS } from "./editor-guidance";
 import { normalizarUsoEditor, resumirUsoEditor, type UsoEditor } from "./editor-usage";
+import { NativeEditorialContract, EDITORIAL_PLAN_SCHEMA, EDITORIAL_POLICY } from "./editorial-contract";
 import http from "node:http";
 import { randomUUID } from "node:crypto";
 import {
@@ -1969,7 +1970,7 @@ export async function dispararAgenteEditorNaVps(params: {
     const usosPorPasso: UsoEditor[] = [];
     let usoTotalReportado: unknown;
     let modeloTerminou = false;
-    const registrarUso = async (phase: "step" | "summary", metadata: Record<string, unknown>) => {
+    const registrarUso = async (phase: "step" | "summary" | "editorial_plan" | "editorial_gate", metadata: Record<string, unknown>) => {
       await audit({
         action: "ai.estudio_editor_usage_recorded", organizationId: params.orgId,
         resourceType: "estudio_edit_task", resourceId: params.taskId, requestId: runId,
@@ -2020,7 +2021,61 @@ export async function dispararAgenteEditorNaVps(params: {
         throw new Error("Nenhuma ferramenta MCP disponível no editor conectado.");
       }
 
+      // Read only this tenant/task through the existing worker-scoped route.
+      // The original brief must not be inferred from ASR, filenames or the
+      // worker's appended instructions (which mention tools not requested).
+      const workspaceResponse = await fetch(`${urlInternaDoEstudio()}/api/v1/estudio/ui/api/workspace`, {
+        method: "POST", cache: "no-store", redirect: "error",
+        headers: { "content-type": "application/json", "x-opencut-client": "integrations",
+          ...cabecalhosAssinadosDoEstudio({ orgId: params.orgId, userId: params.taskId, role: "native-editor-worker" }) },
+        body: JSON.stringify({ action: "snapshot" }),
+        signal: AbortSignal.any([abortController.signal, AbortSignal.timeout(10_000)]),
+      });
+      if (!workspaceResponse.ok) throw new Error("Não foi possível conferir o pedido original antes do planejamento.");
+      const workspace = await workspaceResponse.json() as { tasks?: Array<{ id?: string; prompt?: string }>; assets?: Array<{ id: string; kind: string }> };
+      const pedidoOriginal = workspace.tasks?.find(task => task.id === params.taskId)?.prompt;
+      if (!pedidoOriginal?.trim()) throw new Error("O pedido original desta tarefa não está disponível para o planejamento.");
+      const editorial = new NativeEditorialContract(pedidoOriginal, listaBruta.filter(item => !TOOLS_OCULTAS_DO_AGENTE_VPS.has(item.name)).map(item => item.name),
+        (workspace.assets ?? []).filter(asset => asset.kind === "brand").map(asset => asset.id));
+      const lerTimelineCompleta = async () => {
+        const tracks = new Map<string, Record<string, unknown>>();
+        let state: Record<string, unknown> = {};
+        let offset = 0;
+        for (let page = 0; page < 10; page++) {
+          const response = await executarFerramentaComEsperaDeOperacao({ ...params, name: "get_editor_state",
+            args: { offset, limit: 100, includeAnimations: true }, serialKey: chaveExecucao, abortSignal: abortController.signal });
+          if (!response || typeof response !== "object" || (response as { ok?: boolean }).ok === false) throw new Error("Leitura da timeline indisponível para conferir o plano.");
+          state = response as Record<string, unknown>;
+          if (!state.project || typeof state.project !== "object" || (state.project as { id?: unknown }).id !== params.projectId) throw new Error("A timeline ativa não corresponde ao projeto desta tarefa.");
+          for (const track of (Array.isArray(state.tracks) ? state.tracks : []) as Array<Record<string, unknown>>) {
+            const previous = tracks.get(String(track.id));
+            tracks.set(String(track.id), { ...track, elements: [
+              ...(Array.isArray(previous?.elements) ? previous.elements : []), ...(Array.isArray(track.elements) ? track.elements : []),
+            ] });
+          }
+          if (typeof state.nextOffset !== "number") return { ...state, tracks: [...tracks.values()], nextOffset: null };
+          if (state.nextOffset <= offset) break;
+          offset = state.nextOffset;
+        }
+        throw new Error("A timeline excede o limite de conferência desta execução; o projeto foi preservado sem declarar conclusão.");
+      };
+      const avaliarEntregaEditorial = async () => {
+        const assessment = editorial.evaluate(await lerTimelineCompleta());
+        await registrarUso("editorial_gate", { policyVersion: EDITORIAL_POLICY.version, ...assessment });
+        return assessment;
+      };
+
       const toolsSdk: ToolSet = {
+        submit_editorial_plan: tool({
+          description: "Registra o plano público de execução ANTES de editar. Leia pedido, fontes, transcrição e catálogos relevantes; escolha funções e intervalos reais. Use o schema e a versão da política. Não inclua raciocínio privado. O plano e suas aplicações serão conferidos antes de concluir; pode revisá-lo sem apagar requisitos do pedido.",
+          inputSchema: jsonSchema<Record<string, unknown>>(EDITORIAL_PLAN_SCHEMA),
+          execute: args => serializarPorChave(`${chaveExecucao}:editorial`, async () => {
+            if (chamouFinish) return { ok: false, error: "O pedido já foi encerrado." };
+            const receipt = editorial.submit(args, await lerTimelineCompleta());
+            if (receipt.ok) await registrarUso("editorial_plan", { policyVersion: EDITORIAL_POLICY.version, plan: editorial.plan });
+            return receipt;
+          }),
+        }),
         list_studio_skills: tool({
           description: "Lista as orientações do Estúdio nativo. Consulte apenas se precisar de uma técnica adicional ao Cérebro.",
           inputSchema: z.strictObject({}),
@@ -2051,13 +2106,29 @@ export async function dispararAgenteEditorNaVps(params: {
                 toModelOutput: ({ output }) => converterSaidaInspectFramesParaModelo(output),
               }
             : {}),
-          execute: async (args) => {
+          execute: (args) => serializarPorChave(`${chaveExecucao}:editorial`, async () => {
             try {
+              if (chamouFinish) return { ok: false, error: "O pedido já foi encerrado; nenhuma nova alteração foi executada." };
+              const mutacao = !TOOLS_DE_LEITURA_OU_CONTROLE.has(item.name);
+              if (mutacao && !editorial.plan) return { ok: false, error: "Registre primeiro submit_editorial_plan após ler o pedido e o catálogo relevante. Nenhuma alteração foi executada." };
+              let argumentos = args;
+              if (item.name === "finish_edit_request" && args.result === "done") {
+                const assessment = await avaliarEntregaEditorial();
+                if (!assessment.ok) {
+                  editorial.finishFailures++;
+                  if (editorial.finishFailures <= EDITORIAL_POLICY.maxFinishRepairs) return {
+                    ok: false, code: "EDITORIAL_REQUIREMENTS_UNMET", errors: assessment.errors,
+                    repairsRemaining: EDITORIAL_POLICY.maxFinishRepairs - editorial.finishFailures,
+                    error: "A edição ainda não cumpre o plano/pedido. Aplique os itens faltantes e confira; se for impossível, encerre com result:'blocked' e explique as pendências. Não retire recursos pedidos para passar no teste.",
+                  };
+                  argumentos = { result: "blocked", summary: `Projeto parcial preservado. Após duas oportunidades de correção, faltam requisitos verificáveis: ${assessment.errors.join(" ").slice(0, 3000)}` };
+                }
+              }
               if (item.name === "inspect_frames") {
                 if (inspecoesDeQuadrosRealizadas >= MAX_INSPECOES_DE_QUADROS_POR_EXECUCAO) {
                   return {
                     ok: false,
-                    error: `Limite de ${MAX_INSPECOES_DE_QUADROS_POR_EXECUCAO} inspeções visuais de quadros atingido nesta execução. Isso NÃO bloqueia a entrega: valide com verify_timeline + get_editor_state (removendo cenas gráficas opcionais caso haja dúvida de sobreposição) e encerre normalmente com finish_edit_request({ result: "done" }).`,
+                    error: `Limite de ${MAX_INSPECOES_DE_QUADROS_POR_EXECUCAO} inspeções visuais atingido. Não remova recursos pedidos nem declare revisão inexistente. Se as alterações finais ainda não foram inspecionadas, preserve o projeto e encerre com result:'blocked', explicando a revisão pendente.`,
                   };
                 }
                 inspecoesDeQuadrosRealizadas += 1;
@@ -2067,15 +2138,14 @@ export async function dispararAgenteEditorNaVps(params: {
                 projectId: params.projectId,
                 mcpToken: params.mcpToken,
                 name: item.name,
-                args,
+                args: argumentos,
                 serialKey: chaveExecucao,
                 abortSignal: abortController.signal,
               });
               const houveErro =
                 Boolean(retorno) &&
                 typeof retorno === "object" &&
-                "ok" in (retorno as Record<string, unknown>) &&
-                (retorno as { ok?: unknown }).ok === false;
+                ((retorno as { ok?: unknown }).ok === false || ["failed", "cancelled", "running"].includes(String((retorno as { status?: unknown }).status)));
               if (houveErro) {
                 const msgErro =
                   typeof (retorno as { error?: unknown }).error === "string"
@@ -2088,6 +2158,7 @@ export async function dispararAgenteEditorNaVps(params: {
                   throw new Error(msgErro);
                 }
               } else {
+                editorial.observe(item.name, argumentos, retorno, mutacao);
                 if (item.name === "finish_edit_request") {
                   chamouFinish = true;
                 } else if (!TOOLS_DE_LEITURA_OU_CONTROLE.has(item.name)) {
@@ -2112,7 +2183,7 @@ export async function dispararAgenteEditorNaVps(params: {
                 error: msgErro,
               };
             }
-          },
+          }),
         });
       }
 
@@ -2218,6 +2289,7 @@ export async function dispararAgenteEditorNaVps(params: {
               serialKey: chaveExecucao,
               abortSignal: abortController.signal,
             });
+            editorial.observe("verify_timeline", {}, verificacao, false);
             const verObj =
               verificacao && typeof verificacao === "object"
                 ? (verificacao as {
@@ -2251,12 +2323,15 @@ export async function dispararAgenteEditorNaVps(params: {
           }
         }
 
+        const assessment = await avaliarEntregaEditorial();
         const resultadoFinal: "done" | "blocked" =
-          executouMutacao && !estourouPassos && timelineVerificadaOk ? "done" : "blocked";
+          executouMutacao && !estourouPassos && assessment.ok ? "done" : "blocked";
         const resumoFinal =
           resultadoFinal === "done"
             ? textoFinal.trim().slice(0, 1500) ||
               "Edição concluída na linha do tempo pelo agente da empresa."
+            : !assessment.ok
+              ? `Projeto parcial preservado; requisitos ainda não comprovados: ${assessment.errors.join(" ").slice(0, 2500)}`
             : estourouPassos
               ? `O agente atingiu o limite de ${LIMITE_PASSOS} passos sem finalizar o pedido. Revise o projeto parcial na linha do tempo ou envie uma direção mais enxuta.`
               : executouMutacao && avisosVerificacao

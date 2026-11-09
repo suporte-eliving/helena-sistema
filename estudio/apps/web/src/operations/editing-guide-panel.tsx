@@ -12,6 +12,7 @@ type BrainSnapshot = {
 	defaultContent: string;
 	defaultVersion: string;
 	maxChars: number;
+	editorialPolicy?: { version: string; defaultMode: string; instructions: string[] };
 };
 
 const ENDPOINT = estudioPath("/api/workspace/editing-guide");
@@ -152,6 +153,19 @@ export function EditingGuidePanel() {
 				<div className="ops-success" role="status">
 					{notice}
 				</div>
+			)}
+			{saved.editorialPolicy && (
+				<section className="ops-card" aria-label="Regras de planejamento para todos os vídeos">
+					<div className="ops-row between wrap">
+						<h2>Como os agentes planejam cada vídeo</h2>
+						<span className="ops-badge connected">EasyPanel e Hermes + Picsart</span>
+					</div>
+					<p>Estas regras acompanham todos os novos pedidos. O agente interpreta o que você pediu, registra o plano e confere o que aplicou antes de encerrar. O Cérebro abaixo define seu estilo e as preferências da empresa.</p>
+					<details>
+						<summary>Ver regras em uso · versão {saved.editorialPolicy.version}</summary>
+						<ol>{saved.editorialPolicy.instructions.map((instruction) => <li key={instruction}>{instruction}</li>)}</ol>
+					</details>
+				</section>
 			)}
 			<div className="ops-grid ops-brain-grid">
 				<section className="ops-card">

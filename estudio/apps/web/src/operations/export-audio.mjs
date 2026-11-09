@@ -35,7 +35,7 @@ async function mediaBinary(type) {
 	return binary;
 }
 
-function mediaCommand(binary, args, signal) {
+function mediaCommand(binary, args, signal, captureDiagnostics = false) {
 	return new Promise((resolve, reject) => {
 		if (signal?.aborted) return reject(new ExportNormalizationError("Exportação cancelada."));
 		const child = spawnSafe(binary, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
@@ -59,9 +59,75 @@ function mediaCommand(binary, args, signal) {
 				error.diagnostic = diagnostic.replace(/https?:\/\/[^\s"']+/gi, "[URL]").replace(/sk-[A-Za-z0-9_-]+|Bearer\s+\S+/gi, "[CREDENTIAL]");
 				reject(error);
 			}
-			else resolve(output);
+			else resolve(captureDiagnostics ? diagnostic : output);
 		});
 	});
+}
+
+export function parseLoudnessMeasurement(diagnostic) {
+	const matches = String(diagnostic).match(/\{[^{}]*"input_i"[^{}]*\}/g);
+	if (!matches?.length) throw new ExportNormalizationError("A medição de volume não foi concluída. O original foi preservado.");
+	const values = JSON.parse(matches.at(-1));
+	const number = value => String(value).toLowerCase() === "-inf" ? -Infinity : Number(value);
+	const integratedLufs = number(values.input_i), truePeakDb = number(values.input_tp);
+	if (integratedLufs === -Infinity && truePeakDb === -Infinity) return { silent: true, integratedLufs: null, truePeakDb: null };
+	if (!Number.isFinite(integratedLufs) || !Number.isFinite(truePeakDb)) throw new ExportNormalizationError("A medição de volume retornou valores inválidos. O original foi preservado.");
+	return { silent: false, integratedLufs, truePeakDb };
+}
+
+// A constant gain preserves the voice/music balance of the saved timeline.
+// If peaks prevent reaching the target, report that limit instead of claiming
+// that normalization happened. Never insert a fixed audio-delay compensation.
+export function exportMasteringGain(measurement, targetLufs = -14) {
+	if (!Number.isFinite(targetLufs) || targetLufs < -30 || targetLufs > -10) throw new ExportNormalizationError("Alvo de volume inválido.");
+	if (measurement.silent) return 0;
+	const desired = Math.max(-24, Math.min(18, targetLufs - measurement.integratedLufs));
+	const safe = Math.min(desired, -1.5 - measurement.truePeakDb);
+	return Math.abs(safe) < 0.3 ? 0 : Math.round(safe * 1000) / 1000;
+}
+
+export async function masterExportLoudness(filePath, { signal, targetLufs = -14, audioInputPath } = {}) {
+	const videoProbe = await inspectExportFile(filePath, { signal });
+	const audioProbe = audioInputPath ? await inspectExportFile(audioInputPath, { signal }) : videoProbe;
+	const original = audioInputPath ? { streams: [
+		...videoProbe.streams.filter(stream => stream.codec_type === "video"),
+		...audioProbe.streams.filter(stream => stream.codec_type === "audio").map(stream => ({ ...stream, start_time: stream.start_time ?? "0" })),
+	] } : videoProbe;
+	if (!original.streams?.some(stream => stream.codec_type === "audio")) return { status: "skipped", reason: "no_audio" };
+	const ffmpeg = await mediaBinary("ffmpeg");
+	const measure = async input => parseLoudnessMeasurement(await mediaCommand(ffmpeg, [
+		"-nostdin", "-hide_banner", "-protocol_whitelist", "file,pipe", "-i", input,
+		"-map", "0:a:0", "-vn", "-sn", "-dn", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json", "-f", "null", "-",
+	], signal, true));
+	const before = await measure(audioInputPath || filePath);
+	const gainDb = exportMasteringGain(before, targetLufs);
+	if (!audioInputPath && (before.silent || gainDb === 0)) return { status: before.silent ? "skipped" : "measured", reason: before.silent ? "silence" : "within_gain_dead_zone", targetLufs, gainDb, before, after: before, targetReached: !before.silent && Math.abs(before.integratedLufs - targetLufs) <= 0.5 };
+	const temporary = `${filePath}.master-${randomUUID()}.mp4`;
+	try {
+		await mediaCommand(ffmpeg, [
+			"-nostdin", "-y", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", filePath,
+			...(audioInputPath ? ["-protocol_whitelist", "file,pipe", "-i", audioInputPath] : []),
+			"-map", "0:v:0", "-map", audioInputPath ? "1:a:0" : "0:a:0", "-c:v", "copy", "-af", `volume=${gainDb}dB`,
+			"-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "96k", "-use_editlist", "1", "-movflags", "+faststart", temporary,
+		], signal);
+		// Reuse the existing packet-aware delivery normalization. Priming is read
+		// from the encoder metadata, never inferred from a fixed sample count.
+		await normalizeFileToAac(temporary, signal);
+		const after = await measure(temporary);
+		const afterProbe = await inspectExportFile(temporary, { signal });
+		for (const type of ["video", "audio"]) {
+			const a = original.streams?.find(stream => stream.codec_type === type);
+			const b = afterProbe.streams?.find(stream => stream.codec_type === type);
+			if (!a) continue;
+			const times = [a.start_time, a.duration, b?.start_time, b?.duration].map(value => value == null ? NaN : Number(value));
+			if (!b || !times.every(Number.isFinite) || Math.abs(times[2] - times[0]) > 0.001 || Math.abs(times[3] - times[1]) > 0.06) throw new ExportNormalizationError("A masterização alterou o tempo das faixas. O original foi preservado.");
+		}
+		if (before.silent !== after.silent || (!before.silent && (Math.abs(after.integratedLufs - (before.integratedLufs + gainDb)) > 0.8 || after.truePeakDb > -0.5))) throw new ExportNormalizationError("O áudio masterizado não passou na conferência final. O original foi preservado.");
+		await fs.rename(temporary, filePath);
+		return { status: before.silent ? "silent_audio_encoded" : "applied", targetLufs, gainDb, before, after, targetReached: !after.silent && Math.abs(after.integratedLufs - targetLufs) <= 0.5, peakLimited: !before.silent && gainDb < targetLufs - before.integratedLufs - 0.3, losslessIntermediate: Boolean(audioInputPath) };
+	} finally {
+		await fs.unlink(temporary).catch(() => {});
+	}
 }
 
 // Only complete packets explicitly marked as decoder priming may be omitted.

@@ -1,6 +1,6 @@
 ---
 impacto: capacidade_nova
-secao: melhorado
+secao: alterado
 titulo: Estúdio preserva pedidos completos, amplia receitas e verifica exportações
 ---
 

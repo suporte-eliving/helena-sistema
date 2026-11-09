@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { dataRoot } from "./store.mjs";
+import { EDITORIAL_POLICY } from "./editorial-contract.mjs";
 import {
 	DEFAULT_EDITING_GUIDE,
 	EDITING_GUIDE_DEFAULT_VERSION,
@@ -98,6 +99,7 @@ export function editingGuideSnapshot() {
 		defaultContent: DEFAULT_EDITING_GUIDE,
 		defaultVersion: EDITING_GUIDE_DEFAULT_VERSION,
 		maxChars: EDITING_GUIDE_MAX_CHARS,
+		editorialPolicy: EDITORIAL_POLICY,
 	};
 }
 

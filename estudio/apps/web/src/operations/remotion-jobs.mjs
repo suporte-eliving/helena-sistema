@@ -1,4 +1,5 @@
 import { validateExportFile } from "./export-quality.mjs";
+import { masterExportLoudness } from "./export-audio.mjs";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -301,11 +302,13 @@ function claimNextJob() {
 
 async function renderJob(job) {
 	const temporaryOutput = path.join(job.jobDir, "rendering.mp4");
+	const temporaryAudio = path.join(job.jobDir, "rendering.wav");
 	const outputPath = path.join(roots().outputs, `${job.id}.mp4`);
 	let server;
 	const qualityAbort = new AbortController();
 	try {
 		const snapshot = JSON.parse(fs.readFileSync(job.snapshotPath, "utf8"));
+		const includesAudio = snapshot.includeAudio && (snapshot.audio.length > 0 || snapshot.visual.some((element) => element.includeSourceAudio));
 		server = await startAssetServer(job.assetFiles);
 		const mappedSnapshot = {
 			...snapshot,
@@ -334,11 +337,11 @@ async function renderJob(job) {
 			composition,
 			inputProps: mappedSnapshot,
 			codec: "h264",
-			audioCodec: "aac",
-			// Remotion defaults to ~320 kbps, and the Reels profile this app validates
-			// against caps audio at 128 kbps: every rendered video used to be rejected
-			// right after it was produced.
-			audioBitrate: "96k",
+			// Keep the mix lossless until final mastering. The installed renderer
+			// encodes intermediate AAC as ADTS, which cannot carry encoder priming.
+			// Encoding AAC once, into MP4 with skip metadata, avoids adding that delay.
+			...(includesAudio ? { audioCodec: "pcm-16", separateAudioTo: temporaryAudio } : { muted: true }),
+			sampleRate: 48000,
 			pixelFormat: "yuv420p",
 			outputLocation: temporaryOutput,
 			overwrite: true,
@@ -357,12 +360,15 @@ async function renderJob(job) {
 				});
 			},
 		});
+		updateJob(job.id, { step: "Medindo e finalizando o áudio", progress: 0.985 });
+		const audioMastering = await masterExportLoudness(temporaryOutput, { signal: qualityAbort.signal, ...(includesAudio ? { audioInputPath: temporaryAudio } : {}) });
 		updateJob(job.id, { step: "Verificando o MP4 inteiro", progress: 0.99 });
 		const qualityReport = await validateExportFile(temporaryOutput, { signal: qualityAbort.signal, expected: {
 			width: snapshot.width, height: snapshot.height, fps: snapshot.fps,
 			duration: snapshot.durationInFrames / snapshot.fps,
-			hasAudio: snapshot.includeAudio && (snapshot.audio.length > 0 || snapshot.visual.some((element) => element.includeSourceAudio)),
+			hasAudio: includesAudio,
 		} });
+		qualityReport.audioMastering = audioMastering;
 		if (readState().jobs.find((candidate) => candidate.id === job.id)?.cancelRequested) throw new Error("Renderização cancelada.");
 		fs.rmSync(outputPath, { force: true });
 		fs.renameSync(temporaryOutput, outputPath);
@@ -385,6 +391,7 @@ async function renderJob(job) {
 		});
 		fs.rmSync(temporaryOutput, { force: true });
 	} finally {
+		fs.rmSync(temporaryAudio, { force: true });
 		runtime().cancel.delete(job.id);
 		await server?.close();
 	}

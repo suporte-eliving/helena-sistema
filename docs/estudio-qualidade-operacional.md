@@ -55,6 +55,8 @@ Silêncio é preservado no modo automático: arquivo sem áudio ou áudio silenc
 
 ## Validação reproduzível
 
+O fluxo de interpretação, configuração comum e comprovação dos novos pedidos está documentado em [Planejamento editorial dos dois motores](estudio-planejamento-editorial.md). O Cérebro expõe a mesma política consumida pelos executores; não existe uma terceira estrutura de edição.
+
 - `node --test estudio/scripts/studio-quality.test.mjs estudio/scripts/remotion-export-policy.test.mjs estudio/scripts/link-remotion-runtime.test.mjs`
 - `node estudio/scripts/check-export-quality.mjs`: codec real, arquivo truncado, duração incorreta, cancelamento e áudio.
 - `node estudio/scripts/check-soundtrack-policy.mjs`: silêncio preservado byte a byte no modo automático e trilha real somente no modo solicitado.

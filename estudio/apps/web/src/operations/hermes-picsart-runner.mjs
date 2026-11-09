@@ -22,6 +22,9 @@ import {
 import { editingGuideForAgent } from "./editing-guide.mjs";
 import { verifyEditBriefReceipt } from "./edit-brief.mjs";
 import { normalizeFileToAac } from "./export-audio.mjs";
+import { prepareHermesBrand } from "./hermes-brand-preparation.mjs";
+import { EDITORIAL_POLICY, EDITORIAL_PLAN_SCHEMA } from "./editorial-contract.mjs";
+import { evaluateHermesEditorial } from "./hermes-editorial-review.mjs";
 import {
 	deliverMediaBatchToHermesPicsart,
 	resolveHermesUploadFfmpegBinary,
@@ -789,6 +792,7 @@ export function buildHermesBriefing({
 	voiceoverUrl = "",
 	voiceoverScript = "",
 	musicUrl = "",
+	preparedBrand,
 	outputMp4Path,
 	settings,
 	editingGuide,
@@ -797,7 +801,8 @@ export function buildHermesBriefing({
 	maxCredits,
 	remoteRuntime = false,
 }) {
-	const brand = settings.appearance || {};
+	const brand = preparedBrand?.identity || { name: settings.appearance?.productName,
+		primaryColor: settings.appearance?.primaryColor, accentColor: settings.appearance?.accentColor, font: settings.appearance?.fontFamily };
 	const effectiveClips = Array.isArray(clipAssets) && clipAssets.length ? clipAssets : [sourceAsset];
 	const originalPrompt = sanitizeTaskPromptForHermes(task.prompt);
 	const isZeroCredits = Number(maxCredits) === 0;
@@ -815,7 +820,13 @@ export function buildHermesBriefing({
 			? "- Com teto 0, não execute operação de preço desconhecido ou positivo. Reutilize transcrição/alinhamento já disponível; se faltar e o preço não estiver comprovado, registre a pendência sem inventar legenda ou gastar. É proibido chamar picsart_media_describe_video, picsart_media_reframe_video e picsart_generate."
 			: "- Operações cobradas precisam de preço confirmado dentro do teto restante. Preço desconhecido não autoriza gasto. Não altere a conta/método de cobrança para contornar erro de saldo.",
 		"## DIREÇÃO, CENAS E LEITURA",
+		`## POLÍTICA EDITORIAL PERMANENTE ${EDITORIAL_POLICY.version}`,
+		...EDITORIAL_POLICY.instructions.map(line => `- ${line}`),
+		"- Registre editorial-plan.json antes do export, usando este schema. Os IDs das camadas precisam começar com o ID da etapa seguido de --.",
+		"- A comprovação usa o schema real: scene_ref/composition para cenas; SVG ou shapes/path em grupos para ícones; effects/contentEffects/looks e keyframes efetivos para efeitos; track.transitions ou fades efetivos para transições. Consulte os schemas atuais antes de construir. Mantenha as tomadas integrais como layers media de base com asset/assetId real e overlays separados quando o pedido preservar a imagem inteira. Não renomeie um título genérico como legenda: use a transcrição temporizada preparada pela plataforma; o verificador confere o texto no intervalo de fala. Para legenda animada use animação/reveal explícitos suportados, não apenas o nome de um estilo.",
+		JSON.stringify(EDITORIAL_PLAN_SCHEMA),
 		"- Consulte catálogo compacto e schema das cenas escolhidas. Selecione cenas por função editorial e compatibilidade; combine funções quando ajudam a mensagem, sem empilhar efeitos indiscriminados.",
+		"- Interprete o pedido e escreva o plano editorial antes de construir a cena. Para acabamento profissional, traduza cada ideia da fala em recursos pertinentes do catálogo (cenas, ícones, destaques, transições e legendas animadas); explique escolhas e descarte o que prejudica a mensagem. Só reexportar ou adicionar legenda estática não cumpre um pedido de cenas/efeitos. O plano deve indicar o recurso real e o intervalo, sem inventar parâmetros.",
 		"- Preserve a imagem inteira quando solicitado. cover pode cortar proporções diferentes: use contain/composição de fundo ou outra opção autorizada. Nunca distorça nem reduza o vídeo a uma moldura por padrão.",
 		"- Inspecione as tomadas e escolha posições para não cobrir rosto, mãos, alimento, produto ou ação. Zona segura social não garante área livre no conteúdo. Sem inspeção, registre NÃO VERIFICADO.",
 		"- Use key/asset real de fonte no schema Picsart, respeitando marca e pedido. Meça texto, confira acentos, overflow e leitura. Não presuma que um nome CSS carrega a fonte.",
@@ -830,7 +841,11 @@ export function buildHermesBriefing({
 		...(musicUrl ? [JSON.stringify({ musicUrl }), "- Trilha já disponibilizada, sem nova geração. Use somente quando compatível com o pedido e o modo escolhido; preserve inteligibilidade com ducking."] : []),
 		`- Modo de áudio escolhido: ${task.noVoiceMode || "auto"}; trilha: ${task.soundtrackMood || "auto"}. Ausência de faixa/fala não autoriza inventar voz.`,
 		"## IDENTIDADE PREFERIDA (PEDIDO ESPECÍFICO PREVALECE)",
-		JSON.stringify({ name: brand.productName, primaryColor: brand.primaryColor, accentColor: brand.accentColor, font: brand.fontFamily }),
+		JSON.stringify(brand),
+		...(preparedBrand?.available ? [JSON.stringify({ officialLogo: { url: preparedBrand.url || (!remoteRuntime ? preparedBrand.filePath : ""), assetId: preparedBrand.assetId,
+			sha256: preparedBrand.sha256, source: preparedBrand.source, width: preparedBrand.width, height: preparedBrand.height } }),
+			"- Esta é a única logo oficial selecionada pela plataforma. Reutilize o arquivo sem redesenhar. Inspecione os pixels e registre no plano se a marca gravada no vídeo já dispensa sobreposição; preserve também a grafia exata da identidade nas legendas."]
+			: ["- Logo oficial não disponibilizada: " + (preparedBrand?.reason || "nenhum asset de marca selecionado") + " Registre a pendência se exigida pelo pedido; não invente marca."]),
 		"## PEDIDO DA PESSOA — INTEGRAL",
 		"O bloco a seguir preserva o pedido aceito sem cortes ou reescrita. Referências a ferramentas do editor nativo descrevem a intenção editorial; adapte a operação ao schema real do Picsart MCP, sem chamar ferramentas locais nem apagar instruções. Wrappers automáticos antigos de execução não anulam a direção explícita, a cobertura solicitada ou o orçamento desta rota.",
 		originalPrompt,
@@ -983,7 +998,7 @@ async function runViaHermesCli({
 		}) + "\n";
 	}
 
-	await new Promise((resolve, reject) => {
+	const execution = await new Promise((resolve, reject) => {
 		if (signal?.aborted) {
 			reject(new Error("Execução cancelada pelo usuário."));
 			return;
@@ -1022,6 +1037,7 @@ async function runViaHermesCli({
 		let stdoutTail = "";
 		let stderrTail = "";
 		let outputLine = "";
+		let editorial = null;
 		let stopped = false;
 		const onAbort = () => {
 			stopped = true;
@@ -1043,8 +1059,14 @@ async function runViaHermesCli({
 			stdoutTail = (stdoutTail + chunk.toString("utf8")).slice(-6000);
 			outputLine += chunk.toString("utf8");
 			const lines = outputLine.split(/\r?\n/);
-			outputLine = lines.pop().slice(-16000);
+			outputLine = lines.pop().slice(-512000);
 			for (const line of lines) {
+				if (line.startsWith("HERMES_EDITORIAL:")) {
+					try { const value = JSON.parse(line.slice("HERMES_EDITORIAL:".length));
+						if (value.schemaVersion === 1) editorial = value;
+					} catch { /* An invalid report stays unverified, never done. */ }
+					continue;
+				}
 				if (!line.startsWith("HERMES_CHECKPOINT:")) continue;
 				try {
 					const checkpoint = JSON.parse(line.slice("HERMES_CHECKPOINT:".length));
@@ -1072,7 +1094,7 @@ async function runViaHermesCli({
 				fs.existsSync(outputMp4Path) &&
 				fs.statSync(outputMp4Path).size > 64
 			) {
-				resolve({ stdoutTail });
+				resolve({ stdoutTail, editorial });
 				return;
 			}
 			const exportUrl = extractExportUrl(stdoutTail);
@@ -1080,7 +1102,7 @@ async function runViaHermesCli({
 				try {
 					onExportUrl(exportUrl);
 					await downloadHermesExport(exportUrl, outputMp4Path, signal);
-					resolve({ stdoutTail });
+					resolve({ stdoutTail, editorial });
 					return;
 				} catch {
 					// Fallthrough para mensagem de erro abaixo.
@@ -1095,10 +1117,11 @@ async function runViaHermesCli({
 			);
 		});
 	});
-	return { summary: "MP4 exportado pelo Hermes CLI + Picsart na VPS." };
+	return { summary: "MP4 exportado pelo Hermes CLI + Picsart na VPS.", editorial: execution.editorial };
 }
 
 export function translateHermesBridgeError(stderrText, exitCode) {
+	if (/HERMES_ERR:media_preparation_/.test(stderrText)) return "A preparação local da fala não foi concluída. A edição foi preservada e o agente pago não foi iniciado. Confira o runtime de transcrição local e os metadados das fontes.";
 	const raw = String(stderrText || "");
 	const match = raw.match(
 		/HERMES_ERR:([a-z0-9_]+)(?:\s+exit=(-?\d+))?/i,
@@ -2031,6 +2054,8 @@ async function processHermesTask(taskId) {
 		const hasSupportFile = Boolean(
 			supportAsset?.file && fs.existsSync(supportAsset.file),
 		);
+		const preparedBrand = await prepareHermesBrand({ settings, workspace: readWorkspace(),
+			context: { ...currentEstudioContext(), orgId: activeOrg }, dataRoot: dataRoot(), workDir, signal: taskAbort.signal });
 		const filesToHost = clipAssets.map((clip, index) => {
 			const ext = (
 				path.extname(clip.file || clip.name || "") || ".mp4"
@@ -2057,6 +2082,8 @@ async function processHermesTask(taskId) {
 					`apoio${supExt}`,
 			});
 		}
+		if (preparedBrand.available) filesToHost.push({ filePath: preparedBrand.filePath,
+			mimeType: preparedBrand.mimeType, ext: preparedBrand.ext, fileName: preparedBrand.fileName });
 
 		updateProgress(
 			"importing",
@@ -2064,7 +2091,7 @@ async function processHermesTask(taskId) {
 				? `Enviando ${clipAssets.length} vídeos diretamente para a nuvem Picsart / Hermes na VPS…`
 				: "Enviando mídia diretamente para a nuvem Picsart / Hermes na VPS…",
 		);
-		const requiresRemoteHttpsMedia = remoteRuntime || Boolean(endpointUrl);
+		const requiresRemoteHttpsMedia = binding.status === "bound" || remoteRuntime || Boolean(endpointUrl);
 		try {
 			mediaHost = await deliverMediaBatchToHermesPicsart(filesToHost, {
 				signal: taskAbort.signal,
@@ -2080,6 +2107,8 @@ async function processHermesTask(taskId) {
 		const hostedSupportUrl = hasSupportFile
 			? hostedUrls[clipAssets.length] || ""
 			: "";
+		if (preparedBrand.available) preparedBrand.url = hostedUrls[clipAssets.length + (hasSupportFile ? 1 : 0)] || "";
+		if (preparedBrand.available && requiresRemoteHttpsMedia && !preparedBrand.url) throw new Error("A logo oficial não ficou acessível ao Hermes. Nenhum planejamento foi iniciado.");
 		const voiceoverUrl = voiceover?.voiceoverUrl || "";
 		const supportKind = supportAsset?.mimeType?.startsWith("image/")
 			? "image"
@@ -2150,6 +2179,12 @@ async function processHermesTask(taskId) {
 					musicUrl,
 				})
 			: undefined;
+		if (remoteMedia) remoteMedia.sourceMetadata = clipAssets.map((clip, index) => ({
+			name: clip.originalName || clip.name, durationSeconds: clip.media?.duration,
+			width: clip.media?.width, height: clip.media?.height,
+			hasAudio: clip.media?.hasAudio, url: hostedClipUrls[index] || (index === 0 ? hostedSourceUrl : ""),
+		}));
+		if (remoteMedia && preparedBrand.available) remoteMedia.officialLogoUrl = preparedBrand.url;
 
 		updateProgress(
 			"editing",
@@ -2170,6 +2205,7 @@ async function processHermesTask(taskId) {
 			voiceoverUrl,
 			voiceoverScript: voiceover?.scriptText || "",
 			musicUrl,
+			preparedBrand,
 			outputMp4Path: tempOutputMp4,
 			settings,
 			editingGuide,
@@ -2248,6 +2284,10 @@ async function processHermesTask(taskId) {
 		} else {
 			outcome = await requestExternalEdit();
 			if (isTaskCancelled() || taskAbort.signal.aborted) return;
+			if (outcome.editorial) changeWorkspace(ws => {
+				const current = ws.tasks.find(item => item.id === taskId);
+				if (current && current.status !== "cancelled") current.editorialReview = outcome.editorial;
+			});
 			saveHermesResult(taskId, tempOutputMp4, voiceover?.tempMp3Path);
 		}
 
@@ -2314,7 +2354,12 @@ async function processHermesTask(taskId) {
 		if (prePass.addedSoundtrack) {
 			summaryParts.push("Trilha/fundo sonoro sincronizado automaticamente.");
 		}
-		const summaryMessage = summaryParts.join(" ");
+		const editorial = outcome.editorial || task.editorialReview;
+		const { assessment: editorialAssessment, complete } = evaluateHermesEditorial(editorial,
+			{ request: task.prompt, durationSeconds: mediaInfo.duration });
+		const summaryMessage = complete ? summaryParts.join(" ") : "Versão parcial em revisão. " +
+			[...new Set([...(editorial?.missing || []), ...editorialAssessment.errors])].slice(0, 6)
+				.map(value => String(value).replace(/https?:\/\/\S+/g, "[mídia privada]").slice(0, 500)).join(" ") + " O MP4 foi preservado; não foi aprovado como edição completa.";
 
 		let savedToReview = false;
 		changeWorkspace((ws) => {
@@ -2333,7 +2378,8 @@ async function processHermesTask(taskId) {
 				qualityReport,
 			});
 			current.status = "review";
-			current.stage = "done";
+			current.stage = complete ? "done" : "waiting";
+			current.editorialReview = { ...editorial, assessment: editorialAssessment, status: complete ? "complete" : "partial" };
 			current.exportAssetId = exportId;
 			current.message = summaryMessage;
 			current.updatedAt = new Date().toISOString();
