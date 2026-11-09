@@ -5,6 +5,15 @@ import { assessExportMetadata } from "../apps/web/src/operations/export-quality.
 import { aacPrerollPackets, canCopyExportAudio } from "../apps/web/src/operations/export-audio.mjs";
 import { verifyEditBriefReceipt } from "../apps/web/src/operations/edit-brief.mjs";
 import { createHash } from "node:crypto";
+import { isNativeStudioApiPath } from "../apps/web/src/operations/native-server-worker.mjs";
+
+test("the server worker permits the scene engine while keeping adjacent and external routes blocked", () => {
+	assert.equal(isNativeStudioApiPath("/api/workspace/scenes"), true);
+	assert.equal(isNativeStudioApiPath("/api/workspace/assets"), true);
+	for (const pathname of ["/api/workspace/settings", "/api/workspace/scenes/admin", "/api/workspace/scenes-extra", "/api/unrelated", "https://other.example/api/workspace/scenes"]) {
+		assert.equal(isNativeStudioApiPath(pathname), false, pathname);
+	}
+});
 
 test("a long master brief survives exactly, including the last rule", () => {
 	const brief = "COMANDO MESTRE\r\n" + "Preserve as sete tomadas. Áudio e ação.\n".repeat(900) + "FIM: LOGO OFICIAL OBRIGATÓRIA";

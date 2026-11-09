@@ -18,6 +18,8 @@ O catálogo operacional nativo é `AGENT_TEMPLATES`. A procedência de recursos 
 
 As 14 receitas usam o contrato existente `add_template_scene`. Cada uma tem finalidade, materiais necessários, funções e parâmetros. Dados numéricos exigem valor/unidade/fonte; quiz exige resposta válida; demonstrações usam a mídia real. A logo oficial deve ser importada, nunca imitada por texto.
 
+O executor nativo permite somente a rota exata `/api/workspace/scenes` para iniciar, consultar e limpar o render autenticado da organização. A rota ausente causava 403 em edições automáticas, mesmo com o motor disponível. Rotas adjacentes e URLs externas continuam recusadas. A receita também pode rejeitar uma área pequena demais; isso exige ajustar a composição ou usar outra ferramenta, sem forçar texto cortado.
+
 Tempo de projeto permanece `MediaTime` em ticks e `FrameRate` racional. A conversão para quadros ocorre na fronteira do render. Cenas devem ter `renderAt(seconds)` determinístico, inclusive seek reverso. Não se cria um relógio paralelo de CSS para renderizar vídeo.
 
 Fontes locais são descritas uma vez em `fonts/bundled-fonts.mjs`, compartilhadas pelo layout e pelos renderizadores. O Remotion aguarda o carregamento. Fonte específica não empacotada exige o exportador compatível do editor; não é silenciosamente substituída para forçar sucesso. Cenas HTML recebem apenas arquivos locais permitidos, sob a política de conteúdo existente.

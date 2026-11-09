@@ -13,9 +13,13 @@ const taskIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const fontOrigins = new Set(["https://fonts.googleapis.com", "https://fonts.gstatic.com"]);
 const whisperModelPath = /^\/(?:api\/resolve-cache\/models\/)?onnx-community\/whisper-(?:tiny|small|medium|large-v3-turbo)_timestamped\//;
 const whisperCdnOrigins = new Set(["https://us.aws.cdn.hf.co", "https://cas-bridge.xethub.hf.co"]);
-const studioApi = /^(?:\/api\/(?:workspace(?:\/assets|\/editing-guide|\/normalize-export-audio|\/branding)?|integrations|local-storage|remotion\/jobs(?:\/[a-z0-9_-]+(?:\/file)?)?|sounds\/(?:search|status)|element-library))$/;
+const studioApi = /^(?:\/api\/(?:workspace(?:\/assets|\/editing-guide|\/normalize-export-audio|\/branding|\/scenes)?|integrations|local-storage|remotion\/jobs(?:\/[a-z0-9_-]+(?:\/file)?)?|sounds\/(?:search|status)|element-library))$/;
 const workspaceActions = new Set(["snapshot", "claim_edit", "update_edit", "release_edit"]);
 const crmActions = new Set(["run_editor_agent", "cancel_editor_agent", "list_elevenlabs_voices", "synthesize_elevenlabs_voiceover"]);
+
+export function isNativeStudioApiPath(pathname) {
+	return studioApi.test(pathname);
+}
 
 export function nativeServerWorkerEnabled() {
 	return process.env.ESTUDIO_NATIVE_SERVER_WORKER === "1" &&
@@ -101,7 +105,7 @@ async function wirePage({ page, origin, basePath, orgId, taskId }) {
 			if (!pathname.startsWith("/api/")) {
 				return request.method === "GET" ? client.send("Fetch.continueRequest", { requestId }) : deny();
 			}
-			if (!studioApi.test(pathname)) return deny();
+			if (!isNativeStudioApiPath(pathname)) return deny();
 			if (pathname === "/api/workspace" && !taskRequestAllowed({ body: JSON.parse(request.postData || "{}"), taskId })) return deny();
 			const headers = Object.entries(request.headers)
 				.filter(([name]) => !/^(?:authorization|cookie|x-estudio-.*)$/i.test(name))

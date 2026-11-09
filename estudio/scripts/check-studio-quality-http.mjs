@@ -20,11 +20,11 @@ function bridgeHeaders() {
 		"x-estudio-mcp-sig": createHmac("sha256", secret).update("mcp-bridge:v1:" + ts).digest("hex") };
 }
 const templateScenario = {
-	templateId: "manchete-viva", sceneId: "principal", width: 360, height: 640,
+	templateId: "manchete-viva", sceneId: "principal", width: 540, height: 960,
 	startSeconds: 0.25, durationSeconds: 2.5,
 	params: { texto: "Receita nativa pronta", apoio: "Fontes locais · edição verificada", fonteTexto: "Montserrat", fonteTitulo: "Playfair Display", topo: 9, altura: 40 },
 };
-const masterBrief = "COMANDO MESTRE INTEGRAL\r\nTeste determinístico autorizado: aplicar Manchete Viva sobre a fonte inteira, canvas 360×640 na mesma proporção, sem modelo de IA, transcrição ou música gerada.\r\n" + "Preserve todos os quadros, a duração, a ação e a voz original.\n".repeat(600) + "FIM: MARCADOR FINAL SEM TRUNCAMENTO";
+const masterBrief = "COMANDO MESTRE INTEGRAL\r\nTeste determinístico autorizado: aplicar Manchete Viva sobre a fonte inteira, canvas 540×960 na mesma proporção, sem modelo de IA, transcrição ou música gerada.\r\n" + "Preserve todos os quadros, a duração, a ação e a voz original.\n".repeat(600) + "FIM: MARCADOR FINAL SEM TRUNCAMENTO";
 const toolCalls = [];
 let templateEvidence;
 let agentError = "";
