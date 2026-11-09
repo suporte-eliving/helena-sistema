@@ -2381,15 +2381,35 @@ def empty_compression_loop(home, since):
                 "AND end_reason='compression' AND tool_call_count=0 AND message_count=0 "
                 "AND api_call_count<=1", (since,),
             ).fetchone()[0]
-            return count >= 2
+            if count >= 2:
+                return True
+            # Count repeated costly compression only within the same CLI lineage.
+            # The oneshot session may not flush messages until it finishes.
+            return connection.execute(
+                "WITH RECURSIVE runs(root, id) AS ("
+                "SELECT id, id FROM sessions WHERE source='cli' AND started_at>=? "
+                "AND parent_session_id IS NULL "
+                "UNION SELECT runs.root, child.id FROM runs JOIN sessions child "
+                "ON child.parent_session_id=runs.id WHERE child.source='cli'"
+                ") SELECT 1 FROM runs JOIN sessions USING(id) "
+                "WHERE end_reason='compression' AND tool_call_count=0 AND message_count=0 "
+                "GROUP BY runs.root HAVING COUNT(*)>=2 AND SUM(api_call_count)>=16 LIMIT 1",
+                (since,),
+            ).fetchone() is not None
     except sqlite3.Error:
         return False
 
 
-def communicate_edit(process, home, *, timeout=840):
+def ensure_ssh_caller(ssh_parent_pid):
+    if ssh_parent_pid is not None and (ssh_parent_pid == 1 or os.getppid() != ssh_parent_pid):
+        raise InterruptedError("hermes_cancelled")
+
+
+def communicate_edit(process, home, *, timeout=840, ssh_parent_pid=None):
     started = time.time()
     deadline = time.monotonic() + timeout
     while True:
+        ensure_ssh_caller(ssh_parent_pid)
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise subprocess.TimeoutExpired(process.args, timeout)
@@ -2401,6 +2421,7 @@ def communicate_edit(process, home, *, timeout=840):
 
 
 def edit(org_id, home, command):
+    ssh_parent_pid = os.getppid() if os.environ.get("SSH_ORIGINAL_COMMAND") else None
     raw = sys.stdin.buffer.read(MAX_INPUT + 1)
     if len(raw) > MAX_INPUT:
         raise ValueError("briefing_too_large")
@@ -2463,6 +2484,7 @@ def edit(org_id, home, command):
             "Se a mídia não for acessível ou a exportação falhar, relate a falha e não invente URL."
         )
         # argv carries only our small instruction, never shell-interpolated user input.
+        ensure_ssh_caller(ssh_parent_pid)
         process = subprocess.Popen([str(command), "--toolsets", ",".join(toolsets), "--oneshot", prompt], cwd=directory,
                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                    stderr=subprocess.DEVNULL, text=True, start_new_session=True)
@@ -2473,7 +2495,7 @@ def edit(org_id, home, command):
             if signum not in previous_handlers:
                 previous_handlers[signum] = signal.signal(signum, cancel_edit)
         try:
-            stdout, _ = communicate_edit(process, home)
+            stdout, _ = communicate_edit(process, home, ssh_parent_pid=ssh_parent_pid)
         except subprocess.TimeoutExpired as exc:
             os.killpg(process.pid, signal.SIGKILL)
             process.communicate()

@@ -75,6 +75,30 @@ class StudioExecutionTests(unittest.TestCase):
             bridge.communicate_edit(process, Path("/bound/home"))
         self.assertEqual(process.communicate.call_count, 1)
 
+    def test_guard_detects_costly_compressions_in_the_same_cli_lineage(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            with closing(sqlite3.connect(home / "state.db")) as database, database:
+                database.execute("CREATE TABLE sessions(id PRIMARY KEY,parent_session_id,source,started_at,end_reason,tool_call_count,message_count,api_call_count)")
+                database.executemany("INSERT INTO sessions VALUES(?,?,?,?,?,?,?,?)", [
+                    ("run-1", None, "cli", 11, "compression", 0, 0, 8),
+                    ("run-2", None, "cli", 12, "compression", 0, 0, 8),
+                    ("continued", "run-1", "cli", 13, "compression", 1, 3, 8),
+                ])
+            self.assertFalse(bridge.empty_compression_loop(home, 10))
+            with closing(sqlite3.connect(home / "state.db")) as database, database:
+                database.execute("UPDATE sessions SET tool_call_count=0,message_count=0 WHERE id='continued'")
+            self.assertTrue(bridge.empty_compression_loop(home, 10))
+            self.assertFalse(bridge.empty_compression_loop(home, 14))
+
+    def test_remote_edit_stops_when_the_ssh_parent_disappears(self):
+        process = Mock(args=["hermes"])
+        process.communicate.side_effect = subprocess.TimeoutExpired("hermes", 5)
+        with patch.object(bridge.os, "getppid", side_effect=[451, 1]), patch.object(bridge, "empty_compression_loop", return_value=False):
+            with self.assertRaisesRegex(InterruptedError, "hermes_cancelled"):
+                bridge.communicate_edit(process, Path("/bound/home"), ssh_parent_pid=451)
+        self.assertEqual(process.communicate.call_count, 1)
+
     def test_completed_export_is_returned_without_polling_again(self):
         process = Mock()
         process.communicate.return_value = ("EXPORT_URL:https://example.com/export.mp4", None)
