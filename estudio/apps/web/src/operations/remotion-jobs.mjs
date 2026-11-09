@@ -1,5 +1,5 @@
 import { validateExportFile } from "./export-quality.mjs";
-import { masterExportLoudness } from "./export-audio.mjs";
+import { masterExportLoudness, snapshotHasAudio } from "./export-audio.mjs";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -308,7 +308,7 @@ async function renderJob(job) {
 	const qualityAbort = new AbortController();
 	try {
 		const snapshot = JSON.parse(fs.readFileSync(job.snapshotPath, "utf8"));
-		const includesAudio = snapshot.includeAudio && (snapshot.audio.length > 0 || snapshot.visual.some((element) => element.includeSourceAudio));
+		const includesAudio = await snapshotHasAudio(snapshot, job.assetFiles, { signal: qualityAbort.signal });
 		server = await startAssetServer(job.assetFiles);
 		const mappedSnapshot = {
 			...snapshot,

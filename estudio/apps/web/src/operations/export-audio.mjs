@@ -7,6 +7,23 @@ import { inspectExportFile } from "./export-quality.mjs";
 export const MAX_EXPORT_BYTES = 500 * 1024 * 1024;
 const active = (globalThis[Symbol.for("ai-edita.export-audio.active")] ??= new Map());
 
+/** A video enabled for source audio may have no audio stream at all. Probe the
+ * staged local assets before asking Remotion for a separate PCM output. */
+export async function snapshotHasAudio(snapshot, assetFiles, { signal, probe = inspectExportFile } = {}) {
+	if (!snapshot.includeAudio) return false;
+	const ids = [...new Set([
+		...snapshot.audio.map(element => element.mediaId),
+		...snapshot.visual.filter(element => element.includeSourceAudio).map(element => element.mediaId),
+	])];
+	let present = false;
+	for (const id of ids) {
+		if (!assetFiles[id]) throw new Error("A mídia de áudio não está disponível para conferência.");
+		const facts = await probe(assetFiles[id], { signal });
+		present ||= facts.streams?.some(stream => stream.codec_type === "audio") === true;
+	}
+	return present;
+}
+
 export class ExportNormalizationError extends Error {
 	constructor(message, status = 400) { super(message); this.status = status; }
 }

@@ -1,8 +1,16 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { exportMasteringGain, parseLoudnessMeasurement } from "../../estudio/apps/web/src/operations/export-audio.mjs";
+import { exportMasteringGain, parseLoudnessMeasurement, snapshotHasAudio } from "../../estudio/apps/web/src/operations/export-audio.mjs";
 
 describe("masterização medida do export Remotion", () => {
+	it("não exige PCM separado de fonte sem áudio e reconhece trilha adicionada", async () => {
+		const snapshot = { includeAudio: true, audio: [], visual: [{ mediaId: "video", includeSourceAudio: true }] };
+		const probe = async file => ({ streams: [{ codec_type: file === "music.wav" ? "audio" : "video" }] });
+		expect(await snapshotHasAudio(snapshot, { video: "silent.mp4" }, { probe })).toBe(false);
+		expect(await snapshotHasAudio({ ...snapshot, audio: [{ mediaId: "music" }] }, { video: "silent.mp4", music: "music.wav" }, { probe })).toBe(true);
+		expect(await snapshotHasAudio({ ...snapshot, includeAudio: false }, {}, { probe })).toBe(false);
+		await expect(snapshotHasAudio(snapshot, {}, { probe })).rejects.toThrow("disponível");
+	});
 	it("reduz o mix de -12 para -14 sem alterar a relação voz/música", () => {
 		const measured = parseLoudnessMeasurement('ffmpeg diagnostic\n{"input_i":"-12.0","input_tp":"-0.5"}');
 		expect(exportMasteringGain(measured)).toBe(-2);

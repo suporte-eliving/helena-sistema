@@ -79,9 +79,13 @@ export function deriveEditorialRequirements(request) {
   if (asks(/\befeitos?\b/)) requiredFeatures.push("effect");
   if (asks(/\btransicoes?\b/)) requiredFeatures.push("transition");
   if (!correction && asks(/\blegendas?\b/)) requiredFeatures.push(/legendas?\s+animad/.test(text) && !noMotion ? "animated_caption" : "caption");
+  const brand = /\b(?:logo|logotipo|marca oficial)\b/;
+  if (asks(brand)) requiredFeatures.push("brand");
   const forbiddenFeatures = [];
   if (noEffects) forbiddenFeatures.push("effect");
   if (noMotion) forbiddenFeatures.push("animated_caption", "transition");
+  // "Não altere a logo" protects the existing mark; it does not forbid it.
+  if (!asks(brand) && /\b(?:sem\s+(?:a\s+)?(?:logo|logotipo)|nao\s+(?:use|adicione|coloque|insira)\s+(?:uma?\s+|a\s+)?(?:logo|logotipo))\b/.test(text)) forbiddenFeatures.push("brand");
   for (const [feature, pattern] of [["icon", /\bicones?\b/], ["scene", /\bcenas?\b/], ["caption", /\blegendas?\b/], ["transition", /\btransicoes?\b/]]) {
     if (denies(pattern) && !asks(pattern)) forbiddenFeatures.push(feature);
   }

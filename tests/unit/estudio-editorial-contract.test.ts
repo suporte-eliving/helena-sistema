@@ -202,4 +202,14 @@ describe("shared editorial policy and native evidence", () => {
       if (result.ok) expect(result.brandAssets).toEqual([{ assetId, mediaId: "logo-media", elementIds: ["logo"] }]);
     }
   });
+
+  it("cannot omit an explicitly requested official logo and does not add one when prohibited", () => {
+    const withBrand = `${request} Use uma única logo oficial da marca.`;
+    expect(deriveEditorialRequirements(withBrand).requiredFeatures).toContain("brand");
+    expect(validateEditorialPlan(plan(), { request: withBrand }).errors).toContain("O plano omitiu a função pedida: brand.");
+    const withoutBrand = `${request} Sem logo.`;
+    expect(deriveEditorialRequirements(withoutBrand).requiredFeatures).not.toContain("brand");
+    expect(deriveEditorialRequirements(withoutBrand).forbiddenFeatures).toContain("brand");
+    expect(deriveEditorialRequirements("Não altere a logo existente.").forbiddenFeatures).not.toContain("brand");
+  });
 });
