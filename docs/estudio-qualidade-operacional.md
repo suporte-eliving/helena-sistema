@@ -41,6 +41,8 @@ A verificação compara duração/FPS com o snapshot no Remotion e roda novament
 
 ## Recuperação e custo
 
+O editor nativo registra `ai.estudio_editor_usage_recorded` na auditoria existente da organização. `phase=step` guarda somente os contadores informados pelo provedor e os nomes das ferramentas; `phase=summary` guarda o total da execução, sem somá-lo novamente aos passos. `request_id` identifica a execução e `resource_id` identifica a tarefa. Ausência de contadores é `null`, nunca zero. Em falha/cancelamento, `completed_steps_only` identifica a cobertura parcial. Tokens não comprovam cobrança monetária nem percentual de cota da assinatura; ambos ficam desconhecidos. O registro não guarda prompt, respostas, imagens ou segredos.
+
 No nativo, falha de exportação deve retomar a timeline salva. No Hermes, recibos privados vinculados à organização/tarefa permitem consultar o job já enviado. Se faltar um recibo suficiente, o sistema falha explicitamente; não supõe entrega e não inicia outra inferência para fingir recuperação.
 
 Planejamento por modelo, geração/transcrição externa, render e hospedagem são custos distintos. Ausência de chamada ao modelo em um teste técnico não significa que a preparação desta alteração ou futuros pedidos abertos sejam gratuitos. Operação sem preço confirmado não deve ser descrita como custo zero. Credenciais/provedor não são trocados silenciosamente após um erro de saldo ou autenticação.

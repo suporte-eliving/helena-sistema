@@ -1,4 +1,5 @@
 import { INSTRUCAO_SISTEMA_EDITOR_VPS } from "./editor-guidance";
+import { normalizarUsoEditor, resumirUsoEditor, type UsoEditor } from "./editor-usage";
 import http from "node:http";
 import { randomUUID } from "node:crypto";
 import {
@@ -1965,6 +1966,23 @@ export async function dispararAgenteEditorNaVps(params: {
     let executouMutacao = false;
     let inspecoesDeQuadrosRealizadas = 0;
     let leiturasDeSkill = 0;
+    const usosPorPasso: UsoEditor[] = [];
+    let usoTotalReportado: unknown;
+    let modeloTerminou = false;
+    const registrarUso = async (phase: "step" | "summary", metadata: Record<string, unknown>) => {
+      await audit({
+        action: "ai.estudio_editor_usage_recorded", organizationId: params.orgId,
+        resourceType: "estudio_edit_task", resourceId: params.taskId, requestId: runId,
+        metadata: { phase, runId, projectId: params.projectId, provider: params.providerChoice,
+          model: modeloId, authKind: usarStreamAssinatura ? "subscription" : "api_key", ...metadata },
+      });
+    };
+    const registrarPasso = async (step: { usage: unknown; toolCalls: readonly { toolName: string }[] }) => {
+      const usage = normalizarUsoEditor(step.usage);
+      usosPorPasso.push(usage);
+      await registrarUso("step", { step: usosPorPasso.length, usage,
+        toolNames: step.toolCalls.map(call => call.toolName) });
+    };
     const consultarSkills = async (body: Record<string, unknown>) => {
       try {
         const resposta = await fetch(
@@ -2131,6 +2149,7 @@ export async function dispararAgenteEditorNaVps(params: {
           tools: toolsSdk,
           stopWhen: stepCountIs(LIMITE_PASSOS),
           abortSignal: abortController.signal,
+          onStepFinish: registrarPasso,
           onError: ({ error }) => {
             erroDoStream = error;
           },
@@ -2141,12 +2160,15 @@ export async function dispararAgenteEditorNaVps(params: {
           },
         });
         try {
-          const [textoResolvido, passosResolvidos] = await Promise.all([
+          const [textoResolvido, passosResolvidos, usoResolvido] = await Promise.all([
             resultado.text,
             resultado.steps,
+            resultado.totalUsage,
           ]);
           textoFinal = textoResolvido;
           totalPassos = passosResolvidos.length;
+          usoTotalReportado = usoResolvido;
+          modeloTerminou = true;
         } catch (erroAwaitStream) {
           if (erroDoStream !== null) {
             throw converterErroDoStream(erroDoStream);
@@ -2164,9 +2186,12 @@ export async function dispararAgenteEditorNaVps(params: {
           tools: toolsSdk,
           stopWhen: stepCountIs(LIMITE_PASSOS),
           abortSignal: abortController.signal,
+          onStepFinish: registrarPasso,
         });
         textoFinal = resultado.text;
         totalPassos = resultado.steps.length;
+        usoTotalReportado = resultado.totalUsage;
+        modeloTerminou = true;
       }
 
       if (sessaoMcpPerdida) {
@@ -2332,6 +2357,11 @@ export async function dispararAgenteEditorNaVps(params: {
       if (execucoesAgenteVps.get(chaveExecucao)?.runId === runId) {
         execucoesAgenteVps.delete(chaveExecucao);
       }
+      await registrarUso("summary", {
+        ...resumirUsoEditor(usosPorPasso, usoTotalReportado), modeloTerminou,
+        finishEditRequestCalled: chamouFinish, mutationPerformed: executouMutacao,
+        aborted: abortController.signal.aborted,
+      });
     }
   })();
 

@@ -1495,6 +1495,8 @@ export const AUDIT_ACTIONS = [
   "operacoes.corporate_act_deleted",
   /** Autenticação e modelo da OpenAI direta do editor escolhidos pela organização. */
   "ai.estudio_openai_editor_settings_updated",
+  /** Provider-reported tokens; no prompts, credentials or inferred prices. */
+  "ai.estudio_editor_usage_recorded",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */
