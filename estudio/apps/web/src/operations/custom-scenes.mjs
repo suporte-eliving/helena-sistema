@@ -121,7 +121,11 @@ const fontDataCache = new Map();
 export function bundledSceneFontCss(html) {
 	return BUNDLED_FONTS.filter((font) => html.includes(font.family)).map((font) => {
 		if (!fontDataCache.has(font.file)) {
-			const candidate = [path.join(process.cwd(), "public", font.file), path.join(process.cwd(), "apps", "web", "public", font.file)].find((file) => fs.existsSync(file));
+			const candidate = [
+				path.join(process.cwd(), "public", font.file),
+				path.join(process.cwd(), "apps", "web", "public", font.file),
+				path.join(process.cwd(), "estudio", "apps", "web", "public", font.file),
+			].find((file) => fs.existsSync(file));
 			if (!candidate) throw new Error(`Fonte empacotada ausente: ${font.family}. Recompile o Estúdio antes de renderizar.`);
 			const ext = path.extname(font.file).toLowerCase();
 			const mime = ext === ".otf" ? "font/otf" : "font/ttf";

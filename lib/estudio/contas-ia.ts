@@ -2331,7 +2331,7 @@ export async function dispararAgenteEditorNaVps(params: {
             ? textoFinal.trim().slice(0, 1500) ||
               "Edição concluída na linha do tempo pelo agente da empresa."
             : !assessment.ok
-              ? `Projeto parcial preservado; requisitos ainda não comprovados: ${assessment.errors.join(" ").slice(0, 2500)}`
+              ? `Projeto parcial preservado; requisitos ainda não comprovados: ${[...assessment.errors, ...(avisosVerificacao ? [avisosVerificacao] : [])].join(" ").slice(0, 2500)}`
             : estourouPassos
               ? `O agente atingiu o limite de ${LIMITE_PASSOS} passos sem finalizar o pedido. Revise o projeto parcial na linha do tempo ou envie uma direção mais enxuta.`
               : executouMutacao && avisosVerificacao

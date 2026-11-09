@@ -64,6 +64,17 @@ vi.mock("@/lib/ai/catalogo/modelos-da-assinatura", () => ({
 vi.mock("@/lib/ai/credentials", () => ({ loadCredential: mocks.load, CredentialUnavailableError: class extends Error {} }));
 vi.mock("@/lib/ai/provider-validators", () => ({ validateProviderKey: mocks.validate }));
 vi.mock("@/lib/audit", () => ({ audit: mocks.audit }));
+vi.mock("@/lib/env", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/env")>();
+  return {
+    ...real,
+    env: {
+      ...real.env,
+      ESTUDIO_PROXY_SECRET: "synthetic-test-proxy-secret-at-least-32-characters",
+      ESTUDIO_INTERNAL_URL: "http://estudio.invalid",
+    },
+  };
+});
 vi.mock("@/lib/agent-engine/edge/llm/providers", () => ({
   createDefaultRegistry: () => ({ openai: mocks.apiFactory, "openai-assinatura": mocks.subscriptionFactory }),
 }));
@@ -112,6 +123,7 @@ beforeEach(() => {
   mocks.stream.mockReturnValue({ text: Promise.resolve("Teste sem geração real"), steps: Promise.resolve([]) });
   vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body ?? "{}"));
+    if (body.action === "snapshot") return Response.json({ tasks: [{ id: "selection-test", prompt: "Ajustar vídeo." }], assets: [] });
     return Response.json(body.action === "list" ? { tools: [{ name: "get_edit_request", inputSchema: { type: "object", properties: {} } }] } : { ok: true, data: {} });
   }));
 });
