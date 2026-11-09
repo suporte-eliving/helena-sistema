@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	changeWorkspace,
+	dataRoot,
 	readWorkspace,
 	readSettings,
 	saveSettings,
@@ -25,6 +26,7 @@ import { createEditorHeartbeatGuard, shouldStartQueuedEdit } from "../../estudio
 import { recoverOrphanHermesTasks, hermesPicsartTick } from "../../estudio/apps/web/src/operations/hermes-picsart-runner.mjs";
 import { readHermesResult, saveHermesExportUrl, saveHermesResult } from "../../estudio/apps/web/src/operations/hermes-recovery.mjs";
 import { runWithEstudioContext } from "../../estudio/apps/web/src/operations/request-context.mjs";
+import { setDocument } from "../../estudio/apps/web/src/operations/sqlite-store.mjs";
 
 const tempDirs = [];
 const originalDataDir = process.env.AI_EDITA_DATA_DIR;
@@ -84,6 +86,23 @@ function seedSourceAsset(assetId = "asset-source-1") {
 }
 
 describe("Estúdio · tolerância de rede do editor, retomada e limpeza de órfãs", () => {
+	it("permite exportar uma edição interrompida com alterações já salvas", () => {
+		saveSettings({ ...readSettings(), allowEdits: true, localVpsAutoDispatch: false });
+		const [task] = createEditTasks({ assetIds: [seedSourceAsset()], prompt: "Editar o vídeo." });
+		const projectId = randomUUID();
+		const claimed = claimEdit(task.id);
+		updateEdit({ taskId: task.id, lease: claimed.lease, projectId, stage: "editing", status: "failed" });
+		const project = { scenes: [{ tracks: { main: { elements: [{ type: "video" }] }, overlay: [], audio: [] } }] };
+		const writeProject = () => setDocument({ root: dataRoot(), namespace: "projects", key: projectId, value: project });
+		writeProject();
+		expect(() => retryExport(task.id)).toThrow(/edição salva/);
+		project.scenes[0].tracks.overlay.push({ elements: [{ type: "image" }] });
+		writeProject();
+		expect(retryExport(task.id)).toMatchObject({ id: task.id, projectId, exportOnlyRequested: true, status: "queued" });
+		expect(readWorkspace().tasks).toHaveLength(1);
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
 	it("retoma só preparação segura ou MP4 existente após reiniciar o Hermes", () => {
 		const task = (hermesRunPhase) => ({
 			id: randomUUID(), engine: "hermes_picsart", status: "editing",

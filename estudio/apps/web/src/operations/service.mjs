@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
 	readWorkspace,
 	changeWorkspace,
+	dataRoot,
 	readSettings,
 	saveSettings,
 	vault,
@@ -31,6 +32,7 @@ import {
 import { currentEstudioContext, currentOrgId } from "./request-context.mjs";
 import { EDITING_LEASE_MS } from "./editor-liveness.mjs";
 import { clearHermesResult, readHermesResult } from "./hermes-recovery.mjs";
+import { getDocument } from "./sqlite-store.mjs";
 export { EDITING_LEASE_MS } from "./editor-liveness.mjs";
 const id = z
 	.string()
@@ -1177,7 +1179,20 @@ export function reschedulePublication(input) {
 	});
 }
 
-/** Queues a failed or cancelled video again with the same settings (new project). */
+function hasSavedNativeEdits(projectId) {
+	const project = getDocument({ root: dataRoot(), namespace: "projects", key: projectId });
+	if (!Array.isArray(project?.scenes)) return false;
+	return project.scenes.some(({ tracks }) => {
+		const main = tracks?.main?.elements || [];
+		return tracks?.overlay?.some((track) => track.elements?.length) ||
+			tracks?.audio?.some((track) => track.elements?.length) ||
+			main.length > 1 ||
+			main.some((clip) => clip.trimStart > 0 || clip.trimEnd > 0 ||
+				clip.effects?.some((effect) => effect.enabled) || clip.cutout || clip.retime ||
+				Object.keys(clip.animations || {}).length);
+	});
+}
+
 export function retryExport(taskId) {
 	if (!readSettings().allowEdits) throw new Error("Permita edições nas configurações do Estúdio.");
 	return changeWorkspace((state) => {
@@ -1186,9 +1201,11 @@ export function retryExport(taskId) {
 		if (!task || task.engine === "hermes_picsart" || task.retriedBy || !task.projectId)
 			throw new Error("Não há timeline própria disponível para reexportar.");
 		if (task.exportOnlyRequested && ["queued", "editing", "review"].includes(task.status)) return task;
-		// Older native tasks already entered rendering only after checking the saved timeline.
-		if (!["failed", "cancelled"].includes(task.status) || task.stage !== "rendering")
-			throw new Error("A tarefa precisa ter chegado à exportação para reusar a edição salva.");
+		// Rendering was already verified by the editor. An interrupted edit needs a saved change.
+		const hasExportableTimeline = task.stage === "rendering" ||
+			(task.stage === "editing" && hasSavedNativeEdits(task.projectId));
+		if (!["failed", "cancelled"].includes(task.status) || !hasExportableTimeline)
+			throw new Error("A tarefa precisa ter uma edição salva na timeline para exportar.");
 		delete task.lease;
 		delete task.engineRunId;
 		Object.assign(task, {
@@ -1203,6 +1220,7 @@ export function retryExport(taskId) {
 	});
 }
 
+/** Queues a failed or cancelled video again with the same settings (new project). */
 export function retryEdit(taskId) {
 	const selected = readWorkspace().tasks.find((task) => task.id === id.parse(taskId));
 	if (selected?.engine !== "hermes_picsart" && selected?.stage === "rendering" &&

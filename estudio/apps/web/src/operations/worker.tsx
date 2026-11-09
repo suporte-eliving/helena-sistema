@@ -340,7 +340,12 @@ export function EditWorker({
 					await loadFontAtlas();
 					await editor.project.loadProject({ id: projectId });
 					check();
-					await exportSavedProject(claimed.title || "video");
+					const fromInterruptedEdit = claimed.stage === "editing";
+					if (fromInterruptedEdit) verifyRequestedCaptions({ editor, prompt: claimed.prompt || "" });
+					await exportSavedProject(
+						claimed.title || "video",
+						fromInterruptedEdit ? "Exportação da timeline salva após interrupção da edição por IA." : undefined,
+					);
 					return;
 				}
 				const state = await workspaceRequest<WorkspaceSnapshot>({
