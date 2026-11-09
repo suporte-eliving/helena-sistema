@@ -131,4 +131,15 @@ export const TOOLS_MAESTRO_GOVERNANCA_MODULOS = declararTools([
     pacotes: [],
     apenasHumano: true,
   },
+  {
+    name: "crm_toggle_system_function",
+    category: "write",
+    rotulo: "Ativar ou desativar função, módulo ou capacidade",
+    explicacao:
+      "Liga ou desliga módulos da instalação, capacidades da empresa, ferramentas e chaves de assistentes de IA, pontos de IA e proteções.",
+    oQueToca: "Módulos, capacidades e funções do sistema",
+    risco: "atencao",
+    pacotes: [],
+    apenasHumano: true,
+  },
 ]);

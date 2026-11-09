@@ -20,22 +20,32 @@ import { CredentialUnavailableError, loadCredential } from "@/lib/ai/credentials
 import { lerLoginCodexRenovandoSeProxima } from "@/lib/ai/credenciais/login-codex";
 import { validarParProvedorModelo } from "@/lib/ai/par-provedor-modelo";
 import { PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
+import { pontosConfiguraveis } from "@/lib/ai/pontos/registro";
+import { PONTOS_DO_AGENTE_PUBLICADO } from "@/lib/ai/pontos/resolver";
 import { PROVEDOR_DE_RESERVA_DA_ASSINATURA } from "@/lib/ai/pontos/reserva-da-assinatura";
 import { buildModel, chaveDePlataforma } from "@/lib/ai/runtime/agent";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import {
+  MAESTRO_COMPANION_SPECIALISTS,
   MAESTRO_ORCHESTRATOR_META,
   MAESTRO_SPECIALISTS,
   ehSelecionavelPeloAgente,
+  getCompanionSpecialistByMemberKey,
   getSpecialistMeta,
+  selectCompanionSpecialistForStep,
+  selectOperatorToolIdsForOrchestrator,
+  selectOperatorToolIdsForSpecialist,
+  selectPrimarySkillNamesForOrchestrator,
+  selectPrimarySkillNamesForSpecialist,
   selectPublishableToolIdsForOrchestrator,
   selectPublishableToolIdsForSpecialist,
 } from "./specialists";
 import {
   DEFAULT_MAESTRO_MODEL,
   DEFAULT_MAESTRO_PROVIDER,
+  DEFAULT_MAESTRO_SPECIALIST_MODEL,
   SPECIALIST_KEYS,
   type MaestroSquadStatus,
   type ProvisionMaestroSquadInput,
@@ -99,8 +109,8 @@ export async function verificarPlatformAdmin(
 
 /**
  * Descobre a credencial ativa e validada da organização para o provedor desejado,
- * priorizando `preferredCredentialId`, depois o rótulo `"Open-ai-rateio"` e, em seguida,
- * a mais recente validada do provedor.
+ * priorizando `preferredCredentialId` (se ativo e sem erro) e, em seguida, a credencial
+ * validada mais recentemente na organização.
  */
 async function descobrirCredencialDaOrg(
   admin: SupabaseClient,
@@ -111,28 +121,36 @@ async function descobrirCredencialDaOrg(
   if (preferredCredentialId && preferredCredentialId.trim() !== "") {
     const { data: preferida } = await admin
       .from("ai_provider_credentials")
-      .select("id, label, provider, validated_at")
+      .select("id, label, provider, validated_at, validation_error")
       .eq("organization_id", organizationId)
       .eq("id", preferredCredentialId.trim())
       .eq("is_active", true)
       .maybeSingle();
 
     if (preferida) {
-      const row = preferida as { id: string; label: string | null; provider: string };
-      return {
-        id: row.id,
-        label: row.label,
-        provider: row.provider,
+      const row = preferida as {
+        id: string;
+        label: string | null;
+        provider: string;
+        validation_error?: string | null;
       };
+      if (!row.validation_error) {
+        return {
+          id: row.id,
+          label: row.label,
+          provider: row.provider,
+        };
+      }
     }
   }
 
   const { data: credenciaisRaw } = await admin
     .from("ai_provider_credentials")
-    .select("id, label, provider, validated_at, created_at")
+    .select("id, label, provider, validated_at, validation_error, created_at")
     .eq("organization_id", organizationId)
     .eq("provider", provider)
     .eq("is_active", true)
+    .order("validated_at", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: false });
 
   const credenciais = (credenciaisRaw ?? []) as Array<{
@@ -140,20 +158,13 @@ async function descobrirCredencialDaOrg(
     label: string | null;
     provider: string;
     validated_at: string | null;
+    validation_error?: string | null;
     created_at: string;
   }>;
 
-  const validadas = credenciais.filter((c) => c.validated_at !== null);
-  const pool = validadas.length > 0 ? validadas : credenciais;
-
-  const rateio = pool.find((c) => {
-    const norm = (c.label ?? "").trim().toLowerCase();
-    return norm === "open-ai-rateio" || norm.includes("open-ai-rateio");
-  });
-
-  if (rateio) {
-    return { id: rateio.id, label: rateio.label, provider: rateio.provider };
-  }
+  const semErro = credenciais.filter((c) => !c.validation_error);
+  const validadas = semErro.filter((c) => c.validated_at !== null);
+  const pool = validadas.length > 0 ? validadas : semErro.length > 0 ? semErro : credenciais;
 
   const maisRecente = pool[0];
   if (maisRecente) {
@@ -172,12 +183,62 @@ function listasIguais(a: readonly string[], b: readonly string[]): boolean {
 interface ProvisionSingleAgentSpec {
   role: "orchestrator" | "specialist";
   specialistKey: SpecialistKey | null;
+  memberKey?: string | null;
   name: string;
   description: string;
   systemPrompt: string;
   toolIds: string[];
+  operatorToolIds: string[];
+  skillNames: string[] | null;
   priority: number;
 }
+
+const NOMES_HISTORICOS_ORQUESTRADOR = new Set([
+  "maestro — orquestrador geral",
+  "helena — coordenadora & orquestradora geral",
+]);
+
+const NOMES_HISTORICOS_POR_ESPECIALISTA: Readonly<Record<SpecialistKey, readonly string[]>> = {
+  esp_atendimento: [
+    "especialista de atendimento & conversas",
+    "joana & renata — atendimento, conversas & sucesso do cliente",
+    "joana — atendimento, conversas & respostas",
+  ],
+  esp_comercial: [
+    "especialista comercial, contatos & b2b",
+    "victor, pedro & ravi — vendas, contatos, funil, parcerias b2b & pesquisa",
+    "victor — vendas, contatos & funil comercial",
+  ],
+  esp_agenda_tarefas: [
+    "especialista de agenda & tarefas",
+    "marina & olívia — agenda, tarefas, projetos & rotinas operacionais",
+    "marina — agenda, tarefas, projetos & cronogramas",
+  ],
+  esp_receita_erp: [
+    "especialista de catálogo, propostas, financeiro & erp",
+    "caio & felipe — finanças, propostas, catálogo, caixa & erp",
+    "caio — finanças, propostas, catálogo & fluxo de caixa",
+  ],
+  esp_crescimento: [
+    "especialista de campanhas, prospecção & anúncios",
+    "camila & isabela — marketing, campanhas, copy & estúdio de vídeo",
+    "camila — marketing, campanhas, prospecção & anúncios",
+  ],
+  esp_arquitetura_ia: [
+    "especialista de engenharia de ia & conhecimento",
+    "theo, nina, maya & bruno — engenharia de ia, produto, ux & qualidade",
+    "theo — engenharia de ia, agentes, conhecimento & automação",
+  ],
+  esp_governanca_dados: [
+    "especialista de operação, equipe, módulos & métricas",
+    "clara, daniel & bianca — governança, jurídico/lgpd, dados & pessoas",
+    "clara — governança, jurídico/lgpd, conformidade & risco",
+  ],
+  esp_plataforma_saas: [
+    "especialista de plataforma & saas",
+    "augusto — estratégia, holding & plataforma saas",
+  ],
+};
 
 async function provisionarAgenteIndividual(params: {
   admin: SupabaseClient;
@@ -188,6 +249,7 @@ async function provisionarAgenteIndividual(params: {
   credentialId: string | null;
   pipelineIds: string[];
   knowledgeSourceIds: string[];
+  followupFlowPointerIds: string[];
   existingAgents: Array<{
     id: string;
     name: string;
@@ -206,6 +268,7 @@ async function provisionarAgenteIndividual(params: {
     credentialId,
     pipelineIds,
     knowledgeSourceIds,
+    followupFlowPointerIds,
     existingAgents,
     spec,
   } = params;
@@ -213,14 +276,16 @@ async function provisionarAgenteIndividual(params: {
   const fullModelLabel = formatarModeloDoAgente(provider, bareModel);
   const configAlvo: Record<string, unknown> =
     spec.role === "orchestrator"
-      ? { maestro_role: "orchestrator" }
+      ? { maestro_role: "orchestrator", aceita_comandos_celular: true }
       : {
           maestro_role: "specialist",
           maestro_specialist_key: spec.specialistKey,
           specialist_code: spec.specialistKey,
+          ...(spec.memberKey ? { helena_member_key: spec.memberKey } : {}),
+          aceita_comandos_celular: true,
         };
 
-  // Busca idempotente: primeiro por metadado em `config`, depois por `name` exato na org.
+  // Busca idempotente: primeiro por metadado em `config`, depois por `name` (atual ou histórico) na org.
   const existente =
     existingAgents.find((ag) => {
       if (!ag.config || typeof ag.config !== "object" || Array.isArray(ag.config)) return false;
@@ -228,12 +293,30 @@ async function provisionarAgenteIndividual(params: {
       if (spec.role === "orchestrator") {
         return cfg.maestro_role === "orchestrator";
       }
+      if (spec.memberKey) {
+        return (
+          cfg.maestro_role === "specialist" &&
+          typeof cfg.helena_member_key === "string" &&
+          cfg.helena_member_key.trim().toLowerCase() === spec.memberKey.trim().toLowerCase()
+        );
+      }
       return (
         cfg.maestro_role === "specialist" &&
+        !cfg.helena_member_key &&
         (cfg.maestro_specialist_key === spec.specialistKey ||
           cfg.specialist_code === spec.specialistKey)
       );
-    }) ?? existingAgents.find((ag) => ag.name.trim().toLowerCase() === spec.name.trim().toLowerCase());
+    }) ??
+    existingAgents.find((ag) => {
+      const n = ag.name.trim().toLowerCase();
+      if (n === spec.name.trim().toLowerCase()) return true;
+      if (spec.role === "orchestrator") return NOMES_HISTORICOS_ORQUESTRADOR.has(n);
+      if (spec.memberKey) return false;
+      if (spec.specialistKey) {
+        return (NOMES_HISTORICOS_POR_ESPECIALISTA[spec.specialistKey] ?? []).includes(n);
+      }
+      return false;
+    });
 
   let agentId: string;
   let createdAgent = false;
@@ -318,7 +401,9 @@ async function provisionarAgenteIndividual(params: {
   if (publishedVersionIdAtual) {
     const { data: verAtual } = await admin
       .from("ai_agent_versions")
-      .select("id, status, provider, model, credential_id, system_prompt, pipeline_ids, knowledge_source_ids, tool_ids")
+      .select(
+        "id, status, provider, model, credential_id, system_prompt, pipeline_ids, knowledge_source_ids, tool_ids, skill_names, operator_enabled, operator_tool_ids, handoff_tool_enabled, cases_enabled, voz_enabled, image_vision_enabled, proposal_ai_draft_enabled, multimodal_input, followup",
+      )
       .eq("organization_id", organizationId)
       .eq("agent_id", agentId)
       .eq("id", publishedVersionIdAtual)
@@ -335,6 +420,16 @@ async function provisionarAgenteIndividual(params: {
         pipeline_ids: string[] | null;
         knowledge_source_ids: string[] | null;
         tool_ids: string[] | null;
+        skill_names: string[] | null;
+        operator_enabled: boolean | null;
+        operator_tool_ids: string[] | null;
+        handoff_tool_enabled: boolean | null;
+        cases_enabled: boolean | null;
+        voz_enabled: boolean | null;
+        image_vision_enabled: boolean | null;
+        proposal_ai_draft_enabled: boolean | null;
+        multimodal_input: boolean | null;
+        followup: { enabled?: boolean; flow_pointer_ids?: string[] } | null;
       };
 
       if (
@@ -343,42 +438,47 @@ async function provisionarAgenteIndividual(params: {
         v.model === bareModel &&
         (v.credential_id ?? null) === (credentialId ?? null)
       ) {
-        // Sincroniza prompt canônico, funis, fontes de conhecimento e tools sem gerar versão duplicada.
+        // Versões publicadas (`ai_agent_versions.status = 'published'`) são imutáveis
+        // por trigger no Postgres. Se o escopo já é idêntico, reusamos a versão sem escrita;
+        // caso contrário, deixamos o fluxo criar uma nova versão publicada e marcar a anterior como `superseded`.
+        const skillsMesmas =
+          v.skill_names === null && spec.skillNames === null
+            ? true
+            : v.skill_names !== null &&
+              spec.skillNames !== null &&
+              listasIguais(v.skill_names, spec.skillNames);
         const precisaSincronizarEscopo =
           (v.system_prompt ?? "") !== spec.systemPrompt ||
           !listasIguais(v.pipeline_ids ?? [], pipelineIds) ||
           !listasIguais(v.knowledge_source_ids ?? [], knowledgeSourceIds) ||
-          !listasIguais(v.tool_ids ?? [], spec.toolIds);
+          !listasIguais(v.tool_ids ?? [], spec.toolIds) ||
+          !skillsMesmas ||
+          v.operator_enabled !== true ||
+          !listasIguais(v.operator_tool_ids ?? [], spec.operatorToolIds) ||
+          v.handoff_tool_enabled !== true ||
+          v.cases_enabled !== true ||
+          v.voz_enabled !== true ||
+          v.image_vision_enabled !== true ||
+          v.proposal_ai_draft_enabled !== true ||
+          v.multimodal_input !== true ||
+          v.followup?.enabled !== true ||
+          !listasIguais(v.followup?.flow_pointer_ids ?? [], followupFlowPointerIds);
 
-        if (precisaSincronizarEscopo) {
-          await admin
-            .from("ai_agent_versions")
-            .update({
-              system_prompt: spec.systemPrompt,
-              pipeline_ids: pipelineIds,
-              knowledge_source_ids: knowledgeSourceIds,
-              tool_ids: spec.toolIds,
-              channel_session_id: null,
-              multimodal_input: true,
-              image_vision_enabled: true,
-            })
-            .eq("organization_id", organizationId)
-            .eq("id", v.id);
+        if (!precisaSincronizarEscopo) {
+          return {
+            agentId,
+            versionId: v.id,
+            role: spec.role,
+            specialistKey: spec.specialistKey,
+            name: spec.name,
+            provider,
+            model: bareModel,
+            credentialId,
+            toolCount: spec.toolIds.length,
+            reusedVersion: true,
+            createdAgent,
+          };
         }
-
-        return {
-          agentId,
-          versionId: v.id,
-          role: spec.role,
-          specialistKey: spec.specialistKey,
-          name: spec.name,
-          provider,
-          model: bareModel,
-          credentialId,
-          toolCount: spec.toolIds.length,
-          reusedVersion: true,
-          createdAgent,
-        };
       }
     }
   }
@@ -447,28 +547,28 @@ async function provisionarAgenteIndividual(params: {
       history_message_window: 20,
       history_token_window: 8000,
       handoff_keywords: ["falar com humano", "atendente", "pessoa real"],
-      handoff_tool_enabled: false,
+      handoff_tool_enabled: true,
       handoff_legal_enabled: true,
       image_vision_enabled: true,
       proposal_ai_draft_enabled: true,
-      cases_enabled: false,
-      split_messages: false,
+      cases_enabled: true,
+      split_messages: true,
       split_max_chars: 600,
       inbound_debounce_ms: null,
       reply_min_interval_ms: null,
       followup: {
-        enabled: false,
-        flow_pointer_ids: [],
+        enabled: true,
+        flow_pointer_ids: followupFlowPointerIds,
         send_window: null,
       },
-      voz_enabled: false,
+      voz_enabled: true,
       voz_quando: "espelhar",
-      operator_enabled: false,
+      operator_enabled: true,
       operator_model: null,
-      operator_tool_ids: [],
+      operator_tool_ids: spec.operatorToolIds,
       pipeline_ids: pipelineIds,
       knowledge_source_ids: knowledgeSourceIds,
-      skill_names: null,
+      skill_names: spec.skillNames,
       status: "published",
       published_at: agoraIso,
       multimodal_input: true,
@@ -556,27 +656,61 @@ export async function provisionMaestroSquad(
     provider,
     (input.preferredModel ?? DEFAULT_MAESTRO_MODEL).trim(),
   );
+  const specialistBareModel =
+    !input.preferredModel && (provider === "openai" || provider === PROVEDOR_POR_ASSINATURA)
+      ? DEFAULT_MAESTRO_SPECIALIST_MODEL
+      : bareModel;
   const credentialId = credDescoberta.id;
 
-  const [pipelinesRes, kbRes, agentsRes] = await Promise.all([
-    admin
-      .from("crm_pipelines")
-      .select("id")
-      .eq("organization_id", input.organizationId)
-      .eq("is_archived", false),
-    admin
-      .from("ai_knowledge_sources")
-      .select("id")
-      .eq("organization_id", input.organizationId)
-      .eq("is_active", true),
-    admin
-      .from("ai_agents")
-      .select("id, name, config, published_version_id, archived_at")
-      .eq("organization_id", input.organizationId),
-  ]);
+  const [pipelinesRes, kbRes, followupRes, orgRes, agentsRes, skillsPointersRes] =
+    await Promise.all([
+      admin
+        .from("crm_pipelines")
+        .select("id")
+        .eq("organization_id", input.organizationId)
+        .eq("is_archived", false),
+      admin
+        .from("ai_knowledge_sources")
+        .select("id")
+        .eq("organization_id", input.organizationId)
+        .eq("is_active", true),
+      admin
+        .from("followup_flows")
+        .select("pointer_id")
+        .eq("organization_id", input.organizationId)
+        .eq("is_active", true),
+      admin
+        .from("organizations")
+        .select("settings")
+        .eq("id", input.organizationId)
+        .maybeSingle(),
+      admin
+        .from("ai_agents")
+        .select("id, name, config, published_version_id, archived_at")
+        .eq("organization_id", input.organizationId),
+      admin
+        .from("skill_pointers")
+        .select("name")
+        .or(`organization_id.eq.${input.organizationId},organization_id.is.null`),
+    ]);
+
+  const installedSkillNamesSet = new Set(
+    ((skillsPointersRes.data ?? []) as Array<{ name?: string | null }>)
+      .map((s) => s.name?.trim())
+      .filter((n): n is string => Boolean(n)),
+  );
+  const filtrarSkillsInstaladas = (candidatas: readonly string[]): string[] | null => {
+    const presentes = candidatas.filter((nome) => installedSkillNamesSet.has(nome));
+    return presentes.length > 0 ? presentes : null;
+  };
 
   const pipelineIds = ((pipelinesRes.data ?? []) as Array<{ id: string }>).map((p) => p.id);
   const knowledgeSourceIds = ((kbRes.data ?? []) as Array<{ id: string }>).map((k) => k.id);
+  const followupFlowPointerIds = (
+    (followupRes.data ?? []) as Array<{ pointer_id?: string | null }>
+  )
+    .map((f) => f.pointer_id)
+    .filter((pid): pid is string => typeof pid === "string" && pid.length > 0);
   const existingAgents = (agentsRes.data ?? []) as Array<{
     id: string;
     name: string;
@@ -585,14 +719,46 @@ export async function provisionMaestroSquad(
     archived_at: string | null;
   }>;
 
+  // Garante o padrão LLM da organização em `organizations.settings.llm` sem sobrescrever outras chaves
+  const settingsAtuais =
+    orgRes.data?.settings &&
+    typeof orgRes.data.settings === "object" &&
+    !Array.isArray(orgRes.data.settings)
+      ? (orgRes.data.settings as Record<string, unknown>)
+      : {};
+  const llmAtual =
+    settingsAtuais.llm &&
+    typeof settingsAtuais.llm === "object" &&
+    !Array.isArray(settingsAtuais.llm)
+      ? (settingsAtuais.llm as Record<string, unknown>)
+      : {};
+  if (llmAtual.provider !== provider || llmAtual.default_model !== bareModel) {
+    await admin
+      .from("organizations")
+      .update({
+        settings: {
+          ...settingsAtuais,
+          llm: {
+            ...llmAtual,
+            provider,
+            default_model: bareModel,
+          },
+        },
+      })
+      .eq("id", input.organizationId);
+  }
+
   const specsParaProvisionar: ProvisionSingleAgentSpec[] = [
     {
       role: "orchestrator",
       specialistKey: null,
+      memberKey: null,
       name: MAESTRO_ORCHESTRATOR_META.agentName,
       description: MAESTRO_ORCHESTRATOR_META.description,
       systemPrompt: MAESTRO_ORCHESTRATOR_META.systemPrompt,
-      toolIds: selectPublishableToolIdsForOrchestrator(22),
+      toolIds: selectPublishableToolIdsForOrchestrator(27),
+      operatorToolIds: selectOperatorToolIdsForOrchestrator(27),
+      skillNames: filtrarSkillsInstaladas(selectPrimarySkillNamesForOrchestrator()),
       priority: 10,
     },
   ];
@@ -605,40 +771,73 @@ export async function provisionMaestroSquad(
     specsParaProvisionar.push({
       role: "specialist",
       specialistKey: esp.key,
+      memberKey: null,
       name: esp.agentName,
       description: esp.description,
       systemPrompt: esp.systemPrompt,
-      toolIds: selectPublishableToolIdsForSpecialist(esp.key, 22),
+      toolIds: selectPublishableToolIdsForSpecialist(esp.key, 27),
+      operatorToolIds: selectOperatorToolIdsForSpecialist(esp.key, 27),
+      skillNames: filtrarSkillsInstaladas(selectPrimarySkillNamesForSpecialist(esp.key)),
       priority: 20 + idx,
+    });
+  }
+
+  for (const [idx, comp] of MAESTRO_COMPANION_SPECIALISTS.entries()) {
+    const metaDominio = getSpecialistMeta(comp.specialistKey);
+    if (metaDominio.requiresPlatformAdmin && !isPlatformAdmin) continue;
+    specsParaProvisionar.push({
+      role: "specialist",
+      specialistKey: comp.specialistKey,
+      memberKey: comp.memberKey,
+      name: comp.agentName,
+      description: comp.description,
+      systemPrompt: comp.systemPrompt,
+      toolIds: selectPublishableToolIdsForSpecialist(comp.specialistKey, 27),
+      operatorToolIds: selectOperatorToolIdsForSpecialist(comp.specialistKey, 27),
+      skillNames: filtrarSkillsInstaladas(comp.skillNames),
+      priority: 30 + idx,
     });
   }
 
   const agentsProvisionados: ProvisionedMaestroAgentInfo[] = [];
   for (const spec of specsParaProvisionar) {
+    const modeloDoAgente =
+      spec.role === "orchestrator" ? bareModel : specialistBareModel;
     const info = await provisionarAgenteIndividual({
       admin,
       organizationId: input.organizationId,
       userId: input.userId,
       provider,
-      bareModel,
+      bareModel: modeloDoAgente,
       credentialId,
       pipelineIds,
       knowledgeSourceIds,
+      followupFlowPointerIds,
       existingAgents,
       spec,
     });
     agentsProvisionados.push(info);
   }
 
-  // Upsert nos 3 pontos de IA do Maestro (usando variável `pontoId` para não emitir
-  // literal extra na varredura AST de pontos-de-ia-completude).
+  // Upsert nos pontos configuráveis de IA da organização (incluindo os 3 pontos do Maestro),
+  // usando variável `pontoId` para não emitir literal extra na varredura AST de pontos-de-ia-completude.
+  const todosPontosParaVincular = [
+    ...new Set([
+      ...PONTOS_MAESTRO,
+      ...pontosConfiguraveis()
+        .filter((p) => !PONTOS_DO_AGENTE_PUBLICADO.has(p.id))
+        .map((p) => p.id),
+    ]),
+  ];
   const purposeBindingsUpdated: string[] = [];
-  for (const pontoId of PONTOS_MAESTRO) {
+  for (const pontoId of todosPontosParaVincular) {
+    const modeloDoPonto =
+      pontoId === "maestro_planejador" ? bareModel : specialistBareModel;
     const registroBinding = {
       organization_id: input.organizationId,
       ["purpose"]: pontoId,
       provider,
-      model_id: bareModel,
+      model_id: modeloDoPonto,
       credential_id: credentialId,
       is_enabled: true,
     };
@@ -769,7 +968,10 @@ export async function getMaestroSquadStatus(
       )?.key ??
       null;
 
-    if (matchedKey && !specialistsMap.has(matchedKey)) {
+    const isCompanion = Boolean(
+      typeof cfg.helena_member_key === "string" && cfg.helena_member_key.trim() !== "",
+    );
+    if (matchedKey && (!specialistsMap.has(matchedKey) || !isCompanion)) {
       specialistsMap.set(matchedKey, {
         specialistKey: matchedKey,
         agentId: ag.id,
@@ -823,6 +1025,7 @@ export interface ResolvedMaestroRuntimeModel {
   agentId: string | null;
   systemPromptOverride: string | null;
   publishedToolIds: string[] | null;
+  skillNames: string[] | null;
   pipelineIds: string[] | null;
   maxSteps: number;
 }
@@ -910,6 +1113,21 @@ const MODELO_PADRAO_POR_PROVEDOR: Readonly<Record<string, string>> = {
   openrouter: "openai/gpt-4.1",
 };
 
+function modeloPadraoParaPonto(
+  provider: string,
+  pointId: MaestroPointId,
+  preferOrchestratorAgent?: boolean,
+): string {
+  const ehOrquestrador = pointId === "maestro_planejador" || Boolean(preferOrchestratorAgent);
+  if (
+    !ehOrquestrador &&
+    (provider === "openai" || provider === "openai-codex" || provider === PROVEDOR_POR_ASSINATURA)
+  ) {
+    return DEFAULT_MAESTRO_SPECIALIST_MODEL;
+  }
+  return MODELO_PADRAO_POR_PROVEDOR[provider] ?? DEFAULT_MAESTRO_MODEL;
+}
+
 /**
  * Opções de baixa latência para modelos de raciocínio da OpenAI (como `gpt-6.1-sol`),
  * limitando o esforço de raciocínio a `"low"` (mínimo aceito pelo `gpt-6.1-sol`, que
@@ -965,9 +1183,19 @@ export async function resolveMaestroModelForOrg(params: {
   organizationId: string;
   pointId: MaestroPointId;
   specialistKey?: SpecialistKey | null;
+  memberKey?: string | null;
+  stepInstruction?: string | null;
   preferOrchestratorAgent?: boolean;
 }): Promise<ResolvedMaestroRuntimeModel> {
-  const { admin, organizationId, pointId, specialistKey, preferOrchestratorAgent } = params;
+  const {
+    admin,
+    organizationId,
+    pointId,
+    specialistKey,
+    memberKey,
+    stepInstruction,
+    preferOrchestratorAgent,
+  } = params;
 
   // 1. Se for execução de especialista ou orquestrador, verifica primeiro o Agente publicado na tela
   if (specialistKey || preferOrchestratorAgent) {
@@ -987,30 +1215,65 @@ export async function resolveMaestroModelForOrg(params: {
     }>;
 
     const metaEsp = specialistKey ? getSpecialistMeta(specialistKey) : null;
-    const agenteEscolhido = agentes.find((ag) => {
-      const cfg =
-        ag.config && typeof ag.config === "object" && !Array.isArray(ag.config)
-          ? (ag.config as Record<string, unknown>)
-          : {};
-      if (specialistKey) {
+    const companionAlvo = specialistKey
+      ? (memberKey
+          ? getCompanionSpecialistByMemberKey(memberKey)
+          : selectCompanionSpecialistForStep(specialistKey, stepInstruction))
+      : null;
+
+    const agenteCompanion = companionAlvo
+      ? agentes.find((ag) => {
+          const cfg =
+            ag.config && typeof ag.config === "object" && !Array.isArray(ag.config)
+              ? (ag.config as Record<string, unknown>)
+              : {};
+          return (
+            (cfg.maestro_role === "specialist" &&
+              typeof cfg.helena_member_key === "string" &&
+              cfg.helena_member_key.trim().toLowerCase() === companionAlvo.memberKey.toLowerCase()) ||
+            ag.name.trim().toLowerCase() === companionAlvo.agentName.toLowerCase()
+          );
+        })
+      : undefined;
+
+    const agenteEscolhido =
+      agenteCompanion ??
+      agentes.find((ag) => {
+        const cfg =
+          ag.config && typeof ag.config === "object" && !Array.isArray(ag.config)
+            ? (ag.config as Record<string, unknown>)
+            : {};
+        if (specialistKey) {
+          return (
+            (cfg.maestro_role === "specialist" &&
+              !cfg.helena_member_key &&
+              (cfg.maestro_specialist_key === specialistKey ||
+                cfg.specialist_code === specialistKey)) ||
+            (metaEsp !== null && ag.name.trim().toLowerCase() === metaEsp.agentName.toLowerCase())
+          );
+        }
         return (
-          (cfg.maestro_role === "specialist" &&
-            (cfg.maestro_specialist_key === specialistKey ||
-              cfg.specialist_code === specialistKey)) ||
-          (metaEsp !== null && ag.name.trim().toLowerCase() === metaEsp.agentName.toLowerCase())
+          cfg.maestro_role === "orchestrator" ||
+          ag.name.trim().toLowerCase() === MAESTRO_ORCHESTRATOR_META.agentName.toLowerCase()
         );
-      }
-      return (
-        cfg.maestro_role === "orchestrator" ||
-        ag.name.trim().toLowerCase() === MAESTRO_ORCHESTRATOR_META.agentName.toLowerCase()
-      );
-    });
+      }) ??
+      agentes.find((ag) => {
+        if (!specialistKey) return false;
+        const cfg =
+          ag.config && typeof ag.config === "object" && !Array.isArray(ag.config)
+            ? (ag.config as Record<string, unknown>)
+            : {};
+        return (
+          cfg.maestro_role === "specialist" &&
+          (cfg.maestro_specialist_key === specialistKey || cfg.specialist_code === specialistKey)
+        );
+      });
 
     if (agenteEscolhido?.published_version_id) {
       const { data: verRaw } = await admin
         .from("ai_agent_versions")
         .select(
-          "id, provider, model, credential_id, system_prompt, tool_ids, pipeline_ids, max_steps",
+          "id, provider, model, credential_id, system_prompt, tool_ids, skill_names, pipeline_ids, max_steps",
         )
         .eq("organization_id", organizationId)
         .eq("id", agenteEscolhido.published_version_id)
@@ -1024,6 +1287,7 @@ export async function resolveMaestroModelForOrg(params: {
           credential_id: string | null;
           system_prompt: string;
           tool_ids: string[] | null;
+          skill_names: string[] | null;
           pipeline_ids: string[] | null;
           max_steps: number | null;
         };
@@ -1041,7 +1305,7 @@ export async function resolveMaestroModelForOrg(params: {
           const par = validarParProvedorModelo(chaveRes.effectiveProvider, bare);
           const modeloFinal = par.valido
             ? bare
-            : (MODELO_PADRAO_POR_PROVEDOR[chaveRes.effectiveProvider] ?? DEFAULT_MAESTRO_MODEL);
+            : modeloPadraoParaPonto(chaveRes.effectiveProvider, pointId, preferOrchestratorAgent);
 
           return {
             model: resolverLinguagemDoMaestro(
@@ -1055,6 +1319,7 @@ export async function resolveMaestroModelForOrg(params: {
             agentId: agenteEscolhido.id,
             systemPromptOverride: ver.system_prompt?.trim() ? ver.system_prompt : null,
             publishedToolIds: ver.tool_ids?.filter((t) => ehSelecionavelPeloAgente(t)) ?? null,
+            skillNames: ver.skill_names ?? null,
             pipelineIds: ver.pipeline_ids ?? null,
             maxSteps: ver.max_steps && ver.max_steps > 0 ? Math.min(ver.max_steps, 15) : 12,
           };
@@ -1106,6 +1371,7 @@ export async function resolveMaestroModelForOrg(params: {
           agentId: null,
           systemPromptOverride: null,
           publishedToolIds: null,
+          skillNames: null,
           pipelineIds: null,
           maxSteps: 12,
         };
@@ -1124,8 +1390,11 @@ export async function resolveMaestroModelForOrg(params: {
   for (const prov of candidatosProvedor) {
     const chaveRes = await resolverChaveParaProvider(admin, organizationId, prov, null, null);
     if (!chaveRes) continue;
-    const modeloPadrao =
-      MODELO_PADRAO_POR_PROVEDOR[chaveRes.effectiveProvider] ?? DEFAULT_MAESTRO_MODEL;
+    const modeloPadrao = modeloPadraoParaPonto(
+      chaveRes.effectiveProvider,
+      pointId,
+      preferOrchestratorAgent,
+    );
     return {
       model: resolverLinguagemDoMaestro(
         chaveRes.effectiveProvider,
@@ -1138,6 +1407,7 @@ export async function resolveMaestroModelForOrg(params: {
       agentId: null,
       systemPromptOverride: null,
       publishedToolIds: null,
+      skillNames: null,
       pipelineIds: null,
       maxSteps: 12,
     };

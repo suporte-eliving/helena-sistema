@@ -59,6 +59,9 @@ function idUsuarioAtor(ctx: McpContext): string | null {
   return ctx.actor.type === "user" ? ctx.actor.id : null;
 }
 
+const PRAZO_ACEITO_REGEX =
+  /^\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+
 function resolverPrazoIso(
   dueAt?: string | null,
   dueDate?: string | null,
@@ -66,7 +69,19 @@ function resolverPrazoIso(
   const bruto = dueAt !== undefined ? dueAt : dueDate;
   if (bruto === undefined) return undefined;
   if (bruto === null) return null;
-  return new Date(bruto).toISOString();
+  const limpo = bruto.trim();
+  if (!limpo) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(limpo)) {
+    return new Date(`${limpo}T12:00:00-03:00`).toISOString();
+  }
+  if (/^\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(limpo)) {
+    return new Date(`${limpo.replace(" ", "T")}-03:00`).toISOString();
+  }
+  const dt = new Date(limpo);
+  if (Number.isNaN(dt.getTime())) {
+    throw new Error(`Prazo inválido: ${limpo}`);
+  }
+  return dt.toISOString();
 }
 
 async function validarVinculosDaTarefa(
@@ -164,19 +179,43 @@ async function validarVinculosDaTarefa(
   }
 }
 
+function normalizarDataCivilFlexivel(valor: unknown): unknown {
+  if (typeof valor !== "string") return valor;
+  const limpo = valor.trim();
+  const match = limpo.match(/^(\d{4}-\d{2}-\d{2})(?:[T\s].*)?$/);
+  return match ? match[1] : limpo;
+}
+
+function normalizarInstanteIsoFlexivel(valor: unknown): unknown {
+  if (typeof valor !== "string") return valor;
+  const limpo = valor.trim();
+  if (!limpo || !PRAZO_ACEITO_REGEX.test(limpo)) return valor;
+  try {
+    return resolverPrazoIso(limpo) ?? valor;
+  } catch {
+    return valor;
+  }
+}
+
+const dataCivilFlexivelSchema = z.preprocess(
+  normalizarDataCivilFlexivel,
+  z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use AAAA-MM-DD"),
+);
+
+const instanteIsoFlexivelSchema = z.preprocess(
+  normalizarInstanteIsoFlexivel,
+  z.string().datetime({ offset: true }),
+);
+
 // ---------------------------------------------------------------------------
 // 1. LEITURAS (mantidas no topo sem nenhum método de mutação)
 // ---------------------------------------------------------------------------
 
 const listAgendaExceptionsShape = {
-  from_date: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Use AAAA-MM-DD")
+  from_date: dataCivilFlexivelSchema
     .optional()
     .describe("Data inicial (AAAA-MM-DD); se omitida, usa a data de hoje."),
-  to_date: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Use AAAA-MM-DD")
+  to_date: dataCivilFlexivelSchema
     .optional()
     .describe("Data final opcional (AAAA-MM-DD)."),
   user_id: z
@@ -252,8 +291,8 @@ const listTasksShape = {
   lead_id: z.string().uuid().optional().describe("Filtra tarefas de um negócio."),
   contact_id: z.string().uuid().optional().describe("Filtra tarefas de um contato."),
   pipeline_id: z.string().uuid().optional().describe("Filtra tarefas cujos negócios estão neste funil."),
-  due_from: z.string().datetime({ offset: true }).optional().describe("Prazo inicial ISO-8601."),
-  due_to: z.string().datetime({ offset: true }).optional().describe("Prazo final ISO-8601."),
+  due_from: instanteIsoFlexivelSchema.optional().describe("Prazo inicial ISO-8601."),
+  due_to: instanteIsoFlexivelSchema.optional().describe("Prazo final ISO-8601."),
   limit: z.number().int().min(1).max(200).default(50).describe("Quantidade máxima de tarefas."),
 };
 
@@ -543,9 +582,7 @@ const manageAgendaExceptionsShape = {
     .uuid()
     .optional()
     .describe("Identificador da exceção (obrigatório quando action = delete)."),
-  exception_date: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Use AAAA-MM-DD")
+  exception_date: dataCivilFlexivelSchema
     .optional()
     .describe("Data da exceção em AAAA-MM-DD (obrigatória em create)."),
   user_id: z
@@ -896,10 +933,11 @@ const createTaskShape = {
   description: z.string().max(5000).nullable().optional().describe("Detalhes opcionais da tarefa."),
   due_date: z
     .string()
-    .datetime({ offset: true })
+    .trim()
+    .regex(PRAZO_ACEITO_REGEX)
     .nullable()
     .optional()
-    .describe("Prazo de vencimento em ISO-8601 (gravado em crm_tasks.due_date)."),
+    .describe("Prazo ISO-8601 ou YYYY-MM-DD."),
   priority: z.enum(PRIORIDADES_DA_TAREFA).default("medium").describe("Prioridade da tarefa."),
   assigned_to: z.string().uuid().nullable().optional().describe("Responsável pela tarefa."),
   lead_id: z.string().uuid().nullable().optional().describe("Negócio vinculado em crm_leads."),
@@ -981,7 +1019,7 @@ const updateOrCompleteTaskShape = {
     .describe("Nova situação da tarefa (completed é aceito como alias para done)."),
   title: z.string().trim().min(1).max(255).optional(),
   description: z.string().max(5000).nullable().optional(),
-  due_date: z.string().datetime({ offset: true }).nullable().optional(),
+  due_date: z.string().trim().regex(PRAZO_ACEITO_REGEX).nullable().optional(),
   priority: z.enum(PRIORIDADES_DA_TAREFA).optional(),
   assigned_to: z.string().uuid().nullable().optional(),
 };
@@ -1130,9 +1168,7 @@ const applyTaskChecklistShape = {
     .nullable()
     .optional()
     .describe("Responsável padrão das tarefas do roteiro (se não informado por item)."),
-  start_at: z
-    .string()
-    .datetime({ offset: true })
+  start_at: instanteIsoFlexivelSchema
     .optional()
     .describe("Data-base ISO-8601 para calcular os prazos relativos (padrão: agora)."),
   items: z

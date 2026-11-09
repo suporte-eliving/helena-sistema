@@ -220,4 +220,31 @@ export const TEXTOS_MAESTRO: Traducoes = {
   "No motor do Maestro, este especialista recebe automaticamente todas as capacidades executivas do seu domínio mais leituras universais de apoio. As caixas de seleção abaixo servem apenas como personalização complementar.": {
     es: "En el motor del Maestro, este especialista recibe automáticamente todas las capacidades ejecutivas de su dominio más lecturas universales de apoyo. Las casillas de selección de abajo sirven solo como personalización complementaria.",
   },
+  "Especialistas na missão:": {
+    es: "Especialistas en la misión:",
+  },
+  "Esp. Atendimento": {
+    es: "Esp. Atención",
+  },
+  "Esp. Comercial": {
+    es: "Esp. Comercial",
+  },
+  "Esp. Agenda & Tarefas": {
+    es: "Esp. Agenda y Tareas",
+  },
+  "Esp. Financeiro & ERP": {
+    es: "Esp. Finanzas y ERP",
+  },
+  "Esp. Crescimento": {
+    es: "Esp. Crecimiento",
+  },
+  "Esp. Engenharia de IA": {
+    es: "Esp. Ingeniería de IA",
+  },
+  "Esp. Operação & Dados": {
+    es: "Esp. Operación y Datos",
+  },
+  "Esp. Plataforma SaaS": {
+    es: "Esp. Plataforma SaaS",
+  },
 };

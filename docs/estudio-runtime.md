@@ -2,6 +2,24 @@
 
 O editor original é a referência funcional. A integração acrescenta autenticação do ERP, contexto por organização e entrega por canais do CRM; não deve usar o diretório de dados do aplicativo original.
 
+## Dois caminhos de edição
+
+Decisão do produto, confirmada em 08/11/2026:
+
+1. **Picsart via MCP (`hermes_picsart`)**: o Hermes coordena e o Picsart executa a edição e renderização pelas ferramentas MCP da conta vinculada. Não substituir esse caminho silenciosamente por edição no servidor próprio.
+2. **Estúdio próprio no Easypanel (`local_vps`)**: “local” significa o servidor da instalação. O executor próprio deve ter acesso às suas orientações de edição, mídia persistida, efeitos e renderização compatível. O computador do usuário não deve ser requisito para manter o processamento em execução. As credenciais desse executor são independentes das credenciais do Hermes.
+
+### Estado verificado e lacunas
+
+Instalação de dependências, disponibilidade de skills, execução do agente, renderização e revisão do vídeo final são verificações distintas. Não apresentar uma instalação do perfil Hermes como prova da capacidade do executor próprio.
+
+- As 48 entradas de skills instaladas no host da VPS estão no perfil Hermes. O contêiner do Estúdio não recebe automaticamente esse diretório.
+- No ERP, `worker.tsx` chama `run_editor_agent`; `lib/estudio/contas-ia.ts` executa o agente por AI SDK, com as ferramentas MCP disponibilizadas pela aba e instrução própria. Esse caminho não lê automaticamente as skills do Hermes.
+- A fila própria ainda exporta por `editor.project.export()` no navegador, com prazo de quatro minutos. Hospedar essa página no Easypanel não torna o processamento independente da aba.
+- Remotion e FFmpeg estão instalados no serviço e passaram por testes básicos. A reprodução fiel de todos os recursos da timeline e a exportação completa de um trabalho real precisam de validação específica.
+
+Para concluir o segundo caminho: disponibilizar skills ao executor nativo de forma seletiva; executar a fila no servidor; escolher o renderizador pelas capacidades reais da timeline; preservar trabalho e permitir nova tentativa somente de exportação; verificar o MP4 final com mídia, texto, logo, áudio e efeitos. Nunca remover silenciosamente recursos incompatíveis nem trocar de motor sem uma decisão explícita do fluxo.
+
 ## Build e inicialização local
 
 Execute na pasta `estudio`, em PowerShell:

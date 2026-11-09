@@ -12,6 +12,7 @@ import uuid
 
 ALLOWED_MODES = frozenset({
     "--estudio-diagnostics",
+    "--estudio-openai-configure",
     "--estudio-edit",
     "--estudio-maton-elevenlabs-status",
     "--estudio-maton-elevenlabs-tts",

@@ -1075,13 +1075,26 @@ export async function idDoTipoPorSlug(
   organizationId: string,
   slug: string,
 ): Promise<{ id: string; nome: string } | null> {
+  const limpo = slug.trim();
+  const ehUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(limpo);
   const { data } = await supabase
     .from("calendar_event_types")
     .select("id, name")
     .eq("organization_id", organizationId)
-    .eq("slug", slug)
+    .eq(ehUuid ? "id" : "slug", limpo)
     .maybeSingle();
-  return data ? { id: String(data.id), nome: String(data.name) } : null;
+  if (data) return { id: String(data.id), nome: String(data.name) };
+  if (!ehUuid && limpo.length > 0) {
+    const { data: porNome } = await supabase
+      .from("calendar_event_types")
+      .select("id, name")
+      .eq("organization_id", organizationId)
+      .ilike("name", limpo)
+      .limit(1)
+      .maybeSingle();
+    if (porNome) return { id: String(porNome.id), nome: String(porNome.name) };
+  }
+  return null;
 }
 
 

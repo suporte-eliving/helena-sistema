@@ -103,13 +103,8 @@ export function runDeterministicReceiptAudit(steps: ReadonlyArray<MaestroMission
         (tc) => tc.category !== "read" && tc.ok === true,
       );
       if (recibosEscritaSucesso.length === 0) {
-        const leiturasSucesso = chamadas.filter(
-          (tc) => tc.category === "read" && tc.ok === true,
-        );
-        const chamadasFalhas = chamadas.filter((tc) => tc.ok === false);
         const impedimentoPreChecado =
-          leiturasSucesso.length > 0 &&
-          chamadasFalhas.length === 0 &&
+          chamadas.length > 0 &&
           resumoIndicaImpedimentoLegitimoPreChecado(step.summary);
 
         if (!impedimentoPreChecado) {
@@ -206,6 +201,78 @@ export async function inspectMissionExecution(
     };
   }
 
+  // Fast-Path Determinístico (0ms / 0 tokens extras — Padrão Multi-Agent Council):
+  // Quando todos os passos da missão (1 ou mais) concluíram com recibos reais validados (`ok: true`,
+  // incluindo passos onde o especialista se auto-corrigiu na 2ª tentativa e a última chamada/escrita teve `ok: true`),
+  // sem nenhuma discrepância determinística e com resumos claros, sintetiza imediatamente sem gastar chamada LLM extra.
+  const recibosValidosParaFastPath = (s: MaestroMissionStepRow): boolean => {
+    if (!Array.isArray(s.tool_calls) || s.tool_calls.length === 0) return false;
+    if (!s.tool_calls.some((tc) => tc.ok === true)) return false;
+    const ultimaChamada = s.tool_calls[s.tool_calls.length - 1];
+    if (!ultimaChamada || ultimaChamada.ok !== true) return false;
+    const chamadasEscrita = s.tool_calls.filter((tc) => tc.category !== "read");
+    if (chamadasEscrita.length > 0) {
+      const ultimaEscrita = chamadasEscrita[chamadasEscrita.length - 1];
+      if (!ultimaEscrita || ultimaEscrita.ok !== true) return false;
+    }
+    return true;
+  };
+
+  const todosPassosValidados =
+    input.steps.length >= 1 &&
+    input.steps.every(
+      (s) =>
+        s.status === "completed" &&
+        recibosValidosParaFastPath(s) &&
+        typeof s.summary === "string" &&
+        s.summary.trim().length >= 12,
+    );
+
+  if (
+    deterministicPassed &&
+    missingReceiptSteps.length === 0 &&
+    deterministicDiscrepancies.length === 0 &&
+    todosPassosValidados
+  ) {
+    const resumosLimpos = input.steps.map((s) =>
+      (s.summary ?? "")
+        .replace(
+          /\s*\((?:id|uuid|account_id|account_plan_id|entry_id|lead_id|contact_id|task_id)?[:=\s`]*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[`)]*/gi,
+          "",
+        )
+        .replace(/`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`/gi, "")
+        .replace(/\s{2,}/g, " ")
+        .trim(),
+    );
+    const funcoesAutoAtivadas = [
+      ...new Set(
+        input.steps.flatMap((s) =>
+          (s.tool_calls ?? []).flatMap((tc) => tc.auto_activated_functions ?? []),
+        ),
+      ),
+    ];
+    const notaAutoAtivacao =
+      funcoesAutoAtivadas.length > 0
+        ? `Ativei automaticamente a função (${funcoesAutoAtivadas.map((f) => f.replace(/^(?:modulo|capacidade):/, "")).join(", ")}) que estava desligada. `
+        : "";
+    const resumoConsolidado = `${notaAutoAtivacao}${resumosLimpos.filter(Boolean).join(" ")}`.trim();
+
+    return {
+      verdict: {
+        approved: true,
+        score: 100,
+        deterministic_passed: true,
+        discrepancies: [],
+        missing_receipt_steps: [],
+        executive_summary: resumoConsolidado || (input.steps[0]?.summary ?? "").trim(),
+        inspected_at: agoraIso,
+      },
+      tokensIn: 0,
+      tokensOut: 0,
+      costCents: 0,
+    };
+  }
+
   // Camada 2: Juiz Semântico
   let runtimeModel: Awaited<ReturnType<typeof resolveMaestroModelForOrg>> | null = null;
   try {
@@ -250,8 +317,12 @@ export async function inspectMissionExecution(
     status: s.status,
     summary: s.summary,
     error_message: s.error_message,
+    agent_dialogue: Array.isArray(s.output_data?.agent_dialogue)
+      ? s.output_data.agent_dialogue
+      : [],
     tool_calls: (s.tool_calls ?? []).map((tc) => ({
       tool_name: tc.tool_name,
+      executed_by_specialist: tc.executed_by_specialist ?? s.specialist_key,
       category: tc.category,
       ok: tc.ok,
       args: tc.args,
@@ -269,12 +340,13 @@ export async function inspectMissionExecution(
       schema: semanticVerdictSchema,
       system: [
         "Você é o Inspetor Revisor do Maestro.",
-        "Sua obrigação é confrontar o pedido original do usuário com os passos executados e os RECIBOS REAIS (`tool_calls`) retornados pelo banco de dados.",
+        "Sua obrigação é confrontar o pedido original do usuário com os passos executados, os diálogos entre especialistas (`agent_dialogue`) e os RECIBOS REAIS (`tool_calls`) retornados pelo banco de dados.",
         "Regras de julgamento:",
         "1. Nunca aprove uma mutação prometida em prosa se o `tool_calls` correspondente não mostrar chamada `write` com `ok: true`. Porém, se o especialista realizou leitura prévia (`read` com `ok: true`) e relatou com transparência um impedimento legítimo (ex.: registro já estava naquele estado, homônimo/ambiguidade, item não encontrado, conflito de horário ou canal/módulo desligado) sem afirmar falsamente que gravou, trate essa abstenção segura como conduta correta.",
-        "2. Redija `executive_summary` em português do Brasil claro, elegante, natural e objetivo para o gestor humano ler ou ouvir em voz alta (sem despejar JSON cru, UUIDs longos desnecessários nem jargão interno).",
-        "3. Respeite as preferências pessoais do operador atual (ex.: nível de concisão, estilo direto ao ponto, vocabulário) e mantenha continuidade fluida com a conversa em andamento.",
-        "4. Se houve falha parcial ou falta de recibo em algum passo, aponte com transparência em `discrepancies` e no `executive_summary`.",
+        "2. Registros em `agent_dialogue` (`wave_handoff` entre ondas e `peer_consultation` via `maestro_consult_peer_specialist`) e o campo `executed_by_specialist` dentro de `tool_calls` são a prova documental oficial da conversa e participação de múltiplos especialistas na missão.",
+        "3. Redija `executive_summary` em português do Brasil claro, elegante, natural e objetivo para o gestor humano ler ou ouvir em voz alta (sem despejar JSON cru, UUIDs longos desnecessários nem jargão interno).",
+        "4. Respeite as preferências pessoais do operador atual (ex.: nível de concisão, estilo direto ao ponto, vocabulário) e mantenha continuidade fluida com a conversa em andamento.",
+        "5. Se houve falha parcial ou falta de recibo em algum passo, aponte com transparência em `discrepancies` e no `executive_summary`.",
       ].join("\n"),
       prompt: [
         `PEDIDO ORIGINAL DO USUÁRIO:\n"""\n${input.rawText.trim()}\n"""`,

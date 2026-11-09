@@ -4,6 +4,7 @@
 export {
   DEFAULT_MAESTRO_MODEL,
   DEFAULT_MAESTRO_PROVIDER,
+  DEFAULT_MAESTRO_SPECIALIST_MODEL,
   MAESTRO_ORCHESTRATOR_KEY,
   SPECIALIST_KEYS,
   type AmbiguousContactGroup,
@@ -31,6 +32,7 @@ export {
   type MaestroOperatorMemoryRow,
   type MaestroOrchestratorMeta,
   type MaestroOriginChannel,
+  type MaestroPeerDialogueExchange,
   type MaestroRiskLevel,
   type MaestroSessionRow,
   type MaestroSessionTurnDigest,
@@ -85,17 +87,32 @@ export {
 } from "./blueprint";
 
 export {
+  MAESTRO_COMPANION_SPECIALISTS,
   MAESTRO_ORCHESTRATOR_META,
+  MAESTRO_ORCHESTRATOR_PRIMARY_SKILL_NAMES,
+  MAESTRO_ORCHESTRATOR_SKILL_NAMES,
+  MAESTRO_PLATFORM_MODULES_GUIDE,
   MAESTRO_SPECIALISTS,
+  MAESTRO_SPECIALIST_PRIMARY_SKILL_NAMES,
+  MAESTRO_SPECIALIST_SKILL_NAMES,
   buildMaestroTemporalContextBlock,
+  buildPlatformCapabilitiesGuideForPrompt,
   classifyMaestroExecutionMode,
   ehSelecionavelPeloAgente,
+  getCompanionSpecialistByMemberKey,
   getSpecialistMeta,
+  selectCompanionSpecialistForStep,
+  selectPrimarySkillNamesForOrchestrator,
+  selectPrimarySkillNamesForSpecialist,
   selectPublishableToolIdsForOrchestrator,
   selectPublishableToolIdsForSpecialist,
   selectReadToolsForMaestroDirectQuery,
+  selectSkillNamesForOrchestrator,
+  selectSkillNamesForSpecialist,
   selectToolsForSpecialistStep,
+  type MaestroCompanionSpecialistMeta,
   type MaestroExecutionMode,
+  type MaestroModuleGuideItem,
 } from "./specialists";
 
 export {

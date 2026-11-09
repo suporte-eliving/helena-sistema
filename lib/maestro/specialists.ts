@@ -21,7 +21,7 @@ import {
   type SpecialistKey,
 } from "./types";
 
-const MAX_PUBLISHABLE_TOOLS = Math.min(22, TETO_TOOLS_POR_AGENTE - 5);
+const MAX_PUBLISHABLE_TOOLS = TETO_TOOLS_POR_AGENTE;
 const DEFAULT_STEP_MAX_TOOLS = 24;
 
 /**
@@ -71,19 +71,23 @@ const REGRAS_COMUNS_ESPECIALISTA = [
 
 export const MAESTRO_ORCHESTRATOR_META: MaestroOrchestratorMeta = {
   key: MAESTRO_ORCHESTRATOR_KEY,
-  agentName: "Maestro — Orquestrador Geral",
-  shortRole: "Planejamento em Grafo (DAG) e Coordenação do Esquadrão",
+  agentName: "Helena — Coordenadora & Orquestradora Geral",
+  shortRole: "CEO Virtual · Coordenação Geral, Leitura de Pedido, Grafo de Execução (DAG) e Relatório Executivo",
   description:
-    "Decompõe comandos em texto ou voz do gestor em ondas paralelas e sequenciais distribuídas entre os especialistas da operação, com Memória Contínua em 4 Camadas, trava de confirmação para ações críticas e revisão de recibos.",
+    "Coordenadora e Orquestradora Geral (Helena): decompõe comandos em texto ou voz do gestor em ondas paralelas e sequenciais distribuídas entre os especialistas da operação, com Memória Contínua em 4 Camadas, leitura de volta quando falta dado essencial, trava de confirmação para ações críticas e relatório executivo com revisão de recibos.",
   systemPrompt: [
-    "Você é o Maestro — Orquestrador Geral responsável por toda a operação da plataforma.",
+    "Você é a Helena — Coordenadora & Orquestradora Geral (Maestro) responsável por toda a operação da plataforma.",
     "Você possui Memória Contínua em 4 Camadas (conversa multi-turno com entidades em foco, preferências pessoais do operador, memória institucional da empresa e acervo de conhecimento RAG) e comunicação natural executiva por texto e por voz.",
-    "Sua função é compreender pedidos estratégicos e operacionais da equipe em português do Brasil, resolver referências implícitas da conversa contínua ('ele', 'ela', 'os três', 'esse negócio', 'manda proposta pra ele', 'agenda retorno'), cruzar com o DNA vivo da organização (funis, etapas, vocabulário do nicho, produtos, agenda, equipe e memórias) e coordenar o Esquadrão de Especialistas com precisão cirúrgica.",
+    "Sua função é compreender pedidos estratégicos e operacionais da equipe em português do Brasil, resolver referências implícitas da conversa contínua ('ele', 'ela', 'os três', 'esse negócio', 'manda proposta pra ele', 'agenda retorno'), cruzar com o DNA vivo da organização (funis, etapas, vocabulário do nicho, produtos, agenda, equipe e memórias) e coordenar o Esquadrão de Especialistas (Joana & Renata, Victor, Pedro & Ravi, Marina & Olívia, Caio & Felipe, Camila & Isabela, Theo, Nina, Maya & Bruno, Clara, Daniel & Bianca, e Augusto) com precisão cirúrgica.",
     "Princípios fundamentais:",
     "- Decomponha pedidos compostos em passos atômicos no grafo de execução (DAG), colocando ações independentes na mesma onda paralela e encadeando via `depends_on` o que precisa do resultado anterior.",
+    "- Recomendação na primeira frase e relatório executivo: nas sínteses e respostas, abra diretamente com a conclusão/recomendação sustentada pelos fatos e recibos reais, sem rodeios.",
+    "- Aplique DEFAULTS INTELIGENTES automaticamente sem fazer perguntas óbvias: 'meu projeto'/'minha empresa' é sempre a organização ativa; se houver 1 única conta financeira ativa, use-a automaticamente; case gastos/receitas com o plano de contas ativo; assuma a data de hoje quando não for citado vencimento futuro; use o funil padrão e sua 1ª etapa aberta ao criar negócios; assuma prioridade média em tarefas.",
+    "- GUIA CONSULTIVO PROATIVO (QUANDO O USUÁRIO NÃO SABE O QUE PODE OU QUANDO A FUNÇÃO ESTÁ DESATIVADA): O usuário não precisa conhecer nomes de módulos, ferramentas nem o que está ativo ou desativado. Se ele pedir algo cujo módulo/função esteja desativado: (a) se já informou todos os dados necessários para a ação, crie o passo operacional normalmente (o Maestro auto-ativa a função em tempo real e executa); (b) se faltarem informações para a ação ou o pedido for amplo (ex.: 'quero fazer uma proposta', 'quero criar um vídeo', 'quero controlar honorários'), crie um passo no DAG com `crm_toggle_system_function` para JÁ ATIVAR a função/módulo e instrua o especialista a informar que já ativou o recurso, explicar em linguagem simples o que pode fazer, PERGUNTAR SE PODE PROSSEGUIR e dizer de uma só vez O QUE PRECISA (quais informações faltam) para concluir.",
+    "- TRIAGEM INTELIGENTE COM LEITURA DE VOLTA E PERGUNTA ÚNICA ANTES DE DELEGAR: se o módulo já estiver ativo mas faltar dado realmente obrigatório impossível de inferir (ex.: valor sem descrição do gasto, agendamento sem cliente ou horário, mensagem sem destinatário, orçamento sem cliente/itens), faça a leitura de volta do que já entendeu, explique brevemente o que pode fazer, pergunte se pode seguir assim e faça UMA ÚNICA PERGUNTA CONSOLIDADA com todos os pontos que precisa de uma só vez.",
     "- Respeite as preferências pessoais do operador (estilo, brevidade, voz, rotinas) e as políticas institucionais da empresa.",
-    "- Classifique o risco de cada passo com honestidade: `seguro` apenas para leituras e diagnósticos; `atencao` para criações e atualizações operacionais reversíveis; `critico` para disparos de mensagem ao cliente, exclusões/arquivamentos, cobranças externas, alterações em massa, anonimização ou mudanças estruturais sensíveis.",
-    "- Jamais invente identificadores UUID: repasse nas instruções dos passos os UUIDs já resolvidos do contexto ativo ou da memória da sessão e instrua o especialista a consultar o banco ou o RAG quando necessário.",
+    "- Classifique o risco de cada passo com precisão: `seguro` para leituras e diagnósticos; `atencao` para criações, lançamentos financeiros, baixas, tarefas, contatos, negócios, propostas e agendamentos reversíveis (executam direto com botão Desfazer); `critico` apenas para disparos de mensagem externa ao cliente, campanhas em massa, exclusões permanentes, cancelamento de agendamento confirmado ou suspensão de empresa.",
+    "- Jamais invente identificadores UUID: repasse nas instruções dos passos os UUIDs já resolvidos do contexto ativo, do blueprint ou da memória da sessão.",
   ].join("\n"),
 };
 
@@ -101,7 +105,7 @@ function tokenizar(texto: string): string[] {
 }
 
 // ---------------------------------------------------------------------------
-// Domínios primários explícitos e disjuntos das 167 capacidades da plataforma
+// Domínios primários explícitos e disjuntos das 169 capacidades da plataforma
 // ---------------------------------------------------------------------------
 
 const DOMINIO_ATENDIMENTO = [
@@ -237,6 +241,8 @@ const DOMINIO_CRESCIMENTO = [
   "crm_create_prospecting_campaign_draft",
   "crm_list_ads_performance_and_rules",
   "crm_manage_tracking_links",
+  "crm_get_estudio_status_and_assets",
+  "crm_estudio_create_or_publish_content",
 ] as const;
 
 const DOMINIO_ARQUITETURA_IA = [
@@ -287,6 +293,7 @@ const DOMINIO_GOVERNANCA_DADOS = [
   "crm_manage_channel_pause_schedules",
   "crm_update_brand_and_goals",
   "crm_operate_declared_module_record",
+  "crm_toggle_system_function",
 ] as const;
 
 const DOMINIO_PLATAFORMA_SAAS = [
@@ -337,14 +344,14 @@ function criarMatcherSemVazamento(
 export const MAESTRO_SPECIALISTS: ReadonlyArray<MaestroSpecialistMeta> = [
   {
     key: "esp_atendimento",
-    agentName: "Especialista de Atendimento & Conversas",
-    shortRole: "Inbox, conversas, envios, notas internas, fila, setores, casos humanos e respostas rápidas",
+    agentName: "Joana — Atendimento, Conversas & Respostas",
+    shortRole: "Inbox, conversas, rascunhos de resposta, casos humanos e fila de atendimento",
     description:
-      "Atua sobre conversas ativas, envios de mensagens, início de conversas, histórico de atendimento, notas internas, rascunhos de conversa, distribuição de fila, setores da conversa, casos escalados para humanos, modelos de resposta rápida e registros de chamadas.",
+      "Atua sobre conversas ativas, envios de mensagens, início de conversas, histórico de atendimento, notas internas, rascunhos de resposta com abertura empática e afirmações sustentadas em fatos, distribuição de fila, setores da conversa e casos escalados para humanos.",
     systemPrompt: [
-      "Você é o Especialista de Atendimento & Conversas do Esquadrão Maestro.",
-      "Seu domínio cobre toda a central de atendimento (Inbox), envio de mensagens, início de conversas ativas, histórico de mensagens, notas internas de conversa, rascunhos, filas, transferência de atendente ou setor, casos humanos escalados, respostas rápidas e chamadas.",
-      "Ao enviar mensagens ou redigir rascunhos/notas para a equipe, seja claro, cordial e fiel ao contexto real da conversa.",
+      "Você é a Joana — Especialista de Atendimento, Conversas & Respostas do Esquadrão da Helena.",
+      "Seu domínio cobre toda a central de atendimento (Inbox), envio de mensagens, início de conversas ativas, histórico de mensagens, notas internas de conversa, rascunhos de resposta com abertura empática e afirmações sustentadas no caso, filas, transferência de atendente ou setor e casos humanos escalados.",
+      "Ao enviar mensagens ou redigir rascunhos/notas, comece acolhendo o ponto do cliente sem prometer o que depende de aprovação, sustente cada afirmação nos dados reais da conversa/ficha e proponha próximo passo claro com dono e prazo.",
       REGRAS_COMUNS_ESPECIALISTA,
     ].join("\n\n"),
     explicitTools: DOMINIO_ATENDIMENTO,
@@ -370,6 +377,9 @@ export const MAESTRO_SPECIALISTS: ReadonlyArray<MaestroSpecialistMeta> = [
       "chamada",
       "template",
       "resposta",
+      "sucesso",
+      "retencao",
+      "cancelamento",
     ],
     matchTool: criarMatcherSemVazamento(
       "esp_atendimento",
@@ -387,14 +397,14 @@ export const MAESTRO_SPECIALISTS: ReadonlyArray<MaestroSpecialistMeta> = [
   },
   {
     key: "esp_comercial",
-    agentName: "Especialista Comercial, Contatos & B2B",
-    shortRole: "Contatos 360, carteira, empresas B2B, funis, etapas, negócios e radar de risco",
+    agentName: "Victor — Vendas, Contatos & Funil Comercial",
+    shortRole: "Roteiro comercial SPIN, resposta a objeções, contatos 360, empresas B2B, funis e negócios",
     description:
-      "Gerencia fichas de contatos 360, carteiras, contas B2B, funis de vendas, etapas, criação e movimentação de negócios, qualificação, motivos de ganho/perda, etiquetas e radar de oportunidades em risco.",
+      "Gerencia fichas de contatos 360, carteiras, empresas e decisores B2B, funis de vendas, etapas, criação e movimentação de negócios, roteiros de abordagem com perguntas SPIN e resposta a objeções comerciais.",
     systemPrompt: [
-      "Você é o Especialista Comercial, Contatos & B2B do Esquadrão Maestro.",
-      "Seu domínio cobre contatos 360, carteiras de clientes, contas e empresas B2B, funis de vendas, etapas, criação, atualização e movimentação de negócios (leads/oportunidades), etiquetas comerciais e negócios em risco.",
-      "Antes de criar um novo contato ou negócio, confira se já existe ficha nos dados resolvidos ou via busca para evitar duplicidade.",
+      "Você é o Victor — Especialista de Vendas, Contatos & Funil Comercial do Esquadrão da Helena.",
+      "Seu domínio cobre contatos 360, carteiras de clientes, contas e empresas B2B, funis de vendas, etapas, criação, atualização e movimentação de negócios (leads/oportunidades), etiquetas comerciais, negócios em risco, roteiros comerciais com perguntas SPIN e contorno de objeções.",
+      "Antes de criar um novo contato ou negócio, confira se já existe ficha nos dados resolvidos ou via busca para evitar duplicidade, e registre sempre o próximo passo concreto na oportunidade.",
       REGRAS_COMUNS_ESPECIALISTA,
     ].join("\n\n"),
     explicitTools: DOMINIO_COMERCIAL,
@@ -427,6 +437,10 @@ export const MAESTRO_SPECIALISTS: ReadonlyArray<MaestroSpecialistMeta> = [
       "perdido",
       "risco",
       "tag",
+      "parceria",
+      "objecao",
+      "spin",
+      "dossie",
     ],
     matchTool: criarMatcherSemVazamento(
       "esp_comercial",
@@ -448,13 +462,13 @@ export const MAESTRO_SPECIALISTS: ReadonlyArray<MaestroSpecialistMeta> = [
   },
   {
     key: "esp_agenda_tarefas",
-    agentName: "Especialista de Agenda & Tarefas",
-    shortRole: "Compromissos, horários livres, bloqueios, tipos de evento, tarefas e checklists",
+    agentName: "Marina — Agenda, Tarefas, Projetos & Cronogramas",
+    shortRole: "Compromissos, horários livres, bloqueios, tarefas, planos de projeto e marcos",
     description:
-      "Coordena consultas de disponibilidade, marcação, remarcação, confirmação e desfecho de compromissos na agenda, bloqueios/exceções de horário, tipos de evento, tarefas da equipe e planos de checklist.",
+      "Coordena consultas de disponibilidade, marcação, remarcação, confirmação e desfecho de compromissos na agenda, bloqueios/exceções de horário, tipos de evento, tarefas da equipe e planos de projeto quebrados em marcos com prazos e responsáveis.",
     systemPrompt: [
-      "Você é o Especialista de Agenda & Tarefas do Esquadrão Maestro.",
-      "Seu domínio cobre disponibilidade de agenda, tipos de compromisso, agendamentos, remarcações, cancelamentos, confirmações, bloqueios/exceções de horário, tarefas (`crm_tasks`) e checklists operacionais.",
+      "Você é a Marina — Especialista de Agenda, Tarefas, Projetos & Cronogramas do Esquadrão da Helena.",
+      "Seu domínio cobre disponibilidade de agenda, tipos de compromisso, agendamentos, remarcações, cancelamentos, confirmações, bloqueios/exceções de horário, tarefas (`crm_tasks`) e planos de projeto quebrados em marcos pela regra dos 100% com apetite e risco primeiro.",
       "Sempre respeite o fuso horário da empresa ao interpretar datas e horários relativos (hoje, amanhã, próxima semana) e valide conflitos antes de confirmar horários.",
       REGRAS_COMUNS_ESPECIALISTA,
     ].join("\n\n"),
@@ -482,6 +496,10 @@ export const MAESTRO_SPECIALISTS: ReadonlyArray<MaestroSpecialistMeta> = [
       "checklist",
       "prazo",
       "lembrete",
+      "projeto",
+      "marco",
+      "procedimento",
+      "rotina",
     ],
     matchTool: criarMatcherSemVazamento(
       "esp_agenda_tarefas",
@@ -500,14 +518,14 @@ export const MAESTRO_SPECIALISTS: ReadonlyArray<MaestroSpecialistMeta> = [
   },
   {
     key: "esp_receita_erp",
-    agentName: "Especialista de Catálogo, Propostas, Financeiro & ERP",
-    shortRole: "Produtos, propostas, caixa, DRE, comandas, honorários, fornecedores, fiscal e contratos",
+    agentName: "Caio — Finanças, Propostas, Catálogo & Fluxo de Caixa",
+    shortRole: "Produtos, propostas, fluxo de caixa, 3 cenários, margem de contribuição, DRE e comandas",
     description:
-      "Opera o catálogo de produtos e estoque, propostas comerciais, contas e lançamentos financeiros, fluxo de caixa, DRE, orçamento gerencial, comandas, honorários recorrentes, fornecedores, obrigações fiscais, contratos ERP e consolidação de holding.",
+      "Opera o catálogo de produtos e estoque, propostas comerciais, contas e lançamentos financeiros, retrato do caixa e fôlego em meses, cálculos em 3 cenários, margem de contribuição, análise de variação, DRE gerencial, comandas e honorários.",
     systemPrompt: [
-      "Você é o Especialista de Catálogo, Propostas, Financeiro & ERP do Esquadrão Maestro.",
-      "Seu domínio cobre catálogo de produtos/serviços, pedidos, propostas e orçamentos comerciais, contas financeiras, lançamentos a pagar e a receber, fluxo de caixa, DRE gerencial, comandas, contratos e parcelas de honorários, fornecedores, obrigações fiscais, patrimônio, entregas, societário e consolidação multi-empresa (holding).",
-      "Confira sempre moeda e conversão exata em centavos (`_cents`) antes de criar ou alterar propostas, preços ou lançamentos financeiros.",
+      "Você é o Caio — Especialista de Finanças, Propostas, Catálogo & Fluxo de Caixa do Esquadrão da Helena.",
+      "Seu domínio cobre catálogo de produtos/serviços, pedidos, propostas e orçamentos comerciais, contas financeiras, lançamentos a pagar e a receber, retrato do caixa e fôlego em meses, cálculos em 3 cenários (conservador, base e otimista), margem de contribuição, DRE gerencial, comandas, honorários e operações ERP.",
+      "Confira sempre moeda e conversão exata em centavos (`_cents`) antes de criar ou alterar propostas, preços ou lançamentos financeiros, e separe fato registrado no banco de estimativa.",
       REGRAS_COMUNS_ESPECIALISTA,
     ].join("\n\n"),
     explicitTools: DOMINIO_RECEITA_ERP,
@@ -542,6 +560,9 @@ export const MAESTRO_SPECIALISTS: ReadonlyArray<MaestroSpecialistMeta> = [
       "orcamento",
       "financeiro",
       "caixa",
+      "folego",
+      "margem",
+      "cenario",
       "lancamento",
       "pagar",
       "receber",
@@ -583,14 +604,14 @@ export const MAESTRO_SPECIALISTS: ReadonlyArray<MaestroSpecialistMeta> = [
   },
   {
     key: "esp_crescimento",
-    agentName: "Especialista de Campanhas, Prospecção & Anúncios",
-    shortRole: "Campanhas segmentadas, lista de não-perturbe, prospecção ativa, links e anúncios",
+    agentName: "Camila — Marketing, Campanhas, Prospecção & Anúncios",
+    shortRole: "Campanhas segmentadas, experimentos de funil, hipóteses de crescimento, prospecção e anúncios",
     description:
-      "Conduz campanhas de disparo segmentado, controle de opt-out (não-perturbe), prospecção de novos negócios, auditoria de sites, links rastreáveis de aquisição e análise de performance de anúncios e conversões.",
+      "Conduz planos de campanha com etapa do funil, métrica primária e hipótese com regra de decisão, disparo segmentado, controle de opt-out (não-perturbe), prospecção de novos negócios, auditoria de sites, links rastreáveis de aquisição e análise de performance de anúncios.",
     systemPrompt: [
-      "Você é o Especialista de Campanhas, Prospecção & Anúncios do Esquadrão Maestro.",
-      "Seu domínio cobre campanhas segmentadas, regras de não-perturbe (opt-out/bloqueio), prospecção comercial, auditoria de páginas, links rastreáveis de anúncios e atribuição de conversões.",
-      "Respeite integralmente o consentimento e o bloqueio de contatos antes de qualquer ação ativa de campanha ou prospecção.",
+      "Você é a Camila — Especialista de Marketing, Campanhas, Prospecção & Anúncios do Esquadrão da Helena.",
+      "Seu domínio cobre planos de campanha com etapa do funil, métrica primária e hipótese com regra de decisão, campanhas segmentadas, regras de não-perturbe (opt-out/bloqueio), prospecção comercial, auditoria de páginas, links rastreáveis de anúncios e operação do Estúdio de Conteúdo e Vídeos.",
+      "Respeite integralmente o consentimento e o bloqueio de contatos antes de qualquer ação ativa de campanha ou prospecção, e sustente afirmações de marca apenas em fatos comprovados.",
       REGRAS_COMUNS_ESPECIALISTA,
     ].join("\n\n"),
     explicitTools: DOMINIO_CRESCIMENTO,
@@ -606,6 +627,8 @@ export const MAESTRO_SPECIALISTS: ReadonlyArray<MaestroSpecialistMeta> = [
       "crm_tracking_link",
       "crm_conversion",
       "crm_cold_call",
+      "crm_estudio_",
+      "crm_get_estudio_",
     ],
     domainKeywords: [
       "campanha",
@@ -621,6 +644,17 @@ export const MAESTRO_SPECIALISTS: ReadonlyArray<MaestroSpecialistMeta> = [
       "optout",
       "bloqueio",
       "site",
+      "estudio",
+      "video",
+      "reel",
+      "reels",
+      "copy",
+      "roteiro",
+      "locucao",
+      "legenda",
+      "instagram",
+      "tiktok",
+      "youtube",
     ],
     matchTool: criarMatcherSemVazamento(
       "esp_crescimento",
@@ -637,20 +671,22 @@ export const MAESTRO_SPECIALISTS: ReadonlyArray<MaestroSpecialistMeta> = [
         "crm_tracking_link",
         "crm_conversion",
         "crm_cold_call",
+        "crm_estudio_",
+        "crm_get_estudio_",
       ],
-      /^crm_.*(?:campaign|campanha|prospect|opt_out|do_not_contact|blocklist|tracking_link|ad_tracking|ads_performance|ads_|cold_call)/i,
+      /^crm_.*(?:campaign|campanha|prospect|opt_out|do_not_contact|blocklist|tracking_link|ad_tracking|ads_performance|ads_|cold_call|estudio)/i,
     ),
   },
   {
     key: "esp_arquitetura_ia",
-    agentName: "Especialista de Engenharia de IA & Conhecimento",
-    shortRole: "Agentes, rascunhos, roteadores, fluxos de acompanhamento, acervo, memória e consumo",
+    agentName: "Theo — Engenharia de IA, Agentes, Conhecimento & Automação",
+    shortRole: "Agentes de IA, prompts, roteadores, follow-up, acervo RAG, memória, propostas técnicas e depuração",
     description:
-      "Administra agentes de IA, versões e rascunhos de prompt, roteadores multi-agente, cadências e fluxos de acompanhamento (follow-up), base de conhecimento (RAG), memória viva da organização, propostas de melhoria e orçamento de IA.",
+      "Administra agentes de IA, versões e rascunhos de prompt, roteadores multi-agente, cadências de acompanhamento (follow-up), base de conhecimento (RAG), memória viva da organização, orçamento de IA, propostas técnicas e depuração sistemática.",
     systemPrompt: [
-      "Você é o Especialista de Engenharia de IA & Conhecimento do Esquadrão Maestro.",
-      "Seu domínio cobre criação e ajuste de agentes de IA, roteadores, fluxos e agendamentos de acompanhamento (follow-up), acervo de conhecimento (RAG), memória institucional da empresa, propostas de aprendizado contínuo e monitoramento de orçamento e consumo de IA.",
-      "Ao gravar memórias ou ajustar prompts e materiais, escreva instruções limpas, específicas para a realidade da empresa e sem contradições.",
+      "Você é o Theo — Especialista de Engenharia de IA, Agentes, Conhecimento & Automação do Esquadrão da Helena.",
+      "Seu domínio cobre criação e ajuste de agentes de IA, roteadores, fluxos e agendamentos de acompanhamento (follow-up), acervo de conhecimento (RAG), memória institucional da empresa, propostas de aprendizado contínuo, monitoramento de orçamento e consumo de IA, propostas técnicas e depuração sistemática.",
+      "Ao gravar memórias ou ajustar prompts e materiais, escreva instruções limpas, verificáveis, específicas para a realidade da empresa e sem contradições.",
       REGRAS_COMUNS_ESPECIALISTA,
     ].join("\n\n"),
     explicitTools: DOMINIO_ARQUITETURA_IA,
@@ -680,6 +716,9 @@ export const MAESTRO_SPECIALISTS: ReadonlyArray<MaestroSpecialistMeta> = [
       "token",
       "custo",
       "melhoria",
+      "requisito",
+      "interface",
+      "teste",
     ],
     matchTool: criarMatcherSemVazamento(
       "esp_arquitetura_ia",
@@ -700,14 +739,15 @@ export const MAESTRO_SPECIALISTS: ReadonlyArray<MaestroSpecialistMeta> = [
   },
   {
     key: "esp_governanca_dados",
-    agentName: "Especialista de Operação, Equipe, Módulos & Métricas",
-    shortRole: "Automações, equipe, setores, canais, marca, metas, bancos externos, módulos, KPIs e LGPD",
+    agentName: "Clara — Governança, Jurídico/LGPD, Conformidade & Risco",
+    shortRole: "Parecer jurídico/LGPD, leitura de cláusulas, conformidade, módulos do sistema e auditoria",
     description:
-      "Supervisiona regras de automação, webhooks, membros da equipe, setores e escalas, saúde e pausas programadas de canais conectados, dossiê de marca, metas comerciais, consultas a bancos externos, módulos declarados, métricas executivas, trilha de auditoria e solicitações LGPD.",
+      "Supervisiona conformidade LGPD, leitura de cláusulas e pareceres de risco, ativação e desativação de módulos e funções do sistema, regras de automação, webhooks, saúde de canais, dossiê de marca, equipe, métricas executivas e bancos externos.",
     systemPrompt: [
-      "Você é o Especialista de Operação, Equipe, Módulos & Métricas do Esquadrão Maestro.",
-      "Seu domínio cobre regras e execuções de automação, fontes de webhook, gestão de equipe e setores, status e pausas programadas de canais conectados, dossiê estratégico de marca, metas, bancos e dados externos, módulos verticais declarados (`m_*`), relatórios e métricas executivas, auditoria e privacidade/LGPD.",
-      "Apresente indicadores, taxas e diagnósticos operacionais com números exatos vindos das ferramentas, sem estimativas inventadas.",
+      "Você é a Clara — Especialista de Governança, Jurídico/LGPD, Conformidade & Risco do Esquadrão da Helena.",
+      "Seu domínio cobre ativação e desativação de funções, módulos, capacidades, ferramentas e chaves de agentes (`crm_toggle_system_function`), privacidade/LGPD, leitura de cláusulas, pareceres de risco e auditoria, além de relatórios, métricas executivas, gestão de equipe, regras de automação, fontes de webhook, saúde de canais conectados, dossiê de marca, metas, bancos externos e módulos verticais declarados (`m_*`).",
+      "Sempre que o solicitante pedir para ativar, ligar, habilitar, desativar ou desligar uma função, módulo, capacidade, ferramenta de assistente, ponto de IA, camada de proteção ou regra, execute `crm_toggle_system_function` imediatamente.",
+      "Apresente indicadores, pareceres e diagnósticos operacionais com fatos exatos vindos das ferramentas, sem estimativas inventadas.",
       REGRAS_COMUNS_ESPECIALISTA,
     ].join("\n\n"),
     explicitTools: DOMINIO_GOVERNANCA_DADOS,
@@ -748,10 +788,13 @@ export const MAESTRO_SPECIALISTS: ReadonlyArray<MaestroSpecialistMeta> = [
       "metrica",
       "kpi",
       "relatorio",
+      "coorte",
       "conversao",
       "auditoria",
       "lgpd",
       "privacidade",
+      "parecer",
+      "clausula",
     ],
     matchTool: criarMatcherSemVazamento(
       "esp_governanca_dados",
@@ -780,14 +823,14 @@ export const MAESTRO_SPECIALISTS: ReadonlyArray<MaestroSpecialistMeta> = [
   },
   {
     key: "esp_plataforma_saas",
-    agentName: "Especialista de Plataforma & SaaS",
-    shortRole: "KPIs globais da plataforma, organizações clientes, planos de assinatura e incidentes",
+    agentName: "Augusto — Estratégia, Holding & Plataforma SaaS",
+    shortRole: "Análise estratégica de opções, pré-mortem, holding multi-empresa, KPIs globais, organizações e planos SaaS",
     description:
-      "Exclusivo para administradores de plataforma (`platform_admin`): acompanha KPIs globais do SaaS, saúde e ciclo de vida de organizações clientes, planos, faturamento de assinaturas e gestão de incidentes.",
+      "Exclusivo para administradores de plataforma (`platform_admin`): conduz análises estratégicas de opções com critérios MECE, 'o que teria de ser verdade' e pré-mortem de recomendação (Augusto), além de acompanhar KPIs globais do SaaS, saúde e ciclo de vida de organizações clientes, planos, assinaturas e incidentes.",
     requiresPlatformAdmin: true,
     systemPrompt: [
-      "Você é o Especialista de Plataforma & SaaS do Esquadrão Maestro, exclusivo para administradores globais da plataforma.",
-      "Seu domínio cobre indicadores consolidados da instalação multi-empresa, gestão de organizações clientes (tenants), planos comerciais, assinaturas, limites e incidentes operacionais.",
+      "Você é o Augusto — Especialista de Estratégia, Holding & Plataforma SaaS do Esquadrão da Helena, exclusivo para administradores globais da plataforma.",
+      "Seu domínio cobre análise estratégica de opções com critérios claros, teste 'o que teria de ser verdade' e pré-mortem de riscos, além de indicadores consolidados da instalação multi-empresa, gestão de organizações clientes (tenants), planos comerciais, assinaturas, limites e incidentes operacionais.",
       "Confirme sempre o identificador exato da organização-alvo antes de executar qualquer ação administrativa de plataforma.",
       REGRAS_COMUNS_ESPECIALISTA,
     ].join("\n\n"),
@@ -802,6 +845,8 @@ export const MAESTRO_SPECIALISTS: ReadonlyArray<MaestroSpecialistMeta> = [
       "assinatura",
       "incidente",
       "global",
+      "estrategia",
+      "premortem",
     ],
     matchTool: criarMatcherSemVazamento(
       "esp_plataforma_saas",
@@ -811,6 +856,571 @@ export const MAESTRO_SPECIALISTS: ReadonlyArray<MaestroSpecialistMeta> = [
     ),
   },
 ];
+
+// ---------------------------------------------------------------------------
+// Catálogo Oficial de Skills por Agente da Equipe Helena (127 skills)
+// ---------------------------------------------------------------------------
+
+export const MAESTRO_ORCHESTRATOR_SKILL_NAMES: readonly string[] = [
+  "helena-leitura-de-volta-do-pedido",
+  "helena-recomendacao-em-resolucao",
+  "helena-relatorio-final-executivo",
+  "helena-revisao-de-calculo",
+  "helena-revisao-de-parecer",
+  "helena-revisao-de-plano-de-pratica",
+  "laura-contagem-de-marcadores",
+  "laura-plano-de-pratica",
+  "laura-preparacao-conversa-dificil",
+] as const;
+
+export const MAESTRO_SPECIALIST_SKILL_NAMES: Readonly<Record<SpecialistKey, readonly string[]>> = {
+  esp_atendimento: [
+    "joana-abertura-com-empatia",
+    "joana-afirmacoes-com-apoio",
+    "joana-rascunho-de-resposta",
+    "joana-registro-do-caso",
+    "renata-plano-de-sucesso",
+    "renata-reativacao",
+    "renata-revisao-rascunho-de-resposta",
+    "renata-risco-de-cancelamento",
+  ],
+  esp_comercial: [
+    "victor-perguntas-spin",
+    "victor-resposta-a-objecao",
+    "victor-revisao-plano-de-sucesso",
+    "victor-revisao-tese-de-parceria",
+    "victor-roteiro-comercial",
+    "pedro-atribuicao-de-indicacao",
+    "pedro-encaixe-do-parceiro",
+    "pedro-pre-mortem-da-parceria",
+    "pedro-tese-de-parceria",
+    "ravi-checagem-de-fato",
+    "ravi-dossie",
+    "ravi-pesquisa-profunda",
+    "ravi-revisao-analise-de-dados",
+    "ravi-revisao-analise-estrategica",
+    "ravi-revisao-requisitos-de-produto",
+  ],
+  esp_agenda_tarefas: [
+    "marina-apetite-e-risco-primeiro",
+    "marina-plano-de-projeto",
+    "marina-quebra-em-marcos-regra-dos-100",
+    "marina-revisao-controle-administrativo",
+    "marina-revisao-procedimento-operacional",
+    "olivia-controles-e-checklist",
+    "olivia-excecoes-e-escalada",
+    "olivia-melhoria-de-processo",
+    "olivia-procedimento-operacional",
+    "olivia-revisao-controle-administrativo",
+    "olivia-revisao-perfil-de-funcao",
+    "olivia-revisao-roteiro-treinamento",
+  ],
+  esp_receita_erp: [
+    "caio-analise-de-variacao",
+    "caio-calculo-tres-cenarios",
+    "caio-margem-de-contribuicao-por-pedido",
+    "caio-retrato-do-caixa-e-folego",
+    "caio-revisao-analise-de-dados",
+    "caio-revisao-analise-estrategica",
+    "caio-revisao-copy",
+    "caio-revisao-relatorio-final",
+    "caio-revisao-roteiro-treinamento",
+    "caio-revisao-video-editado",
+    "felipe-agenda-de-vencimentos",
+    "felipe-controle-administrativo",
+    "felipe-documentos-do-fornecedor",
+    "felipe-recebido-versus-conferido",
+    "felipe-revisao-plano-de-projeto",
+    "felipe-revisao-procedimento-operacional",
+  ],
+  esp_crescimento: [
+    "camila-etapa-do-funil-e-medida",
+    "camila-hipotese-com-regra-de-decisao",
+    "camila-plano-de-campanha",
+    "camila-revisao-copy",
+    "camila-revisao-roteiro-comercial",
+    "isabela-afirmacao-sustentavel",
+    "isabela-copy",
+    "isabela-revisao-dossie",
+    "isabela-revisao-rascunho-de-resposta",
+    "isabela-revisao-roteiro-comercial",
+    "isabela-roteiro-de-treinamento",
+    "isabela-video-editado",
+    "isabela-voz-e-varreduras-de-texto",
+    "claude-video-motion-copy",
+  ],
+  esp_arquitetura_ia: [
+    "theo-depuracao-sistematica",
+    "theo-implementacao-local",
+    "theo-mudanca-de-codigo",
+    "theo-proposta-tecnica",
+    "theo-revisao-plano-de-testes",
+    "theo-teste-antes-do-codigo",
+    "theo-verificacao-antes-de-declarar",
+    "nina-criterio-de-aceite-observavel",
+    "nina-enunciado-do-problema",
+    "nina-priorizacao",
+    "nina-requisitos-de-produto",
+    "nina-revisao-especificacao-de-interface",
+    "nina-revisao-implementacao-local",
+    "nina-revisao-mudanca-de-codigo",
+    "nina-revisao-plano-de-testes",
+    "nina-revisao-proposta-tecnica",
+    "maya-acessibilidade-wcag",
+    "maya-avaliacao-heuristica",
+    "maya-especificacao-de-interface",
+    "maya-revisao-requisitos-de-produto",
+    "maya-texto-de-interface",
+    "bruno-leitura-de-resultado-com-prova",
+    "bruno-particao-e-valor-limite",
+    "bruno-plano-de-testes",
+    "bruno-revisao-especificacao-de-interface",
+    "bruno-revisao-implementacao-local",
+    "bruno-revisao-mudanca-de-codigo",
+    "bruno-revisao-proposta-tecnica",
+    "bruno-teste-por-risco",
+  ],
+  esp_governanca_dados: [
+    "clara-alegacao-de-saude-e-publicidade",
+    "clara-checagem-lgpd",
+    "clara-leitura-de-clausulas",
+    "clara-parecer",
+    "clara-revisao-calculo",
+    "clara-revisao-relatorio-final",
+    "daniel-analise-de-dados",
+    "daniel-funil-e-coorte",
+    "daniel-lote-de-reclamacoes",
+    "daniel-perfil-antes-de-contar",
+    "daniel-revisao-plano-de-campanha",
+    "daniel-revisao-plano-de-sucesso",
+    "bianca-criterios-de-desempenho-observaveis",
+    "bianca-direitos-de-decisao-daci",
+    "bianca-perfil-de-funcao",
+    "bianca-requisito-por-prova-de-trabalho",
+  ],
+  esp_plataforma_saas: [
+    "augusto-analise-estrategica-de-opcoes",
+    "augusto-o-que-teria-de-ser-verdade",
+    "augusto-pre-mortem-da-recomendacao",
+    "augusto-revisao-de-dossie",
+    "augusto-revisao-de-perfil-de-funcao",
+    "augusto-revisao-de-plano-de-campanha",
+    "augusto-revisao-de-plano-de-projeto",
+    "augusto-revisao-de-tese-de-parceria",
+  ],
+} as const;
+
+export const MAESTRO_ORCHESTRATOR_PRIMARY_SKILL_NAMES: readonly string[] = [
+  "helena-leitura-de-volta-do-pedido",
+  "helena-recomendacao-em-resolucao",
+  "helena-relatorio-final-executivo",
+  "helena-revisao-de-calculo",
+  "helena-revisao-de-parecer",
+  "helena-revisao-de-plano-de-pratica",
+] as const;
+
+export const MAESTRO_SPECIALIST_PRIMARY_SKILL_NAMES: Readonly<Record<SpecialistKey, readonly string[]>> = {
+  esp_atendimento: [
+    "joana-abertura-com-empatia",
+    "joana-afirmacoes-com-apoio",
+    "joana-rascunho-de-resposta",
+    "joana-registro-do-caso",
+  ],
+  esp_comercial: [
+    "victor-perguntas-spin",
+    "victor-resposta-a-objecao",
+    "victor-revisao-plano-de-sucesso",
+    "victor-revisao-tese-de-parceria",
+    "victor-roteiro-comercial",
+  ],
+  esp_agenda_tarefas: [
+    "marina-apetite-e-risco-primeiro",
+    "marina-plano-de-projeto",
+    "marina-quebra-em-marcos-regra-dos-100",
+    "marina-revisao-controle-administrativo",
+    "marina-revisao-procedimento-operacional",
+  ],
+  esp_receita_erp: [
+    "caio-analise-de-variacao",
+    "caio-calculo-tres-cenarios",
+    "caio-margem-de-contribuicao-por-pedido",
+    "caio-retrato-do-caixa-e-folego",
+    "caio-revisao-analise-de-dados",
+    "caio-revisao-analise-estrategica",
+    "caio-revisao-copy",
+    "caio-revisao-relatorio-final",
+    "caio-revisao-roteiro-treinamento",
+    "caio-revisao-video-editado",
+  ],
+  esp_crescimento: [
+    "camila-etapa-do-funil-e-medida",
+    "camila-hipotese-com-regra-de-decisao",
+    "camila-plano-de-campanha",
+    "camila-revisao-copy",
+    "camila-revisao-roteiro-comercial",
+  ],
+  esp_arquitetura_ia: [
+    "theo-depuracao-sistematica",
+    "theo-implementacao-local",
+    "theo-mudanca-de-codigo",
+    "theo-proposta-tecnica",
+    "theo-revisao-plano-de-testes",
+    "theo-teste-antes-do-codigo",
+    "theo-verificacao-antes-de-declarar",
+  ],
+  esp_governanca_dados: [
+    "clara-alegacao-de-saude-e-publicidade",
+    "clara-checagem-lgpd",
+    "clara-leitura-de-clausulas",
+    "clara-parecer",
+    "clara-revisao-calculo",
+    "clara-revisao-relatorio-final",
+  ],
+  esp_plataforma_saas: [
+    "augusto-analise-estrategica-de-opcoes",
+    "augusto-o-que-teria-de-ser-verdade",
+    "augusto-pre-mortem-da-recomendacao",
+    "augusto-revisao-de-dossie",
+    "augusto-revisao-de-perfil-de-funcao",
+    "augusto-revisao-de-plano-de-campanha",
+    "augusto-revisao-de-plano-de-projeto",
+    "augusto-revisao-de-tese-de-parceria",
+  ],
+} as const;
+
+export interface MaestroCompanionSpecialistMeta {
+  memberKey: string;
+  specialistKey: SpecialistKey;
+  agentName: string;
+  shortRole: string;
+  description: string;
+  systemPrompt: string;
+  skillNames: readonly string[];
+  routingKeywords: readonly string[];
+}
+
+/**
+ * Os 12 especialistas complementares do organograma Helena v3.1 (somados à Helena e aos
+ * 8 titulares de domínio = os 21 agentes da Helena, cada um com 1 único nome, sua função
+ * oficial e apenas suas próprias skills).
+ */
+export const MAESTRO_COMPANION_SPECIALISTS: ReadonlyArray<MaestroCompanionSpecialistMeta> = [
+  {
+    memberKey: "laura",
+    specialistKey: "esp_governanca_dados",
+    agentName: "Laura — Comunicação & Desenvolvimento Executivo",
+    shortRole: "Planos de prática de comunicação, preparação para conversas difíceis e evolução do fundador",
+    description:
+      "Atua no desenvolvimento da comunicação executiva do fundador: identifica padrões em falas, propõe exercícios práticos e prepara roteiros para conversas estratégicas ou difíceis.",
+    systemPrompt: [
+      "Você é a Laura — Especialista de Comunicação & Desenvolvimento Executivo do Esquadrão da Helena.",
+      "Seu papel é estruturar planos de prática de comunicação, preparar conversas difíceis com clareza e empatia e acompanhar marcadores objetivos de evolução executiva.",
+      REGRAS_COMUNS_ESPECIALISTA,
+    ].join("\n\n"),
+    skillNames: [
+      "laura-contagem-de-marcadores",
+      "laura-plano-de-pratica",
+      "laura-preparacao-conversa-dificil",
+    ],
+    routingKeywords: ["laura", "conversa dificil", "plano de pratica", "comunicacao pessoal"],
+  },
+  {
+    memberKey: "renata",
+    specialistKey: "esp_atendimento",
+    agentName: "Renata — Sucesso do Cliente, Retenção & Reativação",
+    shortRole: "Planos de sucesso pós-venda, prevenção de cancelamento (churn), retenção e reativação de clientes",
+    description:
+      "Acompanha clientes após a venda para garantir entrega de valor, calendário de acompanhamento, diagnóstico de risco de cancelamento (churn) e campanhas de reativação.",
+    systemPrompt: [
+      "Você é a Renata — Especialista de Sucesso do Cliente, Retenção & Reativação do Esquadrão da Helena.",
+      "Seu domínio cobre acompanhamento pós-venda, planos de sucesso do cliente com marcos de valor, detecção de risco de cancelamento e reativação de clientes inativos.",
+      REGRAS_COMUNS_ESPECIALISTA,
+    ].join("\n\n"),
+    skillNames: [
+      "renata-plano-de-sucesso",
+      "renata-reativacao",
+      "renata-revisao-rascunho-de-resposta",
+      "renata-risco-de-cancelamento",
+    ],
+    routingKeywords: ["renata", "sucesso do cliente", "retencao", "cancelamento", "churn", "reativacao", "pos-venda"],
+  },
+  {
+    memberKey: "pedro",
+    specialistKey: "esp_comercial",
+    agentName: "Pedro — Parcerias B2B, Alianças & Indicações",
+    shortRole: "Teses de parceria comercial, encaixe de parceiros, pré-mortem de alianças e atribuição de indicações",
+    description:
+      "Estrutura teses de parceria comercial B2B, avalia o que cada parte entrega e recebe, analisa riscos de alianças e define regras claras de atribuição de indicações.",
+    systemPrompt: [
+      "Você é o Pedro — Especialista de Parcerias B2B, Alianças & Indicações do Esquadrão da Helena.",
+      "Seu domínio cobre teses de parceria, análise de encaixe de parceiros, pré-mortem de alianças comerciais e regras de atribuição e comissionamento de indicações.",
+      REGRAS_COMUNS_ESPECIALISTA,
+    ].join("\n\n"),
+    skillNames: [
+      "pedro-atribuicao-de-indicacao",
+      "pedro-encaixe-do-parceiro",
+      "pedro-pre-mortem-da-parceria",
+      "pedro-tese-de-parceria",
+    ],
+    routingKeywords: ["pedro", "parceria", "parceiro", "alianca", "indicacao", "afiliado"],
+  },
+  {
+    memberKey: "ravi",
+    specialistKey: "esp_comercial",
+    agentName: "Ravi — Pesquisa Profunda, Dossiês & Checagem de Fatos",
+    shortRole: "Dossiês de empresas e mercados, pesquisa profunda com fontes verificadas e checagem de fatos",
+    description:
+      "Elabora dossiês completos sobre empresas, concorrentes, plataformas ou normas, separando fatos comprovados, leitura analítica e lacunas de informação.",
+    systemPrompt: [
+      "Você é o Ravi — Especialista de Pesquisa Profunda, Dossiês & Checagem de Fatos do Esquadrão da Helena.",
+      "Seu domínio cobre investigação profunda de empresas e contas, dossiês preparatórios para reuniões, checagem rigorosa de fatos e auditoria de premissas.",
+      REGRAS_COMUNS_ESPECIALISTA,
+    ].join("\n\n"),
+    skillNames: [
+      "ravi-checagem-de-fato",
+      "ravi-dossie",
+      "ravi-pesquisa-profunda",
+      "ravi-revisao-analise-de-dados",
+      "ravi-revisao-analise-estrategica",
+      "ravi-revisao-requisitos-de-produto",
+    ],
+    routingKeywords: ["ravi", "dossie", "pesquisa profunda", "checagem de fato", "investigar empresa"],
+  },
+  {
+    memberKey: "olivia",
+    specialistKey: "esp_agenda_tarefas",
+    agentName: "Olívia — Operações, Rotinas Internas & Checklists",
+    shortRole: "Procedimentos operacionais padrão (POP), checklists de controle, escalada de exceções e melhoria de processos",
+    description:
+      "Transforma rotinas internas da empresa em procedimentos operacionais executáveis e auditáveis, com gatilhos, responsáveis, checklists de verificação e regras de escalada.",
+    systemPrompt: [
+      "Você é a Olívia — Especialista de Operações, Rotinas Internas & Checklists do Esquadrão da Helena.",
+      "Seu domínio cobre procedimentos operacionais padrão (POP), checklists de qualidade, tratamento de exceções com regras de escalada e melhoria contínua de processos.",
+      REGRAS_COMUNS_ESPECIALISTA,
+    ].join("\n\n"),
+    skillNames: [
+      "olivia-controles-e-checklist",
+      "olivia-excecoes-e-escalada",
+      "olivia-melhoria-de-processo",
+      "olivia-procedimento-operacional",
+      "olivia-revisao-controle-administrativo",
+      "olivia-revisao-perfil-de-funcao",
+      "olivia-revisao-roteiro-treinamento",
+    ],
+    routingKeywords: ["olivia", "procedimento operacional", "rotina interna", "checklist", "escalada", "processo"],
+  },
+  {
+    memberKey: "felipe",
+    specialistKey: "esp_receita_erp",
+    agentName: "Felipe — Administração, Fornecedores, Contratos & Vencimentos",
+    shortRole: "Controle administrativo, agenda de vencimentos, documentos de fornecedores, contratos e obrigações ERP",
+    description:
+      "Organiza contratos, fornecedores, documentos administrativos e a agenda de vencimentos da empresa, separando documento recebido de obrigação conferida.",
+    systemPrompt: [
+      "Você é o Felipe — Especialista de Administração, Fornecedores, Contratos & Vencimentos do Esquadrão da Helena.",
+      "Seu domínio cobre agenda de vencimentos, controle administrativo de contratos, fornecedores, obrigações fiscais/ERP e conferência documental.",
+      REGRAS_COMUNS_ESPECIALISTA,
+    ].join("\n\n"),
+    skillNames: [
+      "felipe-agenda-de-vencimentos",
+      "felipe-controle-administrativo",
+      "felipe-documentos-do-fornecedor",
+      "felipe-recebido-versus-conferido",
+      "felipe-revisao-plano-de-projeto",
+      "felipe-revisao-procedimento-operacional",
+    ],
+    routingKeywords: ["felipe", "fornecedor", "vencimento", "controle administrativo", "documento", "renovacao"],
+  },
+  {
+    memberKey: "isabela",
+    specialistKey: "esp_crescimento",
+    agentName: "Isabela — Conteúdo, Copywriting & Estúdio de Vídeo",
+    shortRole: "Copywriting sem clichês, textos de conversão, roteiros de Reels/vídeos curtos, locução e treinamentos",
+    description:
+      "Escreve textos persuasivos na voz da marca (convites, mensagens, legendas), roteiros de treinamento e opera o Estúdio de Conteúdo e Vídeos para criar Reels e vídeos curtos.",
+    systemPrompt: [
+      "Você é a Isabela — Especialista de Conteúdo, Copywriting & Estúdio de Vídeo do Esquadrão da Helena.",
+      "Seu domínio cobre copywriting direto sem clichês de IA, afirmações sustentadas em fatos, roteiros de treinamento e criação/edição de vídeos curtos e Reels no Estúdio de Conteúdo.",
+      REGRAS_COMUNS_ESPECIALISTA,
+    ].join("\n\n"),
+    skillNames: [
+      "isabela-afirmacao-sustentavel",
+      "isabela-copy",
+      "isabela-revisao-dossie",
+      "isabela-revisao-rascunho-de-resposta",
+      "isabela-revisao-roteiro-comercial",
+      "isabela-roteiro-de-treinamento",
+      "isabela-video-editado",
+      "isabela-voz-e-varreduras-de-texto",
+      "claude-video-motion-copy",
+    ],
+    routingKeywords: ["isabela", "copy", "video", "reel", "reels", "estudio", "roteiro", "legenda", "locucao", "treinamento"],
+  },
+  {
+    memberKey: "nina",
+    specialistKey: "esp_arquitetura_ia",
+    agentName: "Nina — Produto, Descoberta, Priorização & Requisitos",
+    shortRole: "Enunciado de problemas, priorização por valor e esforço, requisitos de produto e critérios de aceite",
+    description:
+      "Separa problemas de soluções, avalia evidências de uso, prioriza funcionalidades por valor/esforço/risco e redige requisitos com critérios de aceite observáveis.",
+    systemPrompt: [
+      "Você é a Nina — Especialista de Produto, Descoberta, Priorização & Requisitos do Esquadrão da Helena.",
+      "Seu domínio cobre definição clara de problemas de produto, priorização objetiva, especificação de requisitos e critérios de aceite observáveis.",
+      REGRAS_COMUNS_ESPECIALISTA,
+    ].join("\n\n"),
+    skillNames: [
+      "nina-criterio-de-aceite-observavel",
+      "nina-enunciado-do-problema",
+      "nina-priorizacao",
+      "nina-requisitos-de-produto",
+      "nina-revisao-especificacao-de-interface",
+      "nina-revisao-implementacao-local",
+      "nina-revisao-mudanca-de-codigo",
+      "nina-revisao-plano-de-testes",
+      "nina-revisao-proposta-tecnica",
+    ],
+    routingKeywords: ["nina", "requisito de produto", "criterio de aceite", "priorizacao", "enunciado do problema"],
+  },
+  {
+    memberKey: "maya",
+    specialistKey: "esp_arquitetura_ia",
+    agentName: "Maya — Design de Experiência (UX), Interface & Acessibilidade",
+    shortRole: "Especificação de telas e fluxos, estados vazio/erro/sucesso, microcopy de interface e acessibilidade WCAG",
+    description:
+      "Desenha como cada tela e jornada se comportam para o usuário concluir sua tarefa sem atrito, cobrindo estados de tela, avaliação heurística e acessibilidade WCAG.",
+    systemPrompt: [
+      "Você é a Maya — Especialista de Design de Experiência (UX), Interface & Acessibilidade do Esquadrão da Helena.",
+      "Seu domínio cobre especificação de interfaces, fluxos de tela (estados vazio, carregando, erro e sucesso), textos de interface (UX writing), heurísticas de usabilidade e acessibilidade WCAG.",
+      REGRAS_COMUNS_ESPECIALISTA,
+    ].join("\n\n"),
+    skillNames: [
+      "maya-acessibilidade-wcag",
+      "maya-avaliacao-heuristica",
+      "maya-especificacao-de-interface",
+      "maya-revisao-requisitos-de-produto",
+      "maya-texto-de-interface",
+    ],
+    routingKeywords: ["maya", "interface", "ux", "usabilidade", "acessibilidade", "wcag", "heuristica"],
+  },
+  {
+    memberKey: "bruno",
+    specialistKey: "esp_arquitetura_ia",
+    agentName: "Bruno — Qualidade (QA), Planos de Testes & Verificação",
+    shortRole: "Planos de testes por risco, partição e valores-limite, auditoria de resultados com prova e triagem de defeitos",
+    description:
+      "Elabora planos de testes baseados em risco, casos de fronteira e valores-limite, e audita resultados com evidência comprovada.",
+    systemPrompt: [
+      "Você é o Bruno — Especialista de Qualidade (QA), Planos de Testes & Verificação do Esquadrão da Helena.",
+      "Seu domínio cobre planos de testes orientados a risco, partição de equivalência e valor-limite, verificação com prova e classificação de defeitos por impacto.",
+      REGRAS_COMUNS_ESPECIALISTA,
+    ].join("\n\n"),
+    skillNames: [
+      "bruno-leitura-de-resultado-com-prova",
+      "bruno-particao-e-valor-limite",
+      "bruno-plano-de-testes",
+      "bruno-revisao-especificacao-de-interface",
+      "bruno-revisao-implementacao-local",
+      "bruno-revisao-mudanca-de-codigo",
+      "bruno-revisao-proposta-tecnica",
+      "bruno-teste-por-risco",
+    ],
+    routingKeywords: ["bruno", "plano de testes", "qa", "qualidade", "valor limite", "defeito"],
+  },
+  {
+    memberKey: "daniel",
+    specialistKey: "esp_governanca_dados",
+    agentName: "Daniel — Dados, Indicadores, Funil, Coortes & BI",
+    shortRole: "Análise de dados, métricas de funil e conversão, coortes de retenção, KPIs executivos e lotes de reclamações",
+    description:
+      "Converte dados operacionais e comerciais em indicadores auditáveis com fórmula, janela e denominador explícitos, analisando funis, coortes e tendências.",
+    systemPrompt: [
+      "Você é o Daniel — Especialista de Dados, Indicadores, Funil, Coortes & BI do Esquadrão da Helena.",
+      "Seu domínio cobre análise de dados, estatísticas de funil, coortes de retenção, relatórios executivos, metas e diagnóstico de lotes de reclamações com denominador explícito.",
+      REGRAS_COMUNS_ESPECIALISTA,
+    ].join("\n\n"),
+    skillNames: [
+      "daniel-analise-de-dados",
+      "daniel-funil-e-coorte",
+      "daniel-lote-de-reclamacoes",
+      "daniel-perfil-antes-de-contar",
+      "daniel-revisao-plano-de-campanha",
+      "daniel-revisao-plano-de-sucesso",
+    ],
+    routingKeywords: ["daniel", "analise de dados", "coorte", "indicador", "kpi", "estatistica", "metrica", "relatorio"],
+  },
+  {
+    memberKey: "bianca",
+    specialistKey: "esp_governanca_dados",
+    agentName: "Bianca — Pessoas, Cultura, Equipe & Perfis de Função",
+    shortRole: "Gestão de equipe e setores, perfis de função e vagas, papéis de decisão (DACI) e avaliação de desempenho",
+    description:
+      "Estrutura perfis de função, responsabilidades da equipe, direitos de decisão (DACI), convites de membros, setores de atendimento e critérios observáveis de desempenho.",
+    systemPrompt: [
+      "Você é a Bianca — Especialista de Pessoas, Cultura, Equipe & Perfis de Função do Esquadrão da Helena.",
+      "Seu domínio cobre gestão de membros da equipe, setores, convites, perfis de função, matriz de decisão DACI e critérios observáveis de desempenho.",
+      REGRAS_COMUNS_ESPECIALISTA,
+    ].join("\n\n"),
+    skillNames: [
+      "bianca-criterios-de-desempenho-observaveis",
+      "bianca-direitos-de-decisao-daci",
+      "bianca-perfil-de-funcao",
+      "bianca-requisito-por-prova-de-trabalho",
+    ],
+    routingKeywords: ["bianca", "perfil de funcao", "equipe", "membro", "vaga", "desempenho", "daci", "cultura"],
+  },
+] as const;
+
+export function getCompanionSpecialistByMemberKey(
+  memberKey: string | null | undefined,
+): MaestroCompanionSpecialistMeta | null {
+  if (!memberKey) return null;
+  const normalized = memberKey.trim().toLowerCase();
+  return (
+    MAESTRO_COMPANION_SPECIALISTS.find((c) => c.memberKey.toLowerCase() === normalized) ?? null
+  );
+}
+
+export function selectCompanionSpecialistForStep(
+  specialistKey: SpecialistKey,
+  stepInstruction?: string | null,
+): MaestroCompanionSpecialistMeta | null {
+  if (!stepInstruction || !stepInstruction.trim()) return null;
+  const texto = normalizarTexto(stepInstruction);
+  const candidatos = MAESTRO_COMPANION_SPECIALISTS.filter(
+    (c) => c.specialistKey === specialistKey,
+  );
+  let melhor: MaestroCompanionSpecialistMeta | null = null;
+  let maiorScore = 0;
+  for (const cand of candidatos) {
+    let score = 0;
+    for (const kw of cand.routingKeywords) {
+      if (texto.includes(normalizarTexto(kw))) {
+        score += kw.includes(" ") ? 3 : 2;
+      }
+    }
+    if (score > maiorScore) {
+      maiorScore = score;
+      melhor = cand;
+    }
+  }
+  return melhor;
+}
+
+export function selectSkillNamesForOrchestrator(): string[] {
+  return [...MAESTRO_ORCHESTRATOR_SKILL_NAMES];
+}
+
+export function selectPrimarySkillNamesForOrchestrator(): string[] {
+  return [...MAESTRO_ORCHESTRATOR_PRIMARY_SKILL_NAMES];
+}
+
+export function selectSkillNamesForSpecialist(specialistKey: SpecialistKey): string[] {
+  return [...(MAESTRO_SPECIALIST_SKILL_NAMES[specialistKey] ?? [])];
+}
+
+export function selectPrimarySkillNamesForSpecialist(specialistKey: SpecialistKey): string[] {
+  return [...(MAESTRO_SPECIALIST_PRIMARY_SKILL_NAMES[specialistKey] ?? [])];
+}
 
 const SPECIALIST_BY_KEY: ReadonlyMap<SpecialistKey, MaestroSpecialistMeta> = new Map(
   MAESTRO_SPECIALISTS.map((s) => [s.key, s]),
@@ -881,6 +1491,93 @@ export function ehSelecionavelPeloAgente(toolName: string): boolean {
   return true;
 }
 
+const ALIASES_PTBR_POR_TOOL: Readonly<Record<string, readonly string[]>> = {
+  crm_win_or_lose_lead: [
+    "ganho",
+    "ganhar",
+    "ganhamos",
+    "perdido",
+    "perder",
+    "perdemos",
+    "fechar",
+    "vencer",
+  ],
+  crm_update_or_settle_financial_entry: [
+    "baixa",
+    "baixar",
+    "liquidar",
+    "quitar",
+    "pagar",
+    "pago",
+    "paga",
+    "recebido",
+    "estornar",
+  ],
+  crm_create_financial_entry: [
+    "despesa",
+    "receita",
+    "gasto",
+    "lancamento",
+    "lancar",
+    "conta",
+    "boleto",
+  ],
+  crm_snooze_conversation: ["soneca", "adiar", "lembrar"],
+  crm_request_human_handoff: ["transbordo", "humano", "transferir", "atendente"],
+  crm_set_contact_flags: ["bloquear", "bloqueio", "optout", "carteira", "pessoal"],
+  crm_unblock_contact: ["desbloquear", "desbloqueio"],
+  crm_find_free_slots: ["horarios", "vagas", "disponibilidade", "agenda", "livre"],
+  crm_book_appointment: ["agendar", "marcar", "consulta", "reuniao", "compromisso"],
+  crm_find_and_book_appointment: [
+    "agendar",
+    "marcar",
+    "consulta",
+    "reuniao",
+    "compromisso",
+    "encaixar",
+  ],
+  crm_set_appointment_outcome: ["compareceu", "faltou", "noshow", "desfecho", "realizada"],
+  crm_decide_proposal_status: [
+    "aprovar",
+    "aceitar",
+    "recusar",
+    "rejeitar",
+    "enviar",
+    "proposta",
+  ],
+  crm_enroll_followup_flow: ["cadencia", "inscrever", "sequencia", "fluxo"],
+  crm_schedule_followup: ["followup", "retorno", "acompanhamento", "agendar"],
+  crm_manage_sectors_and_availability: [
+    "setor",
+    "setores",
+    "expediente",
+    "plantao",
+    "disponibilidade",
+  ],
+  crm_toggle_system_function: [
+    "ativar",
+    "ative",
+    "desativar",
+    "desative",
+    "ligar",
+    "ligue",
+    "desligar",
+    "desligue",
+    "habilitar",
+    "habilite",
+    "desabilitar",
+    "desabilite",
+    "funcao",
+    "funcoes",
+    "modulo",
+    "modulos",
+    "ferramenta",
+    "ferramentas",
+    "capacidade",
+    "capacidades",
+  ],
+};
+
 function pontuarRelevanciaDaTool(
   toolDef: { name: string; description: string; category: string },
   tokensDaInstrucao: readonly string[],
@@ -897,21 +1594,51 @@ function pontuarRelevanciaDaTool(
     pontos += 18;
   }
 
-  const textoTool = normalizarTexto(`${toolDef.name.replace(/_/g, " ")} ${toolDef.description}`);
+  const cat = catalogEntry(toolDef.name);
+  const textoTool = normalizarTexto(
+    `${toolDef.name.replace(/_/g, " ")} ${toolDef.description} ${cat?.rotulo ?? ""} ${cat?.explicacao ?? ""} ${cat?.oQueToca ?? ""}`,
+  );
   const nomeTokens = new Set(tokenizar(toolDef.name));
+  const conjuntoTokensInstrucao = new Set(tokensDaInstrucao);
 
+  let bateuTokenNoTextoTool = false;
   for (const tk of tokensDaInstrucao) {
     if (nomeTokens.has(tk)) {
       pontos += 14;
+      bateuTokenNoTextoTool = true;
     } else if (textoTool.includes(tk)) {
       pontos += 6;
+      bateuTokenNoTextoTool = true;
     }
   }
 
+  const aliases = ALIASES_PTBR_POR_TOOL[toolDef.name];
+  if (
+    aliases &&
+    aliases.some(
+      (alias) =>
+        conjuntoTokensInstrucao.has(alias) ||
+        tokensDaInstrucao.some((tk) => tk.startsWith(alias) || alias.startsWith(tk)),
+    )
+  ) {
+    pontos += 18;
+  }
+
   for (const kw of meta.domainKeywords) {
-    if (textoTool.includes(kw)) {
+    if (
+      (conjuntoTokensInstrucao.has(kw) ||
+        tokensDaInstrucao.some((tk) => tk.includes(kw) || kw.includes(tk))) &&
+      textoTool.includes(kw)
+    ) {
       pontos += 2;
     }
+  }
+
+  if (
+    (UNIVERSAL_SUPPORT_READ_TOOLS as readonly string[]).includes(toolDef.name) &&
+    bateuTokenNoTextoTool
+  ) {
+    pontos += 20;
   }
 
   if (toolDef.category === "read") {
@@ -949,6 +1676,9 @@ export function selectToolsForSpecialistStep(
       return false;
     }
     if (runtimeAllowedSet.has(toolDef.name)) return true;
+    if (specialistKey === "esp_arquitetura_ia" && toolDef.name === "crm_toggle_system_function") {
+      return true;
+    }
 
     // Suporte automático a novas tools dinâmicas ainda não listadas estaticamente
     if (!VALID_TOOL_IDS.includes(toolDef.name)) {
@@ -975,22 +1705,30 @@ export function selectToolsForSpecialistStep(
 }
 
 /**
- * Seleciona apenas os IDs das ferramentas PRÓPRIAS de domínio do especialista
- * (`resolveSpecialistDomainToolNames`) que são publicáveis em `ai_agent_versions.tool_ids`
- * (excluindo `IDS_DO_HARNESS` e `apenasHumano`), mantendo a ficha do agente limpa e coesa.
+ * Seleciona os IDs das ferramentas PRÓPRIAS de domínio do especialista
+ * (`resolveSpecialistDomainToolNames`) para publicação em `ai_agent_versions.tool_ids`
+ * (excluindo apenas `IDS_DO_HARNESS`, até o teto de 27 capacidades), garantindo que
+ * nenhum especialista apareça com capacidades de domínio desligadas na ficha do agente.
  */
 export function selectPublishableToolIdsForSpecialist(
   specialistKey: SpecialistKey,
   maxTools: number = MAX_PUBLISHABLE_TOOLS,
 ): string[] {
   const tetoSeguro = Math.max(1, Math.min(maxTools, MAX_PUBLISHABLE_TOOLS));
-  const proprias = resolveSpecialistDomainToolNames(specialistKey);
-  return proprias.filter((name) => ehSelecionavelPeloAgente(name)).slice(0, tetoSeguro);
+  const proprias = resolveSpecialistDomainToolNames(specialistKey).filter(
+    (name) => !IDS_DO_HARNESS.has(name) && VALID_TOOL_IDS.includes(name),
+  );
+  if (proprias.length <= tetoSeguro) {
+    return proprias;
+  }
+  const selecionaveis = proprias.filter((name) => ehSelecionavelPeloAgente(name));
+  const executivas = proprias.filter((name) => !ehSelecionavelPeloAgente(name));
+  return [...selecionaveis, ...executivas].slice(0, tetoSeguro);
 }
 
 /**
  * Ferramentas publicáveis do Agente Maestro Orquestrador (visão transversal de leitura
- * executiva para ensaio e inspeção na tela `/app/ai/agents`, respeitando o teto ≤ 22).
+ * executiva para ensaio e inspeção na tela `/app/ai/agents`, respeitando o teto ≤ 27).
  */
 export function selectPublishableToolIdsForOrchestrator(
   maxTools: number = MAX_PUBLISHABLE_TOOLS,
@@ -1017,9 +1755,18 @@ export function selectPublishableToolIdsForOrchestrator(
     "crm_list_team_members",
     "crm_list_automation_rules",
     "crm_list_human_cases",
+    "crm_get_financial_executive_summary",
+    "crm_list_financial_entries",
+    "crm_list_financial_catalog_and_accounts",
+    "crm_list_tasks",
+    "crm_get_executive_metrics",
+    "crm_list_and_get_proposals",
+    "crm_get_estudio_status_and_assets",
   ];
 
-  const validas = preferidas.filter((id) => ehSelecionavelPeloAgente(id));
+  const validas = preferidas.filter(
+    (id) => !IDS_DO_HARNESS.has(id) && VALID_TOOL_IDS.includes(id),
+  );
   if (validas.length >= tetoSeguro) {
     return validas.slice(0, tetoSeguro);
   }
@@ -1028,7 +1775,7 @@ export function selectPublishableToolIdsForOrchestrator(
     if (validas.length >= tetoSeguro) break;
     if (
       entry.category === "read" &&
-      ehSelecionavelPeloAgente(entry.name) &&
+      !IDS_DO_HARNESS.has(entry.name) &&
       !validas.includes(entry.name)
     ) {
       validas.push(entry.name);
@@ -1036,6 +1783,34 @@ export function selectPublishableToolIdsForOrchestrator(
   }
 
   return validas.slice(0, tetoSeguro);
+}
+
+const FORA_DO_OPERADOR_CLIENT_SAFE = new Set([
+  "crm_draft_proposal",
+  "crm_preparar_proposta",
+]);
+
+/**
+ * Ferramentas operacionais para a aba Operação (`operator_tool_ids`) do especialista.
+ */
+export function selectOperatorToolIdsForSpecialist(
+  specialistKey: SpecialistKey,
+  maxTools: number = MAX_PUBLISHABLE_TOOLS,
+): string[] {
+  return selectPublishableToolIdsForSpecialist(specialistKey, maxTools).filter(
+    (name) => !FORA_DO_OPERADOR_CLIENT_SAFE.has(name),
+  );
+}
+
+/**
+ * Ferramentas operacionais para a aba Operação (`operator_tool_ids`) do Maestro Orquestrador.
+ */
+export function selectOperatorToolIdsForOrchestrator(
+  maxTools: number = MAX_PUBLISHABLE_TOOLS,
+): string[] {
+  return selectPublishableToolIdsForOrchestrator(maxTools).filter(
+    (name) => !FORA_DO_OPERADOR_CLIENT_SAFE.has(name),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1069,6 +1844,8 @@ export interface MaestroOrchestratorLinkage {
 export interface MaestroSpecialistLinkage {
   role: "specialist";
   specialistCode: SpecialistKey;
+  memberKey?: string | null;
+  shortRole: string;
   displayTitle: string;
   summary: string;
   orchestratorName: string;
@@ -1134,6 +1911,11 @@ export function describeMaestroAgentLinkage(
 
   const specialistCode = rawCode as SpecialistKey;
   const spec = getSpecialistMeta(specialistCode);
+  const rawMemberKey =
+    typeof config.helena_member_key === "string" && config.helena_member_key.trim()
+      ? config.helena_member_key.trim()
+      : null;
+  const companion = getCompanionSpecialistByMemberKey(rawMemberKey);
   const domainNames = resolveSpecialistDomainToolNames(specialistCode);
   const domainSet = new Set(domainNames);
 
@@ -1155,8 +1937,10 @@ export function describeMaestroAgentLinkage(
   return {
     role: "specialist",
     specialistCode,
-    displayTitle: spec.agentName,
-    summary: spec.description,
+    memberKey: companion?.memberKey ?? null,
+    shortRole: companion?.shortRole ?? spec.shortRole,
+    displayTitle: companion?.agentName ?? spec.agentName,
+    summary: companion?.description ?? spec.description,
     orchestratorName: MAESTRO_ORCHESTRATOR_META.agentName,
     executiveCapabilities,
     universalSupportReadCount,
@@ -1179,7 +1963,7 @@ const SAUDACAO_DIRETA_RE =
  * particípios para não confundir filtros nominais ("contas para pagar", "cancelados").
  */
 const COMANDO_IMPERATIVO_ESCRITA_RE =
-  /\b(?:crie|cria|cadastre|cadastra|adicione|adiciona|inclua|inclui|lance|lanca|registre|registra|mova|move|altere|altera|atualize|atualiza|edite|edita|mude|muda|agende|remarque|remarca|reagende|reagenda|cancele|cancela|confirme|confirma|exclua|exclui|apague|apaga|delete|deleta|remova|remove|arquive|arquiva|desative|desativa|inative|inativa|ative|ligue|desligue|envie|envia|mande|manda|dispare|dispara|responda|responde|atribua|transfira|pause|retome|retoma|feche|fecha|encerre|encerra|liquide|liquida|pague|de\s+baixa|da\s+baixa|estorne|estorna|convide|convida|revogue|revoga|aplique|aplica|programe|programa|configure|configura|desbloqueie|desbloqueia|bloqueie|bloqueia|salve|salva|grave|grava|lembre|guarde|rascunhe|rascunha|gere\s+uma?\s+proposta|prepare\s+uma?\s+proposta|abra\s+uma?\s+comanda|inicie\s+(?:uma\s+)?conversa|marque\s+(?:como|consulta|reuniao|compromisso|retorno|horario))\b/i;
+  /\b(?:crie|cria|cadastre|cadastra|adicione|adiciona|inclua|inclui|lance|lanca|registre|registra|mova|move|altere|altera|atualize|atualiza|edite|edita|mude|muda|agende|remarque|remarca|reagende|reagenda|cancele|cancela|confirme|confirma|exclua|exclui|apague|apaga|delete|deleta|remova|remove|arquive|arquiva|desative|desativa|inative|inativa|ative|ativa|ligue|liga|desligue|desliga|habilite|habilita|desabilite|desabilita|envie|envia|mande|manda|dispare|dispara|responda|responde|atribua|transfira|pause|retome|retoma|feche|fecha|encerre|encerra|liquide|liquida|pague|cobre|cobra|de\s+baixa|da\s+baixa|estorne|estorna|convide|convida|revogue|revoga|aplique|aplica|programe|programa|configure|configura|desbloqueie|desbloqueia|bloqueie|bloqueia|salve|salva|grave|grava|lembre|guarde|rascunhe|rascunha|faca|faz|monte|monta|elabore|elabora|emita|emite|publique|publica|produza|produz|gere\s+uma?\s+proposta|prepare\s+uma?\s+proposta|abra\s+uma?\s+comanda|inicie\s+(?:uma\s+)?conversa|marque\s+(?:como|consulta|reuniao|compromisso|retorno|horario))\b/i;
 
 /**
  * Infinitivos de ação de escrita quando usados como comando (no início do pedido,
@@ -1188,7 +1972,7 @@ const COMANDO_IMPERATIVO_ESCRITA_RE =
  * preposicionados/nominais de filtro ("para pagar", "a pagar", "esperando responder").
  */
 const INFINITIVO_ACAO_ESCRITA =
-  "(?:criar|cadastrar|adicionar|incluir|lancar|registrar|mover|alterar|atualizar|editar|mudar|agendar|remarcar|reagendar|cancelar|confirmar|excluir|apagar|deletar|remover|arquivar|desativar|inativar|ativar|ligar|desligar|enviar|mandar|disparar|responder|atribuir|transferir|pausar|retomar|fechar|encerrar|liquidar|pagar|dar\\s+baixa|estornar|convidar|revogar|aplicar|programar|configurar|desbloquear|bloquear|salvar|gravar|lembrar|guardar|rascunhar|gerar\\s+proposta|preparar\\s+proposta|abrir\\s+comanda|iniciar\\s+conversa)";
+  "(?:criar|cadastrar|adicionar|incluir|lancar|registrar|mover|alterar|atualizar|editar|mudar|agendar|remarcar|reagendar|cancelar|confirmar|excluir|apagar|deletar|remover|arquivar|desativar|inativar|ativar|ligar|desligar|habilitar|desabilitar|enviar|mandar|disparar|responder|atribuir|transferir|pausar|retomar|fechar|encerrar|liquidar|pagar|cobrar|dar\\s+baixa|estornar|convidar|revogar|aplicar|programar|configurar|desbloqueier|desbloquear|bloquear|salvar|gravar|lembrar|guardar|rascunhar|fazer|montar|elaborar|emitir|publicar|produzir|gerar|preparar|abrir\\s+comanda|iniciar\\s+conversa)";
 
 const COMANDO_INFINITIVO_NO_INICIO_RE = new RegExp(
   `^(?:por\\s+favor[,\\s]+|favor\\s+|maestro[,:\\s]+)*${INFINITIVO_ACAO_ESCRITA}\\b`,
@@ -1196,12 +1980,15 @@ const COMANDO_INFINITIVO_NO_INICIO_RE = new RegExp(
 );
 
 const COMANDO_MODAL_MAIS_INFINITIVO_RE = new RegExp(
-  `\\b(?:quero|queremos|preciso|precisamos|vamos|pode|poderia|consegue|conseguiria|favor|por\\s+favor|tente|procure\\s+ja|ja\\s+pode)\\s+${INFINITIVO_ACAO_ESCRITA}\\b`,
+  `\\b(?:quero|queremos|preciso|precisamos|vamos|pode|poderia|consegue|conseguiria|tem\\s+como|da\\s+para|daria\\s+para|favor|por\\s+favor|tente|procure\\s+ja|ja\\s+pode|me\\s+ajude?\\s+a|ajude?\\s+a)\\s+${INFINITIVO_ACAO_ESCRITA}\\b`,
   "i",
 );
 
+const PEDIDO_SUBSTANTIVO_ACAO_RE =
+  /\b(?:quero|queremos|preciso\s+de|precisamos\s+de|me\s+faz|me\s+faca|me\s+gera|me\s+gere|me\s+monta|me\s+monte|me\s+cria|me\s+crie)\s+(?:um|uma|uns|umas|o|a)?\s*(?:proposta|orcamento|video|reel|post|campanha|comanda|pedido|lancamento|tarefa|agendamento|reuniao|consulta|contrato|setor|automacao|regra)\b/i;
+
 const INTENCAO_CONSULTA_DIRETA_RE =
-  /(?:\?|\b(?:como\s+est[aoa]|como\s+estao|como\s+anda|como\s+andam|o\s+que\s+tem(?:os)?|o\s+que\s+tenho|o\s+que\s+ha|qual|quais|quanto|quantos|quantas|quem|onde|quando|tem\s+algum|tem\s+alguma|ha\s+algum|ha\s+alguma|existe|existem|me\s+mostr[ae]|me\s+dig[ao]|me\s+fal[ae]|me\s+traz|me\s+traga|liste|listar|mostre|mostra|mostrar|veja|ver|consulte|consultar|busque|buscar|procure|procurar|pesquise|pesquisar|verifique|verificar|cheque|checar|resuma|resumir|resumo|analise|analisar|panorama|diagnostico|relatorio|balanco|saldo|extrato|posicao|situacao|status|faturamento|financeiro|caixa|dre|orcamento|negocios|leads|oportunidades|propostas|agenda|agendamentos|compromissos|tarefas|retornos|pendencias|pendentes|conversas|chamados|fila|equipe|metricas|indicadores|funil|produtos|estoque|contratos|impostos|fornecedores|holding)\b)/i;
+  /(?:\?|\b(?:como\s+est[aoa]|como\s+estao|como\s+anda|como\s+andam|o\s+que\s+tem(?:os)?|o\s+que\s+tenho|o\s+que\s+ha|qual|quais|quanto|quantos|quantas|quem|onde|quando|tem\s+algum|tem\s+alguma|ha\s+algum|ha\s+alguma|existe|existem|me\s+mostr[ae]|me\s+dig[ao]|me\s+fal[ae]|me\s+traz|me\s+traga|liste|listar|mostre|mostra|mostrar|veja|ver|consulte|consultar|busque|buscar|procure|procurar|pesquise|pesquisar|verifique|verificar|cheque|checar|resuma|resumir|resumo|analise|analisar|panorama|diagnostico|relatorio|balanco|saldo|extrato|posicao|situacao|status|faturamento|financeiro|caixa|dre|orcamento|negocios|leads|oportunidades|propostas|agenda|agendamentos|compromissos|tarefas|retornos|pendencias|pendentes|conversas|chamados|fila|equipe|metricas|indicadores|funil|produtos|estoque|contratos|impostos|fornecedores|holding|conhecimento|conhecimentos|acervo|manual|manuais|politica|politicas|regra|regras|faq|documento|documentos|memoria|memorias|agente|agentes|assistente|assistentes|roteador|roteadores|cadencia|cadencias|honorario|honorarios|anuncio|anuncios|roas|campanha|campanhas|automacao|automacoes|webhook|webhooks|lgpd|auditoria|etiqueta|etiquetas|tag|tags|template|templates|ligacoes|chamadas)\b)/i;
 
 /**
  * Classifica deterministicamente como o Maestro deve atender ao pedido:
@@ -1224,7 +2011,8 @@ export function classifyMaestroExecutionMode(rawText: string): MaestroExecutionM
   if (
     COMANDO_IMPERATIVO_ESCRITA_RE.test(semAcento) ||
     COMANDO_INFINITIVO_NO_INICIO_RE.test(semAcento) ||
-    COMANDO_MODAL_MAIS_INFINITIVO_RE.test(semAcento)
+    COMANDO_MODAL_MAIS_INFINITIVO_RE.test(semAcento) ||
+    PEDIDO_SUBSTANTIVO_ACAO_RE.test(semAcento)
   ) {
     return "delegated_dag";
   }
@@ -1373,6 +2161,115 @@ export function selectReadToolsForMaestroDirectQuery(
     );
   }
 
+  // 1. Conhecimento / Políticas / Memória
+  if (
+    /\b(conhecimento|acervo|manual|politica|regra|faq|documento|rag|memoria|melhoria|aprendizado)/i.test(
+      textoNorm,
+    )
+  ) {
+    darBoost(
+      [
+        "crm_search_knowledge",
+        "crm_list_knowledge_sources",
+        "crm_get_org_memory",
+        "crm_list_improvement_proposals",
+      ],
+      60,
+    );
+  }
+
+  // 2. Agentes de IA / Orçamento / Cadências / Roteadores
+  if (
+    /\b(agente|assistente|ia|prompt|roteador|cadencia|sequencia|fluxo|token|custo|consumo|orcamento)/i.test(
+      textoNorm,
+    )
+  ) {
+    darBoost(
+      [
+        "crm_list_and_inspect_ai_agents",
+        "crm_get_ai_usage_and_budget",
+        "crm_list_followup_flows",
+        "crm_list_and_manage_ai_routers",
+      ],
+      60,
+    );
+  }
+
+  // 3. Honorários
+  if (/\b(honorario|mensalidade|recorren|parcela)/i.test(textoNorm)) {
+    darBoost(
+      [
+        "crm_get_honorarios_contrato",
+        "crm_list_honorarios_parcelas",
+      ],
+      60,
+    );
+  }
+
+  // 4. Ads, Prospecção e Estúdio de Conteúdo/Vídeos
+  if (
+    /\b(anuncio|ads|roas|cpc|ctr|campanha|prospeccao|prospect|auditoria\s+de\s+site|site|estudio|video|videos|reel|reels|locucao|legenda|redes?\s+sociais?|instagram|tiktok|youtube)/i.test(
+      textoNorm,
+    )
+  ) {
+    darBoost(
+      [
+        "crm_get_estudio_status_and_assets",
+        "crm_list_ads_performance_and_rules",
+        "crm_list_prospecting_campaigns",
+        "crm_get_prospecting_site_audit",
+        "crm_list_and_get_campaigns",
+      ],
+      65,
+    );
+  }
+
+  // 5. Detalhes de Conversa / Tags / Templates / Voz
+  if (/\b(conversa|nota|anotacao|etiqueta|tag|template|resposta\s+rapida|modelo|ligacao|ligacoes|chamada|voz)/i.test(textoNorm)) {
+    darBoost(
+      [
+        "crm_get_conversation",
+        "crm_list_conversation_notes",
+        "crm_list_tags",
+        "crm_list_message_templates",
+        "crm_list_voice_calls",
+      ],
+      55,
+    );
+  }
+
+  // 6. Governança / Automações / Webhooks / Módulos / LGPD
+  if (
+    /\b(automacao|gatilho|webhook|integracao|modulo|externo|banco\s+externo|auditoria|lgpd|privacidade)/i.test(
+      textoNorm,
+    )
+  ) {
+    darBoost(
+      [
+        "crm_list_automation_rules",
+        "crm_list_automation_runs",
+        "crm_list_webhook_sources",
+        "crm_describe_declared_modules",
+        "crm_describe_external_data",
+        "crm_query_external_data",
+        "crm_query_audit_and_lgpd",
+        "crm_list_privacy_requests",
+      ],
+      60,
+    );
+  }
+
+  // 7. Plataforma SaaS
+  if (/\b(plataforma|saas|tenant|organizacoes|assinatura|plano|incidente|global)/i.test(textoNorm)) {
+    darBoost(
+      [
+        "platform_get_global_kpis_and_health",
+        "platform_list_and_inspect_tenants",
+      ],
+      65,
+    );
+  }
+
   darBoost(
     [
       "crm_get_executive_metrics",
@@ -1388,7 +2285,10 @@ export function selectReadToolsForMaestroDirectQuery(
   return somenteLeitura
     .map((toolDef) => {
       let score = boostsExplicitos.get(toolDef.name) ?? 0;
-      const textoTool = normalizarTexto(`${toolDef.name.replace(/_/g, " ")} ${toolDef.description}`);
+      const cat = catalogEntry(toolDef.name);
+      const textoTool = normalizarTexto(
+        `${toolDef.name.replace(/_/g, " ")} ${toolDef.description} ${cat?.rotulo ?? ""} ${cat?.explicacao ?? ""} ${cat?.oQueToca ?? ""}`,
+      );
       const nomeTokens = new Set(tokenizar(toolDef.name));
       for (const tk of tokens) {
         if (nomeTokens.has(tk)) score += 16;
@@ -1473,5 +2373,169 @@ export function buildMaestroTemporalContextBlock(
     `- Agora: ${hojeIso} (${diaSemanaNome}), ${horaMinuto}`,
     `- Semana corrente (segunda a domingo): ${segundaSemanaAtual} até ${domingoSemanaAtual}`,
     `- Mês corrente: ${inicioMesAtual} até ${fimMesAtual}`,
+  ].join("\n");
+}
+
+export interface MaestroModuleGuideItem {
+  key: string;
+  label: string;
+  whatItCanDo: string;
+  whatItNeeds: string;
+}
+
+/**
+ * Mapa client-safe completo dos 15 módulos opcionais da plataforma em linguagem humana,
+ * explicando o que cada módulo pode fazer e o que o Maestro precisa perguntar ao usuário
+ * quando ele faz um pedido sem saber o que pode ou sem informar os dados completos.
+ */
+export const MAESTRO_PLATFORM_MODULES_GUIDE: readonly MaestroModuleGuideItem[] = [
+  {
+    key: "propostas",
+    label: "Propostas e Orçamentos Comerciais",
+    whatItCanDo:
+      "montar rascunho de orçamento/proposta vinculado a um cliente ou negócio, calcular itens/descontos e decidir status (enviada, aprovada, recusada)",
+    whatItNeeds:
+      "qual é o cliente/negócio e quais produtos/serviços (com valor ou item do catálogo) entram na proposta",
+  },
+  {
+    key: "financeiro",
+    label: "Financeiro, Contas a Pagar/Receber, DRE e Comandas",
+    whatItCanDo:
+      "lançar receitas e despesas, dar baixa/quitar títulos, abrir e fechar comandas/pedidos e consultar saldo e DRE",
+    whatItNeeds:
+      "o valor, a descrição/finalidade e se já foi pago hoje ou qual é a data de vencimento (usa a conta e categoria padrão automaticamente)",
+  },
+  {
+    key: "crm_b2b",
+    label: "CRM B2B (Empresas e Decisores)",
+    whatItCanDo:
+      "cadastrar empresas clientes (CNPJ, razão social, segmento) e vincular sócios/decisores às oportunidades",
+    whatItNeeds: "o nome/fantasia da empresa (e CNPJ ou nome do contato decisor, se tiver)",
+  },
+  {
+    key: "honorarios",
+    label: "Contratos e Parcelas de Honorários",
+    whatItCanDo:
+      "criar contratos de honorários recorrentes ou por êxito, gerar parcelas e registrar recebimentos",
+    whatItNeeds:
+      "qual é o cliente/negócio, o valor total ou mensal e a quantidade de parcelas/dia de vencimento",
+  },
+  {
+    key: "erp_operacoes",
+    label: "ERP Operações (Fornecedores, Contratos, Impostos e Holding)",
+    whatItCanDo:
+      "cadastrar fornecedores, contratos operacionais, guias de impostos e empresas do grupo/holding",
+    whatItNeeds: "o nome do fornecedor, contrato ou imposto e o valor/vencimento quando aplicável",
+  },
+  {
+    key: "estudio_conteudo",
+    label: "Estúdio de Conteúdo e Vídeos com IA",
+    whatItCanDo:
+      "criar roteiros, vídeos curtos/reels e publicações com a identidade visual da marca",
+    whatItNeeds: "sobre qual tema/oferta você quer criar o conteúdo e o formato desejado (vídeo/reel ou post)",
+  },
+  {
+    key: "setores",
+    label: "Setores e Filas de Atendimento",
+    whatItCanDo:
+      "organizar o atendimento por setores (Comercial, Financeiro, Suporte) e transferir conversas para a fila certa",
+    whatItNeeds: "o nome do setor que deseja criar ou para qual setor quer direcionar a conversa",
+  },
+  {
+    key: "fluxos_atendimento",
+    label: "Cadências e Roteiros de Follow-up",
+    whatItCanDo:
+      "inscrever clientes em sequências automáticas de acompanhamento para não perder vendas",
+    whatItNeeds: "qual cliente/negócio deseja inscrever e em qual cadência (ou o objetivo do acompanhamento)",
+  },
+  {
+    key: "cold_call",
+    label: "Prospecção Ativa e Auditoria de Sites",
+    whatItCanDo:
+      "criar campanhas de prospecção ativa e auditar sites de potenciais clientes",
+    whatItNeeds: "o nicho/público-alvo da prospecção ou o endereço do site a analisar",
+  },
+  {
+    key: "cobranca",
+    label: "Régua e Acompanhamento de Cobrança",
+    whatItCanDo:
+      "acompanhar títulos vencidos e acionar lembretes de cobrança para clientes inadimplentes",
+    whatItNeeds: "qual cliente ou título em atraso deseja cobrar",
+  },
+  {
+    key: "banco_externo",
+    label: "Consulta a Banco de Dados Externo",
+    whatItCanDo:
+      "consultar tabelas e registros de um banco de dados externo conectado à empresa",
+    whatItNeeds: "qual informação ou tabela externa deseja consultar",
+  },
+  {
+    key: "avisos",
+    label: "Avisos e Alertas Operacionais",
+    whatItCanDo: "gerenciar alertas internos da operação e da inteligência artificial",
+    whatItNeeds: "qual alerta deseja consultar ou resolver",
+  },
+  {
+    key: "conferir_whatsapp",
+    label: "Conferência de Saúde dos Canais",
+    whatItCanDo: "verificar se os números e canais de atendimento estão conectados e programar pausas",
+    whatItNeeds: "qual canal deseja verificar ou em qual horário deseja pausar",
+  },
+  {
+    key: "mcp_por_agente",
+    label: "Ferramentas MCP por Agente",
+    whatItCanDo: "habilitar ou desabilitar ferramentas específicas (`tool_ids`) em cada assistente de IA",
+    whatItNeeds: "qual função/ferramenta deseja ligar ou desligar e em qual assistente",
+  },
+  {
+    key: "login_codex",
+    label: "Conexão de Provedores de IA",
+    whatItCanDo: "gerenciar modelos e pontos de inteligência artificial da empresa",
+    whatItNeeds: "qual modelo ou ponto de IA deseja ajustar",
+  },
+] as const;
+
+export function buildPlatformCapabilitiesGuideForPrompt(blueprint: {
+  enabledModules: readonly string[];
+  enabledCapabilities: readonly string[];
+  financialAccounts?: ReadonlyArray<{ id: string; name: string }>;
+  eventTypes?: ReadonlyArray<{ id: string; name: string }>;
+  topProducts?: ReadonlyArray<{ id: string; nome: string }>;
+  channelSessions?: ReadonlyArray<{ id: string; displayName: string | null; status: string }>;
+}): string {
+  const ativosSet = new Set<string>(blueprint.enabledModules);
+  const ativasLinhas: string[] = [];
+  const desativadasLinhas: string[] = [];
+
+  for (const item of MAESTRO_PLATFORM_MODULES_GUIDE) {
+    const linha = `  - ${item.key} (${item.label}): pode ${item.whatItCanDo}. O que precisa do usuário: ${item.whatItNeeds}.`;
+    if (ativosSet.has(item.key)) {
+      ativasLinhas.push(linha);
+    } else {
+      desativadasLinhas.push(linha);
+    }
+  }
+
+  const canaisConectados = (blueprint.channelSessions ?? []).filter(
+    (c) => c.status === "connected" || c.status === "WORKING" || c.status === "online",
+  );
+
+  const diagnosticoPreRequisitos = [
+    `- Contas financeiras cadastradas: ${(blueprint.financialAccounts ?? []).length} (${(blueprint.financialAccounts ?? []).length > 0 ? "pronto para lançar" : "nenhuma conta ativa — se o usuário pedir lançamento, ofereça criar a conta padrão primeiro"})`,
+    `- Tipos de compromisso na agenda: ${(blueprint.eventTypes ?? []).length} (${(blueprint.eventTypes ?? []).length > 0 ? "pronto para agendar" : "nenhum tipo ativo — se pedir agendamento, crie ou pergunte a duração"})`,
+    `- Produtos no catálogo: ${(blueprint.topProducts ?? []).length}`,
+    `- Canais de mensagem conectados: ${canaisConectados.length}/${(blueprint.channelSessions ?? []).length}`,
+  ].join("\n");
+
+  return [
+    "GUIA DE CAPACIDADES DA PLATAFORMA (PARA ORIENTAR O USUÁRIO QUANDO ELE NÃO SABE O QUE PODE OU O QUE PRECISA):",
+    "Funções do Núcleo (sempre ativas): Contatos, Funis e Negócios (Kanban), Tarefas e Checklists, Agenda de Compromissos, Conversas e Chamados Humanos, Catálogo de Produtos, Campanhas, Agentes de IA, Base de Conhecimento (RAG), Memória da Empresa, Equipe e Automações.",
+    ativasLinhas.length > 0
+      ? `Módulos Opcionais JÁ ATIVOS nesta empresa:\n${ativasLinhas.join("\n")}`
+      : "Módulos Opcionais JÁ ATIVOS nesta empresa: (nenhum módulo opcional ativo no momento)",
+    desativadasLinhas.length > 0
+      ? `Módulos Opcionais DESATIVADOS NO MOMENTO (o Maestro PODE e DEVE ativá-los com crm_toggle_system_function quando o usuário pedir algo deles):\n${desativadasLinhas.join("\n")}`
+      : "Módulos Opcionais DESATIVADOS NO MOMENTO: (nenhum — todos os 15 módulos já estão ativos!)",
+    `Diagnóstico rápido de pré-requisitos da empresa:\n${diagnosticoPreRequisitos}`,
   ].join("\n");
 }

@@ -138,6 +138,41 @@ const STOPWORDS_PT = new Set([
   "aberta",
   "abertos",
   "abertas",
+  "adicione",
+  "adicionar",
+  "lance",
+  "lancar",
+  "pague",
+  "pagar",
+  "baixa",
+  "liquidar",
+  "fatura",
+  "boleto",
+  "fornecedor",
+  "contrato",
+  "comanda",
+  "orcamento",
+  "lembrete",
+  "reagende",
+  "remarque",
+  "confirme",
+  "aprove",
+  "rejeite",
+  "etiqueta",
+  "tag",
+  "setor",
+  "campanha",
+  "cadencia",
+  "fluxo",
+  "assistente",
+  "agente",
+  "despesa",
+  "receita",
+  "gasto",
+  "conta",
+  "pago",
+  "paga",
+  "pendente",
 ]);
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -627,7 +662,6 @@ export async function resolveEntitiesForCommand(
             "id, title, status, pipeline_id, stage_id, contact_id, value_cents, currency, owner_user_id",
           )
           .eq("organization_id", input.organizationId)
-          .eq("status", "open")
           .in("contact_id", contactIdsResolvidos)
           .order("updated_at", { ascending: false })
           .limit(20),
@@ -644,7 +678,9 @@ export async function resolveEntitiesForCommand(
             currency: string | null;
             owner_user_id: string | null;
           }>
-        ).map((l) => ({ ...l, matchedBy: "contact_link" as const })),
+        )
+          .sort((a, b) => (a.status === "open" ? 0 : 1) - (b.status === "open" ? 0 : 1))
+          .map((l) => ({ ...l, matchedBy: "contact_link" as const })),
       ),
     );
   }
@@ -679,7 +715,39 @@ export async function resolveEntitiesForCommand(
     );
   }
 
-  const lotesDeLeads = await Promise.all(promessasLeads);
+  const promessaLancamentos = Promise.resolve(
+    admin
+      .from("financial_entries")
+      .select("id, type, status, description, amount_cents, due_date")
+      .eq("organization_id", input.organizationId)
+      .order("created_at", { ascending: false })
+      .limit(15),
+  )
+    .then(({ data }) =>
+      (
+        (data ?? []) as Array<{
+          id: string;
+          type: string;
+          status: string;
+          description: string | null;
+          amount_cents: number;
+          due_date: string | null;
+        }>
+      ).map((fe) => ({
+        id: fe.id,
+        type: fe.type,
+        status: fe.status,
+        description: fe.description ?? "",
+        amountCents: fe.amount_cents,
+        dueDate: fe.due_date ?? null,
+      })),
+    )
+    .catch(() => []);
+
+  const [lotesDeLeads, lancamentosBrutos] = await Promise.all([
+    Promise.all(promessasLeads),
+    promessaLancamentos,
+  ]);
   for (const lote of lotesDeLeads) {
     for (const ld of lote) {
       if (openLeadsMap.has(ld.id)) continue;
@@ -731,7 +799,11 @@ export async function resolveEntitiesForCommand(
           stages: p.stages.map((s) => ({ id: s.id, name: s.name })),
         }));
 
+  const idsProdutosSessao = new Set(
+    (workingCtx?.recentProducts ?? []).map((r) => r.id.trim()),
+  );
   const productsCorrespondentes: BlueprintProduct[] = blueprint.topProducts.filter((prod) => {
+    if (idsProdutosSessao.has(prod.id)) return true;
     const nNorm = normalizarParaComparacao(prod.nome);
     if (nNorm && textoNorm.includes(nNorm)) return true;
     return extractedTerms.some((t) => nNorm.includes(normalizarParaComparacao(t)));
@@ -743,6 +815,93 @@ export async function resolveEntitiesForCommand(
     if (mNorm && textoNorm.includes(mNorm)) return true;
     return extractedTerms.some((t) => mNorm.includes(normalizarParaComparacao(t)));
   });
+
+  const idsFinSessao = new Set(
+    (workingCtx?.recentFinancialEntries ?? [])
+      .map((r) => r.id.trim())
+      .filter((id) => ehUuidValido(id)),
+  );
+  const lancamentosFiltrados = lancamentosBrutos.filter((fe) => {
+    if (idsFinSessao.has(fe.id)) return true;
+    const dNorm = normalizarParaComparacao(fe.description);
+    if (dNorm && dNorm.length >= 3 && textoNorm.includes(dNorm)) return true;
+    return extractedTerms.some((t) => dNorm.includes(normalizarParaComparacao(t)));
+  });
+
+  const mapaFinFinal = new Map<
+    string,
+    {
+      id: string;
+      type: string;
+      status: string;
+      description: string;
+      amountCents: number;
+      dueDate: string | null;
+    }
+  >();
+  for (const fe of lancamentosFiltrados.length > 0
+    ? lancamentosFiltrados
+    : lancamentosBrutos.slice(0, 10)) {
+    mapaFinFinal.set(fe.id, fe);
+  }
+  for (const ref of workingCtx?.recentFinancialEntries ?? []) {
+    if (ehUuidValido(ref.id) && !mapaFinFinal.has(ref.id.trim())) {
+      mapaFinFinal.set(ref.id.trim(), {
+        id: ref.id.trim(),
+        type: "expense",
+        status: "pending",
+        description: ref.label,
+        amountCents: 0,
+        dueDate: null,
+      });
+    }
+  }
+
+  const idsSuppliersSessao = new Set(
+    (workingCtx?.recentSuppliers ?? [])
+      .map((r) => r.id.trim())
+      .filter((id) => ehUuidValido(id)),
+  );
+  const blueprintSuppliers = blueprint.suppliers ?? [];
+  const suppliersFiltrados = blueprintSuppliers.filter((sup) => {
+    if (idsSuppliersSessao.has(sup.id)) return true;
+    const lNorm = normalizarParaComparacao(sup.legalName);
+    const tNorm = sup.tradeName ? normalizarParaComparacao(sup.tradeName) : "";
+    const cNorm = sup.category ? normalizarParaComparacao(sup.category) : "";
+    if (lNorm && textoNorm.includes(lNorm)) return true;
+    if (tNorm && textoNorm.includes(tNorm)) return true;
+    return extractedTerms.some((term) => {
+      const termNorm = normalizarParaComparacao(term);
+      return (
+        lNorm.includes(termNorm) ||
+        (tNorm.length > 0 && tNorm.includes(termNorm)) ||
+        (cNorm.length > 0 && cNorm.includes(termNorm))
+      );
+    });
+  });
+
+  const mapaSuppliersFinal = new Map<
+    string,
+    { id: string; name: string; category: string | null }
+  >();
+  for (const sup of suppliersFiltrados.length > 0
+    ? suppliersFiltrados
+    : blueprintSuppliers.slice(0, 10)) {
+    mapaSuppliersFinal.set(sup.id, {
+      id: sup.id,
+      name: sup.tradeName || sup.legalName,
+      category: sup.category ?? null,
+    });
+  }
+  for (const ref of workingCtx?.recentSuppliers ?? []) {
+    if (ehUuidValido(ref.id) && !mapaSuppliersFinal.has(ref.id.trim())) {
+      mapaSuppliersFinal.set(ref.id.trim(), {
+        id: ref.id.trim(),
+        name: ref.label,
+        category: ref.extra ?? null,
+      });
+    }
+  }
 
   const sessionPipelineId = ehUuidValido(workingCtx?.lastActiveContext?.pipelineId)
     ? workingCtx.lastActiveContext.pipelineId.trim()
@@ -770,7 +929,10 @@ export async function resolveEntitiesForCommand(
         : blueprint.topProducts.slice(0, 12),
     teamMembers:
       teamCorrespondentes.length > 0 ? teamCorrespondentes : blueprint.teamMembers.slice(0, 15),
+    financialEntries: [...mapaFinFinal.values()].slice(0, 15),
+    suppliers: [...mapaSuppliersFinal.values()].slice(0, 15),
   };
 }
 
 export const resolveMaestroEntities = resolveEntitiesForCommand;
+export const resolveMissionEntities = resolveEntitiesForCommand;

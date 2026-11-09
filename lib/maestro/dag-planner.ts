@@ -22,9 +22,11 @@ import {
   temperaturaCompativelMaestro,
 } from "./provision-squad";
 import {
+  MAESTRO_COMPANION_SPECIALISTS,
   MAESTRO_ORCHESTRATOR_META,
   MAESTRO_SPECIALISTS,
   buildMaestroTemporalContextBlock,
+  buildPlatformCapabilitiesGuideForPrompt,
 } from "./specialists";
 import {
   SPECIALIST_KEYS,
@@ -88,13 +90,13 @@ const dagPlanSchema = z.object({
   direct_answer_only: z
     .boolean()
     .describe(
-      "true SOMENTE se o pedido puder ser respondido integralmente com os dados já presentes no contexto resolvido, no blueprint ou na Memória Contínua (ex.: lembrar preferência pessoal, responder sobre o que acabou de acontecer na conversa ou resumir regra já carregada) sem precisar acionar nenhuma ferramenta de especialista; caso precise ler/escrever dados no CRM, use false e crie passos",
+      "true quando: (a) o pedido puder ser respondido integralmente com os dados já presentes no contexto/blueprint/Memória Contínua sem acionar ferramenta; OU (b) o usuário pediu uma ação/escrita mas faltam dados essenciais impossíveis de deduzir dos defaults da empresa ou da conversa — neste caso NÃO crie passos no DAG e use direct_answer para fazer UMA ÚNICA PERGUNTA CONSOLIDADA pedindo todos os itens faltantes de uma só vez. Caso já tenha os dados necessários (aplicando os defaults automáticos da empresa), use false e crie os passos do DAG",
     ),
   direct_answer: z
     .string()
     .max(1500)
     .nullable()
-    .describe("Resposta direta em português caso direct_answer_only seja true; caso contrário null"),
+    .describe("Resposta direta ou pergunta única consolidada em português caso direct_answer_only seja true; caso contrário null"),
   steps: z
     .array(dagStepSchema)
     .max(10)
@@ -200,7 +202,7 @@ export function computeTopologicalWaves(
     .sort((a, b) => a.wave_index - b.wave_index);
 }
 
-function montarPromptDoPlanejador(params: {
+export function buildPlannerPrompt(params: {
   rawText: string;
   requestedByRole: string;
   isPlatformAdmin: boolean;
@@ -222,7 +224,14 @@ function montarPromptDoPlanejador(params: {
   const catalogoEspecialistas = MAESTRO_SPECIALISTS.filter(
     (s) => !s.requiresPlatformAdmin || isPlatformAdmin,
   )
-    .map((s) => `- "${s.key}" (${s.agentName}): ${s.description}`)
+    .map((s) => {
+      const colegas = MAESTRO_COMPANION_SPECIALISTS.filter((c) => c.specialistKey === s.key);
+      const sufixoColegas =
+        colegas.length > 0
+          ? ` | Especialistas desta Diretoria (acionados automaticamente conforme o tema/nome na instrução): ${colegas.map((c) => `${c.agentName} [${c.shortRole}]`).join("; ")}`
+          : "";
+      return `- "${s.key}" (${s.agentName}): ${s.description}${sufixoColegas}`;
+    })
     .join("\n");
 
   const resumoFunis = blueprint.pipelines
@@ -238,13 +247,81 @@ function montarPromptDoPlanejador(params: {
 
   const resumoTiposEvento = blueprint.eventTypes
     .slice(0, 12)
-    .map((e) => `${e.name} [event_type_id=${e.id}, ${e.durationMinutes}min]`)
+    .map(
+      (e) =>
+        `${e.name} [event_type_id=${e.id}, slug=${e.slug ?? ""}, ${e.durationMinutes}min]`,
+    )
     .join("; ");
 
   const resumoContas = blueprint.financialAccounts
     .slice(0, 10)
     .map((a) => `${a.name} (${a.kind}, ${a.currency}) [account_id=${a.id}]`)
     .join("; ");
+
+  const resumoCategoriasFinanceiras = (blueprint.financialCategories ?? [])
+    .slice(0, 25)
+    .map(
+      (c) =>
+        `${c.name}${c.code ? ` (${c.code})` : ""}${c.direction ? ` [${c.direction}]` : ""} [account_plan_id=${c.id}]`,
+    )
+    .join("; ");
+
+  const resumoProdutos = blueprint.topProducts
+    .slice(0, 20)
+    .map(
+      (p) =>
+        `${p.nome} (${(p.precoCents / 100).toFixed(2)} ${p.moeda}${p.categoria ? `, ${p.categoria}` : ""}) [product_id=${p.id}]`,
+    )
+    .join("; ");
+
+  const resumoEquipe = blueprint.teamMembers
+    .slice(0, 20)
+    .map((m) => `${m.fullName || "Sem nome"} (${m.role}) [user_id=${m.userId}]`)
+    .join("; ");
+
+  const resumoFornecedores = (blueprint.suppliers ?? [])
+    .slice(0, 20)
+    .map(
+      (s) =>
+        `${s.tradeName || s.legalName}${s.category ? ` (${s.category})` : ""} [supplier_id=${s.id}]`,
+    )
+    .join("; ");
+
+  const resumoAgentesIa = (blueprint.aiAgents ?? [])
+    .slice(0, 35)
+    .map(
+      (a) =>
+        `${a.name}${a.isDefault ? " (padrão)" : ""}${a.isActive ? "" : " (inativo)"} [agent_id=${a.id}]`,
+    )
+    .join("; ");
+
+  const resumoCadencias = (blueprint.followupFlows ?? [])
+    .slice(0, 20)
+    .map((f) => `${f.name} (${f.status}) [flow_id=${f.id}]`)
+    .join("; ");
+
+  const resumoFormasPagamento = (blueprint.paymentMethods ?? [])
+    .slice(0, 20)
+    .map(
+      (pm) =>
+        `${pm.name}${pm.accountId ? ` [account_id=${pm.accountId}]` : ""} [payment_method_id=${pm.id}]`,
+    )
+    .join("; ");
+
+  const resumoSetores = (blueprint.attendantSectors ?? [])
+    .slice(0, 20)
+    .map((s) => `${s.name} [sector_id=${s.id}]`)
+    .join("; ");
+
+  const resumoCanais = (blueprint.channelSessions ?? [])
+    .slice(0, 15)
+    .map(
+      (c) =>
+        `${c.displayName || c.phoneNumber || c.id} (${c.status}) [channel_session_id=${c.id}]`,
+    )
+    .join("; ");
+
+  const resumoEtiquetas = (blueprint.tags ?? []).slice(0, 30).join(", ");
 
   const blocoMemoriaUnificada = formatUnifiedMemoryForPrompt(unifiedMemory, "planner");
 
@@ -262,21 +339,65 @@ function montarPromptDoPlanejador(params: {
       : "";
 
   return [
-    `EMPRESA: ${blueprint.organizationName} | Fuso: ${blueprint.timezone} | Moeda padrão: ${blueprint.currency}`,
-    buildMaestroTemporalContextBlock(blueprint.timezone),
-    `PAPEL DO SOLICITANTE: ${requestedByRole}${isPlatformAdmin ? " (platform_admin habilitado)" : " (NÃO é platform_admin — NÃO use esp_plataforma_saas)"}`,
-    `MÓDULOS ATIVOS: ${blueprint.enabledModules.join(", ") || "núcleo"}`,
-    `CAPACIDADES ATIVAS DA ORGANIZAÇÃO: ${blueprint.enabledCapabilities.join(", ") || "padrão"}`,
-    "",
+    // === CAMADA 1: STABLE TIER (Prefixo Fixo para Prompt Caching de Alta Velocidade) ===
     "ESPECIALISTAS DISPONÍVEIS:",
     catalogoEspecialistas,
     "",
+    "DIRETRIZES PARA MONTAR O PLANO DAG:",
+    "1. DEFAULTS AUTOMÁTICOS EM TODA A PLATAFORMA (NUNCA PERGUNTE O QUE JÁ É ÓBVIO):",
+    "   - 'meu projeto' / 'minha empresa' / 'nosso caixa' / 'aqui': refere-se SEMPRE à própria organização ativa (" +
+      blueprint.organizationName +
+      "). NUNCA pergunte qual é o projeto ou empresa.",
+    "   - Conta financeira (`account_id`): se houver apenas 1 conta em CONTAS FINANCEIRAS ATIVAS (ou se o usuário não especificar outra), use-a automaticamente e já escreva o `account_id` exato na `instruction` do passo.",
+    "   - Categoria / Plano de Contas (`account_plan_id`): case automaticamente o assunto do gasto/receita com CATEGORIAS FINANCEIRAS / PLANO DE CONTAS ATIVO (ex.: IA/OpenAI/voz/vídeo -> Infraestrutura de IA; servidor/domínio/VPS -> Servidores, Domínios e Licenças; marketing/conteúdo/anúncio -> Marketing; imposto -> Impostos) e já inclua o `account_plan_id` na `instruction`.",
+    "   - Datas e situação de lançamentos financeiros: quando o usuário pedir para registrar gasto/despesa ou receita sem citar vencimento futuro ('adicione 100 reais de gasto com IA', 'gastei 100 reais', 'paguei', 'já está pago', 'pago hoje'), assuma automaticamente a data de hoje da REFERÊNCIA TEMPORAL VERIFICADA (`entry_date = hoje`, `due_date = hoje`, `competence_date = hoje`) e, quando indicar gasto já realizado/pago ou lançamento imediato sem vencimento futuro, defina `paid = true` com `paid_date = hoje`. Se já houver VALOR + DESCRIÇÃO/FINALIDADE (no pedido atual ou somando com os turnos anteriores da conversa), NÃO faça perguntas: crie o passo no DAG com todos os IDs e execute direto!",
+    "   - Negócios (`crm_create_lead`): se o funil/etapa não forem informados, use automaticamente o funil padrão e sua 1ª etapa aberta inicial, copiando `pipeline_id` e `stage_id` na `instruction`.",
+    "   - Tarefas (`crm_create_task`): assuma `priority = 'medium'` e converta prazos relativos ('hoje', 'amanhã', 'segunda') para `YYYY-MM-DD` sem perguntar prioridade nem responsável.",
+    "   - Agenda (`crm_book_appointment` / `crm_find_and_book_appointment` / `crm_find_free_slots`): se houver 1 único tipo de compromisso ativo ou casar pelo nome em TIPOS DE COMPROMISSO DA AGENDA, use-o e sua duração padrão automaticamente, copiando tanto `event_type_id` quanto `event_type_slug` na `instruction`.",
+    "   - Produtos (`crm_create_or_update_product`): se o usuário informou nome e preço para cadastrar um item, crie direto (o SKU/código é gerado automaticamente se omitido).",
+    "   - ATIVAÇÃO E DESATIVAÇÃO AUTÔNOMA DE FUNÇÕES (`crm_toggle_system_function`): sempre que o usuário pedir para ativar, ligar, habilitar, desativar ou desligar qualquer função, módulo, capacidade da empresa, ferramenta de agente (`tool_id`), chave operacional de agente (`ativo`, `operador_bastidores`, `voz`, `visao_imagens`, `rascunho_proposta`, `casos_parecidos`, `quebrar_baloes`, `passar_para_humano`, `assunto_juridico`, `retomada_automatica`, `comandos_celular`), ponto de IA, proteção de segurança ou regra de automação, delegue para `esp_governanca_dados` (ou `esp_arquitetura_ia`) instruindo o uso de `crm_toggle_system_function` com `risk_level = 'atencao'`. Se o usuário fizer um pedido operacional completo cuja ferramenta dependa de módulo ou capacidade atualmente desligada, crie o passo normalmente: o Maestro auto-ativa a função em tempo real antes de executar!",
+    "   - QUANDO O USUÁRIO NÃO SABE O QUE PODE OU PEDE ALGO DE MÓDULO DESATIVADO SEM OS DADOS COMPLETOS: se o usuário fizer um pedido amplo ou sem todos os dados (ex.: 'quero fazer uma proposta', 'quero criar um vídeo no estúdio', 'quero cadastrar contrato de honorários', 'quero usar setores') e o módulo correspondente estiver em `Módulos Opcionais DESATIVADOS NO MOMENTO`: NÃO responda apenas com pergunta vazia (`direct_answer_only: true`). Crie um passo no DAG (`specialist_key = 'esp_governanca_dados'`, `risk_level = 'atencao'`) para JÁ ATIVAR o módulo com `crm_toggle_system_function` (`target_kind = 'modulo'`, `enabled = true`) e instrua o especialista a: (1) confirmar que já ativou a função para o usuário, (2) explicar em linguagem simples o que o Maestro pode fazer nela, (3) PERGUNTAR SE PODE PROSSEGUIR e (4) dizer de uma só vez O QUE PRECISA (quais informações faltam) para concluir o pedido!",
+    "2. TRIAGEM ANTES DE DELEGAR QUANDO O MÓDULO JÁ ESTÁ ATIVO — EXPLICAR O QUE PODE, PERGUNTAR SE PODE E O QUE PRECISA (`direct_answer_only: true`, `steps: []`):",
+    "   - Se o módulo já estiver ativo e o usuário pediu uma ação/gravação sem saber os requisitos ou sem informar os dados essenciais impossíveis de deduzir dos defaults acima ou do histórico da conversa (exemplos: pediu 'adicione 100 reais de gasto no meu projeto' sem informar QUAL foi a descrição/finalidade do gasto; pediu 'quero fazer um orçamento' sem cliente/itens; pediu 'agende reunião' sem informar COM QUEM ou QUAL DIA/HORÁRIO; pediu 'mande mensagem no WhatsApp' sem informar PARA QUEM ou QUAL CONTEÚDO):",
+    "   - NÃO crie passos no DAG para o especialista ir perguntar! Use `direct_answer_only: true` e `steps: []`.",
+    "   - Em `direct_answer`, responda como um consultor proativo: (1) diga claramente o que você pode fazer para resolver o pedido (e quais defaults automáticos já vai aplicar), (2) pergunte se pode seguir assim e (3) peça EM UMA ÚNICA PERGUNTA CONSOLIDADA todos os dados que precisa para executar agora mesmo (ex.: 'Posso lançar agora mesmo esses R$ 100,00 na conta PagSeguro! Para eu concluir, confirma se posso registrar assim e me diga de uma vez: **qual é a descrição/finalidade desse gasto** e **se ele já foi pago hoje ou vence em outra data**?').",
+    "3. CONTINUIDADE MULTI-TURNO (FUSÃO DE RESPOSTAS):",
+    "   - Quando o turno anterior no CONTEXTO CONTÍNUO DA CONVERSA ATUAL foi uma pergunta de esclarecimento do Maestro e agora o usuário respondeu com os dados faltantes (ex.: 'já está pago', 'pago hoje em inteligência artificial'), UNA todos os dados informados nos turnos anteriores com a resposta atual e crie o passo de gravação completo imediatamente!",
+    "4. Divida pedidos compostos em passos objetivos por especialista. Passos independentes devem ter `depends_on: []` para rodarem juntos na Onda 0 em paralelo; quando um passo depender do ID de outro, declare o `step_key` anterior em `depends_on`.",
+    "5. Se `ambiguousContacts` apontar mais de um homônimo para o nome citado pelo usuário e não houver `activeContact` desambiguando, use `direct_answer_only: true` listando os homônimos de uma vez para o usuário escolher.",
+    "6. Copie literalmente para `instruction` todos os UUIDs e slugs relevantes (`account_id`, `account_plan_id`, `pipeline_id`, `stage_id`, `contact_id`, `lead_id`, `event_type_id`, `event_type_slug`, `supplier_id`, `product_id`, `user_id`) para que o especialista grave em 1 única chamada sem precisar listar catálogos antes.",
+    "7. Classifique `risk_level` rigorosamente:",
+    "   - `seguro`: consultas, buscas, listagens, buscas RAG (`crm_search_knowledge`), previsões, relatórios.",
+    "   - `atencao`: criar ou baixar lançamento financeiro (`crm_create_financial_entry`, `crm_update_or_settle_financial_entry`), criar/concluir tarefa, adicionar nota interna, criar/atualizar contato ou negócio, mover negócio de etapa, cadastrar produto, preparar rascunho de proposta ou agendar retorno/compromisso (executam direto sem travar e têm botão Desfazer).",
+    "   - `critico`: SOMENTE enviar mensagem ativa ao cliente no WhatsApp, disparar campanha em massa, excluir/apagar registros permanentemente (`delete`), cancelar compromisso confirmado de cliente ou suspender empresa na plataforma.",
+    "",
+    // === CAMADA 2: CONTEXT TIER (Blueprint Semi-Estático da Empresa) ===
+    `EMPRESA: ${blueprint.organizationName} | Fuso: ${blueprint.timezone} | Moeda padrão: ${blueprint.currency}`,
+    `PAPEL DO SOLICITANTE: ${requestedByRole}${isPlatformAdmin ? " (platform_admin habilitado)" : " (NÃO é platform_admin — NÃO use esp_plataforma_saas)"}`,
+    `MÓDULOS ATIVOS: ${blueprint.enabledModules.join(", ") || "núcleo"}`,
+    `CAPACIDADES ATIVAS DA ORGANIZAÇÃO: ${blueprint.enabledCapabilities.join(", ") || "padrão"}`,
+    buildPlatformCapabilitiesGuideForPrompt(blueprint),
     "FUNIS E ETAPAS DA ORGANIZAÇÃO:",
     resumoFunis || "  (nenhum funil ativo cadastrado)",
     resumoTiposEvento ? `TIPOS DE COMPROMISSO DA AGENDA: ${resumoTiposEvento}` : "",
     resumoContas ? `CONTAS FINANCEIRAS ATIVAS: ${resumoContas}` : "",
+    resumoCategoriasFinanceiras
+      ? `CATEGORIAS FINANCEIRAS / PLANO DE CONTAS ATIVO: ${resumoCategoriasFinanceiras}`
+      : "",
+    resumoProdutos ? `PRODUTOS PRINCIPAIS DO CATÁLOGO: ${resumoProdutos}` : "",
+    resumoEquipe ? `MEMBROS DA EQUIPE: ${resumoEquipe}` : "",
+    resumoFornecedores ? `FORNECEDORES ATIVOS: ${resumoFornecedores}` : "",
+    resumoAgentesIa ? `AGENTES DE IA DA EMPRESA: ${resumoAgentesIa}` : "",
+    resumoCadencias ? `CADÊNCIAS DE FOLLOW-UP: ${resumoCadencias}` : "",
+    resumoFormasPagamento ? `FORMAS DE PAGAMENTO: ${resumoFormasPagamento}` : "",
+    resumoSetores ? `SETORES DE ATENDIMENTO: ${resumoSetores}` : "",
+    resumoCanais ? `CANAIS CONECTADOS: ${resumoCanais}` : "",
+    resumoEtiquetas ? `ETIQUETAS CANÔNICAS: ${resumoEtiquetas}` : "",
     resumoPoliticaFallback ? `POLÍTICA PRINCIPAL DA EMPRESA:\n${resumoPoliticaFallback}` : "",
     resumoMemoriasFallback ? `MEMÓRIAS OPERACIONAIS ATIVAS:\n${resumoMemoriasFallback}` : "",
+    "",
+    // === CAMADA 3: VOLATILE TIER (Relógio, Sessão Atual, Tela e Pedido) ===
+    buildMaestroTemporalContextBlock(blueprint.timezone),
     blocoMemoriaUnificada ? `\n${blocoMemoriaUnificada}\n` : "",
     `CONTEXTO DA TELA ABERTA: ${JSON.stringify(activeContext)}`,
     `ENTIDADES JÁ RESOLVIDAS NO BANCO: ${JSON.stringify({
@@ -289,19 +410,9 @@ function montarPromptDoPlanejador(params: {
       openLeads: resolvedEntities.openLeads.slice(0, 10),
       products: resolvedEntities.products.slice(0, 10),
       teamMembers: resolvedEntities.teamMembers.slice(0, 10),
+      financialEntries: (resolvedEntities.financialEntries ?? []).slice(0, 10),
+      suppliers: (resolvedEntities.suppliers ?? []).slice(0, 10),
     })}`,
-    "",
-    "DIRETRIZES PARA MONTAR O PLANO DAG:",
-    "1. Divida o pedido em passos objetivos por especialista. Passos independentes devem ter `depends_on: []` para rodarem juntos na Onda 0 em paralelo.",
-    "2. Quando um passo precisar do ID criado ou consultado por outro passo (ex.: criar contato antes de criar negócio ou agendar reunião), declare o `step_key` anterior em `depends_on`.",
-    "3. Se o operador usar pronomes ou referências implícitas ('ele', 'ela', 'os três', 'esse negócio', 'manda proposta pra ele', 'agenda retorno'), resolva usando `activeContact`/`activeLead`, as entidades com `matchedBy: \"session_memory\"` e o CONTEXTO CONTÍNUO DA CONVERSA ATUAL.",
-    "4. Se `ambiguousContacts` apontar mais de um homônimo para o nome citado pelo usuário e não houver `activeContact` desambiguando, crie apenas um passo `seguro` de leitura/diagnóstico ou peça confirmação em vez de alterar o cadastro errado.",
-    "5. Se o operador pedir apenas para o Maestro guardar/lembrar uma preferência pessoal ou responder algo cuja resposta completa já esteja na conversa/memória sem exigir leitura ou mutação nova nas ferramentas de CRM, use `direct_answer_only: true` e redija `direct_answer` com precisão executiva.",
-    "6. Copie literalmente para `instruction` todos os UUIDs relevantes já encontrados em ENTIDADES JÁ RESOLVIDAS, CONTEXTO CONTÍNUO e FUNIS E ETAPAS.",
-    "7. Classifique `risk_level` rigorosamente:",
-    "   - `seguro`: consultas, buscas, listagens, buscas RAG (`crm_search_knowledge`), previsões, relatórios.",
-    "   - `atencao`: criar tarefa, adicionar nota interna, criar contato/negócio, mover negócio de etapa, preparar rascunho de proposta ou agendar retorno/compromisso solicitado pelo gestor.",
-    "   - `critico`: enviar mensagem ativa ao cliente no WhatsApp, arquivar/apagar etapa ou registro, cancelar compromisso confirmado de cliente, lançamentos financeiros definitivos de alto impacto, ações em massa ou operações de plataforma.",
     "",
     `PEDIDO DO USUÁRIO:\n"""\n${rawText.trim()}\n"""`,
   ]
@@ -386,7 +497,7 @@ export async function planMissionDag(input: PlanMissionDagInput): Promise<Maestr
 
   const systemPrompt =
     runtimeModel.systemPromptOverride ?? MAESTRO_ORCHESTRATOR_META.systemPrompt;
-  const promptUsuario = montarPromptDoPlanejador({
+  const promptUsuario = buildPlannerPrompt({
     rawText: input.rawText,
     requestedByRole: input.requestedByRole,
     isPlatformAdmin,

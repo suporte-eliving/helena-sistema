@@ -34,7 +34,13 @@ import {
   type LinhaDeTermo,
   type LinhaDeUso,
 } from "@/lib/ai/agents/uso-de-capacidades";
+import {
+  describeMaestroAgentLinkage,
+  resolveSpecialistToolNames,
+  selectPublishableToolIdsForOrchestrator,
+} from "@/lib/maestro/specialists";
 import { TOOL_CATALOG } from "@/lib/mcp/tools/catalog";
+import { IDS_DO_HARNESS } from "@/lib/mcp/tools/ferramentas-do-harness";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
@@ -75,7 +81,7 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   // responderia sobre agente de outro tenant.
   const { data: agente, error: erroAgente } = await admin
     .from("ai_agents")
-    .select("id, published_version_id")
+    .select("id, published_version_id, config")
     .eq("organization_id", activeOrg.orgId)
     .eq("id", id)
     .maybeSingle();
@@ -87,22 +93,52 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   const { data: versao } = agente.published_version_id
     ? await admin
         .from("ai_agent_versions")
-        .select("id, tool_ids, status, created_at")
+        .select("id, tool_ids, operator_tool_ids, status, created_at")
         .eq("organization_id", activeOrg.orgId)
         .eq("id", agente.published_version_id)
         .maybeSingle()
     : await admin
         .from("ai_agent_versions")
-        .select("id, tool_ids, status, created_at")
+        .select("id, tool_ids, operator_tool_ids, status, created_at")
         .eq("organization_id", activeOrg.orgId)
         .eq("agent_id", id)
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle();
 
-  const ligadas = ((versao?.tool_ids as string[] | null) ?? []).filter(
-    (t): t is string => typeof t === "string",
+  const ligadasSet = new Set<string>();
+  for (const tId of (versao?.tool_ids as string[] | null) ?? []) {
+    if (typeof tId === "string" && !IDS_DO_HARNESS.has(tId)) {
+      ligadasSet.add(tId);
+    }
+  }
+  for (const opId of (versao?.operator_tool_ids as string[] | null) ?? []) {
+    if (typeof opId === "string" && !IDS_DO_HARNESS.has(opId)) {
+      ligadasSet.add(opId);
+    }
+  }
+
+  const vinculoMaestro = describeMaestroAgentLinkage(
+    (agente as { config?: Record<string, unknown> | null }).config ?? null,
   );
+  if (vinculoMaestro?.role === "specialist" && vinculoMaestro.specialistCode) {
+    for (const domTool of resolveSpecialistToolNames(vinculoMaestro.specialistCode)) {
+      if (!IDS_DO_HARNESS.has(domTool)) {
+        ligadasSet.add(domTool);
+      }
+    }
+  } else if (vinculoMaestro?.role === "orchestrator") {
+    for (const orqTool of selectPublishableToolIdsForOrchestrator()) {
+      if (!IDS_DO_HARNESS.has(orqTool)) {
+        ligadasSet.add(orqTool);
+      }
+    }
+    for (const t of TOOL_CATALOG) {
+      if (t.category === "read" && !IDS_DO_HARNESS.has(t.name)) {
+        ligadasSet.add(t.name);
+      }
+    }
+  }
 
   const { data: linhas, error: erroUso } = await admin.rpc("fn_agent_tool_usage", {
     p_organization_id: activeOrg.orgId,
@@ -112,6 +148,16 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (erroUso) {
     return fail("internal_error", "Erro ao ler o uso das capacidades.", 500, { requestId });
   }
+
+  if (vinculoMaestro) {
+    for (const l of (linhas ?? []) as LinhaDeUso[]) {
+      if (typeof l.tool_name === "string" && !IDS_DO_HARNESS.has(l.tool_name)) {
+        ligadasSet.add(l.tool_name);
+      }
+    }
+  }
+
+  const ligadas = [...ligadasSet];
 
   // A leitura POR TERMO (#484, caminho 2): "crm_search_products falhou 12×" não
   // diz QUAL termo não foi encontrado. A irmã de `fn_agent_tool_usage` agrupa por

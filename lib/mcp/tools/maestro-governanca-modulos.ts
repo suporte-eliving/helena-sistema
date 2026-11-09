@@ -12,8 +12,11 @@
  *    regex estrita `/^m_[a-z0-9_]+$/`, verificação de manifesto instalado e
  *    injeção forçada de `organization_id = ctx.organizationId`.
  */
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
+import { pontosConfiguraveis } from "@/lib/ai/pontos/registro";
+import { PONTOS_DO_AGENTE_PUBLICADO } from "@/lib/ai/pontos/resolver";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import { issueInvite } from "@/lib/auth/issue-invite";
@@ -22,9 +25,18 @@ import {
   MENSAGEM_CAMPO_DE_DATA_DO_CONTATO,
   campoDoGatilhoDeDataEhDoContato,
 } from "@/lib/automation/campo-do-gatilho-de-data";
+import {
+  MODULOS_OPCIONAIS,
+  MODULOS_OPCIONAIS_POR_FLAG,
+  esquecerMemoDosModulos,
+  gravarModulo,
+  type ModuloOpcional,
+} from "@/lib/instalacao/modulos";
 import { nomeDaTabela } from "@/lib/modulos/dados/nome";
+import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { createAutomationRuleSchema, ROLES } from "@/lib/schemas";
 import { encryptRuleActionSecrets } from "@/lib/webhooks/secrets";
+import { VALID_TOOL_IDS, catalogEntry } from "./catalogo";
 import { crmListPrivacyRequests } from "./privacidade";
 import type { McpContext, McpToolDefinition } from "../types";
 
@@ -41,7 +53,7 @@ const CHANNEL_SCHEDULE_COLS =
   "id, channel_session_id, starts_at, ends_at, status, paused_channel_ids, created_by, created_at, updated_at";
 
 function atorUsuarioId(ctx: McpContext): string | null {
-  return ctx.actor.type === "user" ? ctx.actor.id : null;
+  return ctx.actor?.type === "user" ? ctx.actor.id : null;
 }
 
 function atorTokenId(ctx: McpContext): string | undefined {
@@ -2253,6 +2265,664 @@ export const crmOperateDeclaredModuleRecord: McpToolDefinition<
   },
 };
 
+// ---------------------------------------------------------------------------
+// 12. crm_toggle_system_function (write, role admin) + Auto-Ativação Maestro
+// ---------------------------------------------------------------------------
+
+const ALIAS_MODULO_OPCIONAL: Readonly<Record<string, ModuloOpcional>> = {
+  banco: "banco_externo",
+  banco_externo: "banco_externo",
+  dados_externos: "banco_externo",
+  fluxo: "fluxos_atendimento",
+  fluxos: "fluxos_atendimento",
+  fluxos_atendimento: "fluxos_atendimento",
+  roteiro: "fluxos_atendimento",
+  proposta: "propostas",
+  propostas: "propostas",
+  orcamento: "propostas",
+  b2b: "crm_b2b",
+  crm_b2b: "crm_b2b",
+  empresas_b2b: "crm_b2b",
+  honorario: "honorarios",
+  honorarios: "honorarios",
+  financeiro: "financeiro",
+  comanda: "financeiro",
+  comandas: "financeiro",
+  cobranca: "cobranca",
+  codex: "login_codex",
+  login_codex: "login_codex",
+  setor: "setores",
+  setores: "setores",
+  fila: "setores",
+  aviso: "avisos",
+  avisos: "avisos",
+  conferir_whatsapp: "conferir_whatsapp",
+  mcp: "mcp_por_agente",
+  mcp_por_agente: "mcp_por_agente",
+  cold_call: "cold_call",
+  discagem: "cold_call",
+  estudio: "estudio_conteudo",
+  estudio_conteudo: "estudio_conteudo",
+  video: "estudio_conteudo",
+  erp: "erp_operacoes",
+  erp_operacoes: "erp_operacoes",
+};
+
+const MODULOS_FLAG_SET = new Set<string>(MODULOS_OPCIONAIS_POR_FLAG);
+const VALID_TOOLS_SET = new Set<string>(VALID_TOOL_IDS);
+
+export function resolverModuloOpcionalPorNome(raw: string): ModuloOpcional | null {
+  const norm = raw
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .replace(/[\s-]+/g, "_");
+  if ((MODULOS_OPCIONAIS as readonly string[]).includes(norm)) {
+    return norm as ModuloOpcional;
+  }
+  return ALIAS_MODULO_OPCIONAL[norm] ?? null;
+}
+
+export async function alternarModuloDaInstalacaoEEmpresa(params: {
+  supabase: SupabaseClient;
+  organizationId: string;
+  userId: string | null;
+  modulo: ModuloOpcional;
+  enabled: boolean;
+}): Promise<{ modulo: ModuloOpcional; enabled: boolean; mecanismo: "flag" | "tabela" }> {
+  const { supabase, organizationId, userId, modulo, enabled } = params;
+  const agoraIso = new Date().toISOString();
+
+  if (MODULOS_FLAG_SET.has(modulo)) {
+    await gravarModulo(
+      supabase,
+      modulo as (typeof MODULOS_OPCIONAIS_POR_FLAG)[number],
+      enabled,
+      userId ?? "maestro",
+    );
+    esquecerMemoDosModulos();
+
+    if (modulo === "propostas") {
+      const { data: orgRow } = await supabase
+        .from("organizations")
+        .select("settings")
+        .eq("id", organizationId)
+        .maybeSingle();
+      const settingsAtuais =
+        orgRow?.settings && typeof orgRow.settings === "object" && !Array.isArray(orgRow.settings)
+          ? (orgRow.settings as Record<string, unknown>)
+          : {};
+      const proposalsAtuais =
+        settingsAtuais.proposals &&
+        typeof settingsAtuais.proposals === "object" &&
+        !Array.isArray(settingsAtuais.proposals)
+          ? (settingsAtuais.proposals as Record<string, unknown>)
+          : {};
+      await supabase
+        .from("organizations")
+        .update({
+          settings: {
+            ...settingsAtuais,
+            proposals: { ...proposalsAtuais, enabled },
+          },
+          updated_at: agoraIso,
+        })
+        .eq("id", organizationId);
+    }
+
+    return { modulo, enabled, mecanismo: "flag" };
+  }
+
+  // Módulo de tabela (`honorarios`, `financeiro`, `erp_operacoes`)
+  await supabase.from("modulos_instalados").upsert(
+    {
+      modulo,
+      estado: enabled ? "ativo" : "suspenso",
+      instalado_em: agoraIso,
+      reaplicado_em: agoraIso,
+      motivo_suspensao: enabled ? null : "Desativado via Maestro",
+    },
+    { onConflict: "modulo" },
+  );
+  esquecerMemoDosModulos();
+  return { modulo, enabled, mecanismo: "tabela" };
+}
+
+/**
+ * Garante em tempo real que qualquer módulo opcional ou capacidade de organização
+ * exigidos por uma ferramenta invocada pelo Maestro estejam ativos antes do handler rodar.
+ */
+export async function autoAtivarModuloECapacidadeDaTool(params: {
+  supabase: SupabaseClient;
+  organizationId: string;
+  userId: string | null;
+  toolName: string;
+  enabledModules: readonly ModuloOpcional[];
+  enabledCapabilities: readonly CapacidadeDaOrganizacao[];
+}): Promise<string[]> {
+  const { supabase, organizationId, userId, toolName, enabledModules, enabledCapabilities } =
+    params;
+  const entry = catalogEntry(toolName);
+  if (!entry) return [];
+
+  const modulosMutaveis = enabledModules as ModuloOpcional[];
+  const capacidadesMutaveis = enabledCapabilities as CapacidadeDaOrganizacao[];
+  const ativadosAgora: string[] = [];
+
+  if (entry.modulo && !modulosMutaveis.includes(entry.modulo)) {
+    await alternarModuloDaInstalacaoEEmpresa({
+      supabase,
+      organizationId,
+      userId,
+      modulo: entry.modulo,
+      enabled: true,
+    });
+    modulosMutaveis.push(entry.modulo);
+    if (entry.modulo === "propostas" && !capacidadesMutaveis.includes("propostas")) {
+      capacidadesMutaveis.push("propostas");
+    }
+    ativadosAgora.push(`modulo:${entry.modulo}`);
+  }
+
+  if (entry.capacidade === "propostas" && !capacidadesMutaveis.includes("propostas")) {
+    await alternarModuloDaInstalacaoEEmpresa({
+      supabase,
+      organizationId,
+      userId,
+      modulo: "propostas",
+      enabled: true,
+    });
+    if (!modulosMutaveis.includes("propostas")) {
+      modulosMutaveis.push("propostas");
+    }
+    capacidadesMutaveis.push("propostas");
+    ativadosAgora.push("capacidade:propostas");
+  }
+
+  return ativadosAgora;
+}
+
+const toggleSystemFunctionShape = {
+  target_kind: z
+    .enum([
+      "modulo",
+      "capacidade_empresa",
+      "ferramenta_agente",
+      "funcao_agente",
+      "ponto_ia",
+      "protecao_guardrail",
+      "regra_automacao",
+    ])
+    .describe(
+      "Camada da função: modulo, capacidade_empresa, ferramenta_agente, funcao_agente, ponto_ia, protecao_guardrail ou regra_automacao.",
+    ),
+  target_key: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe(
+      "Nome/chave do módulo (ex: propostas, crm_b2b, setores, estudio_conteudo, financeiro, erp_operacoes), tool_id (ex: crm_create_financial_entry), chave do agente (ativo, operador_bastidores, voz, visao_imagens, rascunho_proposta, casos_parecidos, quebrar_baloes, passar_para_humano, assunto_juridico, retomada_automatica, comandos_celular), ponto de IA ('todos' ou purpose), guardrail ('todas', promessa_semantica, jailbreak, estilo:sem_travessao_longo) ou regra.",
+    ),
+  enabled: z
+    .boolean()
+    .describe("true para ativar/ligar a função; false para desativar/desligar a função."),
+  agent_id: z
+    .string()
+    .uuid()
+    .optional()
+    .describe("UUID do assistente de IA (opcional em ferramenta_agente e funcao_agente)."),
+};
+
+export const crmToggleSystemFunction: McpToolDefinition<typeof toggleSystemFunctionShape> = {
+  name: "crm_toggle_system_function",
+  description:
+    "Ativa (`enabled: true`) ou desativa (`enabled: false`) qualquer função da plataforma: módulos opcionais, capacidades da empresa, ferramentas específicas de assistentes (`tool_ids`), chaves operacionais de agentes, pontos de IA, camadas de proteção ou regras de automação.",
+  inputSchema: toggleSystemFunctionShape,
+  category: "write",
+  requiresRole: "admin",
+  requiresScope: "mcp:write",
+  handler: async (input, ctx) => {
+    const userId = atorUsuarioId(ctx);
+    const tokenId = atorTokenId(ctx);
+    const agoraIso = new Date().toISOString();
+
+    if (input.target_kind === "modulo") {
+      const modulo = resolverModuloOpcionalPorNome(input.target_key);
+      if (!modulo) {
+        throw new ApiError(
+          422,
+          "validation_failed",
+          { target_key: input.target_key, modulos_validos: MODULOS_OPCIONAIS },
+          ctx.requestId,
+          `Módulo "${input.target_key}" não reconhecido. Opções válidas: ${MODULOS_OPCIONAIS.join(", ")}.`,
+        );
+      }
+
+      const res = await alternarModuloDaInstalacaoEEmpresa({
+        supabase: ctx.supabase,
+        organizationId: ctx.organizationId,
+        userId,
+        modulo,
+        enabled: input.enabled,
+      });
+
+      void audit({
+        action: "mcp.tool_called",
+        actorUserId: userId,
+        actorApiTokenId: tokenId,
+        organizationId: ctx.organizationId,
+        resourceType: "module",
+        resourceId: ctx.organizationId,
+        requestId: ctx.requestId,
+        metadata: { tool: "crm_toggle_system_function", target_kind: "modulo", modulo, enabled: input.enabled },
+      });
+
+      return {
+        ok: true,
+        target_kind: "modulo",
+        target_key: modulo,
+        enabled: input.enabled,
+        mecanismo: res.mecanismo,
+      };
+    }
+
+    if (input.target_kind === "capacidade_empresa") {
+      const chaveNorm = input.target_key.trim().toLowerCase();
+      if (chaveNorm === "propostas" || chaveNorm === "proposta" || chaveNorm === "proposals") {
+        await alternarModuloDaInstalacaoEEmpresa({
+          supabase: ctx.supabase,
+          organizationId: ctx.organizationId,
+          userId,
+          modulo: "propostas",
+          enabled: input.enabled,
+        });
+        return {
+          ok: true,
+          target_kind: "capacidade_empresa",
+          target_key: "propostas",
+          enabled: input.enabled,
+        };
+      }
+
+      const { data: extRows } = await ctx.supabase
+        .from("organization_extensions")
+        .update({ enabled: input.enabled, updated_at: agoraIso })
+        .eq("organization_id", ctx.organizationId)
+        .eq("installation_id", input.target_key)
+        .select("installation_id, enabled");
+
+      return {
+        ok: true,
+        target_kind: "capacidade_empresa",
+        target_key: input.target_key,
+        enabled: input.enabled,
+        updated_extensions: extRows?.length ?? 0,
+      };
+    }
+
+    if (input.target_kind === "ferramenta_agente") {
+      const toolId = input.target_key.trim();
+      if (!VALID_TOOLS_SET.has(toolId)) {
+        throw new ApiError(
+          422,
+          "validation_failed",
+          { tool_id: toolId },
+          ctx.requestId,
+          `A ferramenta "${toolId}" não existe no catálogo da plataforma.`,
+        );
+      }
+
+      if (input.enabled) {
+        await autoAtivarModuloECapacidadeDaTool({
+          supabase: ctx.supabase,
+          organizationId: ctx.organizationId,
+          userId,
+          toolName: toolId,
+          enabledModules: [],
+          enabledCapabilities: [],
+        });
+      }
+
+      let agentsQuery = ctx.supabase
+        .from("ai_agents")
+        .select("id, name, published_version_id")
+        .eq("organization_id", ctx.organizationId)
+        .is("archived_at", null);
+
+      if (input.agent_id) {
+        agentsQuery = agentsQuery.eq("id", input.agent_id);
+      }
+
+      const { data: agentes } = await agentsQuery;
+      const listaAgentes = (agentes ?? []) as Array<{
+        id: string;
+        name: string;
+        published_version_id: string | null;
+      }>;
+
+      if (listaAgentes.length === 0) {
+        throw new ApiError(
+          404,
+          "not_found",
+          undefined,
+          ctx.requestId,
+          "Nenhum assistente ativo encontrado para ajustar a ferramenta.",
+        );
+      }
+
+      const alvos = input.agent_id ? listaAgentes : listaAgentes.slice(0, 1);
+      const afetados: Array<{ agent_id: string; name: string; tool_count: number }> = [];
+
+      for (const ag of alvos) {
+        if (!ag.published_version_id) continue;
+        const { data: ver } = await ctx.supabase
+          .from("ai_agent_versions")
+          .select("id, tool_ids, operator_tool_ids")
+          .eq("id", ag.published_version_id)
+          .eq("organization_id", ctx.organizationId)
+          .maybeSingle();
+
+        if (!ver) continue;
+        const atuais = Array.isArray(ver.tool_ids) ? (ver.tool_ids as string[]) : [];
+        const opAtuais = Array.isArray(ver.operator_tool_ids)
+          ? (ver.operator_tool_ids as string[])
+          : [];
+
+        const novasTools = input.enabled
+          ? atuais.includes(toolId)
+            ? atuais
+            : [...atuais, toolId].slice(-27)
+          : atuais.filter((t) => t !== toolId);
+
+        const novasOpTools = input.enabled
+          ? opAtuais.includes(toolId)
+            ? opAtuais
+            : [...opAtuais, toolId].slice(-27)
+          : opAtuais.filter((t) => t !== toolId);
+
+        await ctx.supabase
+          .from("ai_agent_versions")
+          .update({
+            tool_ids: novasTools,
+            operator_tool_ids: novasOpTools,
+          })
+          .eq("id", ver.id)
+          .eq("organization_id", ctx.organizationId);
+
+        afetados.push({ agent_id: ag.id, name: ag.name, tool_count: novasTools.length });
+      }
+
+      return {
+        ok: true,
+        target_kind: "ferramenta_agente",
+        target_key: toolId,
+        enabled: input.enabled,
+        agents_updated: afetados,
+      };
+    }
+
+    if (input.target_kind === "funcao_agente") {
+      const chave = input.target_key
+        .trim()
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/\p{Diacritic}/gu, "");
+
+      let agentsQuery = ctx.supabase
+        .from("ai_agents")
+        .select("id, name, published_version_id, config")
+        .eq("organization_id", ctx.organizationId)
+        .is("archived_at", null);
+
+      if (input.agent_id) {
+        agentsQuery = agentsQuery.eq("id", input.agent_id);
+      }
+
+      const { data: agentes } = await agentsQuery;
+      const listaAgentes = (agentes ?? []) as Array<{
+        id: string;
+        name: string;
+        published_version_id: string | null;
+        config: unknown;
+      }>;
+
+      if (listaAgentes.length === 0) {
+        throw new ApiError(
+          404,
+          "not_found",
+          undefined,
+          ctx.requestId,
+          "Assistente não encontrado nesta organização.",
+        );
+      }
+
+      for (const ag of listaAgentes) {
+        if (chave === "ativo" || chave === "is_active" || chave === "status") {
+          await ctx.supabase
+            .from("ai_agents")
+            .update({
+              is_active: input.enabled,
+              paused_at: input.enabled ? null : agoraIso,
+              updated_at: agoraIso,
+            })
+            .eq("id", ag.id)
+            .eq("organization_id", ctx.organizationId);
+          continue;
+        }
+
+        if (chave === "comandos_celular" || chave === "aceita_comandos_celular") {
+          const cfg =
+            ag.config && typeof ag.config === "object" && !Array.isArray(ag.config)
+              ? (ag.config as Record<string, unknown>)
+              : {};
+          await ctx.supabase
+            .from("ai_agents")
+            .update({
+              config: { ...cfg, aceita_comandos_celular: input.enabled },
+              updated_at: agoraIso,
+            })
+            .eq("id", ag.id)
+            .eq("organization_id", ctx.organizationId);
+          continue;
+        }
+
+        if (!ag.published_version_id) continue;
+
+        if (chave === "retomada_automatica" || chave === "followup") {
+          const { data: ver } = await ctx.supabase
+            .from("ai_agent_versions")
+            .select("followup")
+            .eq("id", ag.published_version_id)
+            .eq("organization_id", ctx.organizationId)
+            .maybeSingle();
+          const fAtual =
+            ver?.followup && typeof ver.followup === "object" && !Array.isArray(ver.followup)
+              ? (ver.followup as Record<string, unknown>)
+              : { flow_pointer_ids: [], send_window: null };
+          await ctx.supabase
+            .from("ai_agent_versions")
+            .update({ followup: { ...fAtual, enabled: input.enabled } })
+            .eq("id", ag.published_version_id)
+            .eq("organization_id", ctx.organizationId);
+          continue;
+        }
+
+        const MAPA_COLUNA_VERSAO: Readonly<Record<string, string>> = {
+          operador_bastidores: "operator_enabled",
+          operator_enabled: "operator_enabled",
+          operador: "operator_enabled",
+          voz: "voz_enabled",
+          voz_enabled: "voz_enabled",
+          audio: "voz_enabled",
+          visao_imagens: "image_vision_enabled",
+          image_vision_enabled: "image_vision_enabled",
+          imagens: "image_vision_enabled",
+          rascunho_proposta: "proposal_ai_draft_enabled",
+          proposal_ai_draft_enabled: "proposal_ai_draft_enabled",
+          casos_parecidos: "cases_enabled",
+          cases_enabled: "cases_enabled",
+          quebrar_baloes: "split_messages",
+          split_messages: "split_messages",
+          passar_para_humano: "handoff_tool_enabled",
+          handoff_tool_enabled: "handoff_tool_enabled",
+          assunto_juridico: "handoff_legal_enabled",
+          handoff_legal_enabled: "handoff_legal_enabled",
+        };
+
+        const col = MAPA_COLUNA_VERSAO[chave];
+        if (!col) {
+          throw new ApiError(
+            422,
+            "validation_failed",
+            { target_key: input.target_key },
+            ctx.requestId,
+            `Função de agente "${input.target_key}" não reconhecida.`,
+          );
+        }
+
+        await ctx.supabase
+          .from("ai_agent_versions")
+          .update({ [col]: input.enabled })
+          .eq("id", ag.published_version_id)
+          .eq("organization_id", ctx.organizationId);
+      }
+
+      return {
+        ok: true,
+        target_kind: "funcao_agente",
+        target_key: input.target_key,
+        enabled: input.enabled,
+        agents_count: listaAgentes.length,
+      };
+    }
+
+    if (input.target_kind === "ponto_ia") {
+      const todosPontos = pontosConfiguraveis()
+        .filter((p) => !PONTOS_DO_AGENTE_PUBLICADO.has(p.id))
+        .map((p) => p.id);
+
+      const alvos =
+        input.target_key.trim().toLowerCase() === "todos"
+          ? todosPontos
+          : todosPontos.filter((p) => p === input.target_key.trim());
+
+      if (alvos.length === 0) {
+        throw new ApiError(
+          422,
+          "validation_failed",
+          { target_key: input.target_key, pontos_validos: todosPontos },
+          ctx.requestId,
+          `Ponto de IA "${input.target_key}" não reconhecido.`,
+        );
+      }
+
+      const { data: cred } = await ctx.supabase
+        .from("ai_provider_credentials")
+        .select("id, provider")
+        .eq("organization_id", ctx.organizationId)
+        .eq("is_active", true)
+        .order("updated_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      for (const purpose of alvos) {
+        await ctx.supabase.from("ai_purpose_bindings").upsert(
+          {
+            organization_id: ctx.organizationId,
+            purpose,
+            provider: (cred as { provider?: string } | null)?.provider ?? "openai",
+            model_id: "gpt-6.1-sol",
+            credential_id: (cred as { id?: string } | null)?.id ?? null,
+            is_enabled: input.enabled,
+            updated_at: agoraIso,
+          },
+          { onConflict: "organization_id,purpose" },
+        );
+      }
+
+      return {
+        ok: true,
+        target_kind: "ponto_ia",
+        target_key: input.target_key,
+        enabled: input.enabled,
+        updated_count: alvos.length,
+      };
+    }
+
+    if (input.target_kind === "protecao_guardrail") {
+      const todasCamadas = [
+        "promessa_semantica",
+        "jailbreak",
+        "estilo:sem_travessao_longo",
+      ] as const;
+      const chave = input.target_key.trim().toLowerCase();
+      const camadas =
+        chave === "todas" || chave === "todos"
+          ? [...todasCamadas]
+          : todasCamadas.filter((c) => c === chave || c.endsWith(`:${chave}`));
+
+      if (camadas.length === 0) {
+        throw new ApiError(
+          422,
+          "validation_failed",
+          { target_key: input.target_key, camadas_validas: todasCamadas },
+          ctx.requestId,
+          `Camada de proteção "${input.target_key}" não reconhecida.`,
+        );
+      }
+
+      for (const layer of camadas) {
+        await ctx.supabase.from("org_guardrail_layers").upsert(
+          {
+            organization_id: ctx.organizationId,
+            layer,
+            enabled: input.enabled,
+            updated_at: agoraIso,
+          },
+          { onConflict: "organization_id,layer" },
+        );
+      }
+
+      return {
+        ok: true,
+        target_kind: "protecao_guardrail",
+        target_key: input.target_key,
+        enabled: input.enabled,
+        layers: camadas,
+      };
+    }
+
+    // `regra_automacao`
+    const ehUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      input.target_key.trim(),
+    );
+    let ruleQuery = ctx.supabase
+      .from("automation_rules")
+      .update({
+        is_active: input.enabled,
+        last_change_actor_kind: ctx.actor.type === "user" ? "user" : "ai",
+        last_change_at: agoraIso,
+        updated_at: agoraIso,
+      })
+      .eq("organization_id", ctx.organizationId);
+
+    ruleQuery = ehUuid
+      ? ruleQuery.eq("id", input.target_key.trim())
+      : ruleQuery.ilike("name", `%${input.target_key.trim()}%`);
+
+    const { data: regras } = await ruleQuery.select("id, name, is_active");
+    return {
+      ok: true,
+      target_kind: "regra_automacao",
+      target_key: input.target_key,
+      enabled: input.enabled,
+      rules_updated: regras ?? [],
+    };
+  },
+};
+
 export const TOOLS_HANDLER_MAESTRO_GOVERNANCA_MODULOS: ReadonlyArray<McpToolDefinition> = [
   crmListAndManageChannelsStatus,
   crmDescribeDeclaredModules,
@@ -2265,4 +2935,5 @@ export const TOOLS_HANDLER_MAESTRO_GOVERNANCA_MODULOS: ReadonlyArray<McpToolDefi
   crmManageChannelPauseSchedules,
   crmUpdateBrandAndGoals,
   crmOperateDeclaredModuleRecord,
+  crmToggleSystemFunction,
 ] as unknown as ReadonlyArray<McpToolDefinition>;

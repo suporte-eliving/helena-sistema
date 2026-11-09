@@ -100,12 +100,67 @@ function extrairUuidDaString(valor: string | null | undefined): string | undefin
   return achado ? achado[0] : undefined;
 }
 
+function detectarModuloDaTela(caminho: string | undefined): string | undefined {
+  if (!caminho) return undefined;
+  if (caminho.startsWith("/app/faturamento") || caminho.startsWith("/app/financeiro") || caminho.startsWith("/app/finance")) {
+    return "financeiro_faturamento";
+  }
+  if (caminho.startsWith("/app/kanban") || caminho.startsWith("/app/leads") || caminho.startsWith("/app/pipelines")) {
+    return "funil_negocios";
+  }
+  if (caminho.startsWith("/app/agenda")) {
+    return "agenda_compromissos";
+  }
+  if (caminho.startsWith("/app/tasks")) {
+    return "tarefas_retornos";
+  }
+  if (caminho.startsWith("/app/inbox")) {
+    return "atendimento_conversas";
+  }
+  if (caminho.startsWith("/app/contacts") || caminho.startsWith("/app/people") || caminho.startsWith("/app/companies")) {
+    return "contatos_empresas";
+  }
+  if (caminho.startsWith("/app/products") || caminho.startsWith("/app/catalog")) {
+    return "catalogo_produtos";
+  }
+  if (caminho.startsWith("/app/proposals")) {
+    return "propostas_orcamentos";
+  }
+  if (caminho.startsWith("/app/ai")) {
+    return "engenharia_agentes_ia";
+  }
+  if (caminho.startsWith("/app/estudio")) {
+    return "estudio_conteudo";
+  }
+  if (caminho.startsWith("/app/campaigns")) {
+    return "campanhas_disparos";
+  }
+  if (caminho.startsWith("/app/prospecting")) {
+    return "prospeccao_ativa";
+  }
+  if (caminho.startsWith("/app/ads")) {
+    return "anuncios_conversoes";
+  }
+  if (caminho.startsWith("/app/automations")) {
+    return "automacoes_gatilhos";
+  }
+  if (caminho.startsWith("/app/settings")) {
+    return "configuracoes_empresa";
+  }
+  return undefined;
+}
+
 function capturarContextoDaTelaAtual(pathname: string | null): {
   pathname?: string;
+  screen_module?: string;
   lead_id?: string;
   contact_id?: string;
   conversation_id?: string;
   pipeline_id?: string;
+  proposal_id?: string;
+  product_id?: string;
+  agent_id?: string;
+  company_id?: string;
   temEntidadeAncorada: boolean;
 } {
   if (typeof window === "undefined") {
@@ -115,9 +170,13 @@ function capturarContextoDaTelaAtual(pathname: string | null): {
   const params = new URLSearchParams(window.location.search);
 
   const leadDaRota = caminho?.match(/\/leads\/([^/?#]+)/i)?.[1];
-  const contatoDaRota = caminho?.match(/\/contacts\/([^/?#]+)/i)?.[1];
+  const contatoDaRota = caminho?.match(/\/(?:contacts|people)\/([^/?#]+)/i)?.[1];
   const conversaDaRota = caminho?.match(/\/inbox\/([^/?#]+)/i)?.[1];
   const funilDaRota = caminho?.match(/\/pipelines\/([^/?#]+)/i)?.[1];
+  const propostaDaRota = caminho?.match(/\/proposals\/([^/?#]+)/i)?.[1];
+  const produtoDaRota = caminho?.match(/\/(?:products|catalog)\/([^/?#]+)/i)?.[1];
+  const agenteDaRota = caminho?.match(/\/ai\/agents\/([^/?#]+)/i)?.[1];
+  const empresaDaRota = caminho?.match(/\/companies\/([^/?#]+)/i)?.[1];
 
   const lead_id =
     extrairUuidDaString(params.get("lead_id")) ??
@@ -143,13 +202,45 @@ function capturarContextoDaTelaAtual(pathname: string | null): {
     extrairUuidDaString(params.get("pipeline")) ??
     extrairUuidDaString(funilDaRota);
 
+  const proposal_id =
+    extrairUuidDaString(params.get("proposal_id")) ??
+    extrairUuidDaString(propostaDaRota);
+
+  const product_id =
+    extrairUuidDaString(params.get("product_id")) ??
+    extrairUuidDaString(produtoDaRota);
+
+  const agent_id =
+    extrairUuidDaString(params.get("agent_id")) ??
+    extrairUuidDaString(agenteDaRota);
+
+  const company_id =
+    extrairUuidDaString(params.get("company_id")) ??
+    extrairUuidDaString(empresaDaRota);
+
+  const screen_module = detectarModuloDaTela(caminho);
+
   return {
     ...(caminho ? { pathname: caminho } : {}),
+    ...(screen_module ? { screen_module } : {}),
     ...(lead_id ? { lead_id } : {}),
     ...(contact_id ? { contact_id } : {}),
     ...(conversation_id ? { conversation_id } : {}),
     ...(pipeline_id ? { pipeline_id } : {}),
-    temEntidadeAncorada: Boolean(lead_id || contact_id || conversation_id || pipeline_id),
+    ...(proposal_id ? { proposal_id } : {}),
+    ...(product_id ? { product_id } : {}),
+    ...(agent_id ? { agent_id } : {}),
+    ...(company_id ? { company_id } : {}),
+    temEntidadeAncorada: Boolean(
+      lead_id ||
+        contact_id ||
+        conversation_id ||
+        pipeline_id ||
+        proposal_id ||
+        product_id ||
+        agent_id ||
+        company_id,
+    ),
   };
 }
 
@@ -159,6 +250,76 @@ interface PassoResumido {
   specialist_key: string;
   status: string;
   confirmation_preview?: string | null;
+  undo_status?: string | null;
+  peer_specialists?: string[];
+}
+
+function obterSugestaoDaTelaAtual(pathname: string | null): string | null {
+  if (!pathname) return null;
+  if (
+    pathname.startsWith("/app/finance") ||
+    pathname.startsWith("/app/financeiro") ||
+    pathname.startsWith("/app/faturamento")
+  ) {
+    return "Quais contas vencem nos próximos 7 dias?";
+  }
+  if (pathname.startsWith("/app/agenda")) {
+    return "Quais compromissos e horários livres temos hoje?";
+  }
+  if (pathname.startsWith("/app/tasks")) {
+    return "Quais tarefas estão vencidas ou para hoje?";
+  }
+  if (pathname.startsWith("/app/inbox")) {
+    return "Quais conversas estão aguardando atendimento?";
+  }
+  if (
+    pathname.startsWith("/app/contacts") ||
+    pathname.startsWith("/app/people") ||
+    pathname.startsWith("/app/companies")
+  ) {
+    return "Quais contatos novos entraram nesta semana?";
+  }
+  if (
+    pathname.startsWith("/app/catalog") ||
+    pathname.startsWith("/app/products") ||
+    pathname.startsWith("/app/proposals")
+  ) {
+    return "Liste os produtos ativos e propostas em aberto";
+  }
+  if (
+    pathname.startsWith("/app/kanban") ||
+    pathname.startsWith("/app/leads") ||
+    pathname.startsWith("/app/pipelines")
+  ) {
+    return "Quais negócios estão parados ou sem retorno no funil?";
+  }
+  if (pathname.startsWith("/app/ai")) {
+    return "Como está o consumo e a saúde dos agentes de IA?";
+  }
+  return null;
+}
+
+function rotuloCurtoEspecialista(key: string): string {
+  switch (key) {
+    case "esp_atendimento":
+      return "Esp. Atendimento";
+    case "esp_comercial":
+      return "Esp. Comercial";
+    case "esp_agenda_tarefas":
+      return "Esp. Agenda & Tarefas";
+    case "esp_receita_erp":
+      return "Esp. Financeiro & ERP";
+    case "esp_crescimento":
+      return "Esp. Crescimento";
+    case "esp_arquitetura_ia":
+      return "Esp. Engenharia de IA";
+    case "esp_governanca_dados":
+      return "Esp. Operação & Dados";
+    case "esp_plataforma_saas":
+      return "Esp. Plataforma SaaS";
+    default:
+      return key;
+  }
 }
 
 interface MissaoResumida {
@@ -206,14 +367,31 @@ function normalizarMissaoDoPayload(raw: unknown): {
     const stepsBrutos = Array.isArray(alvo.steps) ? alvo.steps : [];
     const steps: PassoResumido[] = stepsBrutos
       .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === "object"))
-      .map((s) => ({
-        id: String(s.id ?? ""),
-        title: typeof s.title === "string" ? s.title : "",
-        specialist_key: typeof s.specialist_key === "string" ? s.specialist_key : "",
-        status: typeof s.status === "string" ? s.status : "pending",
-        confirmation_preview:
-          typeof s.confirmation_preview === "string" ? s.confirmation_preview : null,
-      }));
+      .map((s) => {
+        const out =
+          s.output_data && typeof s.output_data === "object" && !Array.isArray(s.output_data)
+            ? (s.output_data as Record<string, unknown>)
+            : null;
+        const diagRaw = out && Array.isArray(out.agent_dialogue) ? out.agent_dialogue : [];
+        const peers = diagRaw
+          .filter(
+            (d): d is Record<string, unknown> =>
+              Boolean(d && typeof d === "object" && d.kind === "peer_consultation"),
+          )
+          .map((d) => (typeof d.to_agent === "string" ? d.to_agent : ""))
+          .filter(Boolean);
+
+        return {
+          id: String(s.id ?? ""),
+          title: typeof s.title === "string" ? s.title : "",
+          specialist_key: typeof s.specialist_key === "string" ? s.specialist_key : "",
+          status: typeof s.status === "string" ? s.status : "pending",
+          confirmation_preview:
+            typeof s.confirmation_preview === "string" ? s.confirmation_preview : null,
+          undo_status: typeof s.undo_status === "string" ? s.undo_status : null,
+          ...(peers.length > 0 ? { peer_specialists: [...new Set(peers)] } : {}),
+        };
+      });
 
     mission = {
       id: alvo.id,
@@ -294,6 +472,7 @@ export function MaestroFloatingBubble() {
   const [rascunho, setRascunho] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [confirmandoStepId, setConfirmandoStepId] = useState<string | null>(null);
+  const [desfazendoMissaoId, setDesfazendoMissaoId] = useState<string | null>(null);
 
   const [responderComVoz, setResponderComVoz] = useState(false);
   const [modoConversaVoz, setModoConversaVoz] = useState(false);
@@ -565,10 +744,15 @@ export function MaestroFloatingBubble() {
             reply_with_voice: deveFalar,
             active_context: {
               ...(ctx.pathname ? { pathname: ctx.pathname } : {}),
+              ...(ctx.screen_module ? { screen_module: ctx.screen_module } : {}),
               ...(ctx.lead_id ? { lead_id: ctx.lead_id } : {}),
               ...(ctx.contact_id ? { contact_id: ctx.contact_id } : {}),
               ...(ctx.conversation_id ? { conversation_id: ctx.conversation_id } : {}),
               ...(ctx.pipeline_id ? { pipeline_id: ctx.pipeline_id } : {}),
+              ...(ctx.proposal_id ? { proposal_id: ctx.proposal_id } : {}),
+              ...(ctx.product_id ? { product_id: ctx.product_id } : {}),
+              ...(ctx.agent_id ? { agent_id: ctx.agent_id } : {}),
+              ...(ctx.company_id ? { company_id: ctx.company_id } : {}),
             },
             run_sync: true,
           },
@@ -596,6 +780,14 @@ export function MaestroFloatingBubble() {
             }
             return [...antigas, missaoReal];
           });
+
+          if (missaoReal.steps.length > 0 && missaoReal.status === "completed") {
+            window.dispatchEvent(
+              new CustomEvent("maestro:data-mutated", {
+                detail: { missionId: missaoReal.id, action: "execute" },
+              }),
+            );
+          }
 
           if (normalizado.audio) {
             audiosCacheRef.current.set(missaoReal.id, normalizado.audio);
@@ -692,6 +884,14 @@ export function MaestroFloatingBubble() {
           setMissoes((antigas) =>
             antigas.map((m) => (m.id === missaoId ? atualizada : m)),
           );
+          if (atualizada.steps.length > 0 && atualizada.status === "completed") {
+            window.dispatchEvent(
+              new CustomEvent("maestro:data-mutated", {
+                detail: { missionId: atualizada.id, action: "execute" },
+              }),
+            );
+          }
+
           if (normalizado.audio) {
             audiosCacheRef.current.set(atualizada.id, normalizado.audio);
             if (responderComVoz || modoConversaVozRef.current) {
@@ -707,6 +907,64 @@ export function MaestroFloatingBubble() {
     },
     [confirmandoStepId, responderComVoz, tocarAudio],
   );
+
+  const desfazerMissao = useCallback(
+    async (missaoId: string) => {
+      if (desfazendoMissaoId) return;
+      setDesfazendoMissaoId(missaoId);
+      try {
+        const resBruto = await apiClient.post<unknown>(
+          `/api/v1/ai/maestro/missions/${encodeURIComponent(missaoId)}/undo`,
+          {},
+        );
+        const res = desembrulharEnvelopeApi(resBruto);
+        const normalizado = normalizarMissaoDoPayload(res);
+        if (normalizado.mission) {
+          const revertida = normalizado.mission;
+          setMissoes((antigas) =>
+            antigas.map((m) => (m.id === missaoId ? revertida : m)),
+          );
+        } else {
+          setMissoes((antigas) =>
+            antigas.map((m) =>
+              m.id === missaoId
+                ? {
+                    ...m,
+                    status: "undone",
+                    steps: m.steps.map((s) =>
+                      s.undo_status === "available"
+                        ? { ...s, status: "undone", undo_status: "undone" }
+                        : s,
+                    ),
+                  }
+                : m,
+            ),
+          );
+        }
+        window.dispatchEvent(
+          new CustomEvent("maestro:data-mutated", {
+            detail: { missionId: missaoId, action: "undo" },
+          }),
+        );
+      } catch (err) {
+        showApiError(err);
+      } finally {
+        setDesfazendoMissaoId(null);
+      }
+    },
+    [desfazendoMissaoId],
+  );
+
+  useEffect(() => {
+    function aoPressionarAtalho(e: KeyboardEvent) {
+      if (e.altKey && (e.key === "m" || e.key === "M")) {
+        e.preventDefault();
+        setAberto((atual) => !atual);
+      }
+    }
+    window.addEventListener("keydown", aoPressionarAtalho);
+    return () => window.removeEventListener("keydown", aoPressionarAtalho);
+  }, []);
 
   const reproduzirRespostaDaMissao = useCallback(
     async (missao: MissaoResumida) => {
@@ -1017,6 +1275,9 @@ export function MaestroFloatingBubble() {
                     t("Resuma os negócios abertos e prioridades de hoje"),
                     t("Quais tarefas e retornos estão pendentes?"),
                     t("Como está o financeiro desta semana?"),
+                    ...(obterSugestaoDaTelaAtual(pathname)
+                      ? [t(obterSugestaoDaTelaAtual(pathname)!)]
+                      : []),
                   ].map((sugestao) => (
                     <button
                       key={sugestao}
@@ -1071,9 +1332,35 @@ export function MaestroFloatingBubble() {
                             <span>{missao.error_message || t("Falha na execução")}</span>
                           </div>
                         ) : (
-                          <p className="whitespace-pre-wrap leading-relaxed text-foreground">
-                            {missao.final_summary || t("Concluído")}
-                          </p>
+                          <div className="space-y-2">
+                            {missao.steps.length > 0 ? (
+                              <div className="flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
+                                <span className="font-medium text-foreground">
+                                  {t("Especialistas na missão:")}
+                                </span>
+                                {[
+                                  ...new Set(
+                                    missao.steps.flatMap((st) => [
+                                      st.specialist_key,
+                                      ...(st.peer_specialists ?? []),
+                                    ]),
+                                  ),
+                                ]
+                                  .filter(Boolean)
+                                  .map((espKey) => (
+                                    <span
+                                      key={espKey}
+                                      className="rounded-md border border-border/80 bg-background/80 px-1.5 py-0.5 font-medium text-foreground"
+                                    >
+                                      {t(rotuloCurtoEspecialista(espKey))}
+                                    </span>
+                                  ))}
+                              </div>
+                            ) : null}
+                            <p className="whitespace-pre-wrap leading-relaxed text-foreground">
+                              {missao.final_summary || t("Concluído")}
+                            </p>
+                          </div>
                         )}
 
                         {/* Confirmação de risco crítico direto no balão */}
@@ -1109,9 +1396,9 @@ export function MaestroFloatingBubble() {
                           </div>
                         ))}
 
-                        {/* Botão de ouvir / parar áudio da resposta */}
+                        {/* Rodapé da resposta: Ouvir áudio + Desfazer ação */}
                         {missao.final_summary && !missao.id.startsWith("temp-") ? (
-                          <div className="flex items-center justify-between pt-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                             <button
                               type="button"
                               disabled={sintetizandoMissaoId === missao.id}
@@ -1131,6 +1418,29 @@ export function MaestroFloatingBubble() {
                                 ? t("Parar áudio")
                                 : t("Ouvir resposta")}
                             </button>
+
+                            {missao.steps.some((s) => s.undo_status === "available") ? (
+                              <button
+                                type="button"
+                                data-testid={`maestro-floating-undo-${missao.id}`}
+                                disabled={desfazendoMissaoId === missao.id}
+                                onClick={() => {
+                                  void desfazerMissao(missao.id);
+                                }}
+                                className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-destructive/40 hover:text-destructive disabled:opacity-50"
+                              >
+                                {desfazendoMissaoId === missao.id ? (
+                                  <CircleNotch size={11} className="animate-spin" aria-hidden />
+                                ) : null}
+                                {t("Desfazer ação")}
+                              </button>
+                            ) : missao.status === "undone" ||
+                              (missao.steps.length > 0 &&
+                                missao.steps.every((s) => s.undo_status === "undone")) ? (
+                              <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                {t("Ação desfeita")}
+                              </span>
+                            ) : null}
                           </div>
                         ) : null}
                       </div>

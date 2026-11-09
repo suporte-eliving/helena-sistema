@@ -18,6 +18,7 @@ import type {
   BlueprintCustomField,
   BlueprintEventType,
   BlueprintFinancialAccount,
+  BlueprintFinancialCategory,
   BlueprintOrgMemory,
   BlueprintPipeline,
   BlueprintProduct,
@@ -70,6 +71,16 @@ function objetoSeguro(valor: unknown): Record<string, unknown> {
   return {};
 }
 
+function extrairEtiquetasCanonicas(settings: unknown): string[] {
+  if (!settings || typeof settings !== "object") return [];
+  const rawTags = (settings as { canonical_conversation_tags?: unknown })
+    .canonical_conversation_tags;
+  if (!Array.isArray(rawTags)) return [];
+  return rawTags
+    .filter((t): t is string => typeof t === "string" && t.trim().length > 0)
+    .map((t) => t.trim());
+}
+
 export async function loadTenantOperationalBlueprint(
   organizationId: string,
   supabaseClient?: SupabaseClient,
@@ -84,13 +95,21 @@ export async function loadTenantOperationalBlueprint(
     productsRes,
     membersRes,
     accountsRes,
+    accountPlansRes,
     memoriesRes,
     policyPointerRes,
+    suppliersRes,
+    aiAgentsRes,
+    followupFlowsRes,
+    paymentMethodsRes,
+    attendantSectorsRes,
+    channelSessionsRes,
+    enabledModules,
     enabledCapabilities,
   ] = await Promise.all([
     admin
       .from("organizations")
-      .select("id, display_name, legal_name, timezone, locale, currency")
+      .select("id, display_name, legal_name, timezone, locale, currency, settings")
       .eq("id", organizationId)
       .maybeSingle(),
     admin
@@ -107,7 +126,9 @@ export async function loadTenantOperationalBlueprint(
       .order("position", { ascending: true }),
     admin
       .from("calendar_event_types")
-      .select("id, name, category, duration_minutes, default_price_cents, default_owner_user_id")
+      .select(
+        "id, slug, name, category, duration_minutes, default_price_cents, default_owner_user_id",
+      )
       .eq("organization_id", organizationId)
       .eq("is_active", true)
       .order("position", { ascending: true })
@@ -133,6 +154,13 @@ export async function loadTenantOperationalBlueprint(
       .order("created_at", { ascending: true })
       .limit(20),
     admin
+      .from("account_plans")
+      .select("id, code, name, direction, dre_group")
+      .eq("organization_id", organizationId)
+      .eq("is_active", true)
+      .order("code", { ascending: true })
+      .limit(50),
+    admin
       .from("org_memory_entries")
       .select("id, title, body, source, valid_until")
       .eq("organization_id", organizationId)
@@ -144,6 +172,43 @@ export async function loadTenantOperationalBlueprint(
       .select("version_id")
       .eq("organization_id", organizationId)
       .maybeSingle(),
+    admin
+      .from("erp_suppliers")
+      .select("id, legal_name, trade_name, category")
+      .eq("organization_id", organizationId)
+      .eq("is_active", true)
+      .order("updated_at", { ascending: false })
+      .limit(30),
+    admin
+      .from("ai_agents")
+      .select("id, name, is_default, is_active")
+      .eq("organization_id", organizationId)
+      .is("archived_at", null)
+      .limit(40),
+    admin
+      .from("followup_flow_pointers")
+      .select("id, name, status")
+      .eq("organization_id", organizationId)
+      .limit(25),
+    admin
+      .from("payment_methods")
+      .select("id, name, account_id")
+      .eq("organization_id", organizationId)
+      .eq("is_active", true)
+      .limit(25),
+    admin
+      .from("attendant_sectors")
+      .select("id, name")
+      .eq("organization_id", organizationId)
+      .eq("is_active", true)
+      .limit(25),
+    admin
+      .from("channel_sessions")
+      .select("id, display_name, phone_number, status")
+      .eq("organization_id", organizationId)
+      .is("archived_at", null)
+      .limit(20),
+    modulosLigados(admin),
     capacidadesDaOrganizacao(admin, organizationId).catch((err: unknown) => {
       logger.warn("[maestro:blueprint] falha ao carregar capacidades da organização", {
         organization_id: organizationId,
@@ -160,7 +225,10 @@ export async function loadTenantOperationalBlueprint(
     timezone?: string;
     locale?: string;
     currency?: string;
+    settings?: unknown;
   } | null;
+
+  const tags = extrairEtiquetasCanonicas(orgRow?.settings);
 
   const timezone = orgRow?.timezone || "America/Sao_Paulo";
   const hojeNoFuso = dataIsoNoFuso(new Date(), timezone);
@@ -211,6 +279,7 @@ export async function loadTenantOperationalBlueprint(
   const eventTypes: BlueprintEventType[] = (
     (eventTypesRes.data ?? []) as Array<{
       id: string;
+      slug?: string | null;
       name: string;
       category: string;
       duration_minutes: number;
@@ -219,6 +288,7 @@ export async function loadTenantOperationalBlueprint(
     }>
   ).map((et) => ({
     id: et.id,
+    slug: et.slug ?? null,
     name: et.name,
     category: et.category,
     durationMinutes: et.duration_minutes,
@@ -281,6 +351,22 @@ export async function loadTenantOperationalBlueprint(
     openingBalanceCents: acc.opening_balance_cents,
   }));
 
+  const financialCategories: BlueprintFinancialCategory[] = (
+    (accountPlansRes.data ?? []) as Array<{
+      id: string;
+      code: string | null;
+      name: string;
+      direction?: string | null;
+      dre_group: string | null;
+    }>
+  ).map((cat) => ({
+    id: cat.id,
+    code: cat.code ?? null,
+    name: cat.name,
+    direction: cat.direction ?? null,
+    dreGroup: cat.dre_group ?? null,
+  }));
+
   const orgMemories: BlueprintOrgMemory[] = (
     (memoriesRes.data ?? []) as Array<{
       id: string;
@@ -316,6 +402,82 @@ export async function loadTenantOperationalBlueprint(
     }
   }
 
+  const suppliers = (
+    (suppliersRes.data ?? []) as Array<{
+      id: string;
+      legal_name: string;
+      trade_name: string | null;
+      category: string | null;
+    }>
+  ).map((sup) => ({
+    id: sup.id,
+    legalName: sup.legal_name,
+    tradeName: sup.trade_name ?? null,
+    category: sup.category ?? null,
+  }));
+
+  const aiAgents = (
+    (aiAgentsRes.data ?? []) as Array<{
+      id: string;
+      name: string;
+      is_default: boolean;
+      is_active: boolean;
+    }>
+  ).map((ag) => ({
+    id: ag.id,
+    name: ag.name,
+    isDefault: Boolean(ag.is_default),
+    isActive: Boolean(ag.is_active),
+  }));
+
+  const followupFlows = (
+    (followupFlowsRes.data ?? []) as Array<{
+      id: string;
+      name: string;
+      status: string;
+    }>
+  ).map((fl) => ({
+    id: fl.id,
+    name: fl.name,
+    status: fl.status,
+  }));
+
+  const paymentMethods = (
+    (paymentMethodsRes.data ?? []) as Array<{
+      id: string;
+      name: string;
+      account_id: string | null;
+    }>
+  ).map((pm) => ({
+    id: pm.id,
+    name: pm.name,
+    accountId: pm.account_id ?? null,
+  }));
+
+  const attendantSectors = (
+    (attendantSectorsRes.data ?? []) as Array<{
+      id: string;
+      name: string;
+    }>
+  ).map((sec) => ({
+    id: sec.id,
+    name: sec.name,
+  }));
+
+  const channelSessions = (
+    (channelSessionsRes.data ?? []) as Array<{
+      id: string;
+      display_name: string | null;
+      phone_number: string | null;
+      status: string;
+    }>
+  ).map((ch) => ({
+    id: ch.id,
+    displayName: ch.display_name ?? null,
+    phoneNumber: ch.phone_number ?? null,
+    status: ch.status,
+  }));
+
   return {
     organizationId,
     organizationName: orgRow?.display_name || orgRow?.legal_name || "Organização",
@@ -328,9 +490,17 @@ export async function loadTenantOperationalBlueprint(
     topProducts,
     teamMembers,
     financialAccounts,
+    financialCategories,
     orgMemories,
     orgPolicyDocument,
-    enabledModules: await modulosLigados(admin),
+    suppliers,
+    aiAgents,
+    followupFlows,
+    paymentMethods,
+    attendantSectors,
+    channelSessions,
+    tags,
+    enabledModules,
     enabledCapabilities,
   };
 }
@@ -377,6 +547,38 @@ export function buildOrgTranscriptionGlossary(blueprint: TenantOperationalBluepr
     .slice(0, 15);
   if (nomesEquipe.length > 0) {
     blocos.push(`Equipe: ${nomesEquipe.join(", ")}`);
+  }
+
+  const nomesFornecedores = (blueprint.suppliers ?? [])
+    .slice(0, 10)
+    .map((s) => s.tradeName || s.legalName)
+    .filter((n): n is string => Boolean(n && n.trim()));
+  if (nomesFornecedores.length > 0) {
+    blocos.push(`Fornecedores: ${nomesFornecedores.join(", ")}`);
+  }
+
+  const nomesAgentes = (blueprint.aiAgents ?? [])
+    .slice(0, 10)
+    .map((a) => a.name)
+    .filter((n): n is string => Boolean(n && n.trim()));
+  if (nomesAgentes.length > 0) {
+    blocos.push(`Agentes IA: ${nomesAgentes.join(", ")}`);
+  }
+
+  const nomesSetores = (blueprint.attendantSectors ?? [])
+    .slice(0, 10)
+    .map((s) => s.name)
+    .filter((n): n is string => Boolean(n && n.trim()));
+  if (nomesSetores.length > 0) {
+    blocos.push(`Setores: ${nomesSetores.join(", ")}`);
+  }
+
+  const nomesCadencias = (blueprint.followupFlows ?? [])
+    .slice(0, 10)
+    .map((f) => f.name)
+    .filter((n): n is string => Boolean(n && n.trim()));
+  if (nomesCadencias.length > 0) {
+    blocos.push(`Cadências: ${nomesCadencias.join(", ")}`);
   }
 
   const glossario = blocos.join(". ");

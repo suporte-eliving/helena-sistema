@@ -33,6 +33,7 @@ import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import type { McpContext, McpToolDefinition } from "@/lib/mcp/types";
 import { capacidadesDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { resolverAvisoDeRevisaoSeProntaOuEncerrada } from "@/lib/propostas/aviso-de-revisao";
+import { fusoDaOrganizacao, somarDiasNoFuso } from "@/lib/propostas/data-no-fuso";
 import { montarDocumentoDaProposta } from "@/lib/propostas/documento/documento-da-proposta";
 import { resolverItensDaProposta } from "@/lib/propostas/itens";
 import { MODELOS_BASE } from "@/lib/propostas/modelos/catalogo-base";
@@ -41,6 +42,7 @@ import { proximaVersao, secaoSchema, secoesParaGravar } from "@/lib/propostas/mo
 import { ROTULO_DO_MODELO } from "@/lib/propostas/modelos/rotulos";
 import { slugDaEmpresa, validarModelo } from "@/lib/propostas/modelos/validar-modelo";
 import { alocarNumero } from "@/lib/propostas/numeracao";
+import { buscarPadroesDaOrganizacao } from "@/lib/propostas/padroes-da-organizacao";
 import type { ProposalItemInput } from "@/lib/propostas/tipos";
 import {
   COLUNAS_DO_PRODUTO,
@@ -49,6 +51,30 @@ import {
 } from "@/lib/schemas/produtos";
 
 const DATA_ISO_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+function normalizarDataIsoFlexivel(valor: unknown): unknown {
+  if (typeof valor !== "string") return valor;
+  const limpo = valor.trim();
+  const match = limpo.match(/^(\d{4}-\d{2}-\d{2})(?:[T\s].*)?$/);
+  return match ? match[1] : limpo;
+}
+
+const dataIsoFlexivelSchema = z.preprocess(
+  normalizarDataIsoFlexivel,
+  z.string().regex(DATA_ISO_REGEX, "Use YYYY-MM-DD."),
+);
+
+function gerarCodigoAutomaticoDeProduto(nome: string): string {
+  const base = nome
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 18);
+  const sufixo = String(Math.floor(100 + Math.random() * 900));
+  return `${base || "PROD"}-${sufixo}`;
+}
 
 function dataIsoValida(valor: string): boolean {
   if (!DATA_ISO_REGEX.test(valor)) return false;
@@ -262,8 +288,12 @@ export const crmCreateOrUpdateProduct: McpToolDefinition<typeof createOrUpdatePr
       return { action: "updated", product: data };
     }
 
+    const codigoFinal =
+      input.codigo?.trim() ||
+      (input.nome?.trim() ? gerarCodigoAutomaticoDeProduto(input.nome.trim()) : undefined);
+
     const validadoCriacao = produtoCreateSchema.safeParse({
-      codigo: input.codigo,
+      codigo: codigoFinal,
       nome: input.nome,
       preco_cents: input.preco_cents,
       custo_cents: input.custo_cents ?? undefined,
@@ -513,11 +543,29 @@ const itemInputSchema = z.object({
 });
 
 const updateProposalItemsAndTermsShape = {
-  proposal_id: z.string().uuid().describe("ID da proposta em rascunho a editar."),
-  titulo: z.string().trim().min(1).max(200).optional().describe("Novo título da proposta."),
-  valid_until: z
+  proposal_id: z
     .string()
-    .regex(DATA_ISO_REGEX, "Use o formato YYYY-MM-DD.")
+    .uuid()
+    .optional()
+    .describe(
+      "ID da proposta em rascunho a editar. Omita para criar um novo rascunho de proposta (informando lead_id ou contact_id).",
+    ),
+  lead_id: z
+    .string()
+    .uuid()
+    .optional()
+    .describe(
+      "ID do negócio (lead) para criar um novo rascunho de proposta ou retomar o rascunho aberto desse negócio.",
+    ),
+  contact_id: z
+    .string()
+    .uuid()
+    .optional()
+    .describe(
+      "ID do contato/cliente quando for criar uma proposta e ainda não tiver o lead_id (o sistema localiza ou abre o negócio automaticamente).",
+    ),
+  titulo: z.string().trim().min(1).max(200).optional().describe("Título da proposta comercial."),
+  valid_until: dataIsoFlexivelSchema
     .nullable()
     .optional()
     .describe("Data limite de validade da proposta (YYYY-MM-DD)."),
@@ -562,7 +610,7 @@ const updateProposalItemsAndTermsShape = {
     .min(1)
     .max(100)
     .optional()
-    .describe("Lista completa de itens que substituirá os itens atuais da proposta em rascunho."),
+    .describe("Lista completa de itens da proposta em rascunho."),
 };
 
 export const crmUpdateProposalItemsAndTerms: McpToolDefinition<
@@ -570,7 +618,7 @@ export const crmUpdateProposalItemsAndTerms: McpToolDefinition<
 > = {
   name: "crm_update_proposal_items_and_terms",
   description:
-    "Atualiza título, validade, prazo, condições comerciais, forma de pagamento, modelo e itens (com descontos) de uma proposta comercial em rascunho.",
+    "Cria um novo rascunho de proposta comercial (via lead_id ou contact_id) ou atualiza título, validade, prazo, condições comerciais, forma de pagamento, modelo e itens (com descontos) de uma proposta em rascunho.",
   inputSchema: updateProposalItemsAndTermsShape,
   category: "write",
   requiresRole: "manager",
@@ -581,11 +629,183 @@ export const crmUpdateProposalItemsAndTerms: McpToolDefinition<
 
     const { actorUserId, actorApiTokenId } = atorDoContexto(ctx);
 
+    if (input.valid_until && !dataIsoValida(input.valid_until)) {
+      return { error: "valid_until inválida. Informe uma data real no formato YYYY-MM-DD." };
+    }
+
+    let proposalId = input.proposal_id;
+    let criadaAgora = false;
+
+    if (!proposalId) {
+      if (!input.lead_id && !input.contact_id) {
+        return {
+          error:
+            "Informe proposal_id (para editar proposta existente) ou lead_id / contact_id (para criar ou retomar rascunho de proposta do cliente).",
+        };
+      }
+
+      let leadRow: { id: string; contact_id: string | null; title: string } | null = null;
+
+      if (input.lead_id) {
+        const { data: leadData } = await ctx.supabase
+          .from("crm_leads")
+          .select("id, contact_id, title")
+          .eq("organization_id", ctx.organizationId)
+          .eq("id", input.lead_id)
+          .maybeSingle();
+        if (!leadData) return { error: "Negócio (lead_id) não encontrado nesta organização." };
+        leadRow = leadData as { id: string; contact_id: string | null; title: string };
+        if (!leadRow.contact_id && input.contact_id) {
+          await ctx.supabase
+            .from("crm_leads")
+            .update({ contact_id: input.contact_id })
+            .eq("organization_id", ctx.organizationId)
+            .eq("id", leadRow.id);
+          leadRow.contact_id = input.contact_id;
+        }
+      } else if (input.contact_id) {
+        const { data: contato } = await ctx.supabase
+          .from("contacts")
+          .select("id, name")
+          .eq("organization_id", ctx.organizationId)
+          .eq("id", input.contact_id)
+          .maybeSingle();
+        if (!contato) return { error: "Contato (contact_id) não encontrado nesta organização." };
+
+        const { data: leadExistente } = await ctx.supabase
+          .from("crm_leads")
+          .select("id, contact_id, title")
+          .eq("organization_id", ctx.organizationId)
+          .eq("contact_id", input.contact_id)
+          .eq("status", "open")
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (leadExistente) {
+          leadRow = leadExistente as { id: string; contact_id: string | null; title: string };
+        } else {
+          // Auto-cria negócio aberto no funil padrão da empresa para vincular a proposta
+          const { data: pipelines } = await ctx.supabase
+            .from("crm_pipelines")
+            .select("id, is_default")
+            .eq("organization_id", ctx.organizationId)
+            .order("is_default", { ascending: false })
+            .order("created_at", { ascending: true })
+            .limit(1);
+          const pipelineId = pipelines?.[0]?.id;
+          if (!pipelineId) {
+            return { error: "Nenhum funil (pipeline) encontrado nesta organização para abrir o negócio da proposta." };
+          }
+          const { data: stages } = await ctx.supabase
+            .from("crm_stages")
+            .select("id")
+            .eq("organization_id", ctx.organizationId)
+            .eq("pipeline_id", pipelineId)
+            .order("position", { ascending: true })
+            .limit(1);
+          const stageId = stages?.[0]?.id;
+          if (!stageId) {
+            return { error: "Nenhuma etapa encontrada no funil para abrir o negócio da proposta." };
+          }
+          const tituloNegocio =
+            input.titulo?.trim() ||
+            ((contato as { name?: string | null }).name?.trim()
+              ? `Proposta — ${(contato as { name: string }).name.trim()}`
+              : "Negócio Comercial");
+          const { data: novoLead, error: erroNovoLead } = await ctx.supabase
+            .from("crm_leads")
+            .insert({
+              organization_id: ctx.organizationId,
+              pipeline_id: pipelineId,
+              stage_id: stageId,
+              contact_id: input.contact_id,
+              title: tituloNegocio,
+              status: "open",
+            })
+            .select("id, contact_id, title")
+            .single();
+          if (erroNovoLead || !novoLead) {
+            return { error: "Não foi possível criar o negócio para vincular a proposta." };
+          }
+          leadRow = novoLead as { id: string; contact_id: string | null; title: string };
+        }
+      }
+
+      if (!leadRow || !leadRow.contact_id) {
+        return {
+          error:
+            "Este negócio não possui um contato vinculado. Informe contact_id ou vincule um contato ao negócio antes de criar a proposta.",
+        };
+      }
+
+      // Verifica se já existe rascunho aberto para este negócio
+      const { data: rascunhoExistente } = await ctx.supabase
+        .from("crm_proposals")
+        .select("id")
+        .eq("organization_id", ctx.organizationId)
+        .eq("lead_id", leadRow.id)
+        .eq("status", "rascunho")
+        .maybeSingle();
+
+      if (rascunhoExistente) {
+        proposalId = rascunhoExistente.id;
+      } else {
+        const moeda = await moedaDaOrganizacao(ctx.supabase, ctx.organizationId);
+        const padroes = await buscarPadroesDaOrganizacao(ctx.supabase, ctx.organizationId);
+        const fuso = await fusoDaOrganizacao(ctx.supabase, ctx.organizationId);
+        const validUntilPadrao = somarDiasNoFuso(new Date(), padroes.defaultValidDays, fuso);
+        const tituloInicial = input.titulo?.trim() || leadRow.title || "Proposta Comercial";
+
+        const { data: novaProposta, error: erroNovaProposta } = await ctx.supabase
+          .from("crm_proposals")
+          .insert({
+            organization_id: ctx.organizationId,
+            lead_id: leadRow.id,
+            contact_id: leadRow.contact_id,
+            titulo: tituloInicial,
+            condicoes: input.condicoes !== undefined ? input.condicoes : padroes.defaultConditions,
+            valid_until: input.valid_until !== undefined ? input.valid_until : validUntilPadrao,
+            prazo_dias_uteis: input.prazo_dias_uteis ?? null,
+            pagamento: input.pagamento ?? null,
+            resumo_comercial: input.resumo_comercial ?? null,
+            template_slug: input.template_slug ?? null,
+            total_cents: 0,
+            pricing_status: "a_definir",
+            moeda,
+            status: "rascunho",
+          })
+          .select("id")
+          .single();
+
+        if (erroNovaProposta || !novaProposta) {
+          return { error: "Não foi possível criar o rascunho da proposta comercial." };
+        }
+        proposalId = novaProposta.id;
+        criadaAgora = true;
+
+        await emitLeadActivity(ctx.supabase, {
+          organizationId: ctx.organizationId,
+          leadId: leadRow.id,
+          contactId: leadRow.contact_id,
+          type: "proposal_drafted",
+          sourceModule: "proposals",
+          sourceId: proposalId,
+          actor: ctx.actor,
+          reason: `Rascunho de proposta criado pelo Maestro: ${tituloInicial}`,
+        });
+      }
+    }
+
+    if (!proposalId) {
+      return { error: "Proposta não localizada." };
+    }
+
     const { data: atual, error: erroAtual } = await ctx.supabase
       .from("crm_proposals")
       .select("id, status, moeda, revision")
       .eq("organization_id", ctx.organizationId)
-      .eq("id", input.proposal_id)
+      .eq("id", proposalId)
       .maybeSingle();
 
     if (erroAtual) throw new Error(`crm_update_proposal_items_and_terms: ${erroAtual.message}`);
@@ -596,12 +816,8 @@ export const crmUpdateProposalItemsAndTerms: McpToolDefinition<
       };
     }
 
-    if (input.valid_until && !dataIsoValida(input.valid_until)) {
-      return { error: "valid_until inválida. Informe uma data real no formato YYYY-MM-DD." };
-    }
-
     const patch: Record<string, unknown> = {
-      revision: Number(atual.revision ?? 0) + 1,
+      revision: criadaAgora ? Number(atual.revision ?? 0) : Number(atual.revision ?? 0) + 1,
       updated_at: new Date().toISOString(),
     };
     if (input.titulo !== undefined) patch.titulo = input.titulo;
@@ -644,14 +860,14 @@ export const crmUpdateProposalItemsAndTerms: McpToolDefinition<
         .from("crm_proposal_items")
         .delete()
         .eq("organization_id", ctx.organizationId)
-        .eq("proposal_id", input.proposal_id);
+        .eq("proposal_id", proposalId);
       if (erroLimpeza) {
         throw new Error(`crm_update_proposal_items_and_terms (delete items): ${erroLimpeza.message}`);
       }
 
       const linhasItens = resolvido.itens.map((item) => ({
         organization_id: ctx.organizationId,
-        proposal_id: input.proposal_id,
+        proposal_id: proposalId,
         product_id: item.product_id,
         descricao: item.descricao,
         quantidade: item.quantidade,
@@ -676,7 +892,7 @@ export const crmUpdateProposalItemsAndTerms: McpToolDefinition<
       .from("crm_proposals")
       .update(patch)
       .eq("organization_id", ctx.organizationId)
-      .eq("id", input.proposal_id)
+      .eq("id", proposalId)
       .eq("status", "rascunho")
       .select(
         "id, titulo, status, pricing_status, total_cents, moeda, valid_until, prazo_dias_uteis, condicoes, pagamento, resumo_comercial, template_slug, revision, updated_at",
@@ -693,26 +909,28 @@ export const crmUpdateProposalItemsAndTerms: McpToolDefinition<
     void resolverAvisoDeRevisaoSeProntaOuEncerrada(
       ctx.supabase,
       ctx.organizationId,
-      input.proposal_id,
+      proposalId,
     );
 
     void audit({
-      action: "proposal.edited",
+      action: criadaAgora ? "proposal.drafted" : "proposal.edited",
       actorUserId,
       actorApiTokenId,
       organizationId: ctx.organizationId,
       resourceType: "crm_proposals",
-      resourceId: input.proposal_id,
+      resourceId: proposalId,
       requestId: ctx.requestId,
       bypassedRls: true,
       metadata: {
         revision: propostaAtualizada.revision,
         itens_atualizados: input.items !== undefined,
+        criada_agora: criadaAgora,
       },
     });
 
     return {
       proposal: propostaAtualizada,
+      created: criadaAgora,
       ...(itensGravados !== undefined ? { items: itensGravados } : {}),
     };
   },
@@ -1300,14 +1518,10 @@ const listFinancialEntriesShape = {
     .enum(["pending", "paid"])
     .optional()
     .describe("Filtra por situação do lançamento ('pending' ou 'paid')."),
-  from_date: z
-    .string()
-    .regex(DATA_ISO_REGEX, "Use YYYY-MM-DD.")
+  from_date: dataIsoFlexivelSchema
     .optional()
     .describe("Data inicial do filtro (YYYY-MM-DD, aplicada sobre due_date/entry_date)."),
-  to_date: z
-    .string()
-    .regex(DATA_ISO_REGEX, "Use YYYY-MM-DD.")
+  to_date: dataIsoFlexivelSchema
     .optional()
     .describe("Data final do filtro (YYYY-MM-DD)."),
   account_id: z.string().uuid().optional().describe("Filtra por conta financeira."),
@@ -1464,28 +1678,20 @@ const createFinancialEntryShape = {
     .uuid()
     .optional()
     .describe("ID do contato relacionado (se vinculado a fornecedor, preenche automaticamente)."),
-  due_date: z
-    .string()
-    .regex(DATA_ISO_REGEX, "Use YYYY-MM-DD.")
+  due_date: dataIsoFlexivelSchema
     .optional()
     .describe("Data de vencimento (YYYY-MM-DD)."),
-  entry_date: z
-    .string()
-    .regex(DATA_ISO_REGEX, "Use YYYY-MM-DD.")
+  entry_date: dataIsoFlexivelSchema
     .optional()
     .describe("Data de lançamento (YYYY-MM-DD; padrão hoje)."),
-  competence_date: z
-    .string()
-    .regex(DATA_ISO_REGEX, "Use YYYY-MM-DD.")
+  competence_date: dataIsoFlexivelSchema
     .optional()
     .describe("Data de competência contábil (YYYY-MM-DD)."),
   paid: z
     .boolean()
     .default(false)
     .describe("Se verdadeiro, já nasce liquidado (status='paid'); caso contrário nasce 'pending'."),
-  paid_date: z
-    .string()
-    .regex(DATA_ISO_REGEX, "Use YYYY-MM-DD.")
+  paid_date: dataIsoFlexivelSchema
     .optional()
     .describe("Data efetiva de pagamento/recebimento quando paid=true (YYYY-MM-DD)."),
 };
@@ -1532,7 +1738,42 @@ export const crmCreateFinancialEntry: McpToolDefinition<typeof createFinancialEn
     }
 
     if (!accountId) {
-      return { error: "Informe account_id ou um payment_method_id vinculado a uma conta ativa." };
+      const { data: contasAtivas } = await ctx.supabase
+        .from("financial_accounts")
+        .select("id, name")
+        .eq("organization_id", ctx.organizationId)
+        .eq("is_active", true)
+        .order("created_at", { ascending: true })
+        .limit(10);
+
+      const listaContas = (contasAtivas ?? []) as Array<{ id: string; name: string }>;
+      if (listaContas.length === 1 && listaContas[0]) {
+        accountId = listaContas[0].id;
+      } else if (listaContas.length > 1) {
+        const descMin = input.description.toLowerCase();
+        const casouPorNome = listaContas.find((c) => descMin.includes(c.name.toLowerCase()));
+        accountId = (casouPorNome ?? listaContas[0])!.id;
+      } else {
+        const moedaPadrao = await moedaDaOrganizacao(ctx.supabase, ctx.organizationId);
+        const { data: contaCriada, error: erroContaPadrao } = await ctx.supabase
+          .from("financial_accounts")
+          .insert({
+            organization_id: ctx.organizationId,
+            name: "Caixa Principal",
+            kind: "bank",
+            currency: moedaPadrao,
+            opening_balance_cents: 0,
+            is_active: true,
+          })
+          .select("id")
+          .single();
+        if (erroContaPadrao || !contaCriada) {
+          return {
+            error: "Informe account_id ou um payment_method_id vinculado a uma conta ativa.",
+          };
+        }
+        accountId = contaCriada.id;
+      }
     }
 
     const { data: conta } = await ctx.supabase
@@ -1646,14 +1887,12 @@ const updateOrSettleFinancialEntryShape = {
     .optional()
     .describe("Se verdadeiro, dá baixa no lançamento marcando-o como pago/recebido (status='paid')."),
   due_date: z
-    .string()
-    .regex(DATA_ISO_REGEX, "Use YYYY-MM-DD.")
+    .preprocess(normalizarDataIsoFlexivel, z.string().regex(DATA_ISO_REGEX, "Use YYYY-MM-DD."))
     .nullable()
     .optional()
     .describe("Nova data de vencimento (YYYY-MM-DD)."),
   competence_date: z
-    .string()
-    .regex(DATA_ISO_REGEX, "Use YYYY-MM-DD.")
+    .preprocess(normalizarDataIsoFlexivel, z.string().regex(DATA_ISO_REGEX, "Use YYYY-MM-DD."))
     .nullable()
     .optional()
     .describe("Nova data de competência (YYYY-MM-DD)."),
@@ -2010,14 +2249,10 @@ export const crmListFinancialCatalogAndAccounts: McpToolDefinition<
 // ─── 12. crm_get_financial_executive_summary ─────────────────────────────────
 
 const getFinancialExecutiveSummaryShape = {
-  from_date: z
-    .string()
-    .regex(DATA_ISO_REGEX, "Use YYYY-MM-DD.")
+  from_date: dataIsoFlexivelSchema
     .optional()
     .describe("Data inicial do período (YYYY-MM-DD; padrão primeiro dia do mês atual)."),
-  to_date: z
-    .string()
-    .regex(DATA_ISO_REGEX, "Use YYYY-MM-DD.")
+  to_date: dataIsoFlexivelSchema
     .optional()
     .describe("Data final do período (YYYY-MM-DD; padrão hoje)."),
   regime: z

@@ -11,6 +11,20 @@ import { z } from "zod";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import { roleAtLeast } from "@/lib/auth/types";
+import { marcaDaSaida } from "@/lib/branding/saida";
+import {
+  consultarStatusPostCrm,
+  listarContasPublicacaoCrm,
+  publicarMidiaCanaisSociaisCrm,
+} from "@/lib/channels/social/publicacao";
+import {
+  cabecalhosAssinadosDoEstudio,
+  urlInternaDoEstudio,
+} from "@/lib/estudio/assinatura-proxy";
+import { diagnosticarContasIaDoEstudio } from "@/lib/estudio/contas-ia";
+import { sintetizarLocucaoElevenLabsEstudio } from "@/lib/estudio/elevenlabs";
+import { gerarCopySocialMultiRede } from "@/lib/estudio/social-copy-ai";
+import { garantirEstudioRodando } from "@/lib/estudio/supervisor";
 import {
   agendarAcao,
   cancelarAcao,
@@ -369,7 +383,15 @@ const createOrUpdateCampaignDraftShape = {
     .optional()
     .describe("IDs extras de conexões da organização para rodízio de envio."),
   base_legal: z
-    .enum(["consent", "legitimate_interest"])
+    .preprocess(
+      (v) =>
+        v === "legitimo_interesse"
+          ? "legitimate_interest"
+          : v === "consentimento"
+            ? "consent"
+            : v,
+      z.enum(["consent", "legitimate_interest"]),
+    )
     .optional()
     .describe("Base legal LGPD ('consent' ou 'legitimate_interest')."),
   lia_ref: z
@@ -740,8 +762,12 @@ const controlCampaignStatusShape = {
     .enum(["prepare", "schedule", "pause", "resume", "cancel"])
     .describe("Ação sobre o andamento da campanha: preparar público ('prepare'), agendar início ('schedule'), pausar ('pause'), retomar ('resume') ou cancelar ('cancel')."),
   scheduled_at: z
-    .string()
-    .datetime()
+    .preprocess((v) => {
+      if (typeof v !== "string") return v;
+      const limpo = v.trim();
+      const dt = new Date(limpo);
+      return Number.isNaN(dt.getTime()) ? limpo : dt.toISOString();
+    }, z.string().datetime())
     .optional()
     .describe("Data/hora ISO-8601 UTC no futuro para iniciar a campanha (obrigatória quando action='schedule')."),
 };
@@ -1578,6 +1604,389 @@ export const crmManageTrackingLinks: McpToolDefinition<typeof manageTrackingLink
   },
 };
 
+// ─── 10. crm_get_estudio_status_and_assets (READ) ────────────────────────────
+
+const getEstudioStatusShape = {
+  include_ai_diagnostics: z
+    .boolean()
+    .default(true)
+    .describe("Se deve incluir diagnóstico das conexões de IA e voz do Estúdio."),
+};
+
+export const crmGetEstudioStatusAndAssets: McpToolDefinition<typeof getEstudioStatusShape> = {
+  name: "crm_get_estudio_status_and_assets",
+  description:
+    "Consulta o estado do Estúdio de Conteúdo, vídeos e mídias prontas da empresa, conexões de IA/voz e contas de redes sociais conectadas.",
+  inputSchema: getEstudioStatusShape,
+  category: "read",
+  requiresRole: "manager",
+  requiresScope: "mcp:read",
+  handler: async (input, ctx) => {
+    const { actorUserId } = atorDoContexto(ctx);
+    const servico = await garantirEstudioRodando();
+    const marca = await marcaDaSaida(ctx.organizationId);
+
+    let exports: Array<{ id: string; name: string; bytes: number; created_at: string }> = [];
+    let mediaAssets: Array<{
+      id: string;
+      name: string;
+      kind: string;
+      bytes: number;
+      created_at: string;
+    }> = [];
+    let engines: Record<string, unknown> | null = null;
+
+    if (servico.online) {
+      try {
+        const cabecalhos = cabecalhosAssinadosDoEstudio({
+          orgId: ctx.organizationId,
+          userId: actorUserId ?? "00000000-0000-0000-0000-000000000000",
+          role: ctx.role,
+          orgName: marca.nome,
+          accentHex: marca.accent,
+          logoUrl: marca.logoUrl ?? undefined,
+        });
+        const resposta = await fetch(
+          `${urlInternaDoEstudio()}/api/v1/estudio/ui/api/workspace`,
+          {
+            method: "POST",
+            cache: "no-store",
+            signal: AbortSignal.timeout(4500),
+            headers: {
+              "content-type": "application/json",
+              "x-opencut-client": "integrations",
+              ...cabecalhos,
+            },
+            body: JSON.stringify({ action: "snapshot" }),
+          },
+        );
+        if (resposta.ok) {
+          const payload = (await resposta.json()) as {
+            assets?: Array<{
+              id?: string;
+              name?: string;
+              bytes?: number;
+              kind?: string;
+              createdAt?: string;
+            }>;
+            engines?: Record<string, unknown>;
+          };
+          const ativos = payload.assets ?? [];
+          exports = ativos
+            .filter((item) => item.kind === "export" && typeof item.id === "string")
+            .map((item) => ({
+              id: item.id ?? "",
+              name: item.name ?? "video.mp4",
+              bytes: typeof item.bytes === "number" ? item.bytes : 0,
+              created_at: item.createdAt ?? new Date().toISOString(),
+            }));
+          mediaAssets = ativos
+            .filter((item) => typeof item.id === "string" && Boolean(item.id))
+            .map((item) => ({
+              id: item.id ?? "",
+              name: item.name ?? "midia.mp4",
+              kind: item.kind ?? "export",
+              bytes: typeof item.bytes === "number" ? item.bytes : 0,
+              created_at: item.createdAt ?? new Date().toISOString(),
+            }));
+          engines = payload.engines ?? null;
+        }
+      } catch {
+        // Mantém diagnóstico parcial se o workspace demorar
+      }
+    }
+
+    const [social, aiDiagnostics] = await Promise.all([
+      listarContasPublicacaoCrm(ctx.supabase, ctx.organizationId).catch(() => ({
+        configured: false,
+        profileId: null,
+        networks: [],
+        accounts: [],
+      })),
+      input.include_ai_diagnostics
+        ? diagnosticarContasIaDoEstudio(ctx.organizationId).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+
+    return {
+      service: servico,
+      exported_videos: exports,
+      media_assets: mediaAssets,
+      engines,
+      social_publishing: {
+        configured: social.configured,
+        accounts: social.accounts,
+      },
+      ai_diagnostics: aiDiagnostics,
+    };
+  },
+};
+
+// ─── 11. crm_estudio_create_or_publish_content (WRITE) ───────────────────────
+
+const estudioTargetShape = z.object({
+  platform: z.string().trim().min(1).max(40).describe("Rede social (ex.: instagram, tiktok, youtube, linkedin)."),
+  account_id: z.string().trim().min(1).max(120).describe("ID da conta social conectada."),
+  youtube_title: z.string().trim().max(100).optional().describe("Título opcional para YouTube."),
+  instagram_content_type: z.string().trim().max(40).optional().describe("Tipo no Instagram (reels, feed, story)."),
+});
+
+const estudioMediaShape = z.object({
+  type: z.enum(["video", "image"]),
+  url: z.string().url(),
+});
+
+const estudioCreateOrPublishShape = {
+  action: z
+    .enum(["generate_copy", "synthesize_voiceover", "publish_media", "post_status"])
+    .describe("Ação no Estúdio: 'generate_copy' (legendas), 'synthesize_voiceover' (locução), 'publish_media' (publicar/agendar nas redes) ou 'post_status'."),
+  title: z
+    .string()
+    .trim()
+    .max(300)
+    .optional()
+    .describe("Título ou tema do conteúdo (obrigatório em generate_copy)."),
+  brief: z
+    .string()
+    .trim()
+    .max(4000)
+    .optional()
+    .describe("Resumo, briefing ou prompt do conteúdo/locução."),
+  platforms: z
+    .array(z.string().trim().min(1).max(40))
+    .max(15)
+    .optional()
+    .describe("Redes sociais alvo para gerar legendas (ex.: ['instagram', 'tiktok', 'linkedin'])."),
+  tone: z.string().trim().max(120).optional().describe("Tom de voz desejado."),
+  voice_text: z
+    .string()
+    .trim()
+    .max(4000)
+    .optional()
+    .describe("Texto exato para narrar em synthesize_voiceover."),
+  voice_id: z.string().trim().max(200).optional().describe("ID da voz ElevenLabs opcional."),
+  content: z
+    .string()
+    .max(5000)
+    .optional()
+    .describe("Legenda principal da publicação em publish_media."),
+  asset_id: z
+    .string()
+    .trim()
+    .max(120)
+    .optional()
+    .describe("ID de ativo exportado no Estúdio (retornado em exported_videos/media_assets) para publicar em publish_media."),
+  media_items: z
+    .array(estudioMediaShape)
+    .max(10)
+    .optional()
+    .describe("Itens de mídia (URL de vídeo/imagem) para publicar em publish_media."),
+  targets: z
+    .array(estudioTargetShape)
+    .max(15)
+    .optional()
+    .describe("Contas de destino para publicação em publish_media."),
+  scheduled_for: z
+    .string()
+    .trim()
+    .max(64)
+    .optional()
+    .describe("Data/hora ISO-8601 opcional para agendar a publicação."),
+  post_id: z
+    .string()
+    .trim()
+    .max(160)
+    .optional()
+    .describe("ID da publicação para consultar em post_status."),
+};
+
+export const crmEstudioCreateOrPublishContent: McpToolDefinition<
+  typeof estudioCreateOrPublishShape
+> = {
+  name: "crm_estudio_create_or_publish_content",
+  description:
+    "Opera o Estúdio de Conteúdo: gera legendas multi-rede, sintetiza locução em áudio, publica/agenda vídeos nas redes sociais ou consulta status de post.",
+  inputSchema: estudioCreateOrPublishShape,
+  category: "write",
+  requiresRole: "manager",
+  requiresScope: "mcp:write",
+  handler: async (input, ctx) => {
+    const { actorUserId, actorApiTokenId } = atorDoContexto(ctx);
+
+    if (input.action === "generate_copy") {
+      const titulo = input.title?.trim() || input.brief?.trim();
+      if (!titulo) {
+        return { error: "Informe title ou brief para gerar as legendas sociais." };
+      }
+      const plataformas =
+        input.platforms && input.platforms.length > 0
+          ? input.platforms
+          : ["instagram", "tiktok", "linkedin", "youtube"];
+      const copy = await gerarCopySocialMultiRede({
+        orgId: ctx.organizationId,
+        title: titulo.slice(0, 300),
+        brief: input.brief,
+        platforms: plataformas,
+        tone: input.tone,
+      });
+      return { action: "copy_generated", copy };
+    }
+
+    if (input.action === "synthesize_voiceover") {
+      if (!input.voice_text?.trim() && !input.brief?.trim()) {
+        return { error: "Informe voice_text ou brief para sintetizar a locução." };
+      }
+      const resultado = await sintetizarLocucaoElevenLabsEstudio({
+        orgId: ctx.organizationId,
+        text: input.voice_text,
+        autoPrompt: input.brief,
+        voiceId: input.voice_id,
+      });
+      if (!resultado.ok) {
+        return { error: resultado.message };
+      }
+      return {
+        action: "voiceover_synthesized",
+        voice_id: resultado.voiceId,
+        model_id: resultado.modelId,
+        characters: resultado.characters,
+        script_text: resultado.scriptText,
+        mime_type: resultado.mimeType,
+      };
+    }
+
+    if (input.action === "post_status") {
+      if (!input.post_id?.trim()) {
+        return { error: "Informe post_id para consultar o status da publicação." };
+      }
+      const status = await consultarStatusPostCrm(
+        ctx.supabase,
+        ctx.organizationId,
+        input.post_id.trim(),
+      );
+      return { action: "post_status", status };
+    }
+
+    // publish_media
+    const mediaItemsFinais: Array<{ type: "video" | "image"; url: string }> = [
+      ...(input.media_items ?? []),
+    ];
+
+    if (input.asset_id?.trim()) {
+      const servico = await garantirEstudioRodando();
+      if (!servico.online) {
+        return { error: "O serviço do Estúdio de Conteúdo não está online no momento." };
+      }
+      const marca = await marcaDaSaida(ctx.organizationId);
+      const cabecalhos = cabecalhosAssinadosDoEstudio({
+        orgId: ctx.organizationId,
+        userId: actorUserId ?? "00000000-0000-0000-0000-000000000000",
+        role: ctx.role,
+        orgName: marca.nome,
+        accentHex: marca.accent,
+        logoUrl: marca.logoUrl ?? undefined,
+      });
+
+      const respAsset = await fetch(
+        `${urlInternaDoEstudio()}/api/v1/estudio/ui/api/workspace/assets?id=${encodeURIComponent(input.asset_id.trim())}`,
+        {
+          method: "GET",
+          cache: "no-store",
+          signal: AbortSignal.timeout(25_000),
+          headers: cabecalhos,
+        },
+      ).catch(() => null);
+
+      if (!respAsset || !respAsset.ok) {
+        return { error: "Ativo de mídia não encontrado no Estúdio desta empresa." };
+      }
+
+      const bytes = Buffer.from(await respAsset.arrayBuffer());
+      const rawContentType = (respAsset.headers.get("content-type") ?? "video/mp4")
+        .split(";")[0]!
+        .trim()
+        .toLowerCase();
+      const ehImagem = rawContentType.startsWith("image/");
+      const mimeMap: Record<string, { ext: string; mime: string }> = {
+        "image/png": { ext: "png", mime: "image/png" },
+        "image/jpeg": { ext: "jpg", mime: "image/jpeg" },
+        "image/webp": { ext: "webp", mime: "image/webp" },
+        "video/webm": { ext: "webm", mime: "video/webm" },
+        "video/quicktime": { ext: "mov", mime: "video/quicktime" },
+        "video/mp4": { ext: "mp4", mime: "video/mp4" },
+      };
+      const resolved = mimeMap[rawContentType] ?? (ehImagem
+        ? { ext: "png", mime: "image/png" }
+        : { ext: "mp4", mime: "video/mp4" });
+      const storagePath = `${ctx.organizationId}/social-posts/${randomUUID()}.${resolved.ext}`;
+
+      const { error: upErr } = await ctx.supabase.storage
+        .from("whatsapp-media")
+        .upload(storagePath, bytes, {
+          contentType: resolved.mime,
+          upsert: false,
+        });
+
+      if (upErr) {
+        return { error: `Falha ao preparar mídia do Estúdio para publicação: ${upErr.message}` };
+      }
+
+      const { data: signedData, error: signErr } = await ctx.supabase.storage
+        .from("whatsapp-media")
+        .createSignedUrl(storagePath, 7200);
+
+      if (signErr || !signedData?.signedUrl) {
+        return { error: "Não foi possível gerar URL assinada da mídia do Estúdio." };
+      }
+
+      mediaItemsFinais.unshift({
+        type: ehImagem ? "image" : "video",
+        url: signedData.signedUrl,
+      });
+    }
+
+    if (!mediaItemsFinais.length || !input.targets?.length) {
+      return {
+        error:
+          "Para publicar ou agendar mídia (publish_media), informe asset_id ou media_items (com URL) e targets (platform + account_id).",
+      };
+    }
+
+    const publicado = await publicarMidiaCanaisSociaisCrm(ctx.supabase, ctx.organizationId, {
+      content: input.content ?? "",
+      mediaItems: mediaItemsFinais,
+      targets: input.targets.map((t) => ({
+        platform: t.platform,
+        accountId: t.account_id,
+        youtubeTitle: t.youtube_title,
+        instagramContentType: t.instagram_content_type,
+      })),
+      scheduledFor: input.scheduled_for ?? null,
+    });
+
+    void audit({
+      action: "channel.social_configured",
+      actorUserId,
+      actorApiTokenId,
+      organizationId: ctx.organizationId,
+      resourceType: "estudio_social_post",
+      resourceId: publicado.postId ?? ctx.organizationId,
+      requestId: ctx.requestId,
+      bypassedRls: true,
+      metadata: {
+        operation: "estudio_publish",
+        targets_count: input.targets.length,
+        scheduled_for: input.scheduled_for ?? null,
+      },
+    });
+
+    return {
+      action: "published",
+      result: publicado,
+    };
+  },
+};
+
 export const TOOLS_HANDLER_MAESTRO_CRESCIMENTO_MARKETING = [
   crmListAndGetCampaigns,
   crmPreviewCampaignAudience,
@@ -1588,4 +1997,6 @@ export const TOOLS_HANDLER_MAESTRO_CRESCIMENTO_MARKETING = [
   crmCreateProspectingCampaignDraft,
   crmListAdsPerformanceAndRules,
   crmManageTrackingLinks,
+  crmGetEstudioStatusAndAssets,
+  crmEstudioCreateOrPublishContent,
 ];

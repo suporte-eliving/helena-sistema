@@ -46,8 +46,34 @@ export const crmSearchKnowledge: McpToolDefinition<typeof buscarInputShape> = {
   requiresRole: "agent",
   requiresScope: "mcp:read",
   handler: async (input, ctx) => {
-    const agentId =
+    let agentId =
       input.assistente_id ?? (ctx.actor.type === "ai_agent" ? ctx.actor.id : undefined);
+
+    if (!agentId) {
+      const { data: agentes } = await ctx.supabase
+        .from("ai_agents")
+        .select("id, is_default")
+        .eq("organization_id", ctx.organizationId)
+        .eq("is_active", true)
+        .order("is_default", { ascending: false })
+        .order("created_at", { ascending: true })
+        .limit(10);
+      const lista = (agentes ?? []) as Array<{ id: string; is_default: boolean }>;
+      for (const cand of lista) {
+        const fontesCand = await resolverAcervoDoAgente(
+          ctx.supabase,
+          ctx.organizationId,
+          cand.id,
+        );
+        if (fontesCand.length > 0) {
+          agentId = cand.id;
+          break;
+        }
+      }
+      if (!agentId && lista[0]) {
+        agentId = lista[0].id;
+      }
+    }
 
     if (!agentId) {
       return {

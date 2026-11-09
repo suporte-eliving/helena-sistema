@@ -151,14 +151,14 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_manage_event_types": { tokens: 596, motivo: MAESTRO },
   "crm_manage_agenda_exceptions": { tokens: 546, motivo: MAESTRO },
   "crm_configure_agenda_alerts": { tokens: 344, motivo: MAESTRO },
-  "crm_create_task": { tokens: 877, motivo: MAESTRO },
-  "crm_update_or_complete_task": { tokens: 593, motivo: MAESTRO },
+  "crm_create_task": { tokens: 737, motivo: MAESTRO },
+  "crm_update_or_complete_task": { tokens: 463, motivo: MAESTRO },
   "crm_delete_task": { tokens: 158, motivo: MAESTRO },
   "crm_apply_task_checklist": { tokens: 945, motivo: MAESTRO },
   "crm_create_or_update_product": { tokens: 538, motivo: MAESTRO },
   "crm_archive_or_delete_product": { tokens: 205, motivo: MAESTRO },
   "crm_list_and_get_proposals": { tokens: 492, motivo: MAESTRO },
-  "crm_update_proposal_items_and_terms": { tokens: 697, motivo: MAESTRO },
+  "crm_update_proposal_items_and_terms": { tokens: 1003, motivo: MAESTRO },
   "crm_decide_proposal_status": { tokens: 269, motivo: MAESTRO },
   "crm_manage_proposal_templates": {
     tokens: 350,
@@ -190,6 +190,8 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_create_prospecting_campaign_draft": { tokens: 1218, motivo: MAESTRO },
   "crm_list_ads_performance_and_rules": { tokens: 157, motivo: MAESTRO },
   "crm_manage_tracking_links": { tokens: 476, motivo: MAESTRO },
+  "crm_get_estudio_status_and_assets": { tokens: 90, motivo: MAESTRO },
+  "crm_estudio_create_or_publish_content": { tokens: 650, motivo: MAESTRO },
   "crm_list_and_inspect_ai_agents": { tokens: 256, motivo: MAESTRO },
   "crm_list_followup_flows": { tokens: 260, motivo: MAESTRO },
   "crm_get_ai_usage_and_budget": { tokens: 238, motivo: MAESTRO },
@@ -213,6 +215,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_manage_channel_pause_schedules": { tokens: 755, motivo: MAESTRO },
   "crm_update_brand_and_goals": { tokens: 659, motivo: MAESTRO },
   "crm_operate_declared_module_record": { tokens: 356, motivo: MAESTRO },
+  "crm_toggle_system_function": { tokens: 488, motivo: MAESTRO },
   "platform_get_global_kpis_and_health": { tokens: 106, motivo: MAESTRO },
   "platform_list_and_inspect_tenants": { tokens: 233, motivo: MAESTRO },
   "platform_suspend_or_reactivate_tenant": { tokens: 226, motivo: MAESTRO },
@@ -232,7 +235,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "schedule_followup (com negócio)": { tokens: 314, motivo: BASE },
 };
 
-const TETO_TOTAL = 70135;
+const TETO_TOTAL = 71393;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

@@ -209,6 +209,8 @@ export const ALVO_DE_FUNIL: Record<string, AlvoDeFunil> = {
   crm_manage_campaign_suppressions: "sem_funil",
   crm_create_prospecting_campaign_draft: "sem_funil",
   crm_manage_tracking_links: "sem_funil",
+  crm_estudio_create_or_publish_content: "sem_funil",
+  crm_toggle_system_function: "sem_funil",
   crm_manage_comanda: "sem_funil",
   crm_manage_honorarios: "sem_funil",
   crm_manage_erp_entity: "sem_funil",

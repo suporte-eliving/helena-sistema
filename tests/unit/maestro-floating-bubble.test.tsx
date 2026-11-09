@@ -563,4 +563,171 @@ describe("Esquadrão Maestro — Publicação sem número externo e Cartão de L
 
     expect(screen.getByText("Canal executivo interno + Voz")).toBeTruthy();
   });
+
+  it("exibe os selos de todos os especialistas participantes, incluindo colegas consultados via agent_dialogue", async () => {
+    getMock.mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/v1/ai/maestro/memory")) {
+        return {
+          data: { active_session: { id: "11111111-1111-4111-8111-111111111111" } },
+        };
+      }
+      if (url.startsWith("/api/v1/ai/maestro/voice-config")) {
+        return {
+          data: { voice_name: "Kore", always_speak: false },
+        };
+      }
+      return {
+        data: {
+          missions: [
+            {
+              id: "99999999-9999-4999-8999-999999999999",
+              raw_text: "Confira o caixa com o Financeiro e crie uma tarefa de conferência",
+              status: "completed",
+              final_summary: "Saldo conferido com o Financeiro e tarefa criada.",
+              error_message: null,
+              created_at: new Date().toISOString(),
+              steps: [
+                {
+                  id: "step-peer-1",
+                  title: "Consultar colega do Financeiro e registrar tarefa",
+                  status: "completed",
+                  specialist_key: "esp_agenda_tarefas",
+                  undo_status: "available",
+                  output_data: {
+                    agent_dialogue: [
+                      {
+                        kind: "peer_consultation",
+                        from_agent: "esp_agenda_tarefas",
+                        to_agent: "esp_receita_erp",
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      };
+    });
+
+    render(
+      <IdiomaProvider locale="pt-BR">
+        <MaestroFloatingBubble />
+      </IdiomaProvider>,
+    );
+
+    fireEvent.click(await screen.findByTestId("maestro-floating-open"));
+
+    expect(await screen.findByText("Especialistas na missão:")).toBeTruthy();
+    expect(screen.getByText("Esp. Agenda & Tarefas")).toBeTruthy();
+    expect(screen.getByText("Esp. Financeiro & ERP")).toBeTruthy();
+
+    postMock.mockResolvedValueOnce({
+      data: {
+        undoneCount: 1,
+        mission: {
+          id: "99999999-9999-4999-8999-999999999999",
+          raw_text: "Confira o caixa com o Financeiro e crie uma tarefa de conferência",
+          status: "undone",
+          final_summary: "Saldo conferido com o Financeiro e tarefa criada.",
+          error_message: null,
+          created_at: new Date().toISOString(),
+          steps: [
+            {
+              id: "step-peer-1",
+              title: "Consultar colega do Financeiro e registrar tarefa",
+              status: "undone",
+              specialist_key: "esp_agenda_tarefas",
+              undo_status: "undone",
+            },
+          ],
+        },
+      },
+    });
+
+    const botaoUndo = await screen.findByTestId(
+      "maestro-floating-undo-99999999-9999-4999-8999-999999999999",
+    );
+    fireEvent.click(botaoUndo);
+
+    await waitFor(() => {
+      expect(postMock).toHaveBeenCalledWith(
+        "/api/v1/ai/maestro/missions/99999999-9999-4999-8999-999999999999/undo",
+        {},
+      );
+    });
+    expect(await screen.findByText("Ação desfeita")).toBeTruthy();
+  });
+
+  it("identifica o módulo real da tela (/app/faturamento e /app/proposals/[id]) e dispara maestro:data-mutated ao concluir escrita", async () => {
+    rotaAtual = "/app/faturamento";
+    const eventosMutacao: Array<Record<string, unknown>> = [];
+    const listener = (ev: Event) => {
+      eventosMutacao.push(((ev as CustomEvent).detail ?? {}) as Record<string, unknown>);
+    };
+    window.addEventListener("maestro:data-mutated", listener);
+
+    postMock.mockResolvedValueOnce({
+      data: {
+        session_id: "11111111-1111-4111-8111-111111111111",
+        mission: {
+          id: "77777777-7777-4777-8777-777777777777",
+          raw_text: "Lance 100 reais pago hoje em inteligência artificial",
+          status: "completed",
+          final_summary: "Despesa de R$ 100,00 registrada na conta PagSeguro.",
+          error_message: null,
+          created_at: new Date().toISOString(),
+          steps: [
+            {
+              id: "step-fin-1",
+              title: "Registrar despesa",
+              status: "completed",
+              specialist_key: "esp_receita_erp",
+              undo_status: "available",
+            },
+          ],
+        },
+      },
+    });
+
+    try {
+      render(
+        <IdiomaProvider locale="pt-BR">
+          <MaestroFloatingBubble />
+        </IdiomaProvider>,
+      );
+
+      fireEvent.click(await screen.findByTestId("maestro-floating-open"));
+      expect(await screen.findByText("Quais contas vencem nos próximos 7 dias?")).toBeTruthy();
+
+      const campo = screen.getByPlaceholderText("Peça qualquer coisa ao Maestro... (Enter envia)");
+      fireEvent.change(campo, {
+        target: { value: "Lance 100 reais pago hoje em inteligência artificial" },
+      });
+      fireEvent.submit(campo.closest("form")!);
+
+      await waitFor(() => {
+        expect(postMock).toHaveBeenCalledWith(
+          "/api/v1/ai/maestro/missions",
+          expect.objectContaining({
+            active_context: expect.objectContaining({
+              pathname: "/app/faturamento",
+              screen_module: "financeiro_faturamento",
+            }),
+          }),
+          expect.anything(),
+        );
+      });
+
+      expect(
+        await screen.findByText("Despesa de R$ 100,00 registrada na conta PagSeguro."),
+      ).toBeTruthy();
+      expect(eventosMutacao).toContainEqual({
+        missionId: "77777777-7777-4777-8777-777777777777",
+        action: "execute",
+      });
+    } finally {
+      window.removeEventListener("maestro:data-mutated", listener);
+    }
+  });
 });

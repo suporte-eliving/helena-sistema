@@ -10,23 +10,31 @@ import { IDS_DO_HARNESS } from "@/lib/mcp/tools/ferramentas-do-harness";
 import { TETO_TOOLS_POR_AGENTE } from "@/lib/mcp/tools/selecao-por-pacote";
 import {
   MAESTRO_ORCHESTRATOR_META,
+  MAESTRO_ORCHESTRATOR_SKILL_NAMES,
+  MAESTRO_PLATFORM_MODULES_GUIDE,
   MAESTRO_SPECIALISTS,
+  MAESTRO_SPECIALIST_SKILL_NAMES,
   SPECIALIST_KEYS,
   buildMaestroTemporalContextBlock,
   buildNormalizedPhoneVariants,
   buildOrgTranscriptionGlossary,
+  buildPlatformCapabilitiesGuideForPrompt,
   classifyMaestroExecutionMode,
   computeTopologicalWaves,
   extractCandidateSearchTerms,
   formatUnifiedMemoryForPrompt,
+  inspectMissionExecution,
   loadTenantOperationalBlueprint,
   parseWhatsappMaestroIntent,
   runDeterministicReceiptAudit,
   selectPublishableToolIdsForOrchestrator,
   selectPublishableToolIdsForSpecialist,
   selectReadToolsForMaestroDirectQuery,
+  selectSkillNamesForOrchestrator,
+  selectSkillNamesForSpecialist,
   selectToolsForSpecialistStep,
   type MaestroMissionStepRow,
+  type MaestroPeerDialogueExchange,
   type MaestroUnifiedMemory,
   type TenantOperationalBlueprint,
 } from "@/lib/maestro";
@@ -51,10 +59,12 @@ import {
 } from "@/lib/maestro/specialists";
 
 describe("Maestro — Orquestrador Geral e Esquadrão de Especialistas", () => {
-  it("cobre 100% das 167 tools do catálogo nos 8 especialistas com zero órfãs e zero vazamento", () => {
+  it("cobre 100% das 169 tools do catálogo nos 8 especialistas com zero órfãs e zero vazamento", () => {
     expect(SPECIALIST_KEYS).toHaveLength(8);
     expect(MAESTRO_SPECIALISTS).toHaveLength(8);
-    expect(MAESTRO_ORCHESTRATOR_META.agentName).toBe("Maestro — Orquestrador Geral");
+    expect(MAESTRO_ORCHESTRATOR_META.agentName).toBe(
+      "Helena — Coordenadora & Orquestradora Geral",
+    );
 
     const catalogIds = new Set(TOOL_CATALOG.map((t) => t.name));
     const handlerNames = new Set(allTools.map((t) => t.name));
@@ -149,7 +159,7 @@ describe("Maestro — Orquestrador Geral e Esquadrão de Especialistas", () => {
     expect(orq).not.toBeNull();
     if (orq?.role === "orchestrator") {
       expect(orq.specialistCode).toBeNull();
-      expect(orq.displayTitle).toBe("Maestro — Orquestrador Geral");
+      expect(orq.displayTitle).toBe("Helena — Coordenadora & Orquestradora Geral");
       expect(orq.connectedSpecialists).toHaveLength(8);
       expect(orq.totalPlatformTools).toBe(TOOL_CATALOG.length);
       const somaDominios = orq.connectedSpecialists.reduce(
@@ -168,7 +178,7 @@ describe("Maestro — Orquestrador Geral e Esquadrão de Especialistas", () => {
     expect(espComCode?.role).toBe("specialist");
     if (espComCode?.role === "specialist") {
       expect(espComCode.specialistCode).toBe("esp_receita_erp");
-      expect(espComCode.orchestratorName).toBe("Maestro — Orquestrador Geral");
+      expect(espComCode.orchestratorName).toBe("Helena — Coordenadora & Orquestradora Geral");
       expect(espComCode.executiveCapabilities.map((c) => c.name)).toContain("crm_draft_proposal");
       expect(espComCode.universalSupportReadCount).toBe(UNIVERSAL_SUPPORT_READ_TOOLS.length);
     }
@@ -753,5 +763,347 @@ describe("Maestro — Orquestrador Geral e Esquadrão de Especialistas", () => {
     expect(blocoData).toContain("2026-11-07");
     expect(blocoData).toContain("2026-11-02 até 2026-11-08");
     expect(blocoData).toContain("2026-11-01 até 2026-11-30");
+  });
+
+  it("aceita datas YYYY-MM-DD e ISO-8601 em tarefas e preserva rastro de conversa entre especialistas", () => {
+    const toolCreateTask = allTools.find((t) => t.name === "crm_create_task");
+    const toolUpdateTask = allTools.find((t) => t.name === "crm_update_or_complete_task");
+    expect(toolCreateTask).toBeDefined();
+    expect(toolUpdateTask).toBeDefined();
+
+    const schemaCreate = z.object(
+      toolCreateTask!.inputSchema as unknown as Record<string, z.ZodTypeAny>,
+    );
+    expect(
+      schemaCreate.safeParse({
+        title: "Retornar contato amanhã",
+        due_date: "2026-11-08",
+      }).success,
+    ).toBe(true);
+    expect(
+      schemaCreate.safeParse({
+        title: "Retornar contato amanhã às 14h",
+        due_date: "2026-11-08T14:00:00-03:00",
+      }).success,
+    ).toBe(true);
+    expect(
+      schemaCreate.safeParse({
+        title: "Data textual crua inválida",
+        due_date: "amanhã cedo",
+      }).success,
+    ).toBe(false);
+
+    const dialogoLateral: MaestroPeerDialogueExchange = {
+      kind: "peer_consultation",
+      from_agent: "esp_agenda_tarefas",
+      to_agent: "esp_receita_erp",
+      request: "Consulte o saldo atual das contas financeiras.",
+      response_summary: "Saldo consolidado verificado na conta PagSeguro.",
+      peer_tool_calls_count: 2,
+      passed_ids: [],
+      occurred_at: new Date().toISOString(),
+    };
+
+    const passoColaborativo: MaestroMissionStepRow = {
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      mission_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      organization_id: "00000000-0000-4000-8000-000000000099",
+      step_key: "conferencia_caixa",
+      wave_index: 0,
+      specialist_key: "esp_agenda_tarefas",
+      agent_id: null,
+      title: "Consultar colega do Financeiro e criar tarefa",
+      instruction: "Consulte esp_receita_erp e crie tarefa.",
+      depends_on: [],
+      risk_level: "atencao",
+      status: "completed",
+      tool_calls: [
+        {
+          tool_name: "crm_get_financial_executive_summary",
+          executed_by_specialist: "esp_receita_erp",
+          category: "read",
+          args: {},
+          ok: true,
+          result_preview: { total_balance_cents: 0 },
+          duration_ms: 15,
+          executed_at: new Date().toISOString(),
+        },
+        {
+          tool_name: "crm_create_task",
+          executed_by_specialist: "esp_agenda_tarefas",
+          category: "write",
+          args: { title: "Conferência de Caixa", due_date: "2026-11-08" },
+          ok: true,
+          result_preview: { task: { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" } },
+          duration_ms: 22,
+          executed_at: new Date().toISOString(),
+        },
+      ],
+      output_data: {
+        agent_dialogue: [dialogoLateral],
+      },
+      summary: "Saldo conferido com o colega do Financeiro e tarefa criada.",
+      error_message: null,
+      confirmation_code: null,
+      confirmation_preview: null,
+      confirmed_by_user_id: null,
+      confirmed_at: null,
+      before_snapshot: null,
+      undo_action: null,
+      undo_status: "not_applicable",
+      undone_at: null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+
+    const auditoria = runDeterministicReceiptAudit([passoColaborativo]);
+    expect(auditoria.deterministicPassed).toBe(true);
+    expect(auditoria.deterministicDiscrepancies).toHaveLength(0);
+  });
+
+  it("aceita datas ISO completas no financeiro e aprova em 0ms pelo Fast-Path Determinístico do Inspetor", async () => {
+    const toolCreateFin = allTools.find((t) => t.name === "crm_create_financial_entry");
+    expect(toolCreateFin).toBeDefined();
+
+    const schemaCreateFin = z.object(
+      toolCreateFin!.inputSchema as unknown as Record<string, z.ZodTypeAny>,
+    );
+    const parsedIso = schemaCreateFin.safeParse({
+      type: "expense",
+      amount_cents: 10000,
+      description: "Infraestrutura de IA",
+      due_date: "2026-11-07T15:30:00.000Z",
+      paid: true,
+      paid_date: "2026-11-07T15:30:00.000Z",
+    });
+    expect(parsedIso.success).toBe(true);
+    if (parsedIso.success) {
+      expect(parsedIso.data.due_date).toBe("2026-11-07");
+      expect(parsedIso.data.paid_date).toBe("2026-11-07");
+    }
+
+    const passoUnicoValidado: MaestroMissionStepRow = {
+      id: "11111111-1111-4111-8111-111111111111",
+      mission_id: "22222222-2222-4222-8222-222222222222",
+      organization_id: "00000000-0000-4000-8000-000000000099",
+      step_key: "lancar_despesa_ia",
+      wave_index: 0,
+      specialist_key: "esp_receita_erp",
+      agent_id: null,
+      title: "Lançar despesa com inteligência artificial",
+      instruction: "Lance R$ 100,00 na conta PagSeguro.",
+      depends_on: [],
+      risk_level: "atencao",
+      status: "completed",
+      tool_calls: [
+        {
+          tool_name: "crm_create_financial_entry",
+          executed_by_specialist: "esp_receita_erp",
+          category: "write",
+          args: { type: "expense", amount_cents: 10000 },
+          ok: true,
+          result_preview: { entry: { id: "33333333-3333-4333-8333-333333333333" } },
+          duration_ms: 18,
+          executed_at: new Date().toISOString(),
+        },
+      ],
+      output_data: {},
+      summary:
+        "Despesa de R$ 100,00 com inteligência artificial registrada na conta PagSeguro (`33333333-3333-4333-8333-333333333333`).",
+      error_message: null,
+      confirmation_code: null,
+      confirmation_preview: null,
+      confirmed_by_user_id: null,
+      confirmed_at: null,
+      before_snapshot: null,
+      undo_action: null,
+      undo_status: "available",
+      undone_at: null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+
+    const inspecaoFastPath = await inspectMissionExecution({
+      organizationId: "00000000-0000-4000-8000-000000000099",
+      rawText: "Lance despesa paga de 100 reais com IA",
+      goalSummary: "Registrar despesa de R$ 100,00 com IA",
+      steps: [passoUnicoValidado],
+    });
+
+    expect(inspecaoFastPath.verdict.approved).toBe(true);
+    expect(inspecaoFastPath.verdict.score).toBe(100);
+    expect(inspecaoFastPath.tokensIn).toBe(0);
+    expect(inspecaoFastPath.tokensOut).toBe(0);
+    expect(inspecaoFastPath.verdict.executive_summary).toContain("Despesa de R$ 100,00");
+    expect(inspecaoFastPath.verdict.executive_summary).not.toContain(
+      "33333333-3333-4333-8333-333333333333",
+    );
+
+    // Multi-passos paralelos (Padrão Grok Multi-Agent Council): 2 especialistas concluídos com recibos ok=true -> 0ms!
+    const segundoPassoValidado: MaestroMissionStepRow = {
+      ...passoUnicoValidado,
+      id: "44444444-4444-4444-8444-444444444444",
+      step_key: "criar_tarefa_conferencia",
+      specialist_key: "esp_agenda_tarefas",
+      title: "Criar tarefa de conferência",
+      tool_calls: [
+        {
+          tool_name: "crm_create_task",
+          executed_by_specialist: "esp_agenda_tarefas",
+          category: "write",
+          args: { title: "Conferir comprovante IA", due_date: "2026-11-08" },
+          ok: true,
+          result_preview: { task: { id: "55555555-5555-4555-8555-555555555555" } },
+          duration_ms: 14,
+          executed_at: new Date().toISOString(),
+        },
+      ],
+      summary:
+        "Tarefa de conferência criada para amanhã (`55555555-5555-4555-8555-555555555555`).",
+    };
+
+    const inspecaoMultiAgentes = await inspectMissionExecution({
+      organizationId: "00000000-0000-4000-8000-000000000099",
+      rawText: "Lance despesa paga de 100 reais com IA e crie tarefa de conferência para amanhã",
+      goalSummary: "Registrar despesa e criar tarefa",
+      steps: [passoUnicoValidado, segundoPassoValidado],
+    });
+
+    expect(inspecaoMultiAgentes.verdict.approved).toBe(true);
+    expect(inspecaoMultiAgentes.verdict.score).toBe(100);
+    expect(inspecaoMultiAgentes.tokensIn).toBe(0);
+    expect(inspecaoMultiAgentes.verdict.executive_summary).toContain("Despesa de R$ 100,00");
+    expect(inspecaoMultiAgentes.verdict.executive_summary).toContain("Tarefa de conferência criada");
+    expect(inspecaoMultiAgentes.verdict.executive_summary).not.toContain(
+      "55555555-5555-4555-8555-555555555555",
+    );
+  });
+
+  it("disponibiliza crm_toggle_system_function para ativar ou desativar módulos, capacidades, ferramentas e funções", () => {
+    const toolToggle = allTools.find((t) => t.name === "crm_toggle_system_function");
+    expect(toolToggle).toBeDefined();
+
+    const domainGov = resolveSpecialistDomainToolNames("esp_governanca_dados");
+    expect(domainGov).toContain("crm_toggle_system_function");
+
+    const stepGov = selectToolsForSpecialistStep(
+      "esp_governanca_dados",
+      "Ativar módulo de propostas e habilitar função do sistema",
+      allTools,
+      24,
+    ).map((t) => t.name);
+    expect(stepGov).toContain("crm_toggle_system_function");
+
+    const stepIa = selectToolsForSpecialistStep(
+      "esp_arquitetura_ia",
+      "Ativar ferramenta crm_create_financial_entry e ligar visão de imagens no agente",
+      allTools,
+      24,
+    ).map((t) => t.name);
+    expect(stepIa).toContain("crm_toggle_system_function");
+
+    // Guia consultivo de capacidades (ativo vs desativado + o que pode e o que precisa)
+    expect(MAESTRO_PLATFORM_MODULES_GUIDE).toHaveLength(15);
+    const guiaPrompt = buildPlatformCapabilitiesGuideForPrompt({
+      enabledModules: ["financeiro"],
+      enabledCapabilities: [],
+      financialAccounts: [{ id: "acc-1", name: "PagSeguro" }],
+      eventTypes: [{ id: "evt-1", name: "Reunião" }],
+      topProducts: [],
+      channelSessions: [{ id: "ch-1", displayName: "Comercial", status: "connected" }],
+    });
+    expect(guiaPrompt).toContain("Módulos Opcionais JÁ ATIVOS nesta empresa:\n  - financeiro");
+    expect(guiaPrompt).toContain("Módulos Opcionais DESATIVADOS NO MOMENTO");
+    expect(guiaPrompt).toContain("propostas (Propostas e Orçamentos Comerciais): pode");
+    expect(guiaPrompt).toContain("O que precisa do usuário:");
+
+    // Pedidos abertos ou com verbos cotidianos sempre vão para delegated_dag para permitir auto-ativação e orientação
+    expect(classifyMaestroExecutionMode("Quero fazer uma proposta")).toBe("delegated_dag");
+    expect(classifyMaestroExecutionMode("Preciso de um orçamento para o João")).toBe("delegated_dag");
+    expect(classifyMaestroExecutionMode("Monte um vídeo no estúdio")).toBe("delegated_dag");
+    expect(classifyMaestroExecutionMode("Tem como ativar propostas?")).toBe("delegated_dag");
+  });
+
+  it("mapeia os 21 agentes da equipe Helena cada um com 1 nome único, função oficial e 127 skills especializadas", async () => {
+    const {
+      MAESTRO_COMPANION_SPECIALISTS,
+      MAESTRO_ORCHESTRATOR_PRIMARY_SKILL_NAMES,
+      MAESTRO_SPECIALIST_PRIMARY_SKILL_NAMES,
+      describeMaestroAgentLinkage,
+      selectCompanionSpecialistForStep,
+    } = await import("@/lib/maestro/specialists");
+
+    expect(getSpecialistMeta("esp_atendimento").agentName).toBe(
+      "Joana — Atendimento, Conversas & Respostas",
+    );
+    expect(getSpecialistMeta("esp_comercial").agentName).toBe(
+      "Victor — Vendas, Contatos & Funil Comercial",
+    );
+    expect(getSpecialistMeta("esp_agenda_tarefas").agentName).toBe(
+      "Marina — Agenda, Tarefas, Projetos & Cronogramas",
+    );
+    expect(getSpecialistMeta("esp_receita_erp").agentName).toBe(
+      "Caio — Finanças, Propostas, Catálogo & Fluxo de Caixa",
+    );
+    expect(getSpecialistMeta("esp_crescimento").agentName).toBe(
+      "Camila — Marketing, Campanhas, Prospecção & Anúncios",
+    );
+    expect(getSpecialistMeta("esp_arquitetura_ia").agentName).toBe(
+      "Theo — Engenharia de IA, Agentes, Conhecimento & Automação",
+    );
+    expect(getSpecialistMeta("esp_governanca_dados").agentName).toBe(
+      "Clara — Governança, Jurídico/LGPD, Conformidade & Risco",
+    );
+    expect(getSpecialistMeta("esp_plataforma_saas").agentName).toBe(
+      "Augusto — Estratégia, Holding & Plataforma SaaS",
+    );
+
+    // 1 Helena + 8 Titulares + 12 Complementares = 21 agentes da Helena, cada um com 1 nome próprio
+    expect(MAESTRO_COMPANION_SPECIALISTS).toHaveLength(12);
+
+    const todasSkillsPorPessoa = new Set<string>(MAESTRO_ORCHESTRATOR_PRIMARY_SKILL_NAMES);
+    expect(MAESTRO_ORCHESTRATOR_PRIMARY_SKILL_NAMES).toHaveLength(6);
+
+    for (const key of SPECIALIST_KEYS) {
+      const primarias = MAESTRO_SPECIALIST_PRIMARY_SKILL_NAMES[key];
+      expect(primarias.length).toBeGreaterThanOrEqual(4);
+      for (const s of primarias) {
+        expect(todasSkillsPorPessoa.has(s)).toBe(false);
+        todasSkillsPorPessoa.add(s);
+      }
+    }
+
+    for (const comp of MAESTRO_COMPANION_SPECIALISTS) {
+      expect(comp.skillNames.length).toBeGreaterThanOrEqual(3);
+      for (const s of comp.skillNames) {
+        expect(todasSkillsPorPessoa.has(s)).toBe(false);
+        todasSkillsPorPessoa.add(s);
+      }
+    }
+
+    expect(todasSkillsPorPessoa.size).toBe(127);
+
+    // Roteamento inteligente para o colega específico dentro do domínio
+    expect(
+      selectCompanionSpecialistForStep(
+        "esp_crescimento",
+        "Criar vídeo reel no estúdio com copy e legenda",
+      )?.memberKey,
+    ).toBe("isabela");
+    expect(
+      selectCompanionSpecialistForStep(
+        "esp_receita_erp",
+        "Conferir documentos de fornecedor e agenda de vencimentos",
+      )?.memberKey,
+    ).toBe("felipe");
+
+    const vinculoIsabela = describeMaestroAgentLinkage({
+      maestro_role: "specialist",
+      maestro_specialist_key: "esp_crescimento",
+      helena_member_key: "isabela",
+    });
+    expect(vinculoIsabela?.displayTitle).toBe(
+      "Isabela — Conteúdo, Copywriting & Estúdio de Vídeo",
+    );
   });
 });

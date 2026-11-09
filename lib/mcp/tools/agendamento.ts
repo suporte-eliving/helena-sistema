@@ -143,6 +143,21 @@ export const crmListEventTypes: McpToolDefinition<typeof tiposShape> = {
   },
 };
 
+function normalizarDiaAgendamento(v: unknown): unknown {
+  if (typeof v !== "string") return v;
+  const limpo = v.trim();
+  return /^\d{4}-\d{2}-\d{2}[T\s]/.test(limpo) ? limpo.slice(0, 10) : limpo;
+}
+
+function normalizarInstanteAgendamento(v: unknown): unknown {
+  if (typeof v !== "string") return v;
+  const limpo = v.trim();
+  if (/^\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(limpo)) {
+    return `${limpo.replace(" ", "T")}-03:00`;
+  }
+  return limpo;
+}
+
 const horariosLivresShape = {
   event_type_slug: z
     .string()
@@ -171,8 +186,10 @@ const horariosLivresShape = {
    * descartou um horário das 21h que a própria ferramenta tinha oferecido.
    */
   dia: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "dia deve estar em YYYY-MM-DD")
+    .preprocess(
+      normalizarDiaAgendamento,
+      z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "dia deve estar em YYYY-MM-DD"),
+    )
     .optional()
     .describe(
       "dia civil pedido pelo cliente, em YYYY-MM-DD. Use para uma data específica; o servidor aplica o fuso da agenda. " +
@@ -420,8 +437,7 @@ const listarShape = {
         "consultando os compromissos vinculados a um negócio específico.",
     ),
   dia: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .preprocess(normalizarDiaAgendamento, z.string().regex(/^\d{4}-\d{2}-\d{2}$/))
     .optional()
     .describe(
       "um dia civil, no formato AAAA-MM-DD, contado NO FUSO DA ORGANIZAÇÃO — 22h de São Paulo " +
@@ -434,8 +450,7 @@ const listarShape = {
    * (`app/api/v1/agenda/agendamentos/route.ts`) — duas portas, uma régua.
    */
   de: z
-    .string()
-    .datetime({ offset: true })
+    .preprocess(normalizarInstanteAgendamento, z.string().datetime({ offset: true }))
     .optional()
     .describe(
       "início do PERÍODO, como instante ISO com fuso (ex.: 2026-09-01T00:00:00-03:00). Com " +
@@ -444,8 +459,7 @@ const listarShape = {
         `${MAXIMO_DE_DIAS} dias.`,
     ),
   ate: z
-    .string()
-    .datetime({ offset: true })
+    .preprocess(normalizarInstanteAgendamento, z.string().datetime({ offset: true }))
     .optional()
     .describe(
       `fim do PERÍODO, como instante ISO com fuso. Vem sempre junto com \`de\`, e a janela ` +
@@ -697,7 +711,9 @@ function compromissoComHorarioLocal(r: Record<string, unknown>): Record<string, 
 
 const marcarShape = {
   event_type_slug: z.string().min(1).describe("o identificador legível do tipo de atendimento"),
-  starts_at: z.string().datetime({ offset: true }).describe("o instante exato do início, vindo de `crm_find_free_slots`"),
+  starts_at: z
+    .preprocess(normalizarInstanteAgendamento, z.string().datetime({ offset: true }))
+    .describe("o instante exato do início, vindo de `crm_find_free_slots`"),
   contact_id: z.string().uuid().describe("quem vai ser atendido"),
   owner_user_id: z.string().uuid().optional(),
   participant_name: z.string().trim().min(1).max(120).optional().describe("Nome da pessoa atendida, quando é diferente do contato responsável. Não invente."),
@@ -888,8 +904,10 @@ const consultarEMarcarShape = {
   participant_name: marcarShape.participant_name,
   participants: marcarShape.participants,
   dia: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "dia deve estar em YYYY-MM-DD")
+    .preprocess(
+      normalizarDiaAgendamento,
+      z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "dia deve estar em YYYY-MM-DD"),
+    )
     .describe(
       "o dia CIVIL que o cliente pediu, em YYYY-MM-DD. O servidor aplica o fuso da agenda: " +
         "nunca some nem subtraia horas para \"corrigir\" o fuso.",
@@ -1098,7 +1116,9 @@ const remarcarShape = {
       "o compromisso, vindo de `crm_list_appointments` sem `dia` para esta conversa — " +
         "um `dia` chutado devolve lista vazia e o compromisso não aparece.",
     ),
-  new_starts_at: z.string().datetime({ offset: true }).describe("o novo início, vindo de `crm_find_free_slots`"),
+  new_starts_at: z
+    .preprocess(normalizarInstanteAgendamento, z.string().datetime({ offset: true }))
+    .describe("o novo início, vindo de `crm_find_free_slots`"),
   notes: z.string().max(2000).optional(),
 };
 

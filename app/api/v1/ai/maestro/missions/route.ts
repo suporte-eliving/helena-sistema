@@ -53,10 +53,15 @@ const listQuerySchema = z.object({
 const activeContextSchema = z
   .object({
     pathname: z.string().max(500).optional(),
+    screen_module: z.string().max(120).optional(),
     lead_id: z.string().uuid().optional(),
     contact_id: z.string().uuid().optional(),
     conversation_id: z.string().uuid().optional(),
     pipeline_id: z.string().uuid().optional(),
+    proposal_id: z.string().uuid().optional(),
+    product_id: z.string().uuid().optional(),
+    agent_id: z.string().uuid().optional(),
+    company_id: z.string().uuid().optional(),
     leadId: z.string().uuid().optional(),
     contactId: z.string().uuid().optional(),
     conversationId: z.string().uuid().optional(),
@@ -265,6 +270,7 @@ export async function POST(req: NextRequest) {
     canReadAllOrgSessions: roleAtLeast(authz.org.role, "manager") || podeAdminPlataforma,
   });
 
+  const agoraLockIso = new Date().toISOString();
   const { data: inserted, error: insertError } = await admin
     .from("maestro_missions")
     .insert({
@@ -278,6 +284,8 @@ export async function POST(req: NextRequest) {
       reply_with_voice: parsed.data.reply_with_voice,
       active_context: normalizedActiveContext,
       status: "queued",
+      locked_by: `web:${requestId}`,
+      locked_at: agoraLockIso,
     })
     .select("*")
     .single();

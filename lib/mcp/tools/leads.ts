@@ -284,9 +284,17 @@ export const crmGetLead: McpToolDefinition<typeof getInputShape> = {
 // create
 // ---------------------------------------------------------------------------
 
+const dataCivilLeadSchema = z.preprocess(
+  (v) =>
+    typeof v === "string" && /^\d{4}-\d{2}-\d{2}[T\s]/.test(v.trim())
+      ? v.trim().slice(0, 10)
+      : v,
+  z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+);
+
 const createInputShape = {
-  pipeline_id: z.string().uuid(),
-  stage_id: z.string().uuid(),
+  pipeline_id: z.string().uuid().optional(),
+  stage_id: z.string().uuid().optional(),
   title: z.string().min(2).max(200),
   description: z.string().max(2000).optional(),
   contact_id: z.string().uuid().optional(),
@@ -296,10 +304,7 @@ const createInputShape = {
   owner_user_id: z.string().uuid().optional(),
   /** 0070: o agente pode nascer dono do negócio que ele mesmo abriu. */
   owner_agent_id: z.string().uuid().optional(),
-  expected_close_date: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .optional(),
+  expected_close_date: dataCivilLeadSchema.optional(),
   tags: z.array(z.string()).optional(),
   source: z.string().optional(),
   /**
@@ -325,9 +330,38 @@ export const crmCreateLead: McpToolDefinition<typeof createInputShape> = {
   requiresRole: "agent",
   requiresScope: "mcp:write",
   handler: async (input, ctx) => {
+    let pipelineId = input.pipeline_id;
+    let stageId = input.stage_id;
+
+    if (!pipelineId) {
+      const { data: pipe } = await ctx.supabase
+        .from("crm_pipelines")
+        .select("id")
+        .eq("organization_id", ctx.organizationId)
+        .order("is_default", { ascending: false })
+        .order("position", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      if (pipe?.id) pipelineId = String(pipe.id);
+    }
+
+    if (!stageId && pipelineId) {
+      const { data: stage } = await ctx.supabase
+        .from("crm_stages")
+        .select("id")
+        .eq("organization_id", ctx.organizationId)
+        .eq("pipeline_id", pipelineId)
+        .eq("is_won", false)
+        .eq("is_lost", false)
+        .order("position", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      if (stage?.id) stageId = String(stage.id);
+    }
+
     const parsed = createLeadSchema.parse({
-      pipeline_id: input.pipeline_id,
-      stage_id: input.stage_id,
+      pipeline_id: pipelineId,
+      stage_id: stageId,
       title: input.title,
       description: input.description ?? null,
       contact_id: input.contact_id ?? null,
@@ -354,7 +388,7 @@ export const crmCreateLead: McpToolDefinition<typeof createInputShape> = {
     // a régua devolve o 422 — coerente: o cliente não disse.
     const conferencia = await conferirCamposPersonalizados(
       ctx,
-      { pipelineId: input.pipeline_id },
+      { pipelineId: parsed.pipeline_id },
       input.custom_fields,
     );
     const custom_fields = conferencia.custom_fields ?? input.custom_fields;
@@ -404,10 +438,7 @@ const updateInputShape = {
   owner_user_id: z.string().uuid().optional(),
   /** 0070: transferir o negócio para (ou de) um agente — passa pelo mesmo helper. */
   owner_agent_id: z.string().uuid().optional(),
-  expected_close_date: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .optional(),
+  expected_close_date: dataCivilLeadSchema.optional(),
   tags: z.array(z.string()).optional(),
   /**
    * Os campos que o DONO declarou em `pipeline.settings.fields`.

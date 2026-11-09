@@ -107,4 +107,28 @@ export const TOOLS_MAESTRO_CRESCIMENTO_MARKETING = declararTools([
     pacotes: [],
     apenasHumano: true,
   },
+  {
+    name: "crm_get_estudio_status_and_assets",
+    category: "read",
+    rotulo: "Ver vídeos, mídias e conexões do Estúdio",
+    explicacao:
+      "Consulta o estado do Estúdio de Conteúdo, vídeos e artes prontas da empresa, conexões de IA e contas de redes sociais.",
+    oQueToca: "Estúdio de conteúdo",
+    risco: "seguro",
+    pacotes: [],
+    modulo: "estudio_conteudo",
+    apenasHumano: true,
+  },
+  {
+    name: "crm_estudio_create_or_publish_content",
+    category: "write",
+    rotulo: "Criar legenda, locução ou publicar mídia do Estúdio",
+    explicacao:
+      "Gera legendas para redes sociais, sintetiza locução em áudio ou publica e agenda vídeos e imagens nas contas conectadas.",
+    oQueToca: "Estúdio de conteúdo",
+    risco: "atencao",
+    pacotes: [],
+    modulo: "estudio_conteudo",
+    apenasHumano: true,
+  },
 ]);

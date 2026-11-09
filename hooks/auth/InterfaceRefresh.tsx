@@ -100,15 +100,20 @@ export function InterfaceRefresh({
       void check();
     };
     const timer = setInterval(refresh, 30_000);
+    const aoMutarDadosPeloMaestro = () => {
+      router.refresh();
+    };
     window.addEventListener("focus", refresh);
     window.addEventListener("online", refresh);
+    window.addEventListener("maestro:data-mutated", aoMutarDadosPeloMaestro);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       clearInterval(timer);
       window.removeEventListener("focus", refresh);
       window.removeEventListener("online", refresh);
+      window.removeEventListener("maestro:data-mutated", aoMutarDadosPeloMaestro);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [check]);
+  }, [check, router]);
   return null;
 }

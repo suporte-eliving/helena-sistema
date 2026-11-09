@@ -44,6 +44,7 @@ import {
 // capacidade deste catálogo — é escolha do cartão do servidor externo, e este
 // seletor só a carrega adiante.
 import { ehToolIdRemoto } from "@/lib/mcp/servidor-externo/ids";
+import { TOOL_CATALOG } from "@/lib/mcp/tools/catalog";
 
 /** O que a rota `/api/v1/mcp/tools` serve (snake_case no wire). */
 export interface McpToolMeta extends CapacidadeSelecionavel {
@@ -213,14 +214,40 @@ export function ToolPicker({ value: valorSalvo, onChange, disabled, ocultar }: P
     staleTime: 60_000,
   });
 
-  const catalogo = React.useMemo<McpToolMeta[]>(
-    () => (query.data?.tools ?? []).filter((c) => !(ocultar ?? []).includes(c.name)),
-    [query.data, ocultar],
-  );
   const desligadasPelaOrg = React.useMemo(
     () => new Set(query.data?.desligadas ?? []),
     [query.data],
   );
+  const catalogo = React.useMemo<McpToolMeta[]>(() => {
+    const base = (query.data?.tools ?? []).filter((c) => !(ocultar ?? []).includes(c.name));
+    const nomesBase = new Set(base.map((c) => c.name));
+    const extrasDoMaestro: McpToolMeta[] = [];
+    for (const id of value) {
+      if (nomesBase.has(id) || desligadasPelaOrg.has(id) || (ocultar ?? []).includes(id)) {
+        continue;
+      }
+      const entry = TOOL_CATALOG.find((t) => t.name === id);
+      if (entry) {
+        extrasDoMaestro.push({
+          id: entry.name,
+          name: entry.name,
+          description: entry.explicacao,
+          category: entry.category,
+          requires_role: "admin",
+          requires_scope: entry.category === "read" ? "read" : "write",
+          rotulo: entry.rotulo,
+          explicacao: entry.explicacao,
+          o_que_toca: entry.oQueToca,
+          risco: entry.risco,
+          pacotes: entry.pacotes,
+          marcavel: true,
+          motivo_nao_marcavel: null,
+        });
+        nomesBase.add(entry.name);
+      }
+    }
+    return [...base, ...extrasDoMaestro];
+  }, [query.data, ocultar, value, desligadasPelaOrg]);
   const porNome = React.useMemo(
     () => new Map(catalogo.map((c) => [c.name, c])),
     [catalogo],

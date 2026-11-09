@@ -11,6 +11,7 @@ import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 
 export const DEFAULT_MAESTRO_PROVIDER = "openai";
 export const DEFAULT_MAESTRO_MODEL = "gpt-6.1-sol";
+export const DEFAULT_MAESTRO_SPECIALIST_MODEL = "gpt-6.1-terra";
 
 export const MAESTRO_ORCHESTRATOR_KEY = "maestro_orchestrator" as const;
 
@@ -92,12 +93,15 @@ export interface BlueprintPipeline {
 
 export interface BlueprintEventType {
   id: string;
+  slug?: string | null;
   name: string;
   category: string;
   durationMinutes: number;
   defaultPriceCents: number | null;
   defaultOwnerUserId: string | null;
 }
+
+export type BlueprintEventTypeSummary = BlueprintEventType;
 
 export interface BlueprintProduct {
   id: string;
@@ -124,6 +128,14 @@ export interface BlueprintFinancialAccount {
   openingBalanceCents: number;
 }
 
+export interface BlueprintFinancialCategory {
+  id: string;
+  code: string | null;
+  name: string;
+  direction: string | null;
+  dreGroup: string | null;
+}
+
 export interface BlueprintOrgMemory {
   id: string;
   title: string;
@@ -145,9 +157,27 @@ export interface TenantOperationalBlueprint {
   topProducts: BlueprintProduct[];
   teamMembers: BlueprintTeamMember[];
   financialAccounts: BlueprintFinancialAccount[];
+  financialCategories?: BlueprintFinancialCategory[];
   orgMemories: BlueprintOrgMemory[];
   /** Documento-mãe de políticas e regras da organização publicado em /app/ai/memory. */
   orgPolicyDocument?: string | null;
+  suppliers?: Array<{
+    id: string;
+    legalName: string;
+    tradeName: string | null;
+    category: string | null;
+  }>;
+  aiAgents?: Array<{ id: string; name: string; isDefault: boolean; isActive: boolean }>;
+  followupFlows?: Array<{ id: string; name: string; status: string }>;
+  paymentMethods?: Array<{ id: string; name: string; accountId: string | null }>;
+  attendantSectors?: Array<{ id: string; name: string }>;
+  channelSessions?: Array<{
+    id: string;
+    displayName: string | null;
+    phoneNumber: string | null;
+    status: string;
+  }>;
+  tags?: string[];
   enabledModules: readonly ModuloOpcional[];
   enabledCapabilities: readonly CapacidadeDaOrganizacao[];
 }
@@ -202,7 +232,18 @@ export interface ResolvedEntities {
   pipelines: Array<{ id: string; name: string; stages: Array<{ id: string; name: string }> }>;
   products: BlueprintProduct[];
   teamMembers: BlueprintTeamMember[];
+  financialEntries?: Array<{
+    id: string;
+    type: string;
+    status: string;
+    description: string;
+    amountCents: number;
+    dueDate: string | null;
+  }>;
+  suppliers?: Array<{ id: string; name: string; category: string | null }>;
 }
+
+export type MaestroResolvedEntityBag = ResolvedEntities;
 
 export interface MaestroSpecialistMeta {
   key: SpecialistKey;
@@ -257,6 +298,19 @@ export interface MaestroToolCallReceipt {
   error_message?: string | null;
   duration_ms: number;
   executed_at: string;
+  executed_by_specialist?: SpecialistKey;
+  auto_activated_functions?: string[];
+}
+
+export interface MaestroPeerDialogueExchange {
+  from_agent: SpecialistKey | typeof MAESTRO_ORCHESTRATOR_KEY;
+  to_agent: SpecialistKey;
+  kind: "orchestrator_dispatch" | "wave_handoff" | "peer_consultation";
+  request: string;
+  response_summary: string;
+  passed_ids?: Array<{ key: string; id: string; label?: string }>;
+  peer_tool_calls_count?: number;
+  occurred_at: string;
 }
 
 export type UndoSupportedTable =
@@ -266,7 +320,10 @@ export type UndoSupportedTable =
   | "financial_entries"
   | "conversation_notes"
   | "lead_notes"
-  | "calendar_appointments";
+  | "calendar_appointments"
+  | "catalog_products"
+  | "crm_proposals"
+  | "proposals";
 
 export type MaestroUndoOperation =
   | {
@@ -348,6 +405,9 @@ export interface MaestroWorkingContext {
   recentProposals?: MaestroWorkingEntityRef[];
   recentTasks?: MaestroWorkingEntityRef[];
   recentAppointments?: MaestroWorkingEntityRef[];
+  recentFinancialEntries?: MaestroWorkingEntityRef[];
+  recentProducts?: MaestroWorkingEntityRef[];
+  recentSuppliers?: MaestroWorkingEntityRef[];
   lastTopic?: string | null;
   updatedAt?: string;
 }

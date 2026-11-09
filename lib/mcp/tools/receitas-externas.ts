@@ -80,26 +80,39 @@ function motivoDoVazioReceita(resultado: unknown): string | null {
   return r.linhas_devolvidas === 0 ? "nenhuma_linha" : null;
 }
 
-function resolverConexaoReceita(
+async function resolverConexaoReceita(
   ctx: McpContext,
   connectionId?: string,
-): { ok: true; connectionId: string } | { ok: false; resposta: Record<string, unknown> } {
-  // A resolução da conexão não é feita aqui (não temos a lista de conexões sem
-  // abrir acesso); a conexão vem do contexto do turno. O model pode passar
-  // connection_id; sem ele, assumimos a única ativa — mas não temos como saber
-  // quantas há sem consultar o banco. Para não vazar organização, a chamada
-  // exige connection_id quando há dúvida. Na prática, o agente usa a conexão
-  // que já conhece do describe.
-  if (!connectionId) {
+): Promise<{ ok: true; connectionId: string } | { ok: false; resposta: Record<string, unknown> }> {
+  if (connectionId) {
+    return { ok: true, connectionId };
+  }
+  const { data: ativas, error } = await ctx.supabase
+    .from("external_db_connections")
+    .select("id")
+    .eq("organization_id", ctx.organizationId)
+    .eq("enabled", true)
+    .limit(2);
+  if (error) {
     return {
       ok: false,
       resposta: {
-        erro: "conexao_ambigua",
-        mensagem: "informe a connection_id do banco externo (use crm_describe_external_data).",
+        erro: "falha_na_leitura",
+        mensagem: "não foi possível ler a conexão externa.",
       },
     };
   }
-  return { ok: true, connectionId };
+  const lista = (ativas ?? []) as Array<{ id: string }>;
+  if (lista.length === 1 && lista[0]?.id) {
+    return { ok: true, connectionId: String(lista[0].id) };
+  }
+  return {
+    ok: false,
+    resposta: {
+      erro: "conexao_ambigua",
+      mensagem: "informe a connection_id do banco externo (use crm_describe_external_data).",
+    },
+  };
 }
 
 export const crmConsultarReceita: McpToolDefinition<typeof consultaReceitaShape> = {
@@ -118,7 +131,7 @@ export const crmConsultarReceita: McpToolDefinition<typeof consultaReceitaShape>
   handler: async (input, ctx) => {
     const { acao, connection_id, instancia_id, busca } = input;
 
-    const resolvida = resolverConexaoReceita(ctx, connection_id);
+    const resolvida = await resolverConexaoReceita(ctx, connection_id);
     if (!resolvida.ok) return resolvida.resposta;
 
     const admin = ctx.supabase;

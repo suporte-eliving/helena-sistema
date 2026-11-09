@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useT } from "@/hooks/i18n/useT";
 import type { AgentRow } from "@/hooks/ai/useAgent";
+import { describeMaestroAgentLinkage } from "@/lib/maestro/specialists";
 import { AgentStatusBadge, deriveAgentStatus } from "./AgentStatusBadge";
 import { AgentRowMenu } from "./AgentRowMenu";
 
@@ -62,6 +63,13 @@ export function AgentCard({ agent, canWrite }: Props) {
       : cfg.maestro_role === "specialist"
         ? "specialist"
         : null;
+  const vinculoMaestro = describeMaestroAgentLinkage(cfg);
+  const funcaoOficial =
+    vinculoMaestro?.role === "specialist"
+      ? vinculoMaestro.shortRole
+      : vinculoMaestro?.role === "orchestrator"
+        ? "Coordenação Geral, Grafo de Execução (DAG) e Relatório Executivo"
+        : null;
 
   return (
     <Card className="flex h-full flex-col gap-3 p-4">
@@ -92,10 +100,17 @@ export function AgentCard({ agent, canWrite }: Props) {
         </div>
       </div>
       {papelMaestro ? (
-        <div className="rounded-md border border-accent/30 bg-accent/5 px-2.5 py-1.5 text-[11px] font-medium text-foreground">
-          {papelMaestro === "orchestrator"
-            ? t("Canal executivo interno + Voz")
-            : t("Esquadrão Maestro · Missões delegadas")}
+        <div className="space-y-0.5 rounded-md border border-accent/30 bg-accent/5 px-2.5 py-1.5 text-[11px]">
+          <p className="font-medium text-foreground">
+            {papelMaestro === "orchestrator"
+              ? t("Canal executivo interno + Voz")
+              : t("Esquadrão Maestro · Missões delegadas")}
+          </p>
+          {funcaoOficial ? (
+            <p className="line-clamp-1 text-[10px] text-muted-foreground" title={funcaoOficial}>
+              {funcaoOficial}
+            </p>
+          ) : null}
         </div>
       ) : null}
       {agent.description && (

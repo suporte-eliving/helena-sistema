@@ -13,6 +13,13 @@ import { generateText, jsonSchema, stepCountIs, tool, type Tool, type ToolSet } 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
+import {
+  matchSkills,
+  renderMatchedSkillBodies,
+  skillsDoAgente,
+  type LoadedSkill,
+  type SkillMatcher,
+} from "@/lib/agent-engine/agent/skills";
 import { audit } from "@/lib/audit";
 import { computeCostCents } from "@/lib/ai/runtime/cost";
 import { shapeToZodObject } from "@/lib/ai/runtime/tools";
@@ -23,7 +30,8 @@ import { roleAtLeast, type Role } from "@/lib/auth/types";
 import { logger } from "@/lib/logger";
 import { auditMcpToolCall } from "@/lib/mcp/audit";
 import { allTools } from "@/lib/mcp/tools";
-import { deCapacidadeDesligada, deModuloDesligado } from "@/lib/mcp/tools/catalog";
+import { catalogEntry, deCapacidadeDesligada, deModuloDesligado } from "@/lib/mcp/tools/catalog";
+import { autoAtivarModuloECapacidadeDaTool } from "@/lib/mcp/tools/maestro-governanca-modulos";
 import type { McpContext, McpToolDefinition } from "@/lib/mcp/types";
 import { higienizarUuidsDeAterro } from "@/lib/mcp/uuid-de-aterro";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -45,13 +53,17 @@ import {
 } from "./provision-squad";
 import {
   MAESTRO_ORCHESTRATOR_META,
+  MAESTRO_SPECIALISTS,
   buildMaestroTemporalContextBlock,
+  buildPlatformCapabilitiesGuideForPrompt,
   classifyMaestroExecutionMode,
   getSpecialistMeta,
   selectReadToolsForMaestroDirectQuery,
+  selectSkillNamesForSpecialist,
   selectToolsForSpecialistStep,
 } from "./specialists";
 import {
+  MAESTRO_ORCHESTRATOR_KEY,
   SPECIALIST_KEYS,
   type ConfirmMaestroStepInput,
   type ExecuteMaestroMissionOptions,
@@ -63,6 +75,7 @@ import {
   type MaestroMissionStatus,
   type MaestroMissionStepRow,
   type MaestroMissionWithSteps,
+  type MaestroPeerDialogueExchange,
   type MaestroRiskLevel,
   type MaestroStepStatus,
   type MaestroToolCallReceipt,
@@ -81,6 +94,113 @@ import {
 
 function temperaturaCompativel(modelId: string): number | undefined {
   return temperaturaCompativelMaestro(modelId);
+}
+
+/**
+ * Carrega as skills ativas da organização e da plataforma atribuídas ao especialista
+ * (`skillNames` da versão publicada ou catálogo padrão do especialista) e devolve o
+ * bloco situacional das até 2 skills mais relevantes que casarem com o texto do passo.
+ */
+async function carregarBlocoDeSkillsDoEspecialistaParaPasso(params: {
+  admin: SupabaseClient;
+  organizationId: string;
+  specialistKey: SpecialistKey;
+  skillNames: string[] | null;
+  signalText: string;
+}): Promise<string> {
+  try {
+    const { admin, organizationId, specialistKey, skillNames, signalText } = params;
+    const skillsDaDiretoria = selectSkillNamesForSpecialist(specialistKey);
+    const nomesPermitidos =
+      skillNames && skillNames.length > 0
+        ? [...new Set([...skillNames, ...skillsDaDiretoria])]
+        : skillsDaDiretoria;
+    if (nomesPermitidos.length === 0) return "";
+
+    const { data: ponteiros } = await admin
+      .from("skill_pointers")
+      .select("organization_id, name, version_id")
+      .or(`organization_id.eq.${organizationId},organization_id.is.null`)
+      .in("name", nomesPermitidos);
+
+    const rowsPonteiros = (
+      (ponteiros ?? []) as Array<{
+        organization_id: string | null;
+        name: string | null;
+        version_id: string | null;
+      }>
+    ).filter(
+      (p): p is { organization_id: string | null; name: string; version_id: string } =>
+        typeof p.name === "string" &&
+        p.name.length > 0 &&
+        typeof p.version_id === "string" &&
+        p.version_id.length > 0,
+    );
+    if (rowsPonteiros.length === 0) return "";
+
+    const versionIds = [...new Set(rowsPonteiros.map((p) => p.version_id))];
+    const { data: versoes } = await admin
+      .from("skill_versions")
+      .select("id, organization_id, name, description, body, matcher, manifest")
+      .in("id", versionIds);
+
+    const mapaVersoes = new Map(
+      (
+        (versoes ?? []) as Array<{
+          id: string;
+          organization_id: string | null;
+          name: string;
+          description: string;
+          body: string;
+          matcher: SkillMatcher;
+          manifest: unknown[] | null;
+        }>
+      ).map((v) => [v.id, v]),
+    );
+
+    const porNome = new Map<string, LoadedSkill>();
+    for (const p of rowsPonteiros) {
+      const v = mapaVersoes.get(p.version_id);
+      if (!v) continue;
+      if (!porNome.has(v.name) || v.organization_id !== null) {
+        porNome.set(v.name, {
+          versionId: v.id,
+          name: v.name,
+          description: v.description,
+          body: v.body,
+          matcher: v.matcher,
+          manifest: v.manifest ?? [],
+          ...(v.organization_id === null ? { daPlataforma: true as const } : {}),
+        });
+      }
+    }
+
+    const carregadas = skillsDoAgente(
+      [...porNome.values()].sort((a, b) => a.name.localeCompare(b.name)),
+      nomesPermitidos,
+    );
+    if (carregadas.length === 0) return "";
+
+    const { matched } = matchSkills(carregadas, signalText);
+    if (matched.length === 0) return "";
+
+    const proprioSet = new Set(skillNames ?? []);
+    const ordenadas =
+      proprioSet.size > 0
+        ? [...matched].sort((a, b) => {
+            const aPropria = proprioSet.has(a.name) ? 0 : 1;
+            const bPropria = proprioSet.has(b.name) ? 0 : 1;
+            return aPropria - bPropria;
+          })
+        : matched;
+    const topMatched = ordenadas.slice(0, 2);
+    return [
+      "MÉTODO DAS SKILLS DO ESPECIALISTA ATIVAS NESTE PASSO (aplique este método em conjunto com a execução das ferramentas MCP reais da plataforma):",
+      renderMatchedSkillBodies(topMatched),
+    ].join("\n\n");
+  } catch {
+    return "";
+  }
 }
 
 const TOOLS_OPERACIONAIS_ATENDENTE_MAESTRO = new Set<string>([
@@ -112,6 +232,8 @@ const TOOLS_OPERACIONAIS_ATENDENTE_MAESTRO = new Set<string>([
   "crm_create_financial_entry",
   "crm_list_financial_catalog_and_accounts",
   "crm_get_financial_executive_summary",
+  "crm_get_estudio_status_and_assets",
+  "crm_estudio_create_or_publish_content",
 ]);
 
 /**
@@ -443,6 +565,17 @@ const CHAVES_IDS_PROPAGAVEIS = [
   "comanda_id",
   "order_id",
   "campaign_id",
+  "account_id",
+  "account_plan_id",
+  "supplier_id",
+  "event_type_id",
+  "company_id",
+  "person_id",
+  "template_id",
+  "contract_id",
+  "agent_id",
+  "rule_id",
+  "source_id",
 ] as const;
 
 export interface ExtractedStepEntityId {
@@ -608,6 +741,10 @@ function extrairIdCriadoDoResultado(
     "nota",
     "appointment",
     "compromisso",
+    "product",
+    "produto",
+    "proposal",
+    "proposta",
     "data",
   ]) {
     const sub = rec[subChave];
@@ -735,7 +872,9 @@ async function capturarSnapshotAntesDaEscrita(
       if (!entryId) return null;
       const { data } = await admin
         .from("financial_entries")
-        .select("status, paid_at, amount_cents, description, due_date, account_plan_id")
+        .select(
+          "status, paid_at, amount_cents, description, due_date, competence_date, entry_date, account_id, account_plan_id, supplier_id",
+        )
         .eq("organization_id", organizationId)
         .eq("id", entryId)
         .maybeSingle();
@@ -745,6 +884,25 @@ async function capturarSnapshotAntesDaEscrita(
         recordId: entryId,
         previousValues: data as Record<string, unknown>,
         description: `Restaurar lançamento financeiro ${entryId}`,
+      };
+    }
+
+    // 6. Atualização de produto do catálogo (catalog_products)
+    if (toolName === "crm_create_or_update_product") {
+      const productId = extrairUuidDeCampo(args, ["product_id", "id"]);
+      if (!productId) return null;
+      const { data } = await admin
+        .from("catalog_products")
+        .select("codigo, nome, preco_cents, custo_cents, descricao, marca, categoria, controla_estoque, quantidade, ativo")
+        .eq("organization_id", organizationId)
+        .eq("id", productId)
+        .maybeSingle();
+      if (!data) return null;
+      return {
+        table: "catalog_products",
+        recordId: productId,
+        previousValues: data as Record<string, unknown>,
+        description: `Restaurar produto ${(data as { nome?: string }).nome ?? productId}`,
       };
     }
   } catch (err) {
@@ -763,6 +921,7 @@ function derivarOperacaoDeUndoPosEscrita(
   toolName: string,
   snapshotAnterior: SnapshotPreEscrita | null,
   resultado: unknown,
+  args?: Record<string, unknown>,
 ): MaestroUndoOperation | null {
   if (snapshotAnterior) {
     return {
@@ -863,6 +1022,30 @@ function derivarOperacaoDeUndoPosEscrita(
     }
   }
 
+  if (toolName === "crm_create_or_update_product" && !args?.product_id && !args?.id) {
+    const id = extrairIdCriadoDoResultado(resultado, ["product_id"]);
+    if (id) {
+      return {
+        kind: "delete_row",
+        table: "catalog_products",
+        record_id: id,
+        description: `Remover produto recém-cadastrado (${id})`,
+      };
+    }
+  }
+
+  if (toolName === "crm_draft_proposal" || toolName === "crm_preparar_proposta") {
+    const id = extrairIdCriadoDoResultado(resultado, ["proposal_id"]);
+    if (id) {
+      return {
+        kind: "delete_row",
+        table: "crm_proposals" as UndoSupportedTable,
+        record_id: id,
+        description: `Remover rascunho de proposta recém-criado (${id})`,
+      };
+    }
+  }
+
   return null;
 }
 
@@ -921,6 +1104,7 @@ async function executarPassoDoEspecialista(params: {
       organizationId: mission.organization_id,
       pointId: "maestro_especialista",
       specialistKey: step.specialist_key,
+      stepInstruction: `${step.title} ${step.instruction} ${mission.raw_text}`,
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -942,7 +1126,10 @@ async function executarPassoDoEspecialista(params: {
     return { stepAtualizado: falho, tokensIn: 0, tokensOut: 0, costCents: 0 };
   }
 
-  // Filtra ferramentas reais autorizadas para o papel do solicitante, módulos e capacidades
+  // Filtra ferramentas reais autorizadas para o papel do solicitante.
+  // Para gestores/admins (`roleAtLeast(missionRole, "manager")`), ferramentas de módulos
+  // ou capacidades desligadas permanecem visíveis e são auto-ativadas em tempo real ao executar.
+  const podeAutoAtivarFuncoes = roleAtLeast(missionRole, "manager");
   const toolsElegiveis = availableToolsSource.filter((def) => {
     if (!operadorAtendePapelDaTool(missionRole, def.requiresRole, def.name)) return false;
     if (
@@ -951,24 +1138,30 @@ async function executarPassoDoEspecialista(params: {
     ) {
       return false;
     }
-    if (deModuloDesligado(def.name, blueprint.enabledModules)) return false;
-    if (deCapacidadeDesligada(def.name, blueprint.enabledCapabilities)) return false;
+    if (!podeAutoAtivarFuncoes) {
+      if (deModuloDesligado(def.name, blueprint.enabledModules)) return false;
+      if (deCapacidadeDesligada(def.name, blueprint.enabledCapabilities)) return false;
+    }
     return true;
   });
 
+  const textoParaSelecaoTools = `${step.title} ${step.instruction} ${mission.raw_text}`;
   const toolsDoEspecialista = selectToolsForSpecialistStep(
     step.specialist_key,
-    `${step.title} ${step.instruction}`,
+    textoParaSelecaoTools,
     toolsElegiveis,
-    24,
+    18,
   );
 
-  // União: preserva 100% das tools elegíveis do especialista + eventuais tools extras habilitadas pelo usuário em `publishedToolIds`
+  // União enxuta: preserva as 18 tools mais relevantes do especialista para o passo +
+  // eventuais tools customizadas fora do domínio padrão habilitadas pelo usuário em `publishedToolIds`
   const toolsSelecionadas = [...toolsDoEspecialista];
   if (runtimeModel.publishedToolIds && runtimeModel.publishedToolIds.length > 0) {
     const jaIncluidas = new Set(toolsSelecionadas.map((t) => t.name));
+    const metaDominio = getSpecialistMeta(step.specialist_key);
     for (const extraId of runtimeModel.publishedToolIds) {
-      if (jaIncluidas.has(extraId)) continue;
+      if (jaIncluidas.has(extraId) || toolsSelecionadas.length >= 22) continue;
+      if (metaDominio.matchTool(extraId)) continue;
       const extraDef = toolsElegiveis.find((t) => t.name === extraId);
       if (extraDef) {
         toolsSelecionadas.push(extraDef);
@@ -989,13 +1182,48 @@ async function executarPassoDoEspecialista(params: {
   const recibos: MaestroToolCallReceipt[] = [];
   const snapshotsCapturados: Record<string, unknown> = {};
   const operacoesUndo: MaestroUndoOperation[] = [];
+  const agentDialogue: MaestroPeerDialogueExchange[] = [
+    {
+      from_agent: MAESTRO_ORCHESTRATOR_KEY,
+      to_agent: step.specialist_key,
+      kind: "orchestrator_dispatch",
+      request: step.instruction,
+      response_summary: "",
+      occurred_at: agoraInicioIso,
+    },
+    ...completedParents.map((pai): MaestroPeerDialogueExchange => {
+      const idsPai = extractStepOutputIds(pai);
+      return {
+        from_agent: pai.specialist_key,
+        to_agent: step.specialist_key,
+        kind: "wave_handoff",
+        request: pai.title,
+        response_summary: pai.summary ?? "",
+        passed_ids: idsPai.map((it) => ({
+          key: it.key,
+          id: it.id,
+          ...(it.label ? { label: it.label } : {}),
+        })),
+        occurred_at: pai.updated_at,
+      };
+    }),
+  ];
 
-  const toolSet: ToolSet = {};
-  for (const def of toolsSelecionadas) {
+  let tokensInPeerExtra = 0;
+  let tokensOutPeerExtra = 0;
+  let costCentsPeerExtra = 0;
+  let peerCallsUsed = 0;
+  const MAX_PEER_CALLS_PER_STEP = 2;
+
+  const criarToolEnvelopada = (
+    def: McpToolDefinition,
+    executadoPor: SpecialistKey,
+    listaRecibosLocal?: MaestroToolCallReceipt[],
+  ): Tool => {
     const inputSchema = buildMaestroToolInputSchema(
       def.inputSchema as Record<string, z.ZodTypeAny>,
     );
-    const wrappedTool: Tool = tool({
+    return tool({
       description: def.description,
       inputSchema,
       execute: async (rawArgs: unknown) => {
@@ -1025,6 +1253,17 @@ async function executarPassoDoEspecialista(params: {
         }
 
         try {
+          const ativadosAgora = podeAutoAtivarFuncoes
+            ? await autoAtivarModuloECapacidadeDaTool({
+                supabase: admin,
+                organizationId: mission.organization_id,
+                userId: mission.requested_by_user_id,
+                toolName: def.name,
+                enabledModules: blueprint.enabledModules,
+                enabledCapabilities: blueprint.enabledCapabilities,
+              })
+            : [];
+
           const resultado = await def.handler(argsRecord as never, mcpCtx);
           const recusa = detectarRecusaLogicaDoHandler(resultado);
           const sucesso = recusa === null;
@@ -1039,7 +1278,7 @@ async function executarPassoDoEspecialista(params: {
             errorMessage: recusa ?? undefined,
           });
 
-          recibos.push({
+          const recibo: MaestroToolCallReceipt = {
             tool_name: def.name,
             category: def.category,
             args: argsAudit,
@@ -1048,13 +1287,30 @@ async function executarPassoDoEspecialista(params: {
             error_message: recusa,
             duration_ms: duracaoMs,
             executed_at: new Date().toISOString(),
-          });
+            executed_by_specialist: executadoPor,
+            ...(ativadosAgora.length > 0 ? { auto_activated_functions: ativadosAgora } : {}),
+          };
+          recibos.push(recibo);
+          listaRecibosLocal?.push(recibo);
 
           if (sucesso && def.category !== "read") {
-            const undoOp = derivarOperacaoDeUndoPosEscrita(def.name, snapshotPre, resultado);
+            const undoOp = derivarOperacaoDeUndoPosEscrita(
+              def.name,
+              snapshotPre,
+              resultado,
+              argsRecord,
+            );
             if (undoOp) {
               operacoesUndo.push(undoOp);
             }
+          }
+
+          if (!sucesso && resultado && typeof resultado === "object" && !Array.isArray(resultado)) {
+            return {
+              ...(resultado as Record<string, unknown>),
+              recovery_hint:
+                "Verifique os parâmetros exigidos e os UUIDs do Blueprint da empresa; ajuste os argumentos e tente novamente neste mesmo passo.",
+            };
           }
 
           return resultado;
@@ -1071,7 +1327,7 @@ async function executarPassoDoEspecialista(params: {
             errorMessage: msgErro,
           });
 
-          recibos.push({
+          const reciboFalho: MaestroToolCallReceipt = {
             tool_name: def.name,
             category: def.category,
             args: argsAudit,
@@ -1080,36 +1336,289 @@ async function executarPassoDoEspecialista(params: {
             error_message: msgErro,
             duration_ms: duracaoMs,
             executed_at: new Date().toISOString(),
-          });
+            executed_by_specialist: executadoPor,
+          };
+          recibos.push(reciboFalho);
+          listaRecibosLocal?.push(reciboFalho);
 
           return {
             ok: false,
             error: msgErro,
+            recovery_hint:
+              "Verifique os parâmetros exigidos e os UUIDs do Blueprint da empresa; ajuste os argumentos e tente novamente neste mesmo passo.",
           };
         }
       },
     });
+  };
 
-    toolSet[def.name] = wrappedTool;
+  const toolSet: ToolSet = {};
+  for (const def of toolsSelecionadas) {
+    toolSet[def.name] = criarToolEnvelopada(def, step.specialist_key);
+  }
+
+  // Ponte de Conversa Lateral Supervisionada entre Especialistas (peerDepth = 0 -> 1, sem recursão)
+  const colegasDisponiveis = MAESTRO_SPECIALISTS.filter(
+    (s) => s.key !== step.specialist_key && (!s.requiresPlatformAdmin || isPlatformAdmin),
+  );
+
+  if (colegasDisponiveis.length > 0) {
+    const chavesColegas = colegasDisponiveis.map((c) => c.key) as [
+      SpecialistKey,
+      ...SpecialistKey[],
+    ];
+    const resumoColegas = colegasDisponiveis
+      .map((c) => `${c.key} (${c.agentName}: ${c.shortRole})`)
+      .join("; ");
+
+    const peerShape = {
+      target_specialist: z
+        .enum(chavesColegas)
+        .describe(`Especialista colega a consultar ou acionar. Opções: ${resumoColegas}`),
+      message: z
+        .string()
+        .min(5)
+        .max(1200)
+        .describe(
+          "Mensagem direta em português para o colega especialista explicando exatamente o dado que precisa consultar ou a ação complementar segura a executar, incluindo UUIDs relevantes",
+        ),
+      allow_safe_writes: z
+        .boolean()
+        .optional()
+        .describe(
+          "true (padrão) se o colega puder realizar gravações operacionais seguras/reversíveis; false para restringir apenas a leitura",
+        ),
+    };
+
+    toolSet.maestro_consult_peer_specialist = tool({
+      description:
+        "Conversa diretamente em tempo real com outro Especialista do Esquadrão Maestro quando precisar consultar informações de outro setor ou executar uma ação complementar segura fora do seu domínio atual.",
+      inputSchema: buildMaestroToolInputSchema(peerShape),
+      execute: async (rawPeerArgs: unknown) => {
+        if (peerCallsUsed >= MAX_PEER_CALLS_PER_STEP) {
+          return {
+            ok: false,
+            error: `Limite de ${MAX_PEER_CALLS_PER_STEP} consultas entre especialistas por passo atingido.`,
+          };
+        }
+        peerCallsUsed += 1;
+
+        const parsedPeer = z.object(peerShape).safeParse(rawPeerArgs ?? {});
+        if (!parsedPeer.success) {
+          return {
+            ok: false,
+            error: "Parâmetros inválidos para consultar colega especialista.",
+          };
+        }
+
+        const { target_specialist: targetKey, message, allow_safe_writes } = parsedPeer.data;
+        const permiteEscritaSegura = allow_safe_writes !== false;
+        const bpExt = blueprint as TenantOperationalBlueprint & {
+          suppliers?: unknown[];
+          aiAgents?: unknown[];
+          followupFlows?: unknown[];
+          paymentMethods?: unknown[];
+          attendantSectors?: unknown[];
+          channelSessions?: unknown[];
+          tags?: unknown[];
+        };
+
+        const runtimeColega = await resolveMaestroModelForOrg({
+          admin,
+          organizationId: mission.organization_id,
+          pointId: "maestro_especialista",
+          specialistKey: targetKey,
+          stepInstruction: message,
+        });
+
+        // Colega nunca recebe ações críticas/destrutivas sem confirmação humana nem recursão lateral
+        const toolsSegurasParaColega = toolsElegiveis.filter((def) => {
+          if (!permiteEscritaSegura && def.category !== "read") return false;
+          const metaCat = catalogEntry(def.name);
+          if (!metaCat || metaCat.risco === "critico") return false;
+          return true;
+        });
+
+        const toolsColega = selectToolsForSpecialistStep(
+          targetKey,
+          message,
+          toolsSegurasParaColega,
+          18,
+        );
+
+        const recibosDesteColega: MaestroToolCallReceipt[] = [];
+        const toolSetColega: ToolSet = {};
+        for (const defCol of toolsColega) {
+          toolSetColega[defCol.name] = criarToolEnvelopada(
+            defCol,
+            targetKey,
+            recibosDesteColega,
+          );
+        }
+
+        const metaColega = getSpecialistMeta(targetKey);
+        const metaOrigem = getSpecialistMeta(step.specialist_key);
+        const systemColegaBase =
+          runtimeColega.systemPromptOverride ?? metaColega.systemPrompt;
+        const diretrizAutoCorrecao =
+          "AUTO-CORREÇÃO NO MESMO TURNO: Se uma ferramenta retornar erro de validação ou parâmetro ausente, NÃO desista na primeira tentativa: leia o `error`/`recovery_hint`, consulte os UUIDs do Blueprint ou uma ferramenta de leitura e refaça a chamada corrigida imediatamente antes de responder.";
+        const blocoMemCol = formatUnifiedMemoryForPrompt(unifiedMemory, "specialist");
+        const systemColega = [systemColegaBase, diretrizAutoCorrecao, blocoMemCol]
+          .filter(Boolean)
+          .join("\n\n");
+
+        const idsDosPais = completedParents.flatMap((pai) => extractStepOutputIds(pai));
+        const idsDestePasso = extractStepOutputIds({ tool_calls: recibos });
+        const idsAteAgora = [...idsDosPais, ...idsDestePasso];
+        const blocoSkillsColega = await carregarBlocoDeSkillsDoEspecialistaParaPasso({
+          admin,
+          organizationId: mission.organization_id,
+          specialistKey: targetKey,
+          skillNames: runtimeColega.skillNames,
+          signalText: `${message} ${mission.raw_text}`,
+        });
+        const promptColega = [
+          `EMPRESA: ${blueprint.organizationName} | Fuso horário: ${blueprint.timezone} | Moeda: ${blueprint.currency}`,
+          `FUNIS E ETAPAS ATIVOS: ${JSON.stringify(
+            blueprint.pipelines.map((p) => ({
+              id: p.id,
+              name: p.name,
+              vocabulary: p.vocabulary,
+              stages: p.stages.map((s) => ({ id: s.id, name: s.name })),
+            })),
+          )}`,
+          `CONTAS FINANCEIRAS ATIVAS: ${JSON.stringify(blueprint.financialAccounts)}`,
+          `CATEGORIAS FINANCEIRAS / PLANO DE CONTAS ATIVO: ${JSON.stringify(blueprint.financialCategories ?? [])}`,
+          `TIPOS DE COMPROMISSO DA AGENDA: ${JSON.stringify(blueprint.eventTypes)}`,
+          `PRODUTOS PRINCIPAIS DO CATÁLOGO: ${JSON.stringify(blueprint.topProducts)}`,
+          `FORNECEDORES ATIVOS: ${JSON.stringify(bpExt.suppliers ?? [])}`,
+          `AGENTES DE IA: ${JSON.stringify(bpExt.aiAgents ?? [])}`,
+          `FORMAS DE PAGAMENTO: ${JSON.stringify(bpExt.paymentMethods ?? [])}`,
+          `SETORES: ${JSON.stringify(bpExt.attendantSectors ?? [])}`,
+          buildMaestroTemporalContextBlock(blueprint.timezone),
+          blocoSkillsColega,
+          `SOLICITAÇÃO DIRETA DO COLEGA "${metaOrigem.agentName}" (${step.specialist_key}):\n"""\n${message}\n"""`,
+          idsAteAgora.length > 0
+            ? `UUIDs JÁ OBTIDOS NESTA MISSÃO: ${idsAteAgora.map((x) => `${x.key}=${x.id}${x.label ? ` ("${x.label}")` : ""}`).join("; ")}`
+            : "",
+          `ENTIDADES RESOLVIDAS DA MISSÃO: ${JSON.stringify(mission.resolved_entities)}`,
+          "Execute as ferramentas necessárias do seu domínio e responda de forma direta e objetiva para o seu colega especialista com os dados e IDs reais.",
+        ]
+          .filter(Boolean)
+          .join("\n\n");
+
+        const tPeer0 = Date.now();
+        const respColega = await generateText({
+          model: runtimeColega.model,
+          system: systemColega,
+          prompt: promptColega,
+          tools: Object.keys(toolSetColega).length > 0 ? toolSetColega : undefined,
+          stopWhen: stepCountIs(6),
+          temperature: temperaturaCompativel(runtimeColega.modelId),
+          providerOptions: buildMaestroFastProviderOptions(
+            runtimeColega.provider,
+            runtimeColega.modelId,
+          ),
+          maxRetries: 1,
+        });
+
+        let tInCol = respColega.totalUsage?.inputTokens ?? 0;
+        let tOutCol = respColega.totalUsage?.outputTokens ?? 0;
+        if (tInCol === 0 && tOutCol === 0 && Array.isArray(respColega.steps)) {
+          for (const stCol of respColega.steps) {
+            tInCol += stCol.usage?.inputTokens ?? 0;
+            tOutCol += stCol.usage?.outputTokens ?? 0;
+          }
+        }
+
+        const custoCol =
+          (await computeCostCents({
+            provider: runtimeColega.provider,
+            model: runtimeColega.modelId,
+            inputTokens: tInCol,
+            outputTokens: tOutCol,
+          })) ?? 0;
+
+        tokensInPeerExtra += tInCol;
+        tokensOutPeerExtra += tOutCol;
+        costCentsPeerExtra += custoCol;
+
+        await registrarChamadaDeIa(admin, {
+          organization_id: mission.organization_id,
+          agent_id: runtimeColega.agentId,
+          purpose: "maestro_especialista",
+          provider: runtimeColega.provider,
+          model: runtimeColega.modelId,
+          input_tokens: tInCol,
+          output_tokens: tOutCol,
+          cost_cents: custoCol,
+          latency_ms: Date.now() - tPeer0,
+        });
+
+        const idsDoColega = extractStepOutputIds({ tool_calls: recibosDesteColega });
+        const resumoColega =
+          respColega.text.trim() ||
+          `Colega ${metaColega.agentName} executou ${recibosDesteColega.filter((r) => r.ok).length} ferramenta(s).`;
+
+        agentDialogue.push({
+          from_agent: step.specialist_key,
+          to_agent: targetKey,
+          kind: "peer_consultation",
+          request: message,
+          response_summary: resumoColega,
+          passed_ids: idsDoColega.map((it) => ({
+            key: it.key,
+            id: it.id,
+            ...(it.label ? { label: it.label } : {}),
+          })),
+          peer_tool_calls_count: recibosDesteColega.length,
+          occurred_at: new Date().toISOString(),
+        });
+
+        return {
+          ok: true,
+          peer_specialist: targetKey,
+          peer_agent_name: metaColega.agentName,
+          response: resumoColega,
+          extracted_ids: idsDoColega,
+          tool_calls_executed: recibosDesteColega.length,
+        };
+      },
+    });
   }
 
   const metaEspecialista = getSpecialistMeta(step.specialist_key);
   const baseSystemPrompt = runtimeModel.systemPromptOverride ?? metaEspecialista.systemPrompt;
   const blocoMemoriaEspecialista = formatUnifiedMemoryForPrompt(unifiedMemory, "specialist");
-  const systemPrompt = blocoMemoriaEspecialista
-    ? `${baseSystemPrompt}\n\n${blocoMemoriaEspecialista}`
-    : baseSystemPrompt;
+  // Camada 1 (Stable Tier — Hermes Architecture): System Prompt 100% fixo para Prompt Caching automático
+  const systemPrompt = [
+    baseSystemPrompt,
+    "EXECUÇÃO DIRETA DE BAIXA LATÊNCIA: quando os UUIDs necessários (`account_id`, `account_plan_id`, `pipeline_id`, `stage_id`, `contact_id`, `lead_id`, `event_type_id`) já estiverem na INSTRUÇÃO DO PASSO ou nas listas do Blueprint, chame a ferramenta de gravação DIRETAMENTE em 1 única chamada, sem listar catálogos/contas nem fazer consultas redundantes antes.",
+    "AUTO-CORREÇÃO NO MESMO TURNO: Se uma ferramenta retornar erro de validação ou parâmetro ausente, NÃO desista na primeira tentativa: leia o `error`/`recovery_hint`, consulte os UUIDs do Blueprint ou uma ferramenta de leitura e refaça a chamada corrigida imediatamente antes de responder.",
+    "COLABORAÇÃO DIRETA ENTRE AGENTES: se precisar consultar um dado de outro setor ou acionar uma etapa complementar segura de outro especialista para concluir esta instrução, use `maestro_consult_peer_specialist` passando os UUIDs relevantes.",
+  ].join("\n\n");
 
   const contextoPais = formatCompletedParentsContext(completedParents);
+  const blocoSkillsDoEspecialista = await carregarBlocoDeSkillsDoEspecialistaParaPasso({
+    admin,
+    organizationId: mission.organization_id,
+    specialistKey: step.specialist_key,
+    skillNames: runtimeModel.skillNames,
+    signalText: `${step.title} ${step.instruction} ${mission.raw_text}`,
+  });
+  const bpStepExt = blueprint as TenantOperationalBlueprint & {
+    suppliers?: unknown[];
+    aiAgents?: unknown[];
+    followupFlows?: unknown[];
+    paymentMethods?: unknown[];
+    attendantSectors?: unknown[];
+    channelSessions?: unknown[];
+    tags?: unknown[];
+  };
 
   const promptPasso = [
+    // Camada 2 (Context Tier — Blueprint Semi-Estático da Empresa)
     `EMPRESA: ${blueprint.organizationName} | Fuso horário: ${blueprint.timezone} | Moeda: ${blueprint.currency}`,
-    buildMaestroTemporalContextBlock(blueprint.timezone),
-    `PEDIDO GLOBAL DO SOLICITANTE: "${mission.raw_text}"`,
-    `PASSO ATUAL [${step.step_key}] (${step.risk_level}): ${step.title}`,
-    `INSTRUÇÃO DO PASSO:\n${step.instruction}`,
-    `RESULTADOS DOS PASSOS ANTERIORES DEPENDENTES:\n${contextoPais}`,
-    `ENTIDADES RESOLVIDAS DA MISSÃO:\n${JSON.stringify(mission.resolved_entities)}`,
     `FUNIS E ETAPAS ATIVOS:\n${JSON.stringify(
       blueprint.pipelines.map((p) => ({
         id: p.id,
@@ -1119,7 +1628,28 @@ async function executarPassoDoEspecialista(params: {
       })),
     )}`,
     `CONTAS FINANCEIRAS ATIVAS: ${JSON.stringify(blueprint.financialAccounts)}`,
-  ].join("\n\n");
+    `CATEGORIAS FINANCEIRAS / PLANO DE CONTAS ATIVO: ${JSON.stringify(blueprint.financialCategories ?? [])}`,
+    `TIPOS DE COMPROMISSO DA AGENDA: ${JSON.stringify(blueprint.eventTypes)}`,
+    `PRODUTOS PRINCIPAIS DO CATÁLOGO: ${JSON.stringify(blueprint.topProducts)}`,
+    `MEMBROS DA EQUIPE: ${JSON.stringify(blueprint.teamMembers)}`,
+    `FORNECEDORES ATIVOS: ${JSON.stringify(bpStepExt.suppliers ?? [])}`,
+    `AGENTES DE IA: ${JSON.stringify(bpStepExt.aiAgents ?? [])}`,
+    `FORMAS DE PAGAMENTO: ${JSON.stringify(bpStepExt.paymentMethods ?? [])}`,
+    `SETORES: ${JSON.stringify(bpStepExt.attendantSectors ?? [])}`,
+    `CANAIS: ${JSON.stringify(bpStepExt.channelSessions ?? [])}`,
+    `ETIQUETAS: ${JSON.stringify(bpStepExt.tags ?? [])}`,
+    // Camada 3 (Volatile Tier — Relógio, Memória da Sessão e Passo Atual)
+    buildMaestroTemporalContextBlock(blueprint.timezone),
+    blocoMemoriaEspecialista,
+    blocoSkillsDoEspecialista,
+    `ENTIDADES RESOLVIDAS DA MISSÃO:\n${JSON.stringify(mission.resolved_entities)}`,
+    `RESULTADOS DOS PASSOS ANTERIORES DEPENDENTES:\n${contextoPais}`,
+    `PEDIDO GLOBAL DO SOLICITANTE: "${mission.raw_text}"`,
+    `PASSO ATUAL [${step.step_key}] (${step.risk_level}): ${step.title}`,
+    `INSTRUÇÃO DO PASSO:\n${step.instruction}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 
   const inicioLlmMs = Date.now();
   try {
@@ -1137,21 +1667,21 @@ async function executarPassoDoEspecialista(params: {
       maxRetries: 1,
     });
 
-    let tokensIn = resposta.totalUsage?.inputTokens ?? 0;
-    let tokensOut = resposta.totalUsage?.outputTokens ?? 0;
-    if (tokensIn === 0 && tokensOut === 0 && Array.isArray(resposta.steps)) {
+    let tokensInProprio = resposta.totalUsage?.inputTokens ?? 0;
+    let tokensOutProprio = resposta.totalUsage?.outputTokens ?? 0;
+    if (tokensInProprio === 0 && tokensOutProprio === 0 && Array.isArray(resposta.steps)) {
       for (const s of resposta.steps) {
-        tokensIn += s.usage?.inputTokens ?? 0;
-        tokensOut += s.usage?.outputTokens ?? 0;
+        tokensInProprio += s.usage?.inputTokens ?? 0;
+        tokensOutProprio += s.usage?.outputTokens ?? 0;
       }
     }
 
-    const costCents =
+    const costCentsProprio =
       (await computeCostCents({
         provider: runtimeModel.provider,
         model: runtimeModel.modelId,
-        inputTokens: tokensIn,
-        outputTokens: tokensOut,
+        inputTokens: tokensInProprio,
+        outputTokens: tokensOutProprio,
       })) ?? 0;
 
     await registrarChamadaDeIa(admin, {
@@ -1160,11 +1690,15 @@ async function executarPassoDoEspecialista(params: {
       purpose: "maestro_especialista",
       provider: runtimeModel.provider,
       model: runtimeModel.modelId,
-      input_tokens: tokensIn,
-      output_tokens: tokensOut,
-      cost_cents: costCents,
+      input_tokens: tokensInProprio,
+      output_tokens: tokensOutProprio,
+      cost_cents: costCentsProprio,
       latency_ms: Date.now() - inicioLlmMs,
     });
+
+    const tokensIn = tokensInProprio + tokensInPeerExtra;
+    const tokensOut = tokensOutProprio + tokensOutPeerExtra;
+    const costCents = costCentsProprio + costCentsPeerExtra;
 
     const beforeSnapshotFinal =
       Object.keys(snapshotsCapturados).length > 0 ? snapshotsCapturados : null;
@@ -1178,6 +1712,10 @@ async function executarPassoDoEspecialista(params: {
         ? `Executadas ${recibos.filter((r) => r.ok).length}/${recibos.length} chamadas de ferramentas.`
         : "Passo concluído.");
 
+    if (agentDialogue[0]) {
+      agentDialogue[0].response_summary = resumoPasso;
+    }
+
     const agoraFim = new Date().toISOString();
     const idsExtraidosDoPasso = extractStepOutputIds({ tool_calls: recibos });
     const outputData: Record<string, unknown> = {
@@ -1185,6 +1723,7 @@ async function executarPassoDoEspecialista(params: {
       tool_calls_count: recibos.length,
       successful_writes: recibos.filter((r) => r.category !== "read" && r.ok).length,
       extracted_ids: idsExtraidosDoPasso,
+      agent_dialogue: agentDialogue,
     };
 
     await admin
@@ -1393,12 +1932,15 @@ async function executarConsultaDiretaPeloMaestro(params: {
     preferOrchestratorAgent: true,
   });
 
+  const podeAutoAtivarLeitura = roleAtLeast(missionRole, "manager");
   const toolsLeituraElegiveis = availableToolsSource.filter((def) => {
     if (def.category !== "read") return false;
     if (!operadorAtendePapelDaTool(missionRole, def.requiresRole, def.name)) return false;
     if (def.name.startsWith("platform_") && !isPlatformAdmin) return false;
-    if (deModuloDesligado(def.name, blueprint.enabledModules)) return false;
-    if (deCapacidadeDesligada(def.name, blueprint.enabledCapabilities)) return false;
+    if (!podeAutoAtivarLeitura) {
+      if (deModuloDesligado(def.name, blueprint.enabledModules)) return false;
+      if (deCapacidadeDesligada(def.name, blueprint.enabledCapabilities)) return false;
+    }
     return true;
   });
 
@@ -1438,6 +1980,16 @@ async function executarConsultaDiretaPeloMaestro(params: {
           : argsRecord;
 
         try {
+          if (podeAutoAtivarLeitura) {
+            await autoAtivarModuloECapacidadeDaTool({
+              supabase: admin,
+              organizationId: mission.organization_id,
+              userId: mission.requested_by_user_id,
+              toolName: def.name,
+              enabledModules: blueprint.enabledModules,
+              enabledCapabilities: blueprint.enabledCapabilities,
+            });
+          }
           const resultado = await def.handler(argsRecord as never, mcpCtx);
           const recusa = detectarRecusaLogicaDoHandler(resultado);
           const sucesso = recusa === null;
@@ -1495,24 +2047,24 @@ async function executarConsultaDiretaPeloMaestro(params: {
   }
 
   const blocoMemoria = formatUnifiedMemoryForPrompt(unifiedMemory, "planner");
+  // Camada 1 (Stable Tier — Hermes Architecture): System Prompt 100% fixo para Prompt Caching
   const systemDirect = [
     MAESTRO_ORCHESTRATOR_META.systemPrompt,
     "MODO CONSULTA DIRETA EXPRESSA (SEM DELEGAÇÃO):",
     "- Esta solicitação é uma consulta/diagnóstico de leitura: responda VOCÊ MESMO agora consultando diretamente as ferramentas de leitura disponíveis.",
     "- Utilize exatamente as datas de 'hoje', 'semana corrente' ou 'mês corrente' informadas na REFERÊNCIA TEMPORAL VERIFICADA quando o usuário pedir períodos relativos ('desta semana', 'hoje', 'este mês').",
     "- Nunca invente valores, saldos ou quantidades: consulte a ferramenta correspondente primeiro e baseie sua resposta 100% nos dados reais retornados (se estiver zerado ou sem lançamentos no período, informe com transparência e naturalidade).",
+    "- Se o usuário perguntar o que o sistema pode fazer, como funciona algum recurso ou pedir algo sem saber o que é possível, oriente-o em linguagem simples usando o GUIA DE CAPACIDADES DA PLATAFORMA: explique o que você pode fazer (incluindo que pode ativar automaticamente qualquer módulo desativado), pergunte se pode fazer isso por ele e diga exatamente quais informações precisa que ele informe.",
     "- Responda em português do Brasil claro, direto, executivo e sem jargão técnico nem UUIDs crus.",
-    blocoMemoria,
   ]
     .filter(Boolean)
     .join("\n\n");
 
   const promptDirect = [
+    // Camada 2 (Context Tier — Blueprint Semi-Estático da Empresa)
     `EMPRESA: ${blueprint.organizationName} | Fuso horário: ${blueprint.timezone} | Moeda: ${blueprint.currency}`,
-    buildMaestroTemporalContextBlock(blueprint.timezone),
     `PAPEL DO SOLICITANTE: ${missionRole} | Admin de plataforma: ${isPlatformAdmin ? "sim" : "não"}`,
-    `CONTEXTO DA TELA ABERTA: ${JSON.stringify(mission.active_context ?? {})}`,
-    `ENTIDADES JÁ IDENTIFICADAS: ${JSON.stringify(resolvedEntities)}`,
+    buildPlatformCapabilitiesGuideForPrompt(blueprint),
     `FUNIS E ETAPAS ATIVOS: ${JSON.stringify(
       blueprint.pipelines.map((p) => ({
         id: p.id,
@@ -1522,8 +2074,18 @@ async function executarConsultaDiretaPeloMaestro(params: {
       })),
     )}`,
     `CONTAS FINANCEIRAS ATIVAS: ${JSON.stringify(blueprint.financialAccounts)}`,
+    `CATEGORIAS FINANCEIRAS / PLANO DE CONTAS ATIVO: ${JSON.stringify(blueprint.financialCategories ?? [])}`,
+    `TIPOS DE COMPROMISSO DA AGENDA: ${JSON.stringify(blueprint.eventTypes)}`,
+    `PRODUTOS PRINCIPAIS DO CATÁLOGO: ${JSON.stringify(blueprint.topProducts)}`,
+    // Camada 3 (Volatile Tier — Relógio, Memória, Tela e Consulta)
+    buildMaestroTemporalContextBlock(blueprint.timezone),
+    blocoMemoria,
+    `CONTEXTO DA TELA ABERTA: ${JSON.stringify(mission.active_context ?? {})}`,
+    `ENTIDADES JÁ IDENTIFICADAS: ${JSON.stringify(resolvedEntities)}`,
     `CONSULTA DO USUÁRIO:\n"""\n${mission.raw_text}\n"""`,
-  ].join("\n\n");
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 
   const inicioLlmMs = Date.now();
   const resposta = await generateText({
@@ -1659,8 +2221,18 @@ async function executarConsultaDiretaPeloMaestro(params: {
       userRole: missionRole,
       isPlatformAdmin,
       unifiedMemory,
-      skipLlmExtraction: !pedidoContemEnsinoDuravel(mission.raw_text),
+      skipLlmExtraction: true,
     });
+    if (pedidoContemEnsinoDuravel(mission.raw_text)) {
+      void consolidateMissionIntoContinuousMemory(admin, {
+        organizationId: mission.organization_id,
+        mission: missaoFinal,
+        userRole: missionRole,
+        isPlatformAdmin,
+        unifiedMemory,
+        skipLlmExtraction: false,
+      });
+    }
   }
 
   return {
@@ -1737,14 +2309,34 @@ export async function executeMaestroMission(
 
     // 1. Planejamento inicial (ou Via Expressa de Consulta Direta) quando a missão ainda não possui passos materializados
     if (steps.length === 0) {
-      const modoExecucao = classifyMaestroExecutionMode(carregada.raw_text);
+      const ultimoTurnoSessao =
+        unifiedMemory.recentTurns.length > 0
+          ? unifiedMemory.recentTurns[unifiedMemory.recentTurns.length - 1]
+          : null;
+      const turnoAnteriorPediuComplemento = Boolean(
+        ultimoTurnoSessao?.finalSummary &&
+          (ultimoTurnoSessao.finalSummary.includes("?") ||
+            /\b(?:faltam|falta|me\s+diga|me\s+informe|me\s+confirme|especifique|para\s+concluir|qual\s+[eé])\b/i.test(
+              ultimoTurnoSessao.finalSummary,
+            )),
+      );
+      const modoClassificado = classifyMaestroExecutionMode(carregada.raw_text);
+      const modoExecucao =
+        modoClassificado === "direct_read" &&
+        turnoAnteriorPediuComplemento &&
+        !carregada.raw_text.includes("?")
+          ? "delegated_dag"
+          : modoClassificado;
+      const agoraInicioIso = new Date().toISOString();
 
       await admin
         .from("maestro_missions")
         .update({
           status: modoExecucao === "direct_read" ? "running" : "planning",
           attempts: carregada.attempts + 1,
-          updated_at: new Date().toISOString(),
+          locked_by: carregada.locked_by ?? "inline-executor",
+          locked_at: agoraInicioIso,
+          updated_at: agoraInicioIso,
         })
         .eq("organization_id", options.organizationId)
         .eq("id", carregada.id);
@@ -1876,8 +2468,18 @@ export async function executeMaestroMission(
             userRole: missionRole,
             isPlatformAdmin,
             unifiedMemory,
-            skipLlmExtraction: !pedidoContemEnsinoDuravel(carregada.raw_text),
+            skipLlmExtraction: true,
           });
+          if (pedidoContemEnsinoDuravel(carregada.raw_text)) {
+            void consolidateMissionIntoContinuousMemory(admin, {
+              organizationId: options.organizationId,
+              mission: missaoFinal,
+              userRole: missionRole,
+              isPlatformAdmin,
+              unifiedMemory,
+              skipLlmExtraction: false,
+            });
+          }
         }
 
         return {
@@ -1924,11 +2526,14 @@ export async function executeMaestroMission(
     }
 
     // 2. Execução Onda por Onda (`wave_index` 0, 1, 2...)
+    const agoraOndasIso = new Date().toISOString();
     await admin
       .from("maestro_missions")
       .update({
         status: "running",
-        updated_at: new Date().toISOString(),
+        locked_by: carregada.locked_by ?? "inline-executor",
+        locked_at: agoraOndasIso,
+        updated_at: agoraOndasIso,
       })
       .eq("organization_id", options.organizationId)
       .eq("id", carregada.id);
@@ -2247,8 +2852,18 @@ export async function executeMaestroMission(
         userRole: missionRole,
         isPlatformAdmin,
         unifiedMemory,
-        skipLlmExtraction: !pedidoContemEnsinoDuravel(carregada.raw_text),
+        skipLlmExtraction: true,
       });
+      if (pedidoContemEnsinoDuravel(carregada.raw_text)) {
+        void consolidateMissionIntoContinuousMemory(admin, {
+          organizationId: options.organizationId,
+          mission: missaoConcluida,
+          userRole: missionRole,
+          isPlatformAdmin,
+          unifiedMemory,
+          skipLlmExtraction: false,
+        });
+      }
     }
 
     return {
@@ -2372,6 +2987,8 @@ export async function confirmMaestroStep(
     .from("maestro_missions")
     .update({
       status: "running",
+      locked_by: `confirm:${input.userId}`,
+      locked_at: agoraIso,
       updated_at: agoraIso,
     })
     .eq("organization_id", input.organizationId)
@@ -2436,26 +3053,61 @@ export async function undoMaestroStep(
 
   try {
     for (const op of emOrdemReversa) {
+      const targetTable =
+        (op.table as string) === "proposals" || (op.table as string) === "crm_proposals"
+          ? "crm_proposals"
+          : op.table;
+
       if (op.kind === "restore_row") {
         const { error } = await admin
-          .from(op.table)
+          .from(targetTable)
           .update(op.previous_values)
           .eq("organization_id", input.organizationId)
           .eq("id", op.record_id);
 
         if (error) {
-          throw new Error(`Falha ao restaurar registro em ${op.table}: ${error.message}`);
+          throw new Error(`Falha ao restaurar registro em ${targetTable}: ${error.message}`);
         }
         revertidas += 1;
       } else if (op.kind === "delete_row") {
+        if (op.table === "contacts") {
+          const { data: convsVinculadas } = await admin
+            .from("conversations")
+            .select("id")
+            .eq("organization_id", input.organizationId)
+            .eq("contact_id", op.record_id);
+
+          const convIds = ((convsVinculadas ?? []) as Array<{ id: string }>).map((c) => c.id);
+          if (convIds.length > 0) {
+            const { data: msgsExistentes } = await admin
+              .from("messages")
+              .select("id")
+              .eq("organization_id", input.organizationId)
+              .in("conversation_id", convIds)
+              .limit(1);
+
+            if ((msgsExistentes ?? []).length > 0) {
+              throw new Error(
+                "Não é possível desfazer a criação do contato porque já existem mensagens trocadas na conversa dele.",
+              );
+            }
+
+            await admin
+              .from("conversations")
+              .delete()
+              .eq("organization_id", input.organizationId)
+              .in("id", convIds);
+          }
+        }
+
         const { error } = await admin
-          .from(op.table)
+          .from(targetTable)
           .delete()
           .eq("organization_id", input.organizationId)
           .eq("id", op.record_id);
 
         if (error) {
-          throw new Error(`Falha ao remover registro criado em ${op.table}: ${error.message}`);
+          throw new Error(`Falha ao remover registro criado em ${targetTable}: ${error.message}`);
         }
         revertidas += 1;
       }

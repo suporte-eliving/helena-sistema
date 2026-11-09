@@ -179,9 +179,12 @@ export function parseMaestroWorkingContext(raw: unknown): MaestroWorkingContext 
     recentProposals: parseEntityRefList(obj.recentProposals),
     recentTasks: parseEntityRefList(obj.recentTasks),
     recentAppointments: parseEntityRefList(obj.recentAppointments),
+    recentFinancialEntries: parseEntityRefList(obj.recentFinancialEntries),
+    recentProducts: parseEntityRefList(obj.recentProducts),
+    recentSuppliers: parseEntityRefList(obj.recentSuppliers),
     lastTopic: typeof obj.lastTopic === "string" ? obj.lastTopic : null,
     updatedAt: typeof obj.updatedAt === "string" ? obj.updatedAt : undefined,
-  };
+  } as MaestroWorkingContext;
 }
 
 export function parseMaestroSessionRow(raw: Record<string, unknown>): MaestroSessionRow {
@@ -442,6 +445,12 @@ function extrairIdsResumoDoRecibo(tc: MaestroToolCallReceipt): string {
       "appointment_id",
       "conversation_id",
       "pipeline_id",
+      "entry_id",
+      "financial_entry_id",
+      "account_id",
+      "account_plan_id",
+      "product_id",
+      "supplier_id",
     ]) {
       const val = rec[chave];
       if (ehUuidValido(val)) {
@@ -586,7 +595,7 @@ export async function loadMaestroUnifiedMemory(
     try {
       let missoesQuery = admin
         .from("maestro_missions")
-        .select("id, created_at, raw_text, status, final_summary")
+        .select("id, created_at, raw_text, status, final_summary, inspector_verdict")
         .eq("organization_id", organizationId)
         .eq("session_id", sessionId.trim())
         .in("status", ["completed", "partial", "awaiting_confirmation"])
@@ -618,6 +627,7 @@ export async function loadMaestroUnifiedMemory(
           raw_text: string;
           status: string;
           final_summary: string | null;
+          inspector_verdict?: Record<string, unknown> | null;
         }>
       ).reverse();
 
@@ -659,12 +669,26 @@ export async function loadMaestroUnifiedMemory(
         const specialistKeys = [...new Set(passos.map((p) => p.specialist_key))];
         const keyReceipts: string[] = [];
 
-        for (const p of passos) {
-          for (const tc of p.tool_calls) {
+        if (passos.length > 0) {
+          for (const p of passos) {
+            for (const tc of p.tool_calls) {
+              if (keyReceipts.length >= 6) break;
+              keyReceipts.push(extrairIdsResumoDoRecibo(tc));
+            }
             if (keyReceipts.length >= 6) break;
-            keyReceipts.push(extrairIdsResumoDoRecibo(tc));
           }
-          if (keyReceipts.length >= 6) break;
+        } else {
+          const directToolCalls = Array.isArray(
+            (m.inspector_verdict as { tool_calls?: unknown } | null)?.tool_calls,
+          )
+            ? ((m.inspector_verdict as { tool_calls: MaestroToolCallReceipt[] }).tool_calls ?? [])
+            : [];
+          for (const tc of directToolCalls) {
+            if (keyReceipts.length >= 6) break;
+            if (tc && typeof tc.tool_name === "string") {
+              keyReceipts.push(extrairIdsResumoDoRecibo(tc));
+            }
+          }
         }
 
         return {
@@ -752,7 +776,13 @@ export function formatUnifiedMemoryForPrompt(
     );
   }
 
-  const wc = memory.session?.working_context;
+  const wc = memory.session?.working_context as
+    | (MaestroWorkingContext & {
+        recentFinancialEntries?: MaestroWorkingEntityRef[];
+        recentProducts?: MaestroWorkingEntityRef[];
+        recentSuppliers?: MaestroWorkingEntityRef[];
+      })
+    | undefined;
   const possuiEntidadesEmFoco = Boolean(
     wc &&
       ((wc.recentContacts && wc.recentContacts.length > 0) ||
@@ -761,6 +791,9 @@ export function formatUnifiedMemoryForPrompt(
         (wc.recentProposals && wc.recentProposals.length > 0) ||
         (wc.recentTasks && wc.recentTasks.length > 0) ||
         (wc.recentAppointments && wc.recentAppointments.length > 0) ||
+        (wc.recentFinancialEntries && wc.recentFinancialEntries.length > 0) ||
+        (wc.recentProducts && wc.recentProducts.length > 0) ||
+        (wc.recentSuppliers && wc.recentSuppliers.length > 0) ||
         wc.lastActiveContext?.contactId ||
         wc.lastActiveContext?.leadId),
   );
@@ -789,6 +822,9 @@ export function formatUnifiedMemoryForPrompt(
         formatarListaRefs("Propostas recentes", wc.recentProposals),
         formatarListaRefs("Tarefas recentes", wc.recentTasks),
         formatarListaRefs("Compromissos recentes", wc.recentAppointments),
+        formatarListaRefs("Lançamentos financeiros recentes", wc.recentFinancialEntries),
+        formatarListaRefs("Produtos recentes", wc.recentProducts),
+        formatarListaRefs("Fornecedores recentes", wc.recentSuppliers),
       ].filter(Boolean);
 
       if (linhasFoco.length > 0) {
@@ -855,6 +891,9 @@ function extrairReferenciasDaMissao(
   proposals: MaestroWorkingEntityRef[];
   tasks: MaestroWorkingEntityRef[];
   appointments: MaestroWorkingEntityRef[];
+  financialEntries: MaestroWorkingEntityRef[];
+  products: MaestroWorkingEntityRef[];
+  suppliers: MaestroWorkingEntityRef[];
   lastContextPatch: Partial<MaestroActiveContext>;
 } {
   const contacts: MaestroWorkingEntityRef[] = [];
@@ -863,6 +902,9 @@ function extrairReferenciasDaMissao(
   const proposals: MaestroWorkingEntityRef[] = [];
   const tasks: MaestroWorkingEntityRef[] = [];
   const appointments: MaestroWorkingEntityRef[] = [];
+  const financialEntries: MaestroWorkingEntityRef[] = [];
+  const products: MaestroWorkingEntityRef[] = [];
+  const suppliers: MaestroWorkingEntityRef[] = [];
 
   const empilhar = (
     lista: MaestroWorkingEntityRef[],
@@ -879,7 +921,7 @@ function extrairReferenciasDaMissao(
     });
   };
 
-  // 1. Varre tool_calls dos passos executados (mais específicos primeiro)
+  // 1. Varre tool_calls dos passos executados ou de `inspector_verdict.tool_calls` (direct_read)
   const inspecionarPayloadDeTool = (toolName: string, payload: unknown, profundidade = 0) => {
     if (!payload || typeof payload !== "object" || profundidade > 3) return;
     if (Array.isArray(payload)) {
@@ -895,6 +937,7 @@ function extrairReferenciasDaMissao(
       (typeof rec.name === "string" && rec.name.trim()) ||
       (typeof rec.title === "string" && rec.title.trim()) ||
       (typeof rec.nome === "string" && rec.nome.trim()) ||
+      (typeof rec.description === "string" && rec.description.trim().slice(0, 80)) ||
       null;
 
     if (ehUuidValido(rec.contact_id)) {
@@ -922,6 +965,26 @@ function extrairReferenciasDaMissao(
     }
     if (ehUuidValido(rec.appointment_id)) {
       empilhar(appointments, rec.appointment_id, nome);
+    }
+    if (ehUuidValido(rec.entry_id)) {
+      empilhar(financialEntries, rec.entry_id, nome);
+    }
+    if (ehUuidValido(rec.financial_entry_id)) {
+      empilhar(financialEntries, rec.financial_entry_id, nome);
+    }
+    if (ehUuidValido(rec.product_id)) {
+      empilhar(
+        products,
+        rec.product_id,
+        typeof rec.product_name === "string" ? rec.product_name : nome,
+      );
+    }
+    if (ehUuidValido(rec.supplier_id)) {
+      empilhar(
+        suppliers,
+        rec.supplier_id,
+        typeof rec.supplier_name === "string" ? rec.supplier_name : nome,
+      );
     }
 
     if (ehUuidValido(rec.id)) {
@@ -953,6 +1016,35 @@ function extrairReferenciasDaMissao(
           nome,
           typeof rec.starts_at === "string" ? rec.starts_at : null,
         );
+      } else if (
+        tn.includes("financial_entry") ||
+        tn.includes("financial_entries") ||
+        ("amount_cents" in rec && ("due_date" in rec || "direction" in rec))
+      ) {
+        empilhar(
+          financialEntries,
+          rec.id,
+          nome,
+          typeof rec.status === "string" ? rec.status : null,
+        );
+      } else if (tn.includes("product") || "preco_cents" in rec) {
+        empilhar(
+          products,
+          rec.id,
+          nome,
+          typeof rec.codigo === "string" ? rec.codigo : null,
+        );
+      } else if (
+        tn.includes("supplier") ||
+        tn.includes("fornecedor") ||
+        (tn.includes("erp_entity") && rec.entity === "supplier")
+      ) {
+        empilhar(
+          suppliers,
+          rec.id,
+          nome,
+          typeof rec.document === "string" ? rec.document : null,
+        );
       }
     }
 
@@ -973,18 +1065,45 @@ function extrairReferenciasDaMissao(
                     ? "appointment"
                     : k === "pipelines" || k === "pipeline"
                       ? "pipeline"
-                      : toolName;
+                      : k === "entries" ||
+                          k === "entry" ||
+                          k === "financial_entries" ||
+                          k === "lancamentos" ||
+                          k === "lancamento"
+                        ? "financial_entry"
+                        : k === "products" ||
+                            k === "product" ||
+                            k === "produtos" ||
+                            k === "produto"
+                          ? "product"
+                          : k === "suppliers" ||
+                              k === "supplier" ||
+                              k === "fornecedores" ||
+                              k === "fornecedor"
+                            ? "supplier"
+                            : toolName;
         inspecionarPayloadDeTool(contextoSub, v, profundidade + 1);
       }
     }
   };
 
-  for (const step of mission.steps as ReadonlyArray<MaestroMissionStepRow>) {
-    for (const tc of step.tool_calls ?? []) {
-      if (!tc.ok) continue;
-      inspecionarPayloadDeTool(tc.tool_name, tc.result_preview, 0);
-      inspecionarPayloadDeTool(tc.tool_name, tc.args, 0);
-    }
+  const recibosMissao: MaestroToolCallReceipt[] =
+    mission.steps.length > 0
+      ? (mission.steps as ReadonlyArray<MaestroMissionStepRow>).flatMap(
+          (step) => step.tool_calls ?? [],
+        )
+      : Array.isArray(
+            (mission.inspector_verdict as { tool_calls?: MaestroToolCallReceipt[] } | null)
+              ?.tool_calls,
+          )
+        ? ((mission.inspector_verdict as { tool_calls?: MaestroToolCallReceipt[] }).tool_calls ??
+            [])
+        : [];
+
+  for (const tc of recibosMissao) {
+    if (!tc || !tc.ok) continue;
+    inspecionarPayloadDeTool(tc.tool_name, tc.result_preview, 0);
+    inspecionarPayloadDeTool(tc.tool_name, tc.args, 0);
   }
 
   // 2. Entidades resolvidas no início da missão
@@ -1017,6 +1136,13 @@ function extrairReferenciasDaMissao(
       for (const l of resolved.openLeads.slice(0, 6)) {
         if (l && ehUuidValido(l.id)) {
           empilhar(leads, l.id, l.title, l.stageName);
+        }
+      }
+    }
+    if (Array.isArray(resolved.products)) {
+      for (const p of resolved.products.slice(0, 6)) {
+        if (p && ehUuidValido(p.id)) {
+          empilhar(products, p.id, p.nome, p.codigo);
         }
       }
     }
@@ -1061,6 +1187,9 @@ function extrairReferenciasDaMissao(
     proposals,
     tasks,
     appointments,
+    financialEntries,
+    products,
+    suppliers,
     lastContextPatch,
   };
 }
@@ -1134,8 +1263,12 @@ export async function consolidateMissionIntoContinuousMemory(
     let rollingSummaryBase = sessaoAtual?.rolling_summary ?? "";
 
     if (sessaoAtual) {
-      const wcAnt = sessaoAtual.working_context ?? {};
-      const novoWorkingContext: MaestroWorkingContext = {
+      const wcAnt = (sessaoAtual.working_context ?? {}) as MaestroWorkingContext & {
+        recentFinancialEntries?: MaestroWorkingEntityRef[];
+        recentProducts?: MaestroWorkingEntityRef[];
+        recentSuppliers?: MaestroWorkingEntityRef[];
+      };
+      const novoWorkingContext = {
         lastActiveContext: {
           ...(wcAnt.lastActiveContext ?? {}),
           ...extraidas.lastContextPatch,
@@ -1150,9 +1283,16 @@ export async function consolidateMissionIntoContinuousMemory(
           wcAnt.recentAppointments,
           12,
         ),
+        recentFinancialEntries: mesclarEntidadesUnicas(
+          extraidas.financialEntries,
+          wcAnt.recentFinancialEntries,
+          12,
+        ),
+        recentProducts: mesclarEntidadesUnicas(extraidas.products, wcAnt.recentProducts, 12),
+        recentSuppliers: mesclarEntidadesUnicas(extraidas.suppliers, wcAnt.recentSuppliers, 12),
         lastTopic: mission.raw_text.replace(/\s+/g, " ").trim().slice(0, 160) || wcAnt.lastTopic || null,
         updatedAt: agoraIso,
-      };
+      } as MaestroWorkingContext;
 
       rollingSummaryBase = construirRollingSummaryDeterministico(
         sessaoAtual.rolling_summary,

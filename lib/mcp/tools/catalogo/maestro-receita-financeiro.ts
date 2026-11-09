@@ -45,9 +45,9 @@ export const TOOLS_MAESTRO_RECEITA_FINANCEIRO = declararTools([
   {
     name: "crm_update_proposal_items_and_terms",
     category: "write",
-    rotulo: "Editar itens e condições da proposta",
+    rotulo: "Criar ou editar proposta comercial em rascunho",
     explicacao:
-      "Atualiza título, validade, prazo, condições comerciais, descontos e itens de uma proposta em rascunho.",
+      "Cria um novo rascunho de proposta comercial (pelo negócio ou contato) ou atualiza título, validade, prazo, condições, descontos e itens de um rascunho existente.",
     oQueToca: "Propostas comerciais",
     risco: "atencao",
     pacotes: [],
