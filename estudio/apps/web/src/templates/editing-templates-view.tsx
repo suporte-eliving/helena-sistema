@@ -594,7 +594,8 @@ export function EditingTemplatesView() {
 			)}
 			{pt && (
 				<div className="space-y-2">
-					<strong className="block text-xs">Feitos pelo Claude</strong>
+					<strong className="block text-xs">Receitas de direção visual</strong>
+					<p className="text-xs text-muted-foreground">Componentes disponíveis no editor. O resultado final deve ser conferido no vídeo exportado.</p>
 					{AGENT_TEMPLATES.map((template) => (
 						<div
 							key={template.id}
@@ -616,11 +617,11 @@ export function EditingTemplatesView() {
 										autoRender: false,
 									});
 									setNotice(
-										`Pedido pronto. Agora diga ao Claude: "Edite o vídeo aberto no AI Edita". Ele aplica o ${template.name} e você acompanha pelo painel do Claude.`,
+										`Pedido preparado com ${template.name}. Inicie a edição pelo agente conectado ao editor e acompanhe o andamento da execução.`,
 									);
 								}}
 							>
-								Pedir ao Claude: {template.name}
+								Preparar edição: {template.name}
 							</Button>
 						</div>
 					))}
@@ -1051,7 +1052,7 @@ export function EditingTemplatesView() {
 						) : (
 							<Sparkles className="size-4" />
 						)}
-						{pt ? `Pedir ao Claude: ${selected.name}` : `Ask Claude: ${selected.name}`}
+						{pt ? `Preparar edição: ${selected.name}` : `Prepare edit: ${selected.name}`}
 					</Button>
 				</div>
 			)}

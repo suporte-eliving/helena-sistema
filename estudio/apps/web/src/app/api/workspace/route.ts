@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { requireLocalRequest, readBody } from "@/integrations/server";
 import { workspaceError } from "@/operations/http";
+import { nativeServerWorkerEnabled } from "@/operations/native-server-worker.mjs";
 import {
 	safeWorkspace,
 	importLegacySettings,
@@ -16,6 +17,7 @@ import {
 	removeAccount,
 	createEditTasks,
 	retryEdit,
+	retryExport,
 	startEdit,
 	deleteTask,
 	preparePublication,
@@ -158,6 +160,15 @@ export async function POST(request: Request) {
 		let result: unknown;
 		switch (body.action) {
 			case "snapshot": {
+				const context = currentEstudioContext();
+				if (context.role === "native-editor-worker" && context.viaProxy) {
+					const workspace = safeWorkspace();
+					result = {
+						...workspace,
+						tasks: workspace.tasks.filter((task: { id: string }) => task.id === context.userId),
+					};
+					break;
+				}
 				expireStaleEditsNow();
 				expirePublicationProposals();
 				startScheduler();
@@ -168,6 +179,7 @@ export async function POST(request: Request) {
 				]);
 				result = {
 					...safeWorkspace(),
+					nativeServerWorker: nativeServerWorkerEnabled(),
 					picsartSocial,
 					scheduler: schedulerStatus(),
 					engines: {
@@ -357,6 +369,9 @@ export async function POST(request: Request) {
 				break;
 			case "retry_edit":
 				result = retryEdit(z.string().uuid().parse(body.taskId));
+				break;
+			case "retry_export":
+				result = retryExport(z.string().uuid().parse(body.taskId));
 				break;
 			case "start_edit":
 				result = startEdit(z.string().uuid().parse(body.taskId));

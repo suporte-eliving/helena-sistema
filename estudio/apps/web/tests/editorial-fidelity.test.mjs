@@ -64,10 +64,12 @@ test("efeitos, máscaras, animações, sobreposições e templates já aplicados
 	}
 });
 
+import { assertEditBrief, nativeSequenceGuidance } from "../src/operations/edit-brief.mjs";
+
 function queuedBrief(options = {}) {
 	const source = readFileSync(new URL("../src/operations/worker.tsx", import.meta.url), "utf8");
 	const ast = ts.createSourceFile("worker.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-	const names = new Set(["elevenLabsCfg", "templateAvailability", "usesNativeTemplate", "maxMainClips", "multiVideoBlock", "editBrief"]);
+	const names = new Set(["elevenLabsCfg", "templateAvailability", "usesNativeTemplate", "multiVideoBlock", "editBrief"]);
 	const declarations = [];
 	function visit(node) {
 		if (ts.isVariableDeclaration(node) && names.has(node.name.getText(ast))) declarations.push(`const ${node.getText(ast)};`);
@@ -75,11 +77,12 @@ function queuedBrief(options = {}) {
 	}
 	visit(ast);
 	assert.equal(declarations.length, names.size);
-	const code = ts.transpileModule(declarations.join("\n") + "\nresult = { editBrief, multiVideoBlock };", {
+	const code = ts.transpileModule(declarations.join("\n") + "\nresult = { editBrief, multiVideoBlock, usesNativeTemplate };", {
 		compilerOptions: { target: ts.ScriptTarget.ES2022 },
 	}).outputText;
 	const context = {
-		editingTemplateAvailability, editor: fixture(3).editor, extData: {}, layout: null,
+		editingTemplateAvailability, assertEditBrief, nativeSequenceGuidance,
+		editor: fixture(3).editor, extData: {}, layout: null,
 		isMultiVideo: true, compiledClips: [], multiMainTrackId: "main", result: null,
 		claimed: { templateId: "clean", templateName: "Clean", prompt: "Aplique o template escolhido: get_editing_template_context e apply_editing_template. Não faça alterações preliminares." },
 		...options,
@@ -91,16 +94,17 @@ function queuedBrief(options = {}) {
 
 test("o pedido real da fila preserva o template selecionado em múltiplos brutos, sem instruir edição preliminar", () => {
 	const result = queuedBrief();
+	assert.equal(result.usesNativeTemplate, true);
 	assert.match(result.editBrief, /get_editing_template_context e apply_editing_template/);
-	assert.match(result.multiVideoBlock, /COMPILAÇÃO COM TEMPLATE NATIVO/);
-	assert.doesNotMatch(result.multiVideoBlock, /split_element|não chame.*apply_editing_template/i);
+	assert.match(result.multiVideoBlock, /\[SEQUÊNCIA IMPORTADA — CONTEXTO DO ESTÚDIO\]/);
+	assert.doesNotMatch(result.multiVideoBlock, /\[CAPACIDADE DA TIMELINE\]|split_element|não chame.*apply_editing_template/i);
 });
 
-test("o pedido real da fila informa o motivo e remove o comando de template quando há locução dedicada", () => {
+test("o pedido real da fila informa o motivo em capacidade da timeline e desativa usesNativeTemplate quando há locução dedicada", () => {
 	const result = queuedBrief({ extData: { elevenLabs: { enabled: true } } });
-	assert.match(result.editBrief, /locução dedicada/);
-	assert.doesNotMatch(result.editBrief, /get_editing_template_context e apply_editing_template/);
-	assert.doesNotMatch(result.multiVideoBlock, /COMPILAÇÃO COM TEMPLATE NATIVO/);
+	assert.equal(result.usesNativeTemplate, false);
+	assert.match(result.editBrief, /get_editing_template_context e apply_editing_template/);
+	assert.match(result.multiVideoBlock, /\[CAPACIDADE DA TIMELINE\].*locução dedicada/);
 });
 
 test("Spotlight recupera tamanho, fonte, verde e caixa do original preservando a margem segura", () => {

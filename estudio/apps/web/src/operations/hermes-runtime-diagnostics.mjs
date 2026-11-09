@@ -142,7 +142,7 @@ const PRIVATE_HOST_RE =
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_SAFE_REDIRECTS = 4;
 
-function isTrustedPicsartCdnUrl(rawUrl) {
+export function isTrustedPicsartCdnUrl(rawUrl) {
 	if (!isSafePublicHttpsUrl(rawUrl)) return false;
 	try {
 		const parsed = new URL(rawUrl.trim());
@@ -535,6 +535,8 @@ export function hermesBoundEditInvocation(binding, briefing, media = {}) {
 			schemaVersion: 1, organizationId: binding.orgId, briefing, outputFileName: "export.mp4",
 			...(typeof media?.sourceUrl === "string" ? { sourceUrl: media.sourceUrl } : {}),
 			...(Array.isArray(media?.sourceUrls) && media.sourceUrls.length > 0 ? { sourceUrls: media.sourceUrls } : {}),
+			...(Array.isArray(media?.sourceMetadata) ? { sourceMetadata: media.sourceMetadata } : {}),
+			...(typeof media?.officialLogoUrl === "string" ? { officialLogoUrl: media.officialLogoUrl } : {}),
 			...(typeof media?.supportUrl === "string" ? { supportUrl: media.supportUrl } : {}),
 			...(typeof media?.voiceoverUrl === "string" && media.voiceoverUrl ? { voiceoverUrl: media.voiceoverUrl } : {}),
 			...(typeof media?.musicUrl === "string" && media.musicUrl ? { musicUrl: media.musicUrl } : {}),

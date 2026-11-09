@@ -1,3 +1,4 @@
+import { INSTRUCAO_SISTEMA_EDITOR_VPS } from "../../lib/estudio/editor-guidance";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -807,8 +808,9 @@ describe("Estúdio de Conteúdo — isolamento multi-tenant, catálogo e motores
       path.join(process.cwd(), "lib", "estudio", "contas-ia.ts"),
       "utf8",
     );
-    expect(contasIaSource).toContain("add_background_audio");
-    expect(contasIaSource).toContain("TRATAMENTO OBRIGATÓRIO PARA VÍDEO SEM VOZ");
+    expect(INSTRUCAO_SISTEMA_EDITOR_VPS).toContain("add_background_audio");
+    expect(contasIaSource).toContain("INSTRUCAO_SISTEMA_EDITOR_VPS");
+    expect(INSTRUCAO_SISTEMA_EDITOR_VPS).toContain("ausência de voz não é falha");
 
     const estudioPathMod = (await import(
       pathToFileURL(
@@ -1092,7 +1094,7 @@ describe("Estúdio de Conteúdo — isolamento multi-tenant, catálogo e motores
     );
     expect(contasIaSource).toContain("add_custom_scene");
     expect(contasIaSource).toContain("reasoning.encrypted_content");
-    expect(contasIaSource).toContain("REGRA INEGOCIÁVEL CONTRA SOBREPOSIÇÃO DE CRIATIVOS PRONTOS");
+    expect(INSTRUCAO_SISTEMA_EDITOR_VPS).toContain("evite duplicá-los ou cobri-los");
   });
 
   it("integra compilação multi-vídeo (até 30 vídeos) e locução ElevenLabs nos dois motores", async () => {

@@ -22,7 +22,7 @@ export function Onboarding() {
 			<DialogContent className="sm:max-w-[440px]">
 				<DialogTitle className="flex items-center gap-2">
 					<Sparkles className="text-primary" />
-					AI Edita
+					Estúdio
 				</DialogTitle>
 				<DialogBody>
 					<div className="space-y-4">

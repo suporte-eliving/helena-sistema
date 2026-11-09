@@ -1,0 +1,302 @@
+{
+  "provenance": {
+    "source": "Actual exported Sirlene recipe scene, inspected 2026-11-09; private URLs replaced only",
+    "originalSha256": "51e2af0d0ce32cf6f3886fd7330568590732bae5b9c9cc155a769b3e2e3023b6",
+    "schemaBuild": "55.104.0"
+  },
+  "composition": {
+    "width": 1080,
+    "height": 1920,
+    "duration": 70,
+    "fps": 30
+  },
+  "layers": [
+    {
+      "id": "tomada-1",
+      "start": 0,
+      "duration": 10,
+      "transform": {
+        "position": [
+          540,
+          960
+        ]
+      },
+      "content": {
+        "kind": "media",
+        "asset": {
+          "type": "video",
+          "uri": "https://example.test/asset",
+          "width": 720,
+          "height": 1280,
+          "duration": 10.0266666667
+        },
+        "fit": "cover",
+        "bounds": [
+          1080,
+          1920
+        ],
+        "trim": {
+          "in": 0,
+          "out": 10
+        },
+        "muted": false
+      }
+    },
+    {
+      "id": "legenda-1-1",
+      "start": 0.0,
+      "duration": 1.6,
+      "timeMode": "layer",
+      "transform": {
+        "position": [
+          540,
+          960
+        ]
+      },
+      "animations": {
+        "opacity": {
+          "keyframes": [
+            {
+              "time": 0,
+              "value": 0.07,
+              "easing": "linear"
+            },
+            {
+              "time": 0.055,
+              "value": 0.94,
+              "easing": "linear"
+            },
+            {
+              "time": 0.11,
+              "value": 1,
+              "easing": "linear"
+            },
+            {
+              "time": 1.495,
+              "value": 1,
+              "easing": "linear"
+            },
+            {
+              "time": 1.6,
+              "value": 0.05
+            }
+          ]
+        },
+        "position": {
+          "keyframes": [
+            {
+              "time": 0,
+              "value": [
+                531,
+                969
+              ],
+              "easing": "linear"
+            },
+            {
+              "time": 0.0682,
+              "value": [
+                542,
+                958
+              ],
+              "easing": "linear"
+            },
+            {
+              "time": 0.11,
+              "value": [
+                540,
+                960
+              ]
+            }
+          ]
+        },
+        "scale": {
+          "keyframes": [
+            {
+              "time": 0,
+              "value": [
+                0.96,
+                0.96
+              ],
+              "easing": "linear"
+            },
+            {
+              "time": 0.0858,
+              "value": [
+                1.01,
+                1.01
+              ],
+              "easing": "linear"
+            },
+            {
+              "time": 0.11,
+              "value": [
+                1,
+                1
+              ]
+            }
+          ]
+        }
+      },
+      "content": {
+        "kind": "composition",
+        "composition": {
+          "width": 614,
+          "height": 89,
+          "duration": 1.6
+        },
+        "bounds": [
+          614,
+          89
+        ],
+        "layers": [
+          {
+            "id": "placa",
+            "transform": {
+              "position": [
+                307.0,
+                44.5
+              ]
+            },
+            "content": {
+              "kind": "shape",
+              "items": [
+                {
+                  "type": "rect",
+                  "size": [
+                    614,
+                    85
+                  ],
+                  "roundness": 16
+                },
+                {
+                  "type": "fill",
+                  "color": "#0b181d",
+                  "opacity": 0.96
+                }
+              ]
+            }
+          },
+          {
+            "id": "texto",
+            "transform": {
+              "position": [
+                307.0,
+                44.5
+              ]
+            },
+            "content": {
+              "kind": "text",
+              "text": "Hoje vamos preparar",
+              "font": {
+                "family": "montserrat800",
+                "size": 49
+              },
+              "color": "#f6f8f5",
+              "alignment": "center"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "marca",
+      "start": 69.13,
+      "duration": 0.8700000000000045,
+      "timeMode": "layer",
+      "transform": {
+        "position": [
+          540,
+          230
+        ]
+      },
+      "animations": {
+        "opacity": {
+          "keyframes": [
+            {
+              "time": 0,
+              "value": 0.07,
+              "easing": "linear"
+            },
+            {
+              "time": 0.14355000000000076,
+              "value": 0.94,
+              "easing": "linear"
+            },
+            {
+              "time": 0.2871000000000015,
+              "value": 1
+            }
+          ]
+        },
+        "position": {
+          "keyframes": [
+            {
+              "time": 0,
+              "value": [
+                512,
+                239
+              ],
+              "easing": "linear"
+            },
+            {
+              "time": 0.17800200000000094,
+              "value": [
+                542,
+                228
+              ],
+              "easing": "linear"
+            },
+            {
+              "time": 0.2871000000000015,
+              "value": [
+                540,
+                230
+              ]
+            }
+          ]
+        },
+        "scale": {
+          "keyframes": [
+            {
+              "time": 0,
+              "value": [
+                0.96,
+                0.96
+              ],
+              "easing": "linear"
+            },
+            {
+              "time": 0.2239380000000012,
+              "value": [
+                1.01,
+                1.01
+              ],
+              "easing": "linear"
+            },
+            {
+              "time": 0.2871000000000015,
+              "value": [
+                1,
+                1
+              ]
+            }
+          ]
+        }
+      },
+      "content": {
+        "kind": "media",
+        "asset": {
+          "type": "image",
+          "uri": "https://example.test/asset",
+          "width": 512,
+          "height": 512
+        },
+        "fit": "contain",
+        "bounds": [
+          226,
+          226
+        ]
+      }
+    }
+  ]
+}

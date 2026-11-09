@@ -1903,10 +1903,10 @@ export function importWorkspaceAsset({
 		source,
 		kind: "Importação / Import",
 		run: async ({ context, signal, progress }) => {
-			progress({ stage: "Lendo vídeo / Reading video", progress: 5 });
+			progress({ stage: "Lendo mídia / Reading media", progress: 5 });
 			const response = await fetch(assetUrl(args.assetId), { signal });
 			if (!response.ok)
-				throw new Error("Vídeo não encontrado em Conteúdos / Asset not found.");
+				throw new Error("Mídia não encontrada em Conteúdos / Asset not found.");
 			const disposition = response.headers.get("content-disposition") ?? "";
 			const encodedName = /filename\*=UTF-8''([^;]+)/.exec(disposition)?.[1];
 			const file = new File(
@@ -1918,14 +1918,14 @@ export function importWorkspaceAsset({
 			progress({ stage: "Processando mídia / Processing media", progress: 40 });
 			const [processed] = await processMediaAssets({ files: [file] });
 			signal.throwIfAborted();
-			if (!processed?.duration)
-				throw new Error("O navegador não conseguiu decodificar o vídeo.");
+			if (!processed || (processed.type !== "image" && !processed.duration))
+				throw new Error("O navegador não conseguiu decodificar a mídia.");
 			assertCurrent({ editor, context, editing: true });
 			const media = await editor.media.addMediaAsset({
 				projectId: context.projectId,
 				asset: processed,
 			});
-			if (!media) throw new Error("Não foi possível salvar o vídeo no projeto.");
+			if (!media) throw new Error("Não foi possível salvar a mídia no projeto.");
 			return {
 				mediaId: media.id,
 				name: file.name,
@@ -2035,7 +2035,7 @@ export function addTemplateScene({
 }) {
 	const args = schemas.add_template_scene.parse(input);
 	// Built before anything runs: wrong params are answered at once, with the fix.
-	const scene = buildAgentTemplateScene(args);
+	const scene = buildAgentTemplateScene({ ...args, canvasSize: editor.project.getActive().settings.canvasSize });
 	return addCustomScene({
 		editor,
 		source,
@@ -2044,8 +2044,8 @@ export function addTemplateScene({
 			html: scene.html,
 			startSeconds: args.startSeconds,
 			durationSeconds: args.durationSeconds,
-			designWidth: 1080,
-			libraries: ["gsap"],
+			designWidth: scene.designWidth,
+			libraries: scene.libraries,
 		},
 	});
 }

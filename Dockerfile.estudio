@@ -57,7 +57,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # CLIs opcionais para o motor local (Claude / Codex) na VPS; Hermes Agent pode ser
 # instalado em /opt/hermes ou ~/.local/bin dentro do volume persistente /data/home.
-RUN npm install -g @anthropic-ai/claude-code @openai/codex && npm cache clean --force
+# Keep the exact CLI versions verified in the existing EasyPanel image. New
+# releases are upgrades to validate, not an implicit side effect of rebuilding.
+RUN npm install -g @anthropic-ai/claude-code@2.1.319 @openai/codex@0.167.0 && npm cache clean --force
 
 WORKDIR /srv/estudio
 
@@ -69,8 +71,10 @@ ENV AI_EDITA_LOCAL_MODE=1
 ENV NEXT_PUBLIC_AI_EDITA_LOCAL_MODE=1
 ENV NEXT_PUBLIC_ESTUDIO_BASE_PATH=/api/v1/estudio/ui
 ENV ESTUDIO_REQUIRE_PROXY_SIG=1
+ENV ESTUDIO_NATIVE_SERVER_WORKER=1
 ENV AI_EDITA_DATA_DIR=/data/workspaces
 ENV ESTUDIO_PICSART_SKILLS_DIR=/srv/estudio/picsart-skills
+ENV ESTUDIO_NATIVE_SKILLS_DIR=/srv/estudio/agent-skills
 ENV ESTUDIO_OPENCUT_MCP_SCRIPT=/srv/estudio/scripts/opencut-mcp.mjs
 ENV CRM_INTERNAL_URL=http://painel-helena:3000
 ENV HOME=/data/home
@@ -86,14 +90,15 @@ COPY --from=builder --chown=node:node /build/estudio/apps/web/src ./apps/web/src
 COPY --from=builder --chown=node:node /build/estudio/scripts ./scripts
 COPY --from=builder --chown=node:node /build/estudio/packs ./packs
 COPY --from=builder --chown=node:node /build/estudio/picsart-skills ./picsart-skills
+COPY --from=builder --chown=node:node /build/estudio/agent-skills ./agent-skills
 
 RUN node scripts/link-remotion-runtime.mjs apps/web \
     && cd /srv/estudio/apps/web \
-    && AI_EDITA_DATA_DIR=/tmp/estudio-bundle-check node --input-type=module -e 'import { serveUrl } from "./src/operations/remotion-jobs.mjs"; await serveUrl();' \
+    && ESTUDIO_REMOTION_VERIFY_BUNDLE=1 AI_EDITA_DATA_DIR=/tmp/estudio-bundle-check node --input-type=module -e 'import { serveUrl } from "./src/operations/remotion-jobs.mjs"; await serveUrl();' \
     && rm -rf /tmp/estudio-bundle-check \
     && node --input-type=module -e 'import { ensureBrowser } from "@remotion/renderer"; await ensureBrowser();' \
-    && mkdir -p /data/workspaces /data/home \
-    && chown -R node:node /srv/estudio/apps/web/node_modules/.remotion /data
+    && mkdir -p /data/workspaces /data/home node_modules/.cache \
+    && chown -R node:node node_modules/.remotion node_modules/.cache /data
 
 USER node
 

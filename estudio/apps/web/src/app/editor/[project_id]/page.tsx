@@ -71,7 +71,7 @@ function DegradedRendererBanner() {
 
 	return (
 		<div className="bg-accent border-b h-9 flex items-center justify-center gap-2 text-xs text-muted-foreground">
-			<span>For the best experience, open AI Edita in Chrome.</span>
+			<span>For the best experience, open Estúdio in Chrome.</span>
 			<Button
 				variant="text"
 				size="icon"

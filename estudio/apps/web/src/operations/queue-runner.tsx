@@ -78,7 +78,7 @@ function GlobalEditQueueHostInner({ pathname }: { pathname: string }) {
 	const [slotRect, setSlotRect] = useState<SlotRect | null>(null);
 
 	useEffect(() => {
-		if (!requestedTaskId || workerId || !data) return;
+		if (!requestedTaskId || workerId || !data || data.nativeServerWorker) return;
 		const task = data.tasks.find(
 			(candidate) => candidate.id === requestedTaskId,
 		);
@@ -88,7 +88,7 @@ function GlobalEditQueueHostInner({ pathname }: { pathname: string }) {
 	}, [data, requestedTaskId, workerId, setWorkerId]);
 
 	useEffect(() => {
-		if (!workerId && data?.settings.allowEdits) {
+		if (!workerId && data?.settings.allowEdits && !data.nativeServerWorker) {
 			const next = data.tasks.some(
 				(t) =>
 					isBrowserEngine(t.engine) &&

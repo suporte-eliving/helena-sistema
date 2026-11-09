@@ -140,6 +140,8 @@ export function editorSnapshot({
 				id: track.id,
 				name: track.name,
 				type: track.type,
+				muted: "muted" in track ? track.muted : false,
+				hidden: "hidden" in track ? track.hidden : false,
 				elementCount: track.elements.length,
 				elements: track.elements
 					.filter((element) => visible.has(element.id))
@@ -152,6 +154,10 @@ export function editorSnapshot({
 						trimStartSeconds: mediaTimeToSeconds({ time: element.trimStart }),
 						trimEndSeconds: mediaTimeToSeconds({ time: element.trimEnd }),
 						mediaId: "mediaId" in element ? element.mediaId : undefined,
+						hidden: "hidden" in element ? element.hidden === true : false,
+						isSourceAudioEnabled: "isSourceAudioEnabled" in element ? element.isSourceAudioEnabled !== false : undefined,
+						cutout: "cutout" in element ? element.cutout : undefined,
+						masks: "masks" in element ? element.masks : undefined,
 						params: element.params,
 						animations: options.includeAnimations
 							? element.animations
@@ -486,8 +492,7 @@ export async function executeEditorTool({
 		case "generate_elevenlabs_voiceover":
 			return generateElevenLabsVoiceover(editor, input, source);
 		case "list_scene_templates":
-			schemas[name].parse(input);
-			return { templates: describeAgentTemplates() };
+			return { templates: describeAgentTemplates(schemas[name].parse(input)) };
 		case "get_remotion_render":
 		case "cancel_remotion_render":
 		case "list_workspace_assets":

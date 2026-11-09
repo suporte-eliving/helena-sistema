@@ -1,0 +1,38 @@
+{
+  "schema": "eliving.studio.native-skills/v1",
+  "guidanceOnly": true,
+  "skills": [
+    {
+      "id": "native-motion",
+      "group": "motion",
+      "description": "Planejamento de cenas, timing, combinação de efeitos e movimento com o editor nativo.",
+      "repo": "https://www.remotion.dev/docs/animating-properties",
+      "commit": null,
+      "files": ["SKILL.md"]
+    },
+    {
+      "id": "native-audio-and-captions",
+      "group": "media",
+      "description": "Fala, transcrição, legenda, trilha e revisão de sincronismo.",
+      "repo": "https://www.remotion.dev/docs/captions/",
+      "commit": null,
+      "files": ["SKILL.md"]
+    },
+    {
+      "id": "native-framing-and-brand",
+      "group": "design",
+      "description": "Enquadramento, tela cheia, área segura e uso de assets oficiais.",
+      "repo": "eliving/studio",
+      "commit": null,
+      "files": ["SKILL.md"]
+    },
+    {
+      "id": "native-export-review",
+      "group": "delivery",
+      "description": "Provas de persistência, fidelidade e revisão do MP4.",
+      "repo": "https://www.remotion.dev/docs/renderer/render-media",
+      "commit": null,
+      "files": ["SKILL.md"]
+    }
+  ]
+}

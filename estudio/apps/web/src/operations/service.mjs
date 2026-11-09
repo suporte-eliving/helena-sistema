@@ -1,9 +1,10 @@
 import fs from "node:fs";
-import { randomUUID, randomBytes } from "node:crypto";
+import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { z } from "zod";
 import {
 	readWorkspace,
 	changeWorkspace,
+	dataRoot,
 	readSettings,
 	saveSettings,
 	vault,
@@ -30,7 +31,10 @@ import {
 } from "./hermes-picsart-runner.mjs";
 import { currentEstudioContext, currentOrgId } from "./request-context.mjs";
 import { EDITING_LEASE_MS } from "./editor-liveness.mjs";
+import { clearHermesResult, readHermesResult } from "./hermes-recovery.mjs";
+import { getDocument } from "./sqlite-store.mjs";
 export { EDITING_LEASE_MS } from "./editor-liveness.mjs";
+import { MAX_EDIT_BRIEF_CHARS, MAX_EDIT_DIRECTION_CHARS } from "./edit-brief.mjs";
 const id = z
 	.string()
 	.min(1)
@@ -335,7 +339,9 @@ function expireStaleEdits(state, timestamp = Date.now()) {
 		delete task.engineRunId;
 		task.updatedAt = now();
 		task.message =
-			"A janela de edição foi interrompida. O projeto parcial foi preservado; tente novamente em um novo projeto.";
+			task.stage === "rendering" && task.projectId && task.engine !== "hermes_picsart"
+				? "A exportação foi interrompida. Abra a timeline salva ou escolha Exportar novamente."
+				: "A janela de edição foi interrompida. O projeto parcial foi preservado.";
 		expiredIds.push(task.id);
 	}
 	return expiredIds;
@@ -398,14 +404,14 @@ const editItem = z
 		sourceAssetIds: z.array(id).min(1).max(30).optional(),
 		multiClipMode: multiClipModeSchema.optional(),
 		elevenLabs: elevenLabsSchema.optional(),
-		prompt: z.string().trim().min(5).max(12000),
+		prompt: z.string().min(5).max(MAX_EDIT_BRIEF_CHARS).refine((value) => value.trim().length >= 5),
 		mode: z.enum(["template", "presets", "prompt"]),
 		templateId: z
 			.string()
 			.regex(/^[a-z0-9][a-z0-9-]{2,99}$/)
 			.optional(),
 		templateName: z.string().trim().max(80).optional(),
-		direction: z.string().trim().max(4000).optional(),
+		direction: z.string().max(MAX_EDIT_DIRECTION_CHARS).optional(),
 		engine: z.enum(["local_vps", "hermes_picsart"]).optional(),
 		providerChoice: z.enum(["claude", "openai"]).optional(),
 		maxCredits: z.number().int().min(0).max(5000).optional(),
@@ -433,7 +439,7 @@ const editTasksInput = z.union([
 	z
 		.object({
 			assetIds: z.array(id).min(1).max(30),
-			prompt: z.string().trim().min(5).max(12000),
+			prompt: z.string().min(5).max(MAX_EDIT_BRIEF_CHARS).refine((value) => value.trim().length >= 5),
 		})
 		.strict()
 		.transform(({ assetIds, prompt }) => ({
@@ -562,6 +568,7 @@ export function createEditTasks(input) {
 				...(elevenLabs && { elevenLabs }),
 				title: primaryAsset.name,
 				prompt: item.prompt,
+				briefReceipt: { version: 1, characters: item.prompt.length, bytes: Buffer.byteLength(item.prompt, "utf8"), sha256: createHash("sha256").update(item.prompt, "utf8").digest("hex") },
 				mode: item.mode,
 				engine,
 				...(engine === "local_vps" ? { providerChoice } : {}),
@@ -593,6 +600,11 @@ export function createEditTasks(input) {
 }
 export function claimEdit(taskId) {
 	id.parse(taskId);
+	const context = currentEstudioContext();
+	const nativeServerExecution = context.viaProxy && context.role === "native-editor-worker";
+	if (nativeServerExecution && context.userId !== taskId) {
+		throw new Error("O executor pertence a outro pedido.");
+	}
 	return changeWorkspace((state) => {
 		expireStaleEdits(state);
 		if (
@@ -616,6 +628,7 @@ export function claimEdit(taskId) {
 		delete task.engineRunId;
 		Object.assign(task, {
 			status: "editing",
+			nativeServerExecution,
 			lease: randomBytes(32).toString("hex"),
 			updatedAt: now(),
 		});
@@ -635,6 +648,7 @@ export function adoptEdit(input) {
 				"A edição não pode ser aberta neste projeto. Volte ao conteúdo e inicie novamente.",
 			);
 		delete task.engineRunId;
+		delete task.nativeServerExecution;
 		task.lease = randomBytes(32).toString("hex");
 		task.updatedAt = now();
 		task.message = "Edição aberta ao vivo no Editor.";
@@ -722,6 +736,22 @@ export function releaseEdit(input) {
 		}
 		if (!task || task.status !== "editing" || task.lease !== args.lease) {
 			return { ok: true, released: false };
+		}
+		if (task.stage === "rendering" && task.projectId && task.engine !== "hermes_picsart") {
+			task.status = "failed";
+			task.lease = "";
+			task.updatedAt = now();
+			task.message = "A exportação foi interrompida. A timeline está salva para reexportação.";
+			delete task.engineRunId;
+			return { ok: true, released: true };
+		}
+		if (task.nativeServerExecution) {
+			task.status = "failed";
+			task.lease = "";
+			task.updatedAt = now();
+			task.message = "O executor do servidor foi interrompido. O projeto existente foi preservado.";
+			delete task.engineRunId;
+			return { ok: true, released: true };
 		}
 		task.status = "queued";
 		task.stage = "queued";
@@ -1151,11 +1181,74 @@ export function reschedulePublication(input) {
 	});
 }
 
+function hasSavedNativeEdits(projectId) {
+	const project = getDocument({ root: dataRoot(), namespace: "projects", key: projectId });
+	if (!Array.isArray(project?.scenes)) return false;
+	return project.scenes.some(({ tracks }) => {
+		const main = tracks?.main?.elements || [];
+		return tracks?.overlay?.some((track) => track.elements?.length) ||
+			tracks?.audio?.some((track) => track.elements?.length) ||
+			main.length > 1 ||
+			main.some((clip) => clip.trimStart > 0 || clip.trimEnd > 0 ||
+				clip.effects?.some((effect) => effect.enabled) || clip.cutout || clip.retime ||
+				Object.keys(clip.animations || {}).length);
+	});
+}
+
+export function retryExport(taskId) {
+	if (!readSettings().allowEdits) throw new Error("Permita edições nas configurações do Estúdio.");
+	return changeWorkspace((state) => {
+		expireStaleEdits(state);
+		const task = state.tasks.find((item) => item.id === id.parse(taskId));
+		if (!task || task.engine === "hermes_picsart" || task.retriedBy || !task.projectId)
+			throw new Error("Não há timeline própria disponível para reexportar.");
+		if (task.exportOnlyRequested && ["queued", "editing", "review"].includes(task.status)) return task;
+		// Rendering was already verified by the editor. An interrupted edit needs a saved change.
+		const hasExportableTimeline = task.stage === "rendering" ||
+			(task.stage === "editing" && hasSavedNativeEdits(task.projectId));
+		if (!["failed", "cancelled"].includes(task.status) || !hasExportableTimeline)
+			throw new Error("A tarefa precisa ter uma edição salva na timeline para exportar.");
+		delete task.lease;
+		delete task.engineRunId;
+		Object.assign(task, {
+			status: "queued",
+			exportOnlyRequested: true,
+			manualStartRequested: true,
+			openInEditor: false,
+			updatedAt: now(),
+			message: "Reexportação da timeline salva solicitada.",
+		});
+		return task;
+	});
+}
+
 /** Queues a failed or cancelled video again with the same settings (new project). */
 export function retryEdit(taskId) {
+	const selected = readWorkspace().tasks.find((task) => task.id === id.parse(taskId));
+	if (selected?.engine !== "hermes_picsart" && selected?.stage === "rendering" &&
+		selected.projectId && ["failed", "cancelled"].includes(selected.status))
+		return retryExport(taskId);
 	return changeWorkspace((state) => {
 		expireStaleEdits(state);
 		const task = state.tasks.find((t) => t.id === id.parse(taskId));
+		if (task?.engine === "hermes_picsart") {
+			if (task.hermesRunPhase === "result" && ["queued", "editing", "review"].includes(task.status)) return task;
+			const recovery = readHermesResult(task.id);
+			if (["failed", "cancelled"].includes(task.status) && recovery) {
+				Object.assign(task, {
+					status: "queued",
+					stage: "rendering",
+					hermesRunPhase: recovery.checkpoint ? "submitted" : "result",
+					updatedAt: now(),
+					message: recovery.checkpoint ? "Consulta ao job existente solicitada, sem novo planejamento." : "Finalização do MP4 salvo solicitada.",
+				});
+				queueMicrotask(() => void hermesPicsartTick().catch(() => {}));
+				return task;
+			}
+			if (["submitted", "result"].includes(task.hermesRunPhase)) {
+				throw new Error("Confira o trabalho no Picsart antes de solicitar uma nova edição.");
+			}
+		}
 		if (!task || !["failed", "cancelled"].includes(task.status))
 			throw new Error(
 				"Só é possível tentar de novo edições que falharam ou foram canceladas.",
@@ -1196,9 +1289,11 @@ export function retryEdit(taskId) {
 			projectId: _projectId,
 			exportAssetId: _exportAssetId,
 			engineRunId: _engineRunId,
+			hermesRunPhase: _hermesRunPhase,
 			message: _message,
 			step: _step,
 			manualStartRequested: _manualStartRequested,
+			exportOnlyRequested: _exportOnlyRequested,
 			...settings
 		} = task;
 		const retry = {
@@ -1230,6 +1325,8 @@ export function startEdit(taskId) {
 	const workspace = readWorkspace();
 	const selected = workspace.tasks.find((task) => task.id === parsedId);
 	if (!selected || selected.engine === "hermes_picsart") throw new Error("Selecione uma tarefa do editor nativo.");
+	if (selected.stage === "rendering" && selected.projectId && ["failed", "cancelled"].includes(selected.status))
+		return retryExport(parsedId);
 	const existingRetry = selected.retriedBy && workspace.tasks.find((task) => task.id === selected.retriedBy);
 	if (existingRetry?.status === "editing") return existingRetry;
 	if (existingRetry?.status === "queued" && existingRetry.manualStartRequested === true) return existingRetry;
@@ -1271,7 +1368,7 @@ export function deleteTask(input) {
 		typeof input === "object" && input !== null ? input.taskId : input;
 	const parsedId = id.parse(rawId);
 	const orgId = currentOrgId();
-	return changeWorkspace((state) => {
+	const result = changeWorkspace((state) => {
 		const index = state.tasks.findIndex((t) => t.id === parsedId);
 		if (index === -1) throw new Error("Tarefa não encontrada.");
 		const task = state.tasks[index];
@@ -1287,6 +1384,12 @@ export function deleteTask(input) {
 		state.tasks.splice(index, 1);
 		return { ok: true, taskId: parsedId };
 	});
+	try {
+		clearHermesResult(parsedId);
+	} catch {
+		console.warn("Estúdio: não foi possível limpar a cópia de recuperação do Hermes.");
+	}
+	return result;
 }
 
 export function deleteAsset(input) {

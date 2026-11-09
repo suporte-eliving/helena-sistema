@@ -1,3 +1,4 @@
+import { validateExportFile } from "@/operations/export-quality.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -19,9 +20,55 @@ export async function POST(request: Request) {
 	let preserveRejectedExport = false;
 	try {
 		requireLocalRequest({ request, browser: true });
-		const kind =
-			request.headers.get("x-ai-kind") === "export" ? "export" : "source";
+		const requestedKind = request.headers.get("x-ai-kind");
+		const kind = requestedKind === "export" || requestedKind === "brand" ? requestedKind : "source";
 		const mimeType = request.headers.get("content-type") || "";
+		if (kind === "brand") {
+			if (mimeType !== "image/png") throw new Error("Envie a logo oficial em PNG.");
+			const maxBytes = 2 * 1024 * 1024;
+			const reader = request.body?.getReader();
+			if (!reader) throw new Error("Imagem vazia.");
+			const chunks: Uint8Array[] = [];
+			let size = 0;
+			try {
+				while (true) {
+					const chunk = await reader.read();
+					if (chunk.done) break;
+					size += chunk.value.byteLength;
+					if (size > maxBytes) {
+						await reader.cancel();
+						throw new Error("A logo deve ter no máximo 2 MB.");
+					}
+					chunks.push(chunk.value);
+				}
+			} finally {
+				reader.releaseLock();
+			}
+			const bytes = Buffer.concat(chunks);
+			if (bytes.length < 33 || !bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ||
+				bytes.readUInt32BE(8) !== 13 || bytes.toString("ascii", 12, 16) !== "IHDR")
+				throw new Error("Arquivo PNG inválido.");
+			const width = bytes.readUInt32BE(16);
+			const height = bytes.readUInt32BE(20);
+			if (!width || !height || width > 4096 || height > 4096)
+				throw new Error("A logo deve ter dimensões de até 4096×4096.");
+			const id = randomUUID();
+			const name = path.basename(decodeURIComponent(request.headers.get("x-ai-filename") || "logo-oficial.png"))
+				.replace(/[\r\n]/g, "").slice(0, 180);
+			const directory = path.join(dataRoot(), "media");
+			fs.mkdirSync(directory, { recursive: true });
+			file = path.join(directory, id + ".png");
+			await fs.promises.writeFile(file, bytes, { flag: "wx", mode: 0o600 });
+			const asset = {
+				id, name, kind, mimeType, bytes: bytes.length, createdAt: new Date().toISOString(),
+				media: { duration: 0, width, height, codec: "png", hasAudio: false },
+			};
+			const savedFile = file;
+			changeWorkspace((state: { assets: Array<typeof asset & { file: string }> }) => {
+				state.assets.push({ ...asset, file: savedFile });
+			});
+			return Response.json(asset, { headers: { "Cache-Control": "no-store" } });
+		}
 		if (!["video/mp4", "video/quicktime", "video/webm"].includes(mimeType))
 			throw new Error("Envie MP4, MOV ou WebM.");
 		if (kind === "export" && mimeType !== "video/mp4")
@@ -84,7 +131,9 @@ export async function POST(request: Request) {
 				throw probeErr;
 			}
 		}
+		const qualityReport = kind === "export" ? await validateExportFile(file, { signal: request.signal }) : undefined;
 		const asset = {
+			...(qualityReport ? { qualityReport } : {}),
 			id,
 			name,
 			kind,

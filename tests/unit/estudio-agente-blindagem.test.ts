@@ -91,6 +91,20 @@ vi.mock("@/lib/ai/provider-validators", () => ({
 
 vi.mock("@/lib/audit", () => ({ audit: mocks.audit }));
 
+// Exercise real HMAC signing with a deterministic test secret. This suite must
+// not depend on a developer's .env to send the mocked workspace notification.
+vi.mock("@/lib/env", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/env")>();
+  return {
+    ...real,
+    env: {
+      ...real.env,
+      ESTUDIO_PROXY_SECRET: "synthetic-test-proxy-secret-at-least-32-characters",
+      ESTUDIO_INTERNAL_URL: "http://estudio.invalid",
+    },
+  };
+});
+
 vi.mock("@/lib/logger", () => ({
   logger: {
     info: vi.fn(),
@@ -284,6 +298,18 @@ describe("Blindagem do Agente Editor do Estúdio na VPS", () => {
         const urlStr = String(url);
         const body = JSON.parse(String(init?.body ?? "{}"));
         if (urlStr.endsWith("/api/v1/estudio/ui/api/workspace")) {
+          if (body.action === "snapshot") {
+            return Response.json({
+              ok: true,
+              tasks: [
+                { id: "task-sessao-perdida", prompt: "Apenas corte o elemento, sem efeitos." },
+                { id: "task-erro-stream-assinatura", prompt: "Apenas corte o elemento, sem efeitos." },
+                { id: "task-sem-finish-reprovada", prompt: "Apenas corte o elemento, sem efeitos." },
+                { id: "task-cancelamento-usuario", prompt: "Apenas corte o elemento, sem efeitos." },
+              ],
+              assets: [],
+            });
+          }
           chamadasWorkspace.push(body);
           return Response.json({ ok: true });
         }
@@ -379,6 +405,18 @@ describe("Blindagem do Agente Editor do Estúdio na VPS", () => {
         const urlStr = String(url);
         const body = JSON.parse(String(init?.body ?? "{}"));
         if (urlStr.endsWith("/api/v1/estudio/ui/api/workspace")) {
+          if (body.action === "snapshot") {
+            return Response.json({
+              ok: true,
+              tasks: [
+                { id: "task-sessao-perdida", prompt: "Apenas corte o elemento, sem efeitos." },
+                { id: "task-erro-stream-assinatura", prompt: "Apenas corte o elemento, sem efeitos." },
+                { id: "task-sem-finish-reprovada", prompt: "Apenas corte o elemento, sem efeitos." },
+                { id: "task-cancelamento-usuario", prompt: "Apenas corte o elemento, sem efeitos." },
+              ],
+              assets: [],
+            });
+          }
           chamadasWorkspace.push(body);
           return Response.json({ ok: true });
         }
@@ -476,6 +514,18 @@ describe("Blindagem do Agente Editor do Estúdio na VPS", () => {
         const urlStr = String(url);
         const body = JSON.parse(String(init?.body ?? "{}"));
         if (urlStr.endsWith("/api/v1/estudio/ui/api/workspace")) {
+          if (body.action === "snapshot") {
+            return Response.json({
+              ok: true,
+              tasks: [
+                { id: "task-sessao-perdida", prompt: "Apenas corte o elemento, sem efeitos." },
+                { id: "task-erro-stream-assinatura", prompt: "Apenas corte o elemento, sem efeitos." },
+                { id: "task-sem-finish-reprovada", prompt: "Apenas corte o elemento, sem efeitos." },
+                { id: "task-cancelamento-usuario", prompt: "Apenas corte o elemento, sem efeitos." },
+              ],
+              assets: [],
+            });
+          }
           chamadasWorkspace.push(body);
           return Response.json({ ok: true });
         }
@@ -483,6 +533,16 @@ describe("Blindagem do Agente Editor do Estúdio na VPS", () => {
         if (body.action === "list") {
           return Response.json({
             tools: [
+              {
+                name: "get_edit_request",
+                description: "Lê pedido",
+                inputSchema: { type: "object", properties: {} },
+              },
+              {
+                name: "get_editor_state",
+                description: "Lê timeline",
+                inputSchema: { type: "object", properties: {} },
+              },
               {
                 name: "split_element",
                 description: "Corta clipe",
@@ -499,6 +559,30 @@ describe("Blindagem do Agente Editor do Estúdio na VPS", () => {
                 inputSchema: { type: "object", properties: {} },
               },
             ],
+          });
+        }
+        if (body.name === "get_editor_state") {
+          return Response.json({
+            ok: true,
+            data: {
+              nextOffset: null,
+              durationSeconds: 30,
+              project: { id: "proj-03", canvas: { width: 720, height: 1280 } },
+              tracks: [
+                {
+                  id: "main",
+                  elements: [
+                    {
+                      id: "el-1",
+                      type: "video",
+                      mediaId: "m-1",
+                      startSeconds: 0,
+                      durationSeconds: 30,
+                    },
+                  ],
+                },
+              ],
+            },
           });
         }
         if (body.name === "verify_timeline") {
@@ -526,7 +610,24 @@ describe("Blindagem do Agente Editor do Estúdio na VPS", () => {
       async (opts: {
         tools: Record<string, { execute: (args: Record<string, unknown>) => Promise<unknown> }>;
       }) => {
-        await opts.tools["split_element"]!.execute({});
+        await opts.tools["get_edit_request"]!.execute({});
+        await opts.tools["submit_editorial_plan"]!.execute({
+          version: "2026-11-09.1",
+          mode: "simple",
+          preservation: { fullDuration: false, originalFraming: true, originalAudio: false },
+          beats: [
+            {
+              id: "cut",
+              purpose: "requested_change",
+              startSeconds: 0,
+              endSeconds: 5,
+              features: [],
+              tool: "split_element",
+              resourceId: "",
+            },
+          ],
+        });
+        await opts.tools["split_element"]!.execute({ elementId: "el-1" });
         return { text: "Corte parcial aplicado.", steps: [{}] };
       },
     );
@@ -597,6 +698,18 @@ describe("Blindagem do Agente Editor do Estúdio na VPS", () => {
         const urlStr = String(url);
         const body = JSON.parse(String(init?.body ?? "{}"));
         if (urlStr.endsWith("/api/v1/estudio/ui/api/workspace")) {
+          if (body.action === "snapshot") {
+            return Response.json({
+              ok: true,
+              tasks: [
+                { id: "task-sessao-perdida", prompt: "Apenas corte o elemento, sem efeitos." },
+                { id: "task-erro-stream-assinatura", prompt: "Apenas corte o elemento, sem efeitos." },
+                { id: "task-sem-finish-reprovada", prompt: "Apenas corte o elemento, sem efeitos." },
+                { id: "task-cancelamento-usuario", prompt: "Apenas corte o elemento, sem efeitos." },
+              ],
+              assets: [],
+            });
+          }
           chamadasWorkspace.push(body);
           return Response.json({ ok: true });
         }
@@ -640,6 +753,18 @@ describe("Blindagem do Agente Editor do Estúdio na VPS", () => {
         const urlStr = String(url);
         const body = JSON.parse(String(init?.body ?? "{}"));
         if (urlStr.endsWith("/api/v1/estudio/ui/api/workspace")) {
+          if (body.action === "snapshot") {
+            return Response.json({
+              ok: true,
+              tasks: [
+                { id: "task-sessao-perdida", prompt: "Apenas corte o elemento, sem efeitos." },
+                { id: "task-erro-stream-assinatura", prompt: "Apenas corte o elemento, sem efeitos." },
+                { id: "task-sem-finish-reprovada", prompt: "Apenas corte o elemento, sem efeitos." },
+                { id: "task-cancelamento-usuario", prompt: "Apenas corte o elemento, sem efeitos." },
+              ],
+              assets: [],
+            });
+          }
           chamadasWorkspace.push(body);
           return Response.json({ ok: true });
         }

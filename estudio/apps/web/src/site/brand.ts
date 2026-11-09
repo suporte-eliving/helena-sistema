@@ -4,7 +4,7 @@ import { estudioPath } from "@/lib/estudio-path";
 export const SITE_URL = "http://localhost:3000";
 
 export const SITE_INFO = {
-	title: "AI Edita",
+	title: "Estúdio",
 	description:
 		"Seu estúdio de edição com IA. Crie, refine e mantenha o controle de cada detalhe.",
 	url: SITE_URL,

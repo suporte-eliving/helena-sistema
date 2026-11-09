@@ -3,8 +3,10 @@
 // shipping a new build. Permissions stay in code and always win.
 import fs from "node:fs";
 import path from "node:path";
-import { randomBytes } from "node:crypto";
+import { randomBytes, createHash } from "node:crypto";
 import { dataRoot } from "./store.mjs";
+import { EDITORIAL_POLICY } from "./editorial-contract.mjs";
+import { LEGACY_EDITING_GUIDE_SHA256 } from "./editing-guide-legacy.mjs";
 import {
 	DEFAULT_EDITING_GUIDE,
 	EDITING_GUIDE_DEFAULT_VERSION,
@@ -62,6 +64,12 @@ export function readEditingGuide() {
 		};
 	}
 	try {
+		// Only migrate an unchanged shipped guide. Preserve custom company direction.
+		if (createHash('sha256').update(normalizeEditingGuide(raw)).digest('hex') === LEGACY_EDITING_GUIDE_SHA256) {
+			const backup = file + ".pre-2026.11.9.bak";
+			if (!fs.existsSync(backup)) fs.copyFileSync(file, backup, fs.constants.COPYFILE_EXCL);
+			return saveEditingGuide(DEFAULT_EDITING_GUIDE);
+		}
 		return {
 			content: normalizeEditingGuide(raw),
 			custom: true,
@@ -98,6 +106,7 @@ export function editingGuideSnapshot() {
 		defaultContent: DEFAULT_EDITING_GUIDE,
 		defaultVersion: EDITING_GUIDE_DEFAULT_VERSION,
 		maxChars: EDITING_GUIDE_MAX_CHARS,
+		editorialPolicy: EDITORIAL_POLICY,
 	};
 }
 

@@ -1,4 +1,5 @@
 /* eslint-disable opencut/prefer-object-params */
+import { CompositionFonts } from "./fonts";
 import React, { useMemo } from "react";
 import {
 	AbsoluteFill,
@@ -396,6 +397,7 @@ const VisualClip: React.FC<{
 export const AiEditaRemotionComposition: React.FC<RemotionProjectSnapshot> = (
 	snapshot,
 ) => {
+	const families = useMemo(() => [...new Set(snapshot.visual.filter((element) => element.type === "text").map((element) => stringParam(element.params, "fontFamily", "Arial")))], [snapshot.visual]);
 	const mediaById = useMemo(
 		() => new Map(snapshot.media.map((media) => [media.id, media])),
 		[snapshot.media],
@@ -406,6 +408,7 @@ export const AiEditaRemotionComposition: React.FC<RemotionProjectSnapshot> = (
 			: "#000000";
 	return (
 		<AbsoluteFill style={{ background, overflow: "hidden" }}>
+			<CompositionFonts key={families.join("|")} families={families} />
 			{snapshot.visual.map((element) => (
 				<Sequence
 					key={element.id}

@@ -1,5 +1,6 @@
 "use client";
 
+import { ExportQualitySummary } from "./export-quality-summary";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -132,7 +133,10 @@ function TaskRow({
 	const source = data?.assets.find((asset) => asset.id === task.assetId);
 	const exported = data?.assets.find((asset) => asset.id === task.exportAssetId);
 	const manualStart = task.engine !== "hermes_picsart" && data?.settings.localVpsAutoDispatch === false;
-	const act = (action: "cancel_edit" | "retry_edit" | "start_edit") => {
+	const canRetryExport = task.engine !== "hermes_picsart" && task.stage === "rendering" && !!task.projectId && !task.retriedBy;
+	const canExportSavedEdit = task.engine !== "hermes_picsart" && task.stage === "editing" && !!task.projectId && !task.retriedBy;
+	const hermesReviewRequired = task.engine === "hermes_picsart" && task.hermesRunPhase === "submitted";
+	const act = (action: "cancel_edit" | "retry_edit" | "retry_export" | "start_edit") => {
 		setBusy(true);
 		const request =
 			action === "cancel_edit"
@@ -179,6 +183,7 @@ function TaskRow({
 					].join(" · ")}
 				</small>
 				<StageTrack task={task} compact />
+				<ExportQualitySummary report={exported?.qualityReport} />
 				{(task.status === "failed" || task.status === "cancelled") && task.message && (
 					<p className="error">
 						<CircleAlert size={13} /> {friendlyError(task.message)}
@@ -196,8 +201,13 @@ function TaskRow({
 						</button>
 					)}
 					{["failed", "cancelled"].includes(task.status) && (
-						<button className="ops-button small primary" disabled={busy} onClick={() => act(manualStart ? "start_edit" : "retry_edit")}>
-							<RotateCcw size={13} /> {manualStart ? "Iniciar novamente esta edição" : "Tentar de novo"}
+						<button className={canExportSavedEdit ? "ops-button small" : "ops-button small primary"} disabled={busy} onClick={() => act(canRetryExport ? "retry_export" : manualStart ? "start_edit" : "retry_edit")}>
+							<RotateCcw size={13} /> {hermesReviewRequired ? "Consultar trabalho no Picsart" : canRetryExport ? "Exportar novamente" : task.hermesRunPhase === "result" ? "Concluir MP4 salvo" : manualStart ? "Iniciar novamente esta edição" : "Tentar de novo"}
+						</button>
+					)}
+					{["failed", "cancelled"].includes(task.status) && canExportSavedEdit && (
+						<button className="ops-button small primary" disabled={busy} onClick={() => act("retry_export")}>
+							Exportar timeline salva
 						</button>
 					)}
 					{task.projectId &&
@@ -279,14 +289,14 @@ export function QueuePage() {
 	const done = tasks.filter((task) => task.status === "review").length;
 	const failed = tasks.filter((task) => ["failed", "cancelled"].includes(task.status)).length;
 	const active = queued.length > 0 || Boolean(current);
-	const browserActive = tasks.some(
+	const browserActive = !data?.nativeServerWorker && tasks.some(
 		(task) =>
 			task.engine !== "hermes_picsart" &&
 			["queued", "editing"].includes(task.status),
 	);
 	const serverActive = tasks.some(
 		(task) =>
-			task.engine === "hermes_picsart" &&
+			(task.engine === "hermes_picsart" || data?.nativeServerWorker) &&
 			["queued", "editing"].includes(task.status),
 	);
 	const finished = tasks.length > 0 && !active;
@@ -375,7 +385,7 @@ export function QueuePage() {
 				<div className="ops-intake-started" role="status">
 					<Sparkles size={17} />
 					<div>
-						<strong>Rodando em 2º plano na VPS (Hermes + Picsart).</strong>
+						<strong>Processamento em segundo plano na VPS.</strong>
 						<span>
 							O servidor está processando e renderizando seus vídeos autonomamente. Você pode
 							navegar pelo CRM ou até fechar esta janela sem interromper nada.

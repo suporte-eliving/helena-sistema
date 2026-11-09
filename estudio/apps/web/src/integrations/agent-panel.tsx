@@ -1,5 +1,6 @@
 "use client";
 
+import { MAX_EDIT_BRIEF_CHARS, assertEditBrief } from "@/operations/edit-brief.mjs";
 import { useState } from "react";
 import {
 	CheckCircle2,
@@ -23,7 +24,7 @@ import {
 } from "./edit-request";
 
 /** What the person types to the agent once a request is waiting in the editor. */
-export const AGENT_START_PHRASE = "Edite o vídeo aberto no AI Edita.";
+export const AGENT_START_PHRASE = "Edite o vídeo aberto no Estúdio.";
 
 const RECIPES = [
 	{
@@ -69,10 +70,11 @@ export function AgentPanel({ compact = false }: { compact?: boolean }) {
 
 	function create(brief: string) {
 		if (!brief.trim() || open) return;
+		try { assertEditBrief(brief); } catch (error) { setNotice(error instanceof Error ? error.message : "Pedido inválido."); return; }
 		openEditRequest({
 			taskId: "local-" + crypto.randomUUID(),
 			projectId,
-			brief: brief.trim().slice(0, 10000),
+			brief: assertEditBrief(brief),
 			autoRender: false,
 		});
 		setDraft("");
@@ -246,7 +248,7 @@ export function AgentPanel({ compact = false }: { compact?: boolean }) {
 							aria-label={pt ? "Pedido de edição" : "Edit request"}
 							value={draft}
 							onChange={(event) => setDraft(event.target.value)}
-							maxLength={10000}
+							maxLength={MAX_EDIT_BRIEF_CHARS}
 							placeholder={
 								pt
 									? "Descreva como quer este vídeo…"

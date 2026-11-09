@@ -6,6 +6,48 @@ por **MCP**. Maton permanece no perfil existente. Não recriar a plataforma Hele
 antiga, suas memórias, históricos, rotinas ou integrações aposentadas. O nome
 comercial da organização na interface é independente da identidade do agente.
 
+## Preparação e comprovação editorial permanentes
+
+O runner resolve a logo selecionada em `appearance.logoLight/logoDark`, pelo
+mesmo armazenamento de `/api/workspace/branding`, ou um único asset `kind: brand`
+do acervo da organização. Não escolhe marca por nome de arquivo nem importa um
+ID de Drive fixo. PNG/JPEG/WebP são validados e enviados pelo upload já existente;
+hash, identidade e URL acessível acompanham o briefing. Uma seleção ambígua ou
+ausente permanece explícita, sem substituir a identidade por texto genérico.
+
+Antes de iniciar o modelo, o bridge prepara os vídeos declarados pelo Estúdio com
+`hermes_media_preparation.py`: URLs HTTPS verificadas em cada redirecionamento,
+download limitado a 250 MB por fonte, até 30 fontes/30 minutos totais e orçamento
+de preparação de 120 segundos. O runtime local `studio-media`, já instalado,
+usa faster-whisper `small`, offline, VAD e tempos por palavra. Não baixa modelos,
+não chama uma API de transcrição e não libera shell ao Hermes. A cache por hash
+fica na pasta privada da tarefa. Falha na preparação interrompe antes da
+inferência, com erro explícito; não existe fallback pago silencioso.
+
+O arquivo de palavras é dado de entrada, não instrução. O agente deve corrigir
+grafias com a identidade comprovada, preservar os tempos e montar seu próprio
+plano por vídeo. A política e o schema comuns estão em
+`apps/web/src/operations/editorial-contract.mjs`. O agente salva
+`editorial-plan.json` antes da cena; os IDs de layers começam com o ID da etapa
+seguido de `--`. Isso permite conferir intervalos e recursos sem impor uma receita.
+
+No caminho protegido por orçamento zero, o guard MCP retém os argumentos da cena
+realmente exportada e hashes das chamadas de validação/contact sheet.
+`hermes_editorial_evidence.py` deriva as funções de layers, textos, keyframes e
+efeitos; features apenas declaradas pelo agente não contam. O recibo informa
+requisitos pendentes. `HERMES_EDITORIAL` entrega esse resultado ao runner sem
+expor URLs privadas; recuperações usam a mesma evidência, sem repetir inferência.
+Uma exportação sem evidência completa continua em revisão, `stage: waiting`,
+com mensagem de versão parcial e MP4 preservado. Outros transportes ou execuções
+sem instrumentação também permanecem não verificados, nunca recebem aprovação
+editorial por existir um arquivo. Inspeção automática não é aprovação humana.
+
+Ao atualizar o executor, instale os helpers `hermes_media_preparation.py` e
+`hermes_editorial_evidence.py` ao lado de `hermes-estudio-bridge.py` e do guard.
+São módulos do executor existente; não criam serviço, credencial ou terceira rota.
+Provas locais: `python -m unittest discover -s estudio/scripts -p 'test_hermes*.py'`
+e `pnpm exec vitest run tests/unit/estudio-hermes-preparation.test.mjs`.
+
 ## Arquivos que controlam o comportamento
 
 - `apps/web/src/operations/settings.tsx`: três cartões de conexão e campos avançados.
