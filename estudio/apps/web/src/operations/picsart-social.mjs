@@ -2363,21 +2363,152 @@ export async function refreshPicsartSocialPostStatus(
 		throw new Error("Publicação social não encontrada nesta organização.");
 	}
 
-	const hasAnyPicsartHandle = Boolean(
+	const hasAnyRefreshableHandle = Boolean(
 		(existing.submittedAt && existing.contentHash) ||
 			existing.postId ||
 			(existing.targets || []).some(
 				(t) =>
-					(!t.provider || t.provider === "picsart") &&
-					((t.submittedAt && t.contentHash) || t.postId),
+					((!t.provider || t.provider === "picsart") &&
+						((t.submittedAt && t.contentHash) || t.postId)) ||
+					(t.provider === "crm_social" && Boolean(t.postId || existing.postId)),
 			),
 	);
-	if (!hasAnyPicsartHandle) {
+	if (!hasAnyRefreshableHandle) {
 		return { ok: true, publication: existing };
 	}
 
+	const orgId = deps.orgId ?? currentOrgId();
+	const env = deps.env || process.env;
 	const refreshedTargets = [];
 	for (const target of existing.targets || []) {
+		if (target.provider === "crm_social") {
+			const effectivePostId = target.postId || existing.postId;
+			if (!effectivePostId) {
+				refreshedTargets.push(target);
+				continue;
+			}
+
+			try {
+				const crmRes = await callCrmEstudioEndpoint("/api/v1/estudio/social", {
+					method: "POST",
+					body: {
+						action: "post_status",
+						postId: effectivePostId,
+						post_id: effectivePostId,
+					},
+					orgId,
+					timeoutMs: 30_000,
+					fetchImpl: deps.fetchImpl,
+					env,
+				});
+
+				if (crmRes.offline) {
+					refreshedTargets.push(target);
+					continue;
+				}
+
+				if (!crmRes.ok) {
+					refreshedTargets.push({
+						...target,
+						error:
+							crmRes.error ||
+							target.error ||
+							"Não foi possível confirmar o status desta conta.",
+					});
+					continue;
+				}
+
+				const statusData =
+					crmRes.data &&
+					typeof crmRes.data === "object" &&
+					!Array.isArray(crmRes.data)
+						? crmRes.data
+						: {};
+				const resultsList = Array.isArray(statusData.results)
+					? statusData.results
+					: [];
+				const targetPlat = normalizeSocialStatusToken(target.platform);
+				const matchedResult =
+					resultsList.find(
+						(r) =>
+							r &&
+							typeof r === "object" &&
+							(r.accountId === target.accountId ||
+								r.account_id === target.accountId) &&
+							normalizeSocialStatusToken(r.platform) === targetPlat,
+					) ||
+					resultsList.find(
+						(r) =>
+							r &&
+							typeof r === "object" &&
+							(r.accountId === target.accountId ||
+								r.account_id === target.accountId),
+					) ||
+					resultsList.find(
+						(r) =>
+							r &&
+							typeof r === "object" &&
+							normalizeSocialStatusToken(r.platform) === targetPlat,
+					) ||
+					null;
+
+				const rawNextStatus =
+					matchedResult?.status || statusData.status || target.status || null;
+				const lowerNext = normalizeSocialStatusToken(rawNextStatus);
+				const explicitErr = nonEmptyTrimmedString(matchedResult?.error);
+				const isFailedCrm =
+					EXPLICIT_SOCIAL_FAILURE_STATUSES.has(lowerNext) || Boolean(explicitErr);
+
+				let nextStatus;
+				let nextError = null;
+				if (isFailedCrm) {
+					nextStatus = "failed";
+					nextError =
+						explicitErr || "A publicação falhou na plataforma social.";
+				} else if (PUBLISHING_PROGRESS_STATUSES.has(lowerNext)) {
+					nextStatus = "publishing";
+				} else if (lowerNext === "scheduled" || lowerNext === "queued") {
+					nextStatus = "scheduled";
+				} else {
+					nextStatus = rawNextStatus
+						? String(rawNextStatus)
+						: target.status ?? null;
+				}
+
+				const nextPostId = nonEmptyIdentifier(
+					matchedResult?.postId ??
+						statusData.postId ??
+						target.postId ??
+						existing.postId,
+				);
+				const rawPermalink =
+					nonEmptyTrimmedString(matchedResult?.permalink) ||
+					extractHttpsPermalink(matchedResult) ||
+					extractHttpsPermalink(statusData);
+				const nextPermalink =
+					typeof rawPermalink === "string" && rawPermalink.startsWith("https://")
+						? rawPermalink
+						: target.permalink ?? null;
+
+				refreshedTargets.push({
+					...target,
+					postId: nextPostId ? String(nextPostId) : target.postId ?? null,
+					status: nextStatus ? String(nextStatus) : target.status ?? null,
+					permalink: nextPermalink,
+					error: nextError,
+				});
+			} catch (err) {
+				refreshedTargets.push({
+					...target,
+					error:
+						err instanceof Error
+							? err.message
+							: target.error || "Falha ao atualizar status.",
+				});
+			}
+			continue;
+		}
+
 		if (target.provider && target.provider !== "picsart") {
 			refreshedTargets.push(target);
 			continue;
@@ -3008,11 +3139,23 @@ export async function pollPendingSocialPublications(deps = {}) {
 				dispatchedCount += dueLocalTargets.length;
 			}
 
-			// b) Polling de status da Picsart com throttle mínimo de 45s por registro
-			const hasPendingPicsart = (record.targets || []).some((t) => {
-				if (t.provider && t.provider !== "picsart") return false;
+			// b) Polling de status da Picsart e CRM Social com throttle mínimo de 45s por registro
+			const hasPendingRemoteStatus = (record.targets || []).some((t) => {
+				const provider = t.provider || "picsart";
+				if (provider !== "picsart" && provider !== "crm_social") return false;
+				if (provider === "crm_social" && !(t.postId || record.postId)) {
+					return false;
+				}
 				const st = String(t.status || record.status || "").toLowerCase();
-				if (["publishing", "submitting", "pending", "processing"].includes(st)) {
+				if (
+					[
+						"publishing",
+						"submitting",
+						"submitted",
+						"pending",
+						"processing",
+					].includes(st)
+				) {
 					return true;
 				}
 				if (st === "scheduled" && isDue) {
@@ -3021,7 +3164,7 @@ export async function pollPendingSocialPublications(deps = {}) {
 				return false;
 			});
 
-			if (hasPendingPicsart) {
+			if (hasPendingRemoteStatus) {
 				const lastPollAt = socialPollThrottle.get(lockKey) || 0;
 				if (nowMs - lastPollAt >= SOCIAL_POLL_THROTTLE_MS) {
 					socialPollThrottle.set(lockKey, nowMs);

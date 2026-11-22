@@ -55,13 +55,41 @@ const ESTADO_LEGIVEL: Record<string, string> = {
   PENDING_BILLING_INFO: "Aguardando dados de cobrança",
 };
 
-/** Verde só para quem está realmente entregando; âmbar para o que pede atenção. */
-const TOM_DO_ESTADO: Record<string, string> = {
-  ACTIVE: "text-emerald-600 dark:text-emerald-400",
-  WITH_ISSUES: "text-amber-600 dark:text-amber-400",
-  DISAPPROVED: "text-red-600 dark:text-red-400",
-  PENDING_BILLING_INFO: "text-amber-600 dark:text-amber-400",
-  PENDING_REVIEW: "text-amber-600 dark:text-amber-400",
+/** Pílulas discretas alinhadas aos tokens semânticos do sistema. */
+const ESTILO_DO_ESTADO: Record<string, { pill: string; dot: string }> = {
+  ACTIVE: {
+    pill: "border-[color:var(--color-success)]/30 bg-[color:var(--color-success-bg)] text-[color:var(--color-success-fg)]",
+    dot: "bg-[color:var(--color-success)]",
+  },
+  WITH_ISSUES: {
+    pill: "border-[color:var(--color-warning)]/30 bg-[color:var(--color-warning-bg)] text-[color:var(--color-warning-fg)]",
+    dot: "bg-[color:var(--color-warning)]",
+  },
+  DISAPPROVED: {
+    pill: "border-[color:var(--color-error)]/30 bg-[color:var(--color-error-bg)] text-[color:var(--color-error-fg)]",
+    dot: "bg-[color:var(--color-error)]",
+  },
+  PENDING_BILLING_INFO: {
+    pill: "border-[color:var(--color-warning)]/30 bg-[color:var(--color-warning-bg)] text-[color:var(--color-warning-fg)]",
+    dot: "bg-[color:var(--color-warning)]",
+  },
+  PENDING_REVIEW: {
+    pill: "border-[color:var(--color-warning)]/30 bg-[color:var(--color-warning-bg)] text-[color:var(--color-warning-fg)]",
+    dot: "bg-[color:var(--color-warning)]",
+  },
+  IN_PROCESS: {
+    pill: "border-[color:var(--color-warning)]/30 bg-[color:var(--color-warning-bg)] text-[color:var(--color-warning-fg)]",
+    dot: "bg-[color:var(--color-warning)]",
+  },
+  PREAPPROVED: {
+    pill: "border-[color:var(--color-info)]/30 bg-[color:var(--color-info-bg)] text-[color:var(--color-info-fg)]",
+    dot: "bg-[color:var(--color-info)]",
+  },
+};
+
+const ESTILO_DO_ESTADO_NEUTRO = {
+  pill: "border-border bg-surface-elevated text-text-muted",
+  dot: "bg-border-strong",
 };
 
 const TRACO = "—";
@@ -171,15 +199,21 @@ export function TabelaDeCampanhas({ linhas, moeda, avisos }: Props) {
   };
 
   const estado = (valor: string | null) => {
-    if (!valor) return <span className="text-muted-foreground">{TRACO}</span>;
+    if (!valor) return <span className="text-text-muted">{TRACO}</span>;
+    const estilo = ESTILO_DO_ESTADO[valor] ?? ESTILO_DO_ESTADO_NEUTRO;
     return (
-      <span className={TOM_DO_ESTADO[valor] ?? ""}>{t(ESTADO_LEGIVEL[valor] ?? valor)}</span>
+      <span
+        className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${estilo.pill}`}
+      >
+        <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${estilo.dot}`} />
+        {t(ESTADO_LEGIVEL[valor] ?? valor)}
+      </span>
     );
   };
 
   if (linhas.length === 0) {
     return (
-      <p className="rounded-md border p-4 text-sm text-muted-foreground">
+      <p className="rounded-lg border border-border bg-surface p-5 text-sm text-text-muted shadow-xs">
         {/*
           Vazio tem duas causas opostas e dizer só "nenhuma campanha" esconderia
           a segunda: ou a conta não tem campanha nenhuma, ou tem e nenhuma delas
@@ -194,21 +228,21 @@ export function TabelaDeCampanhas({ linhas, moeda, avisos }: Props) {
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       {/*
         O controle mora ACIMA da tabela, e fora do contêiner de scroll: são 15
         colunas, e dentro do `overflow-x-auto` ele rolaria junto, ficando fora da
         tela justamente em tela estreita, que é onde ele mais importa.
       */}
       <div className="flex items-center justify-end gap-2">
-        <label htmlFor="ordem-das-campanhas" className="text-sm text-muted-foreground">
+        <label htmlFor="ordem-das-campanhas" className="text-xs font-medium text-text-muted">
           {t("Ordenar por")}
         </label>
         <select
           id="ordem-das-campanhas"
           value={criterio}
           onChange={(evento) => setCriterio(evento.target.value as CriterioDeOrdenacao)}
-          className="h-9 rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm"
+          className="h-9 rounded-md border border-border bg-surface px-3 py-1.5 text-sm text-text shadow-xs transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
         >
           {/*
             O rótulo diz o que a ordem SIGNIFICA para quem opera, não o nome do
@@ -225,20 +259,32 @@ export function TabelaDeCampanhas({ linhas, moeda, avisos }: Props) {
         São 15 colunas; em telas estreitas a tabela rola dentro do próprio quadro e
         a página segue parada, que é o combinado do produto para conteúdo largo.
       */}
-      <div className="overflow-x-auto rounded-md border">
+      <div className="overflow-x-auto rounded-lg border border-border bg-surface shadow-xs">
         <Table>
           <TableHeader>
-            <TableRow>
-              <TableHead className="sticky left-0 z-10 bg-bg">{t("Campanha")}</TableHead>
-              <TableHead>{t("Status")}</TableHead>
-              <TableHead>{t("Veiculação")}</TableHead>
-              <TableHead className="text-right">{t("Resultado")}</TableHead>
-              <TableHead className="text-right">{t("Custo por Resultado")}</TableHead>
-              <TableHead className="text-right">{t("Valor Gasto")}</TableHead>
-              <TableHead className="text-right">{t("Impressões")}</TableHead>
-              <TableHead className="text-right">{t("Alcance")}</TableHead>
-              <TableHead className="text-right">{t("CPM")}</TableHead>
-              <TableHead className="text-right">{t("CTR")}</TableHead>
+            <TableRow className="border-b border-border bg-surface-elevated/70 hover:bg-surface-elevated/70">
+              <TableHead className="sticky left-0 z-10 border-r border-border/60 bg-surface-elevated font-medium text-text-muted">
+                {t("Campanha")}
+              </TableHead>
+              <TableHead className="font-medium text-text-muted">{t("Status")}</TableHead>
+              <TableHead className="font-medium text-text-muted">{t("Veiculação")}</TableHead>
+              <TableHead className="text-right font-medium text-text-muted">
+                {t("Resultado")}
+              </TableHead>
+              <TableHead className="text-right font-medium text-text-muted">
+                {t("Custo por Resultado")}
+              </TableHead>
+              <TableHead className="text-right font-medium text-text-muted">
+                {t("Valor Gasto")}
+              </TableHead>
+              <TableHead className="text-right font-medium text-text-muted">
+                {t("Impressões")}
+              </TableHead>
+              <TableHead className="text-right font-medium text-text-muted">
+                {t("Alcance")}
+              </TableHead>
+              <TableHead className="text-right font-medium text-text-muted">{t("CPM")}</TableHead>
+              <TableHead className="text-right font-medium text-text-muted">{t("CTR")}</TableHead>
               {/*
                 Coluna nova, logo depois do CTR — e a ÚNICA das duas derivadas que
                 fica sem o numerador escrito no rótulo. Não é inconsistência: o
@@ -253,13 +299,15 @@ export function TabelaDeCampanhas({ linhas, moeda, avisos }: Props) {
                 período faz a tabela pular, e "—" já diz o que precisa dizer.
               */}
               <TableHead
-                className="text-right"
+                className="text-right font-medium text-text-muted"
                 title={t("Visualizações da página ÷ cliques no link")}
               >
                 {t("Connect rate")}
               </TableHead>
-              <TableHead className="text-right">{t("Frequência")}</TableHead>
-              <TableHead className="text-right">{t("CPC")}</TableHead>
+              <TableHead className="text-right font-medium text-text-muted">
+                {t("Frequência")}
+              </TableHead>
+              <TableHead className="text-right font-medium text-text-muted">{t("CPC")}</TableHead>
               {/*
                 O rótulo diz o numerador de propósito. O Hook Rate de mercado usa
                 reproduções de 3 segundos, e esse campo FOI REMOVIDO da v22.0 —
@@ -267,28 +315,39 @@ export function TabelaDeCampanhas({ linhas, moeda, avisos }: Props) {
                 "Hook Rate" pelada não bateria com o Gerenciador e não explicaria
                 por quê; com o numerador escrito, bate a conta na hora.
               */}
-              <TableHead className="text-right" title={t("Reproduções de vídeo ÷ impressões")}>
+              <TableHead
+                className="text-right font-medium text-text-muted"
+                title={t("Reproduções de vídeo ÷ impressões")}
+              >
                 {t("Hook Rate")}
-                <span className="ml-1 font-normal text-muted-foreground">
+                <span className="ml-1 font-normal text-text-subtle">
                   {t("(reproduções)")}
                 </span>
               </TableHead>
-              <TableHead className="text-right">{t("ThruPlays")}</TableHead>
+              <TableHead className="text-right font-medium text-text-muted">
+                {t("ThruPlays")}
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {linhasOrdenadas.map((linha) => {
               const rotulo = rotuloDoIndicador(linha.resultado.indicador);
-          return (
-                <TableRow key={linha.campanhaId}>
-                  <TableCell className="sticky left-0 z-10 max-w-[9rem] bg-bg font-medium md:max-w-[22rem]">
-                    <span className="block max-w-[9rem] truncate md:max-w-[22rem]" title={linha.nome}>
+              return (
+                <TableRow
+                  key={linha.campanhaId}
+                  className="border-b border-border/60 transition-colors hover:bg-surface-elevated/40"
+                >
+                  <TableCell className="sticky left-0 z-10 max-w-[9rem] border-r border-border/60 bg-surface font-medium text-text md:max-w-[22rem]">
+                    <span
+                      className="block max-w-[9rem] truncate md:max-w-[22rem]"
+                      title={linha.nome}
+                    >
                       {linha.nome}
                     </span>
                   </TableCell>
                   <TableCell>{estado(linha.status)}</TableCell>
                   <TableCell>{estado(linha.veiculacao)}</TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-right tabular-nums">
                     <Numero valor={linha.resultado.valor} />
                     {/*
                       O rótulo do indicador viaja com o número. "15" sozinho não
@@ -297,36 +356,42 @@ export function TabelaDeCampanhas({ linhas, moeda, avisos }: Props) {
                       diferentes em linhas vizinhas.
                     */}
                     {rotulo && (
-                      <span className="block text-xs font-normal text-muted-foreground">
+                      <span className="block text-xs font-normal text-text-muted">
                         {t(rotulo)}
                       </span>
                     )}
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-right tabular-nums">
                     {dinheiro(linha.resultado.custoPorResultado)}
                   </TableCell>
-                  <TableCell className="text-right">{dinheiro(linha.gasto)}</TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-right font-medium tabular-nums text-text">
+                    {dinheiro(linha.gasto)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
                     <Numero valor={linha.impressoes} />
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-right tabular-nums">
                     <Numero valor={linha.alcance} />
                   </TableCell>
-                  <TableCell className="text-right">{dinheiro(linha.cpm)}</TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-right tabular-nums">
+                    {dinheiro(linha.cpm)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
                     <Percentual valor={linha.ctr} />
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-right tabular-nums">
                     <Percentual valor={linha.connectRate} titulo={ressalvaDoConnectRate} />
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-right tabular-nums">
                     <Numero valor={linha.frequencia} casas={2} />
                   </TableCell>
-                  <TableCell className="text-right">{dinheiro(linha.cpc)}</TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-right tabular-nums">
+                    {dinheiro(linha.cpc)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
                     <Percentual valor={linha.hookRate} />
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-right tabular-nums">
                     <Numero valor={linha.thruPlays} />
                   </TableCell>
                 </TableRow>

@@ -18,7 +18,8 @@ import { resolveEntitiesForCommand } from "./entity-resolver";
 import { formatUnifiedMemoryForPrompt } from "./memory";
 import {
   buildMaestroFastProviderOptions,
-  resolveMaestroModelForOrg,
+  ehErroDeCredencialOuIndisponibilidadeLlm,
+  resolveMaestroModelCandidatesForOrg,
   temperaturaCompativelMaestro,
 } from "./provision-squad";
 import {
@@ -488,12 +489,13 @@ export async function planMissionDag(input: PlanMissionDagInput): Promise<Maestr
       supabase: admin,
     }));
 
-  const runtimeModel = await resolveMaestroModelForOrg({
+  const candidatosModelo = await resolveMaestroModelCandidatesForOrg({
     admin,
     organizationId: input.organizationId,
     pointId: "maestro_planejador",
     preferOrchestratorAgent: true,
   });
+  let runtimeModel = candidatosModelo[0]!;
 
   const systemPrompt =
     runtimeModel.systemPromptOverride ?? MAESTRO_ORCHESTRATOR_META.systemPrompt;
@@ -509,18 +511,36 @@ export async function planMissionDag(input: PlanMissionDagInput): Promise<Maestr
 
   const inicioMs = Date.now();
   try {
-    const resultado = await generateObject({
-      model: runtimeModel.model,
-      schema: dagPlanSchema,
-      system: systemPrompt,
-      prompt: promptUsuario,
-      temperature: temperaturaCompativelMaestro(runtimeModel.modelId),
-      providerOptions: buildMaestroFastProviderOptions(
-        runtimeModel.provider,
-        runtimeModel.modelId,
-      ),
-      maxRetries: 1,
-    });
+    let resultado: Awaited<ReturnType<typeof generateObject<typeof dagPlanSchema>>> | null = null;
+    let ultimoErro: unknown = null;
+    for (let idx = 0; idx < candidatosModelo.length; idx += 1) {
+      const cand = candidatosModelo[idx]!;
+      runtimeModel = cand;
+      try {
+        resultado = await generateObject({
+          model: cand.model,
+          schema: dagPlanSchema,
+          system: systemPrompt,
+          prompt: promptUsuario,
+          temperature: temperaturaCompativelMaestro(cand.modelId),
+          providerOptions: buildMaestroFastProviderOptions(cand.provider, cand.modelId),
+          maxRetries: 1,
+        });
+        ultimoErro = null;
+        break;
+      } catch (errTentativa) {
+        ultimoErro = errTentativa;
+        if (
+          idx + 1 >= candidatosModelo.length ||
+          !ehErroDeCredencialOuIndisponibilidadeLlm(errTentativa)
+        ) {
+          throw errTentativa;
+        }
+      }
+    }
+    if (!resultado) {
+      throw ultimoErro ?? new Error("Falha ao planejar missão do Maestro.");
+    }
 
     const tokensIn = resultado.usage?.inputTokens ?? 0;
     const tokensOut = resultado.usage?.outputTokens ?? 0;

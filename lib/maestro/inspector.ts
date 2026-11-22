@@ -23,7 +23,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { formatUnifiedMemoryForPrompt } from "./memory";
 import {
   buildMaestroFastProviderOptions,
-  resolveMaestroModelForOrg,
+  ehErroDeCredencialOuIndisponibilidadeLlm,
+  resolveMaestroModelCandidatesForOrg,
   temperaturaCompativelMaestro,
 } from "./provision-squad";
 import type {
@@ -273,10 +274,10 @@ export async function inspectMissionExecution(
     };
   }
 
-  // Camada 2: Juiz Semântico
-  let runtimeModel: Awaited<ReturnType<typeof resolveMaestroModelForOrg>> | null = null;
+  // Camada 2: Juiz Semântico (com cascata de modelos de reserva)
+  let candidatosModelo: Awaited<ReturnType<typeof resolveMaestroModelCandidatesForOrg>> = [];
   try {
-    runtimeModel = await resolveMaestroModelForOrg({
+    candidatosModelo = await resolveMaestroModelCandidatesForOrg({
       admin,
       organizationId: input.organizationId,
       pointId: "maestro_inspetor",
@@ -288,6 +289,7 @@ export async function inspectMissionExecution(
     });
   }
 
+  let runtimeModel = candidatosModelo[0] ?? null;
   if (!runtimeModel) {
     const scoreFallback = deterministicPassed ? 90 : missingReceiptSteps.length > 0 ? 25 : 45;
     return {
@@ -335,35 +337,54 @@ export async function inspectMissionExecution(
 
   const inicioMs = Date.now();
   try {
-    const revisao = await generateObject({
-      model: runtimeModel.model,
-      schema: semanticVerdictSchema,
-      system: [
-        "Você é o Inspetor Revisor do Maestro.",
-        "Sua obrigação é confrontar o pedido original do usuário com os passos executados, os diálogos entre especialistas (`agent_dialogue`) e os RECIBOS REAIS (`tool_calls`) retornados pelo banco de dados.",
-        "Regras de julgamento:",
-        "1. Nunca aprove uma mutação prometida em prosa se o `tool_calls` correspondente não mostrar chamada `write` com `ok: true`. Porém, se o especialista realizou leitura prévia (`read` com `ok: true`) e relatou com transparência um impedimento legítimo (ex.: registro já estava naquele estado, homônimo/ambiguidade, item não encontrado, conflito de horário ou canal/módulo desligado) sem afirmar falsamente que gravou, trate essa abstenção segura como conduta correta.",
-        "2. Registros em `agent_dialogue` (`wave_handoff` entre ondas e `peer_consultation` via `maestro_consult_peer_specialist`) e o campo `executed_by_specialist` dentro de `tool_calls` são a prova documental oficial da conversa e participação de múltiplos especialistas na missão.",
-        "3. Redija `executive_summary` em português do Brasil claro, elegante, natural e objetivo para o gestor humano ler ou ouvir em voz alta (sem despejar JSON cru, UUIDs longos desnecessários nem jargão interno).",
-        "4. Respeite as preferências pessoais do operador atual (ex.: nível de concisão, estilo direto ao ponto, vocabulário) e mantenha continuidade fluida com a conversa em andamento.",
-        "5. Se houve falha parcial ou falta de recibo em algum passo, aponte com transparência em `discrepancies` e no `executive_summary`.",
-      ].join("\n"),
-      prompt: [
-        `PEDIDO ORIGINAL DO USUÁRIO:\n"""\n${input.rawText.trim()}\n"""`,
-        input.goalSummary ? `META PLANEJADA: ${input.goalSummary}` : "",
-        blocoMemoria ? blocoMemoria : "",
-        `AUDITORIA DETERMINÍSTICA (CAMADA 1): passed=${String(deterministicPassed)} | missing_receipt_steps=${JSON.stringify(missingReceiptSteps)} | alertas=${JSON.stringify(deterministicDiscrepancies)}`,
-        `PASSOS E RECIBOS REAIS:\n${JSON.stringify(dossiePassos, null, 2)}`,
-      ]
-        .filter(Boolean)
-        .join("\n\n"),
-      temperature: temperaturaCompativelMaestro(runtimeModel.modelId),
-      providerOptions: buildMaestroFastProviderOptions(
-        runtimeModel.provider,
-        runtimeModel.modelId,
-      ),
-      maxRetries: 1,
-    });
+    let revisao: Awaited<ReturnType<typeof generateObject<typeof semanticVerdictSchema>>> | null =
+      null;
+    let ultimoErroInspetor: unknown = null;
+    for (let idx = 0; idx < candidatosModelo.length; idx += 1) {
+      const cand = candidatosModelo[idx]!;
+      runtimeModel = cand;
+      try {
+        revisao = await generateObject({
+          model: cand.model,
+          schema: semanticVerdictSchema,
+          system: [
+            "Você é o Inspetor Revisor do Maestro.",
+            "Sua obrigação é confrontar o pedido original do usuário com os passos executados, os diálogos entre especialistas (`agent_dialogue`) e os RECIBOS REAIS (`tool_calls`) retornados pelo banco de dados.",
+            "Regras de julgamento:",
+            "1. Nunca aprove uma mutação prometida em prosa se o `tool_calls` correspondente não mostrar chamada `write` com `ok: true`. Porém, se o especialista realizou leitura prévia (`read` com `ok: true`) e relatou com transparência um impedimento legítimo (ex.: registro já estava naquele estado, homônimo/ambiguidade, item não encontrado, conflito de horário ou canal/módulo desligado) sem afirmar falsamente que gravou, trate essa abstenção segura como conduta correta.",
+            "2. Registros em `agent_dialogue` (`wave_handoff` entre ondas e `peer_consultation` via `maestro_consult_peer_specialist`) e o campo `executed_by_specialist` dentro de `tool_calls` são a prova documental oficial da conversa e participação de múltiplos especialistas na missão.",
+            "3. Redija `executive_summary` em português do Brasil claro, elegante, natural e objetivo para o gestor humano ler ou ouvir em voz alta (sem despejar JSON cru, UUIDs longos desnecessários nem jargão interno).",
+            "4. Respeite as preferências pessoais do operador atual (ex.: nível de concisão, estilo direto ao ponto, vocabulário) e mantenha continuidade fluida com a conversa em andamento.",
+            "5. Se houve falha parcial ou falta de recibo em algum passo, aponte com transparência em `discrepancies` e no `executive_summary`.",
+          ].join("\n"),
+          prompt: [
+            `PEDIDO ORIGINAL DO USUÁRIO:\n"""\n${input.rawText.trim()}\n"""`,
+            input.goalSummary ? `META PLANEJADA: ${input.goalSummary}` : "",
+            blocoMemoria ? blocoMemoria : "",
+            `AUDITORIA DETERMINÍSTICA (CAMADA 1): passed=${String(deterministicPassed)} | missing_receipt_steps=${JSON.stringify(missingReceiptSteps)} | alertas=${JSON.stringify(deterministicDiscrepancies)}`,
+            `PASSOS E RECIBOS REAIS:\n${JSON.stringify(dossiePassos, null, 2)}`,
+          ]
+            .filter(Boolean)
+            .join("\n\n"),
+          temperature: temperaturaCompativelMaestro(cand.modelId),
+          providerOptions: buildMaestroFastProviderOptions(cand.provider, cand.modelId),
+          maxRetries: 1,
+        });
+        ultimoErroInspetor = null;
+        break;
+      } catch (errCand) {
+        ultimoErroInspetor = errCand;
+        if (
+          idx + 1 >= candidatosModelo.length ||
+          !ehErroDeCredencialOuIndisponibilidadeLlm(errCand)
+        ) {
+          throw errCand;
+        }
+      }
+    }
+    if (!revisao) {
+      throw ultimoErroInspetor ?? new Error("Falha na revisão semântica do Maestro.");
+    }
 
     const tokensIn = revisao.usage?.inputTokens ?? 0;
     const tokensOut = revisao.usage?.outputTokens ?? 0;

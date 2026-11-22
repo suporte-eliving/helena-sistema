@@ -9,6 +9,7 @@ import {
 } from "@/lib/estudio/assinatura-proxy";
 import { sintetizarLocucaoElevenLabsEstudio } from "@/lib/estudio/elevenlabs";
 import { seEstudioDesligado } from "@/lib/estudio/modulo";
+import { ehOperante } from "@/lib/organizacao/operante";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -53,7 +54,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (!org) {
     return fail("not_found", "Organização não encontrada.", 404, { requestId });
   }
-  if (org.status === "suspended") {
+  if (!ehOperante(org.status)) {
     return fail("forbidden", "Organização suspensa.", 403, { requestId });
   }
 

@@ -1190,34 +1190,95 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
    * e `null` quando o desfecho é o de sempre — o erro ORIGINAL é relançado, sem
    * um erro novo inventado no lugar dele.
    */
-  const reservaParaAFalha = async (falha: unknown): Promise<OrgLlmConfig | null> => {
-    // O freio do provedor está DENTRO de decidirQuedaDoProvedor: nativo que
-    // falhou continua falhando como sempre. Aqui só evitamos a pergunta ao
-    // banco quando ela não vai ser ouvida.
-    if (config.provider !== PROVEDOR_POR_ASSINATURA) return null;
-    // Abort não é recusa de credencial: a pessoa cancelou, ou o worker parou.
-    if (input.abortSignal?.aborted) return null;
-    // `error_message` já vem redigida (chaves/Bearer fora) — e é só ela que a
-    // classificação usa, para separar "token expirado" de "sem autorização".
+  const reservaParaAFalha = async (falha: unknown): Promise<{
+    orgConfig: OrgLlmConfig;
+    nextModel: string;
+  } | null> => {
+    // Abort ou estouro de orçamento da própria org nunca trocam de provedor.
+    if (input.abortSignal?.aborted || falha instanceof LlmBudgetExceededError) return null;
     const { http_status: status, error_message: detalhe } = normalizarErro(falha);
-    const temReserva = await temChaveDeReserva(db, cfg, input.tenantId);
-    const decisaoDaQueda = decidirQuedaDoProvedor({
-      provider: config.provider,
-      status,
-      detalhe,
-      temChaveDeReserva: temReserva,
-    });
-    if (decisaoDaQueda === null || decisaoDaQueda.acao !== 'tentar_reserva') return null;
-    try {
-      return await resolveOrgLlmConfig(db, cfg, input.tenantId, {
-        provider: decisaoDaQueda.provedorDeReserva,
-        credentialId: null,
+
+    // 1. Caminho canônico da assinatura (`openai-assinatura` -> `openai`) preservando o mesmo `model`.
+    if (config.provider === PROVEDOR_POR_ASSINATURA) {
+      const temReservaOpenai = await temChaveDeReserva(db, cfg, input.tenantId);
+      const decisaoDaQueda = decidirQuedaDoProvedor({
+        provider: config.provider,
+        status,
+        detalhe,
+        temChaveDeReserva: temReservaOpenai,
       });
-    } catch {
-      // A reserva existia na pergunta e sumiu na resolução (revogou no meio da
-      // chamada). Errar com o erro ORIGINAL é dizer a verdade ao operador.
-      return null;
+      if (decisaoDaQueda !== null && decisaoDaQueda.acao === 'tentar_reserva') {
+        try {
+          const orgConfig = await resolveOrgLlmConfig(db, cfg, input.tenantId, {
+            provider: decisaoDaQueda.provedorDeReserva,
+            credentialId: null,
+          });
+          if (registry[orgConfig.provider] !== undefined) {
+            return { orgConfig, nextModel: model };
+          }
+        } catch {
+          // Segue para cascata multi-provedor caso a chave OpenAI tenha sumido
+        }
+      }
+      // Se o motivo na assinatura foi `erro_de_pedido` (400 de payload), não cascateia o mesmo erro.
+      if (decisaoDaQueda === null) return null;
+      const msgMinAssin = (detalhe ?? '').toLowerCase();
+      if (
+        status === 400 &&
+        !msgMinAssin.includes('usage limit') &&
+        !msgMinAssin.includes('usage_limit') &&
+        !msgMinAssin.includes('limite de uso')
+      ) {
+        return null;
+      }
+    } else {
+      // 2. Cascata multi-provedor para falhas de credencial, cota esgotada (401/402/429) ou queda 5xx.
+      const msgMin = (detalhe ?? '').toLowerCase();
+      const elegivelCascata =
+        status === 401 ||
+        status === 402 ||
+        status === 429 ||
+        (status !== null && status >= 500 && status <= 599) ||
+        msgMin.includes('insufficient_quota') ||
+        msgMin.includes('credit balance') ||
+        msgMin.includes('invalid_api_key') ||
+        msgMin.includes('token expired');
+      if (!elegivelCascata) return null;
     }
+
+    const modeloReservaPorProvedor: Readonly<Record<string, string>> = {
+      openai: 'gpt-4o-mini',
+      openrouter: 'openai/gpt-4o-mini',
+      anthropic: 'claude-sonnet-4-6',
+      google: 'gemini-2.5-flash',
+    };
+    const candidatosCascata = ['openai', 'openrouter', 'anthropic', 'google'] as const;
+    for (const provCandidato of candidatosCascata) {
+      if (provCandidato === config.provider) continue;
+      if (registry[provCandidato] === undefined) continue;
+      try {
+        const orgConfig = await resolveOrgLlmConfig(db, cfg, input.tenantId, {
+          provider: provCandidato,
+          credentialId: null,
+        });
+        if (!orgConfig.apiKey) continue;
+        const parMesmoModelo = validarParProvedorModelo(orgConfig.provider, model);
+        const candidatoModeloPadrao =
+          (orgConfig.defaultModel &&
+          validarParProvedorModelo(orgConfig.provider, orgConfig.defaultModel).valido
+            ? orgConfig.defaultModel
+            : null) ??
+          modeloReservaPorProvedor[orgConfig.provider] ??
+          model;
+        const nextModel = parMesmoModelo.valido ? model : candidatoModeloPadrao;
+        if (!validarParProvedorModelo(orgConfig.provider, nextModel).valido) continue;
+        return { orgConfig, nextModel };
+      } catch {
+        continue;
+      }
+    }
+
+    return null;
   };
 
   try {
@@ -1230,16 +1291,13 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
           ? await chamarComRenovacaoNo401(config, factory)
           : await chamarCom(config, factory);
     } catch (falhaDaAssinatura) {
-      const reserva = await reservaParaAFalha(falhaDaAssinatura);
-      if (reserva === null) throw falhaDaAssinatura;
+      const reservaPacote = await reservaParaAFalha(falhaDaAssinatura);
+      if (reservaPacote === null) throw falhaDaAssinatura;
+      const { orgConfig: reserva, nextModel } = reservaPacote;
       const fabricaDaReserva = registry[reserva.provider];
-      // Sem fábrica para a reserva (registry de teste, provedor removido):
-      // o erro original é o que interessa, e ele não muda de mão.
       if (fabricaDaReserva === undefined) throw falhaDaAssinatura;
-      // A troca ANTES da nova tentativa: se a reserva também falhar, a linha de
-      // `llm_calls` grava o provedor que de fato falhou por último, e não o que
-      // a chamada começou a falar.
       config = reserva;
+      model = nextModel;
       await gateDeOrcamento(reserva);
       deps.log?.warn('llm: assinatura indisponível — chamada caiu na reserva', {
         organization_id: input.tenantId,

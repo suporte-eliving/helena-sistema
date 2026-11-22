@@ -16,8 +16,27 @@
  */
 import Link from "next/link";
 import { useState } from "react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 
 import { EstadoDaCampanha } from "@/components/campanhas/EstadoDaCampanha";
+import {
+  CHART_AXIS_TICK,
+  CHART_COLORS,
+  CHART_CURSOR_BAR,
+  ChartCard,
+  ChartTooltip,
+  type ChartTooltipItem,
+  type KpiTone,
+} from "@/components/charts";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -36,16 +55,74 @@ import {
 import { useAgentesPublicados, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import { useContactList } from "@/hooks/contacts/useContactList";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
-import { ArrowBendUpLeft } from "@/lib/ui/icons";
+import { ArrowBendUpLeft, ChatsCircle, Checks, PaperPlaneTilt, Users } from "@/lib/ui/icons";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { TEXTO_DA_EXCLUSAO } from "@/lib/campanhas/tipos";
 
 import { ModeloDaCampanhaNoDetalhe } from "../_components/ModeloDaCampanhaNoDetalhe";
 import { VelocidadeDaCampanha, minutosParaEnviar, type Velocidade } from "../_components/VelocidadeDaCampanha";
 
+interface EtapaDoFunil {
+  chave: string;
+  etapa: string;
+  quantidade: number;
+  cor: string;
+}
+
+function percentual(numerador: number, denominador: number): string {
+  if (denominador <= 0) return "—";
+  return `${Math.round((numerador / denominador) * 100)}%`;
+}
+
+function formatarTaxa(valor: number | null | undefined): string {
+  if (valor === null || valor === undefined || !Number.isFinite(valor)) return "—";
+  return `${Math.round(valor * 100)}%`;
+}
+
+function TooltipFunil({
+  active,
+  payload,
+  elegiveis,
+  idioma,
+  rotuloContatos,
+}: {
+  active?: boolean;
+  payload?: ReadonlyArray<{ payload?: EtapaDoFunil }>;
+  elegiveis: number;
+  idioma: string;
+  rotuloContatos: string;
+}) {
+  const item = payload?.[0]?.payload;
+  if (!active || !item) return null;
+
+  const itens: ChartTooltipItem[] = [
+    {
+      name: rotuloContatos,
+      value: item.quantidade,
+      color: item.cor,
+      dataKey: item.chave,
+    },
+  ];
+
+  return (
+    <ChartTooltip
+      active={active}
+      label={item.etapa}
+      payload={itens}
+      valueFormatter={(valor) => {
+        const formatado = valor.toLocaleString(idioma, { maximumFractionDigits: 0 });
+        if (elegiveis <= 0) return formatado;
+        return `${formatado} (${Math.round((valor / elegiveis) * 100)}%)`;
+      }}
+    />
+  );
+}
+
 export function DetalheDaCampanha({ id }: { id: string }) {
   const t = useT();
+  const idioma = useTagDeIdioma();
   const campanha = useCampanha(id);
   const metricas = useMetricasDaCampanha(id, campanha.data?.status);
   const [filtroDeStatus, setFiltroDeStatus] = useState("");
@@ -56,9 +133,14 @@ export function DetalheDaCampanha({ id }: { id: string }) {
 
   if (campanha.isLoading) {
     return (
-      <div className="space-y-3 p-6">
+      <div className="space-y-4 p-6">
         <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-32 w-full" />
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {[1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-24 w-full rounded-lg" />
+          ))}
+        </div>
+        <Skeleton className="h-44 w-full rounded-lg" />
       </div>
     );
   }
@@ -79,6 +161,23 @@ export function DetalheDaCampanha({ id }: { id: string }) {
   const m = metricas.data;
   const linhas = destinatarios.data?.pages.flatMap((p) => p.data) ?? [];
 
+  const elegiveis = c.snapshot_eligible;
+  const excluidos = c.snapshot_excluded;
+  const enviados = m?.contagem.enviados ?? 0;
+  const entregues = m?.contagem.entregues ?? 0;
+  const responderam = m?.contagem.responderam ?? 0;
+  const falharam = m?.contagem.falharam ?? 0;
+
+  const dadosDoFunil: EtapaDoFunil[] = m
+    ? [
+      { chave: "lista", etapa: t("Na lista"), quantidade: elegiveis, cor: CHART_COLORS.textMuted },
+      { chave: "enviadas", etapa: t("Disparos"), quantidade: enviados, cor: CHART_COLORS.accent },
+      { chave: "entregues", etapa: t("Entregues"), quantidade: entregues, cor: CHART_COLORS.info },
+      { chave: "responderam", etapa: t("Responderam"), quantidade: responderam, cor: CHART_COLORS.success },
+      { chave: "falharam", etapa: t("Falharam"), quantidade: falharam, cor: CHART_COLORS.error },
+    ]
+    : [];
+
   // As ações que cabem NO ESTADO — a mesma tabela da máquina de estados do
   // servidor, que é quem recusa de verdade. Aqui é só para não oferecer o
   // impossível.
@@ -94,11 +193,11 @@ export function DetalheDaCampanha({ id }: { id: string }) {
   disponiveis.push("duplicar");
 
   return (
-    <div className="space-y-4 p-6">
+    <div className="space-y-5 p-6">
       <div>
         <Link
           href="/app/campaigns"
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-text"
+          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-text"
         >
           <ArrowBendUpLeft size={14} aria-hidden />
           {t("Campanhas")}
@@ -107,12 +206,12 @@ export function DetalheDaCampanha({ id }: { id: string }) {
 
       <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold tracking-tight">{c.name}</h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-semibold tracking-tight text-text">{c.name}</h1>
             <EstadoDaCampanha status={c.status} />
           </div>
           {c.failure_code && (
-            <p className="mt-1 text-sm text-warning-fg" data-testid="motivo-da-pausa">
+            <p className="mt-1.5 text-sm text-warning-fg" data-testid="motivo-da-pausa">
               {t("Último problema")}: {c.failure_detail ? t(c.failure_detail) : c.failure_code}
               {c.status === "paused" && c.failure_detail
                 ? ` ${t("Corrija a causa e use Retomar.")}`
@@ -151,17 +250,16 @@ export function DetalheDaCampanha({ id }: { id: string }) {
         <Card className="space-y-3 border-warning-fg p-4">
           <p className="text-sm">
             {confirmando === "iniciar"
-              ? `${t("Começar a enviar para")} ${c.snapshot_eligible} ${c.snapshot_eligible === 1 ? t("pessoa?") : t("pessoas?")} ${
-                  c.velocidade === "rapida"
-                    ? t("Envio rápido: sai tudo em cerca de {n} min.").replace(
-                        "{n}",
-                        String(minutosParaEnviar(c.snapshot_eligible ?? 0, "rapida")),
-                      )
-                    : t("O envio segue o ritmo do número e pode levar horas.")
-                }`
+              ? `${t("Começar a enviar para")} ${c.snapshot_eligible} ${c.snapshot_eligible === 1 ? t("pessoa?") : t("pessoas?")} ${c.velocidade === "rapida"
+                ? t("Envio rápido: sai tudo em cerca de {n} min.").replace(
+                  "{n}",
+                  String(minutosParaEnviar(c.snapshot_eligible ?? 0, "rapida")),
+                )
+                : t("O envio segue o ritmo do número e pode levar horas.")
+              }`
               : t(
-                  "Cancelar é definitivo: quem ainda não recebeu não recebe mais, e a campanha não volta a rodar.",
-                )}
+                "Cancelar é definitivo: quem ainda não recebeu não recebe mais, e a campanha não volta a rodar.",
+              )}
           </p>
           <div className="flex gap-2">
             <Button
@@ -191,35 +289,167 @@ export function DetalheDaCampanha({ id }: { id: string }) {
         />
       )}
 
-      <div className="grid gap-4 sm:grid-cols-4">
-        <Numero titulo={t("Na lista")} valor={c.snapshot_eligible} />
-        <Numero titulo={t("Enviadas")} valor={m?.contagem.enviados ?? 0} />
-        <Numero titulo={t("Entregues")} valor={m?.contagem.entregues ?? 0} />
-        <Numero titulo={t("Responderam")} valor={m?.contagem.responderam ?? 0} />
-      </div>
+      <section
+        aria-label={t("Indicadores da campanha")}
+        className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+      >
+        <IndicadorDaCampanha
+          label={t("Na lista")}
+          value={elegiveis.toLocaleString(idioma)}
+          tone="default"
+          icon={<Users className="h-4 w-4" />}
+          hint={
+            excluidos > 0
+              ? `${excluidos.toLocaleString(idioma)} ${t("fora da lista")}`
+              : c.snapshot_total > 0
+                ? t("Todos elegíveis")
+                : "—"
+          }
+        />
+        <IndicadorDaCampanha
+          label={t("Enviadas")}
+          value={enviados.toLocaleString(idioma)}
+          tone="accent"
+          icon={<PaperPlaneTilt className="h-4 w-4" />}
+          hint={elegiveis > 0 ? `${percentual(enviados, elegiveis)} ${t("da lista")}` : "—"}
+        />
+        <IndicadorDaCampanha
+          label={t("Entregues")}
+          value={entregues.toLocaleString(idioma)}
+          tone="info"
+          icon={<Checks className="h-4 w-4" />}
+          hint={enviados > 0 ? `${percentual(entregues, enviados)} ${t("das enviadas")}` : "—"}
+        />
+        <IndicadorDaCampanha
+          label={t("Responderam")}
+          value={responderam.toLocaleString(idioma)}
+          tone={responderam > 0 ? "success" : "default"}
+          icon={<ChatsCircle className="h-4 w-4" />}
+          hint={entregues > 0 ? `${percentual(responderam, entregues)} ${t("das entregues")}` : "—"}
+        />
+      </section>
 
       {m && (
-        <Card className="space-y-2 p-4">
-          <div className="flex items-baseline justify-between">
-            <h2 className="font-medium">{t("Progresso")}</h2>
-            <span className="text-sm text-muted-foreground">{Math.round(m.progresso * 100)}%</span>
-          </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-surface-elevated">
-            <div
-              className="h-full bg-accent-500"
-              style={{ width: `${Math.round(m.progresso * 100)}%` }}
-              role="progressbar"
-              aria-valuenow={Math.round(m.progresso * 100)}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-label={t("Progresso do envio")}
-            />
-          </div>
-          <p className="text-sm text-muted-foreground">
-            {m.contagem.pendentes} {t("ainda não enviadas")} · {m.contagem.falharam} {t("falharam")}{" "}
-            · {m.contagem.optOut} {t("pediram para parar")}
-          </p>
-        </Card>
+        <div className="grid gap-4 lg:grid-cols-12">
+          <ChartCard
+            className="lg:col-span-7"
+            title={t("Funil de entrega")}
+            description={t("Acompanhe cada etapa do disparo até a resposta.")}
+            footer={
+              <span className="tabular-nums">
+                {m.contagem.lidos.toLocaleString(idioma)} {t("lidas")} ·{" "}
+                {m.contagem.optOut.toLocaleString(idioma)} {t("pediram para parar")}
+              </span>
+            }
+          >
+            <div className="h-52 w-full">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                <BarChart
+                  data={dadosDoFunil}
+                  layout="vertical"
+                  margin={{ top: 4, right: 20, bottom: 4, left: 4 }}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    horizontal={false}
+                    stroke={CHART_COLORS.border}
+                    strokeOpacity={0.7}
+                  />
+                  <XAxis
+                    type="number"
+                    allowDecimals={false}
+                    tick={CHART_AXIS_TICK}
+                    tickLine={false}
+                    axisLine={false}
+                  />
+                  <YAxis
+                    type="category"
+                    dataKey="etapa"
+                    width={96}
+                    tick={CHART_AXIS_TICK}
+                    tickLine={false}
+                    axisLine={false}
+                  />
+                  <Tooltip
+                    cursor={CHART_CURSOR_BAR}
+                    content={(tooltipProps) => (
+                      <TooltipFunil
+                        active={tooltipProps.active}
+                        payload={
+                          tooltipProps.payload as ReadonlyArray<{
+                            payload?: EtapaDoFunil;
+                          }>
+                        }
+                        elegiveis={elegiveis}
+                        idioma={idioma}
+                        rotuloContatos={t("Contatos")}
+                      />
+                    )}
+                  />
+                  <Bar
+                    dataKey="quantidade"
+                    name={t("Contatos")}
+                    radius={[0, 6, 6, 0]}
+                    maxBarSize={22}
+                  >
+                    {dadosDoFunil.map((item) => (
+                      <Cell key={item.chave} fill={item.cor} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </ChartCard>
+
+          <Card className="flex flex-col justify-between gap-4 p-5 lg:col-span-5">
+            <div className="space-y-3">
+              <div className="flex items-baseline justify-between gap-2">
+                <h2 className="text-base font-semibold tracking-tight text-text">
+                  {t("Progresso")}
+                </h2>
+                <span className="text-lg font-semibold text-text tabular-nums">
+                  {Math.round(m.progresso * 100)}%
+                </span>
+              </div>
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-elevated">
+                <div
+                  className="h-full rounded-full bg-accent-500 transition-[width] duration-300"
+                  style={{ width: `${Math.round(m.progresso * 100)}%` }}
+                  role="progressbar"
+                  aria-valuenow={Math.round(m.progresso * 100)}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={t("Progresso do envio")}
+                />
+              </div>
+              <p className="text-sm text-muted-foreground tabular-nums">
+                {m.contagem.pendentes} {t("ainda não enviadas")} · {m.contagem.falharam}{" "}
+                {t("falharam")} · {m.contagem.optOut} {t("pediram para parar")}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 border-t border-border/70 pt-3">
+              <div className="rounded-md bg-surface-elevated/60 px-2.5 py-2">
+                <p className="text-[11px] font-medium text-text-muted">{t("Taxa de entrega")}</p>
+                <p className="mt-0.5 text-sm font-semibold text-text tabular-nums">
+                  {formatarTaxa(m.taxas?.entrega)}
+                </p>
+              </div>
+              <div className="rounded-md bg-surface-elevated/60 px-2.5 py-2">
+                <p className="text-[11px] font-medium text-text-muted">{t("Taxa de leitura")}</p>
+                <p className="mt-0.5 text-sm font-semibold text-text tabular-nums">
+                  {formatarTaxa(m.taxas?.leitura)}
+                </p>
+              </div>
+              <div className="rounded-md bg-surface-elevated/60 px-2.5 py-2">
+                <p className="text-[11px] font-medium text-text-muted">{t("Taxa de resposta")}</p>
+                <p className="mt-0.5 text-sm font-semibold text-text tabular-nums">
+                  {formatarTaxa(m.taxas?.resposta)}
+                </p>
+              </div>
+            </div>
+          </Card>
+        </div>
       )}
 
       <DestinoDaCampanha campanha={c} />
@@ -228,12 +458,14 @@ export function DetalheDaCampanha({ id }: { id: string }) {
 
       <RitmoDaCampanha campanha={c} />
 
-      <Card className="space-y-2 p-4">
-        <h2 className="font-medium">{t("Mensagem")}</h2>
+      <Card className="space-y-3 p-5">
+        <h2 className="text-base font-semibold tracking-tight text-text">{t("Mensagem")}</h2>
         {c.message_mode === "template" ? (
           <ModeloDaCampanhaNoDetalhe campanha={c} />
         ) : (
-          <p className="text-sm whitespace-pre-wrap">{c.message_body}</p>
+          <p className="rounded-md border border-border/70 bg-surface-elevated/40 p-3 text-sm whitespace-pre-wrap text-text">
+            {c.message_body}
+          </p>
         )}
         <p className="text-xs text-muted-foreground">
           {t("Base legal")}:{" "}
@@ -242,11 +474,13 @@ export function DetalheDaCampanha({ id }: { id: string }) {
         </p>
       </Card>
 
-      <Card className="space-y-3 p-4">
+      <Card className="space-y-3 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-medium">{t("Quem está na lista")}</h2>
+          <h2 className="text-base font-semibold tracking-tight text-text">
+            {t("Quem está na lista")}
+          </h2>
           <select
-            className="h-9 rounded-md border border-border bg-surface px-2 text-sm"
+            className="h-9 rounded-md border border-border bg-surface px-2.5 text-sm text-text transition-colors hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-500"
             value={filtroDeStatus}
             onChange={(e) => setFiltroDeStatus(e.target.value)}
             aria-label={t("Filtrar destinatários")}
@@ -269,9 +503,14 @@ export function DetalheDaCampanha({ id }: { id: string }) {
         ) : (
           <div className="divide-y divide-border">
             {linhas.map((d) => (
-              <div key={d.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                <span className="min-w-0 truncate">{rotuloDoContato(d.contacts, t)}</span>
-                <span className="shrink-0 text-right text-muted-foreground">
+              <div
+                key={d.id}
+                className="flex items-center justify-between gap-3 rounded-md px-2 py-2.5 text-sm transition-colors hover:bg-surface-elevated/60"
+              >
+                <span className="min-w-0 truncate font-medium text-text">
+                  {rotuloDoContato(d.contacts, t)}
+                </span>
+                <span className="shrink-0 text-right text-xs text-muted-foreground">
                   {d.eligibility_status === "excluded"
                     ? t(d.legenda_da_exclusao ?? rotuloDoMotivo(d.exclusion_reason))
                     : t(ROTULO_DO_DESTINATARIO[d.status] ?? d.status)}
@@ -287,7 +526,7 @@ export function DetalheDaCampanha({ id }: { id: string }) {
               </div>
             ))}
             {destinatarios.hasNextPage && (
-              <div className="pt-2">
+              <div className="pt-3">
                 <Button
                   variant="outline"
                   size="sm"
@@ -579,15 +818,6 @@ function numero(valor: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function Numero({ titulo, valor }: { titulo: string; valor: number }) {
-  return (
-    <Card className="p-4">
-      <p className="text-sm text-muted-foreground">{titulo}</p>
-      <p className="text-2xl font-semibold">{valor}</p>
-    </Card>
-  );
-}
-
 const ROTULO_DA_ACAO: Record<AcaoDeCampanha, string> = {
   preparar: "Preparar lista",
   iniciar: "Iniciar envio",
@@ -616,4 +846,45 @@ const ROTULO_DO_DESTINATARIO: Record<string, string> = {
 function rotuloDoMotivo(motivo: string | null): string {
   if (!motivo) return "Fora da lista";
   return (TEXTO_DA_EXCLUSAO as Record<string, string>)[motivo] ?? motivo;
+}
+
+const TOM_DO_INDICADOR: Record<KpiTone, string> = {
+  default: "text-text",
+  accent: "text-accent",
+  success: "text-[color:var(--color-success-fg)]",
+  warning: "text-[color:var(--color-warning-fg)]",
+  error: "text-[color:var(--color-error-fg)]",
+  info: "text-[color:var(--color-info-fg)]",
+};
+
+/**
+ * Cartão executivo de KPI da campanha.
+ * Mantém `<p>{label}</p>` seguido diretamente por `<p>{value}</p>` como irmão
+ * imediato para preservar o contrato E2E (`following-sibling::p[1]`).
+ */
+function IndicadorDaCampanha({
+  label,
+  value,
+  hint,
+  icon,
+  tone = "default",
+}: {
+  label: string;
+  value: string;
+  hint: string;
+  icon: React.ReactNode;
+  tone?: KpiTone;
+}) {
+  return (
+    <div className="relative flex flex-col justify-between gap-2 rounded-lg border border-border bg-surface-elevated/60 p-4 shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-border-strong hover:shadow-sm">
+      <span className="pointer-events-none absolute top-4 right-4 text-text-muted/80" aria-hidden>
+        {icon}
+      </span>
+      <p className="pr-6 text-xs font-medium text-text-muted">{label}</p>
+      <p className={`text-2xl font-semibold tracking-tight tabular-nums ${TOM_DO_INDICADOR[tone]}`}>
+        {value}
+      </p>
+      <p className="text-xs leading-snug text-text-muted tabular-nums">{hint}</p>
+    </div>
+  );
 }

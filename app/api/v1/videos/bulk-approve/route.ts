@@ -1,0 +1,263 @@
+import { randomUUID } from "node:crypto";
+
+import type { NextRequest } from "next/server";
+
+import { fail, ok } from "@/lib/api/wrappers";
+import { audit } from "@/lib/audit";
+import { requireRole } from "@/lib/auth/require-role";
+import { requireSupportWrite } from "@/lib/impersonate/support";
+import { logger } from "@/lib/logger";
+import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  calcularProximosHorariosDaGrade,
+  intercalarPorPersonagem,
+  resolverContasDestino,
+} from "@/lib/video-approval/schedule";
+import {
+  DEFAULT_PUBLISH_SLOTS,
+  bulkApproveVideosSchema,
+  type SocialVideoQueueRecord,
+  type VideoTargetAccount,
+} from "@/lib/video-approval/types";
+
+export const dynamic = "force-dynamic";
+
+export async function POST(req: NextRequest) {
+  const supportDenied = await requireSupportWrite();
+  if (supportDenied) return supportDenied;
+
+  const requestId = req.headers.get("x-request-id") ?? randomUUID();
+  const authz = await requireRole("agent", {
+    requestId,
+    resource: "social_video_queue",
+    allowPlatformAdmin: true,
+  });
+  if (!authz.ok) return authz.response;
+
+  const rawBody = await req.json().catch(() => null);
+  const parsed = bulkApproveVideosSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return fail("validation_failed", "Dados inválidos para aprovação em lote.", 422, {
+      requestId,
+      details: parsed.error.flatten().fieldErrors as Record<string, unknown>,
+    });
+  }
+
+  const input = parsed.data;
+  const admin = createAdminClient();
+  const now = new Date();
+  const nowIso = now.toISOString();
+
+  const [videosResult, sourceResult, scheduledResult] = await Promise.all([
+    admin
+      .from("social_video_queue")
+      .select("*")
+      .eq("organization_id", authz.org.orgId)
+      .in("id", input.videoIds)
+      .in("status", ["pending_approval", "failed", "rejected"])
+      .order("created_at", { ascending: true }),
+    admin
+      .from("social_drive_sources")
+      .select(
+        "daily_limit, timezone, publish_slots, interleave_characters, default_targets, character_targets",
+      )
+      .eq("organization_id", authz.org.orgId)
+      .maybeSingle(),
+    admin
+      .from("social_video_queue")
+      .select("id, scheduled_for")
+      .eq("organization_id", authz.org.orgId)
+      .in("status", ["scheduled", "approved", "publishing"])
+      .not("scheduled_for", "is", null)
+      .gte("scheduled_for", nowIso),
+  ]);
+
+  if (videosResult.error || sourceResult.error || scheduledResult.error) {
+    logger.error("video_approval.bulk_approve: erro ao carregar fila para lote", {
+      requestId,
+      organizationId: authz.org.orgId,
+      error:
+        videosResult.error?.message ??
+        sourceResult.error?.message ??
+        scheduledResult.error?.message,
+    });
+    return fail("internal_error", "Não foi possível carregar os vídeos selecionados.", 500, {
+      requestId,
+    });
+  }
+
+  const eligibleVideos = (videosResult.data ?? []) as SocialVideoQueueRecord[];
+  if (eligibleVideos.length === 0) {
+    return fail(
+      "validation_failed",
+      "Nenhum vídeo pendente, reprovado ou com falha foi encontrado entre os selecionados.",
+      422,
+      { requestId },
+    );
+  }
+
+  const sourceRow = sourceResult.data;
+  const defaultTargets = Array.isArray(sourceRow?.default_targets)
+    ? (sourceRow.default_targets as VideoTargetAccount[])
+    : [];
+  const characterTargets =
+    sourceRow?.character_targets &&
+    typeof sourceRow.character_targets === "object" &&
+    !Array.isArray(sourceRow.character_targets)
+      ? (sourceRow.character_targets as Record<string, VideoTargetAccount[]>)
+      : {};
+
+  const shouldInterleave =
+    input.interleaveCharacters ??
+    (typeof sourceRow?.interleave_characters === "boolean"
+      ? sourceRow.interleave_characters
+      : true);
+
+  const orderedVideos = shouldInterleave
+    ? intercalarPorPersonagem(eligibleVideos)
+    : [...eligibleVideos];
+
+  const resolvedTargetsById = new Map<string, VideoTargetAccount[]>();
+  const missingTargetCharacters = new Set<string>();
+
+  for (const video of orderedVideos) {
+    const candidateTargets =
+      input.targetAccounts && input.targetAccounts.length > 0
+        ? input.targetAccounts
+        : Array.isArray(video.target_accounts)
+          ? video.target_accounts
+          : [];
+    const resolved = resolverContasDestino(
+      {
+        character_name: video.character_name,
+        target_accounts: candidateTargets,
+      },
+      { defaultTargets, characterTargets },
+    );
+    if (resolved.length === 0) {
+      missingTargetCharacters.add(video.character_name || "Geral");
+    } else {
+      resolvedTargetsById.set(video.id, resolved);
+    }
+  }
+
+  if (missingTargetCharacters.size > 0) {
+    const lista = [...missingTargetCharacters].join(", ");
+    return fail(
+      "validation_failed",
+      `Configure ao menos uma conta social de destino (padrão ou por personagem) para: ${lista}.`,
+      422,
+      { requestId },
+    );
+  }
+
+  const selectedIdsSet = new Set(orderedVideos.map((v) => v.id));
+  const jaAgendadosIso = (scheduledResult.data ?? [])
+    .filter((row) => !selectedIdsSet.has(String(row.id)))
+    .map((row) => (typeof row.scheduled_for === "string" ? row.scheduled_for : null))
+    .filter((s): s is string => Boolean(s));
+
+  const dailyLimit =
+    typeof sourceRow?.daily_limit === "number" ? sourceRow.daily_limit : 4;
+  const timezone =
+    typeof sourceRow?.timezone === "string" && sourceRow.timezone.trim().length > 0
+      ? sourceRow.timezone
+      : "America/Sao_Paulo";
+  const publishSlots =
+    Array.isArray(sourceRow?.publish_slots) && sourceRow.publish_slots.length > 0
+      ? sourceRow.publish_slots.filter((s): s is string => typeof s === "string")
+      : [...DEFAULT_PUBLISH_SLOTS];
+
+  const slots =
+    input.mode === "immediate"
+      ? orderedVideos.map(() => nowIso)
+      : calcularProximosHorariosDaGrade({
+          quantidade: orderedVideos.length,
+          dailyLimit,
+          publishSlots,
+          timezone,
+          jaAgendadosIso,
+          agora: now,
+        });
+
+  if (slots.length < orderedVideos.length) {
+    return fail(
+      "unprocessable_entity",
+      "Não foi possível calcular horários suficientes na grade automática.",
+      422,
+      { requestId },
+    );
+  }
+
+  const agendamentos: Array<{
+    videoId: string;
+    title: string;
+    characterName: string;
+    scheduledFor: string;
+    targetsCount: number;
+  }> = [];
+
+  for (let i = 0; i < orderedVideos.length; i += 1) {
+    const video = orderedVideos[i]!;
+    const slotIso = slots[i]!;
+    const targets = resolvedTargetsById.get(video.id)!;
+
+    const { error: updateError } = await admin
+      .from("social_video_queue")
+      .update({
+        status: input.mode === "immediate" ? "approved" : "scheduled",
+        publish_mode: input.mode,
+        target_accounts: targets,
+        scheduled_for: slotIso,
+        approved_by: authz.user.id,
+        approved_at: nowIso,
+        rejected_reason: null,
+        last_error: null,
+        updated_at: nowIso,
+      })
+      .eq("id", video.id)
+      .eq("organization_id", authz.org.orgId);
+
+    if (updateError) {
+      logger.error("video_approval.bulk_approve: falha ao atualizar video do lote", {
+        requestId,
+        organizationId: authz.org.orgId,
+        videoId: video.id,
+        error: updateError.message,
+      });
+      continue;
+    }
+
+    agendamentos.push({
+      videoId: video.id,
+      title: video.title,
+      characterName: video.character_name,
+      scheduledFor: slotIso,
+      targetsCount: targets.length,
+    });
+  }
+
+  if (agendamentos.length > 0) {
+    await audit({
+      action: "video_approval.approved",
+      actorUserId: authz.user.id,
+      organizationId: authz.org.orgId,
+      resourceType: "social_video_queue",
+      requestId,
+      metadata: {
+        bulk: true,
+        mode: input.mode,
+        aprovados: agendamentos.length,
+        interleaved: shouldInterleave,
+      },
+    });
+  }
+
+  return ok(
+    {
+      aprovados: agendamentos.length,
+      agendamentos,
+    },
+    { requestId },
+  );
+}

@@ -10,6 +10,7 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import { marcaDaSaida } from "@/lib/branding/saida";
+import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import {
   cabecalhosAssinadosDoEstudio,
   normalizarOrgIdDoEstudio,
@@ -210,10 +211,10 @@ export async function GET(req: NextRequest): Promise<Response> {
 
     const phone =
       contato?.phone_number?.trim() || contato?.phone_whatsapp?.trim() || "";
+    const rotuloContato = contato ? rotuloDoContato(contato) : "";
     const title =
       nomeGrupo ||
-      contato?.name?.trim() ||
-      contato?.display_name?.trim() ||
+      rotuloContato ||
       contato?.address_book_name?.trim() ||
       phone ||
       "Conversa";

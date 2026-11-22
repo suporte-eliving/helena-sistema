@@ -121,6 +121,34 @@ describe("Faturamento — abas gerenciais (DRE, Orçamento e Fluxo Projetado)", 
           },
         };
       }
+      if (url.startsWith("/api/v1/financeiro/payment-webhooks")) {
+        return {
+          data: {
+            endpoints: [
+              {
+                id: "ep1",
+                name: "PagSeguro — Checkout",
+                gateway_provider: "pagseguro",
+                path_token: "ps_token",
+                webhook_url: "https://app.exemplo.com/api/v1/webhooks/payment/ps_token",
+                account_id: "c1",
+                pipeline_id: null,
+                won_stage_id: null,
+                send_welcome_whatsapp: true,
+                welcome_template: null,
+                is_active: true,
+                has_secret: false,
+                events_processed: 3,
+                last_event_at: null,
+              },
+            ],
+            recentReceipts: [],
+            accounts: [{ id: "c1", name: "Conta Principal", currency: "BRL" }],
+            pipelines: [],
+            wonStages: [],
+          },
+        };
+      }
       if (url.startsWith("/api/v1/reports/financeiro")) {
         return {
           data: {
@@ -157,6 +185,7 @@ describe("Faturamento — abas gerenciais (DRE, Orçamento e Fluxo Projetado)", 
     expect(screen.getByTestId("aba-btn-dre")).toBeInTheDocument();
     expect(screen.getByTestId("aba-btn-orcamento")).toBeInTheDocument();
     expect(screen.getByTestId("aba-btn-fluxo-projetado")).toBeInTheDocument();
+    expect(screen.getByTestId("aba-btn-gateways-pagamento")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("aba-btn-dre"));
     expect(await screen.findByTestId("aba-dre-gerencial")).toBeInTheDocument();
@@ -167,5 +196,9 @@ describe("Faturamento — abas gerenciais (DRE, Orçamento e Fluxo Projetado)", 
 
     fireEvent.click(screen.getByTestId("aba-btn-fluxo-projetado"));
     expect((await screen.findAllByText(/Conta Principal/i)).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByTestId("aba-btn-gateways-pagamento"));
+    expect(await screen.findByTestId("aba-gateways-pagamento")).toBeInTheDocument();
+    expect((await screen.findAllByText(/PagSeguro — Checkout/i)).length).toBeGreaterThan(0);
   });
 });

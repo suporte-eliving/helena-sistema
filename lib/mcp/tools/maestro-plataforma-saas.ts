@@ -11,11 +11,14 @@
  * 3. Nenhuma coluna criptografada (`*_encrypted`, `*_iv`, `*_tag`) é lida ou devolvida.
  * 4. Todas as mutações emitem registro em `audit()` com `actingAsPlatformAdmin: true`.
  */
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import { invalidarOrg } from "@/lib/auth/cache-curto";
+import { issueInvite } from "@/lib/auth/issue-invite";
+import { lerPlano } from "@/lib/cobranca/dono";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { ehOperante, type TipoDeSuspensao } from "@/lib/organizacao/operante";
 import {
@@ -23,6 +26,7 @@ import {
   edicaoDoPlanoSchema,
   novoPlanoSchema,
 } from "@/lib/schemas/cobranca-plano";
+import { createTenantSchema } from "@/lib/schemas/tenant-creation";
 import type { McpContext, McpToolDefinition } from "../types";
 
 const MENSAGEM_PROIBIDO_PLATFORM_ADMIN =
@@ -781,9 +785,208 @@ export const platformManageSaasPlansAndIncidents: McpToolDefinition<
   },
 };
 
+// ---------------------------------------------------------------------------
+// 5. platform_create_tenant (write, role admin + platform_admin)
+// ---------------------------------------------------------------------------
+
+function derivarSlugDeEmpresa(nome: string): string {
+  const base = nome
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  return base.length >= 2 ? base : `empresa-${randomUUID().slice(0, 6)}`;
+}
+
+const createTenantToolShape = {
+  display_name: z.string().trim().min(2).max(120).describe("Nome fantasia da nova empresa."),
+  slug: z
+    .string()
+    .trim()
+    .min(2)
+    .max(40)
+    .optional()
+    .describe("Identificador URL opcional (gerado automaticamente a partir de display_name se omitido)."),
+  legal_name: z.string().trim().max(255).optional().describe("Razão social opcional."),
+  cnpj: z.string().trim().max(18).optional().describe("CNPJ opcional."),
+  plan: z
+    .enum(["standard", "pro", "enterprise"])
+    .optional()
+    .default("standard")
+    .describe("Plano padrão quando cobrança automática estiver desligada."),
+  plano_id: z.string().uuid().optional().describe("ID do plano de cobrança opcional."),
+  owner_email: z
+    .string()
+    .trim()
+    .email()
+    .optional()
+    .describe("E-mail do administrador dono da empresa (assume o próprio platform_admin se omitido)."),
+};
+
+export const platformCreateTenant: McpToolDefinition<typeof createTenantToolShape> = {
+  name: "platform_create_tenant",
+  description:
+    "Cadastra uma nova organização cliente (`organizations`) na instalação via `fn_create_tenant_with_owner`, vinculando o administrador proprietário (exclusiva para `platform_admin`).",
+  inputSchema: createTenantToolShape,
+  category: "write",
+  requiresRole: "admin",
+  requiresScope: "mcp:write",
+  handler: async (input, ctx) => {
+    const adminActor = await exigirPlatformAdminAtivo(ctx, true);
+
+    const { data: authUserRes } = await ctx.supabase.auth.admin.getUserById(adminActor.userId);
+    const actorEmail = authUserRes?.user?.email?.trim().toLowerCase() ?? null;
+    const actorName =
+      (authUserRes?.user?.user_metadata?.full_name as string | undefined) ??
+      actorEmail ??
+      "Administrador";
+
+    const ownerEmail = (input.owner_email?.trim().toLowerCase() || actorEmail || "").trim();
+    if (!ownerEmail) {
+      throw new ApiError(
+        422,
+        "validation_failed",
+        { field: "owner_email" },
+        ctx.requestId,
+        "Informe 'owner_email' para vincular o administrador responsável da nova empresa.",
+      );
+    }
+
+    const slugCandidato = input.slug?.trim() || derivarSlugDeEmpresa(input.display_name);
+    const validado = createTenantSchema.safeParse({
+      display_name: input.display_name,
+      slug: slugCandidato,
+      legal_name: input.legal_name,
+      cnpj: input.cnpj,
+      plan: input.plan,
+      plano_id: input.plano_id,
+      owner_email: ownerEmail,
+    });
+
+    if (!validado.success) {
+      throw new ApiError(
+        422,
+        "validation_failed",
+        validado.error.flatten() as unknown as Record<string, unknown>,
+        ctx.requestId,
+        "Dados inválidos para criação da empresa na plataforma.",
+      );
+    }
+
+    const cobrancaLigada = await moduloLigado(ctx.supabase, "cobranca");
+    if (validado.data.plano_id !== undefined) {
+      const plano = cobrancaLigada ? await lerPlano(ctx.supabase, validado.data.plano_id) : null;
+      if (plano === "erro") {
+        throw new ApiError(500, "internal_error", undefined, ctx.requestId, "Não foi possível ler o plano.");
+      }
+      if (!plano || plano.arquivado_em !== null) {
+        throw new ApiError(
+          422,
+          "plano_invalido",
+          undefined,
+          ctx.requestId,
+          cobrancaLigada ? "Plano não encontrado ou arquivado." : "A cobrança está desligada nesta instalação.",
+        );
+      }
+    }
+
+    const normalizado = { ...validado.data, owner_email: ownerEmail };
+    const requestPayload = cobrancaLigada ? { ...normalizado, plan: undefined } : normalizado;
+    const idempotencyKey = randomUUID();
+
+    const { data: org, error } = await ctx.supabase.rpc("fn_create_tenant_with_owner", {
+      p_actor: adminActor.userId,
+      p_key: idempotencyKey,
+      p_request: requestPayload,
+      p_hash: createHash("sha256").update(JSON.stringify(requestPayload)).digest("hex"),
+    });
+
+    if (error) {
+      if (error.code === "22023" && /cobranca_desligada|plano_invalido/.test(error.message ?? "")) {
+        const desligou = (error.message ?? "").includes("cobranca_desligada");
+        throw new ApiError(
+          422,
+          "plano_invalido",
+          undefined,
+          ctx.requestId,
+          desligou ? "A cobrança está desligada nesta instalação." : "Plano não encontrado ou arquivado.",
+        );
+      }
+      if (error.code === "23505" || error.code === "22023") {
+        throw new ApiError(
+          409,
+          "conflict",
+          { slug: slugCandidato },
+          ctx.requestId,
+          `Já existe uma empresa cadastrada com o slug "${slugCandidato}". Informe outro slug.`,
+        );
+      }
+      throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
+    }
+
+    const orgData = org as {
+      id: string;
+      slug: string;
+      display_name: string;
+      created: boolean;
+      invite_id?: string;
+      issued_at?: number;
+    };
+
+    if (orgData.created) {
+      void audit({
+        action: "tenant.created_by_platform_admin",
+        actorUserId: adminActor.userId,
+        actingAsPlatformAdmin: true,
+        bypassedRls: true,
+        organizationId: orgData.id,
+        resourceType: "organization",
+        resourceId: orgData.id,
+        requestId: ctx.requestId,
+        metadata: {
+          slug: orgData.slug,
+          display_name: orgData.display_name,
+          plan: requestPayload.plan ?? null,
+          plano_id: requestPayload.plano_id ?? null,
+          creator_role: "admin",
+        },
+      });
+    }
+
+    const ownerInvitation =
+      ownerEmail === actorEmail
+        ? null
+        : await issueInvite({
+            email: ownerEmail,
+            role: "admin",
+            interfaceSettings: requestPayload.owner_interface_settings,
+            organizationId: orgData.id,
+            orgName: orgData.display_name,
+            inviterId: adminActor.userId,
+            inviterName: actorName,
+            requestId: ctx.requestId,
+            inviteId: orgData.invite_id,
+            issuedAt: orgData.issued_at,
+            dispatch: orgData.created,
+          });
+
+    return {
+      acao: "empresa_criada",
+      id: orgData.id,
+      slug: orgData.slug,
+      display_name: orgData.display_name,
+      owner_email: ownerEmail,
+      owner_invitation: ownerInvitation,
+    };
+  },
+};
+
 export const TOOLS_HANDLER_MAESTRO_PLATAFORMA_SAAS: ReadonlyArray<McpToolDefinition> = [
   platformGetGlobalKpisAndHealth,
   platformListAndInspectTenants,
   platformSuspendOrReactivateTenant,
   platformManageSaasPlansAndIncidents,
+  platformCreateTenant,
 ] as unknown as ReadonlyArray<McpToolDefinition>;

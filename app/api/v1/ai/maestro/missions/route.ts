@@ -54,6 +54,7 @@ const activeContextSchema = z
   .object({
     pathname: z.string().max(500).optional(),
     screen_module: z.string().max(120).optional(),
+    screenModule: z.string().max(120).optional(),
     lead_id: z.string().uuid().optional(),
     contact_id: z.string().uuid().optional(),
     conversation_id: z.string().uuid().optional(),
@@ -66,6 +67,10 @@ const activeContextSchema = z
     contactId: z.string().uuid().optional(),
     conversationId: z.string().uuid().optional(),
     pipelineId: z.string().uuid().optional(),
+    proposalId: z.string().uuid().optional(),
+    productId: z.string().uuid().optional(),
+    agentId: z.string().uuid().optional(),
+    companyId: z.string().uuid().optional(),
   })
   .optional()
   .default({});
@@ -247,6 +252,9 @@ export async function POST(req: NextRequest) {
   const ctxIn = parsed.data.active_context ?? {};
   const normalizedActiveContext = {
     ...(ctxIn.pathname ? { pathname: ctxIn.pathname } : {}),
+    ...(ctxIn.screenModule ?? ctxIn.screen_module
+      ? { screenModule: ctxIn.screenModule ?? ctxIn.screen_module }
+      : {}),
     ...(ctxIn.leadId ?? ctxIn.lead_id ? { leadId: ctxIn.leadId ?? ctxIn.lead_id } : {}),
     ...(ctxIn.contactId ?? ctxIn.contact_id
       ? { contactId: ctxIn.contactId ?? ctxIn.contact_id }
@@ -256,6 +264,18 @@ export async function POST(req: NextRequest) {
       : {}),
     ...(ctxIn.pipelineId ?? ctxIn.pipeline_id
       ? { pipelineId: ctxIn.pipelineId ?? ctxIn.pipeline_id }
+      : {}),
+    ...(ctxIn.proposalId ?? ctxIn.proposal_id
+      ? { proposalId: ctxIn.proposalId ?? ctxIn.proposal_id }
+      : {}),
+    ...(ctxIn.productId ?? ctxIn.product_id
+      ? { productId: ctxIn.productId ?? ctxIn.product_id }
+      : {}),
+    ...(ctxIn.agentId ?? ctxIn.agent_id
+      ? { agentId: ctxIn.agentId ?? ctxIn.agent_id }
+      : {}),
+    ...(ctxIn.companyId ?? ctxIn.company_id
+      ? { companyId: ctxIn.companyId ?? ctxIn.company_id }
       : {}),
   };
 

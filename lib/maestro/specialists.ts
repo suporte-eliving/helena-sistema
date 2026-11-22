@@ -243,6 +243,8 @@ const DOMINIO_CRESCIMENTO = [
   "crm_manage_tracking_links",
   "crm_get_estudio_status_and_assets",
   "crm_estudio_create_or_publish_content",
+  "crm_list_video_approval_queue",
+  "crm_manage_video_approval_queue",
 ] as const;
 
 const DOMINIO_ARQUITETURA_IA = [
@@ -301,6 +303,7 @@ const DOMINIO_PLATAFORMA_SAAS = [
   "platform_list_and_inspect_tenants",
   "platform_suspend_or_reactivate_tenant",
   "platform_manage_saas_plans_and_incidents",
+  "platform_create_tenant",
 ] as const;
 
 const OWNER_BY_EXPLICIT_TOOL: ReadonlyMap<string, SpecialistKey> = (() => {
@@ -629,6 +632,8 @@ export const MAESTRO_SPECIALISTS: ReadonlyArray<MaestroSpecialistMeta> = [
       "crm_cold_call",
       "crm_estudio_",
       "crm_get_estudio_",
+      "crm_list_video_approval",
+      "crm_manage_video_approval",
     ],
     domainKeywords: [
       "campanha",
@@ -646,6 +651,9 @@ export const MAESTRO_SPECIALISTS: ReadonlyArray<MaestroSpecialistMeta> = [
       "site",
       "estudio",
       "video",
+      "videos",
+      "aprovacao",
+      "grade",
       "reel",
       "reels",
       "copy",
@@ -673,8 +681,10 @@ export const MAESTRO_SPECIALISTS: ReadonlyArray<MaestroSpecialistMeta> = [
         "crm_cold_call",
         "crm_estudio_",
         "crm_get_estudio_",
+        "crm_list_video_approval",
+        "crm_manage_video_approval",
       ],
-      /^crm_.*(?:campaign|campanha|prospect|opt_out|do_not_contact|blocklist|tracking_link|ad_tracking|ads_performance|ads_|cold_call|estudio)/i,
+      /^crm_.*(?:campaign|campanha|prospect|opt_out|do_not_contact|blocklist|tracking_link|ad_tracking|ads_performance|ads_|cold_call|estudio|video_approval)/i,
     ),
   },
   {
@@ -2215,6 +2225,7 @@ export function selectReadToolsForMaestroDirectQuery(
     darBoost(
       [
         "crm_get_estudio_status_and_assets",
+        "crm_list_video_approval_queue",
         "crm_list_ads_performance_and_rules",
         "crm_list_prospecting_campaigns",
         "crm_get_prospecting_site_audit",

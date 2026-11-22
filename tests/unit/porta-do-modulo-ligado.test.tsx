@@ -203,7 +203,7 @@ describe("o grupo é o que está NA TELA, não o rótulo do modelo de dados", ()
   it("portas com sidebar sobem direto ao menu lateral; as demais fora de Configurações pedem o hub", () => {
     // Estúdio e ERP têm `sidebar: true` e sobem direto ao menu lateral (sem passo de hub).
     expect(ondeOModuloAparece("estudio_conteudo")).toEqual([
-      { href: "/app/estudio", grupo: "CRM", label: "Estúdio" },
+      { href: "/app/estudio", grupo: "Marketing", label: "Estúdio" },
     ]);
     expect(ondeOModuloAparece("erp_operacoes")).toEqual([
       { href: "/app/operacoes", grupo: "Financeiro", label: "ERP" },

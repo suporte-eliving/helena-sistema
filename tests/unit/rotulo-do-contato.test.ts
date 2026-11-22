@@ -243,6 +243,11 @@ describe("a sétima cópia não nasce", () => {
       trecho: "display_name: data.display_name ?? null,",
       motivo: "o export de LGPD entrega as DUAS colunas do titular cruas; não decide nome",
     },
+    {
+      arquivo: "lib/maestro/blueprint.ts",
+      trecho: "displayName: ch.display_name ?? null,",
+      motivo: "rótulo do CANAL conectado (channel_sessions) no retrato operacional do Maestro, não de contato",
+    },
   ];
 
   /**

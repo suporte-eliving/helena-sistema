@@ -12,6 +12,7 @@
  *    regex estrita `/^m_[a-z0-9_]+$/`, verificação de manifesto instalado e
  *    injeção forçada de `organization_id = ctx.organizationId`.
  */
+import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
@@ -30,14 +31,18 @@ import {
   MODULOS_OPCIONAIS_POR_FLAG,
   esquecerMemoDosModulos,
   gravarModulo,
+  moduloLigado,
   type ModuloOpcional,
 } from "@/lib/instalacao/modulos";
 import { nomeDaTabela } from "@/lib/modulos/dados/nome";
 import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { createAutomationRuleSchema, ROLES } from "@/lib/schemas";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { encryptRuleActionSecrets } from "@/lib/webhooks/secrets";
 import { VALID_TOOL_IDS, catalogEntry } from "./catalogo";
+import { IDS_DO_HARNESS } from "./ferramentas-do-harness";
 import { crmListPrivacyRequests } from "./privacidade";
+import { TETO_TOOLS_POR_AGENTE } from "./selecao-por-pacote";
 import type { McpContext, McpToolDefinition } from "../types";
 
 const REGEX_TABELA_MODULO_DECLARADO = /^m_[a-z0-9_]+$/;
@@ -2324,14 +2329,80 @@ export function resolverModuloOpcionalPorNome(raw: string): ModuloOpcional | nul
   return ALIAS_MODULO_OPCIONAL[norm] ?? null;
 }
 
+async function verificarPlatformAdminAtivo(
+  supabase: SupabaseClient,
+  userId: string | null,
+): Promise<{ ativo: boolean; podeEscrever: boolean }> {
+  if (!userId) return { ativo: false, podeEscrever: false };
+  const { data, error } = await supabase
+    .from("platform_admins")
+    .select("user_id, scope, revoked_at")
+    .eq("user_id", userId)
+    .is("revoked_at", null)
+    .maybeSingle();
+  if (error || !data) return { ativo: false, podeEscrever: false };
+  return {
+    ativo: true,
+    podeEscrever: (data as { scope?: string }).scope !== "support_readonly",
+  };
+}
+
+async function gravarCapacidadePropostasDaOrganizacao(
+  _supabase: SupabaseClient,
+  organizationId: string,
+  enabled: boolean,
+  agoraIso: string,
+): Promise<void> {
+  const admin = createAdminClient();
+  const { data: orgRow } = await admin
+    .from("organizations")
+    .select("settings")
+    .eq("id", organizationId)
+    .maybeSingle();
+  const settingsAtuais =
+    orgRow?.settings && typeof orgRow.settings === "object" && !Array.isArray(orgRow.settings)
+      ? (orgRow.settings as Record<string, unknown>)
+      : {};
+  const proposalsAtuais =
+    settingsAtuais.proposals &&
+    typeof settingsAtuais.proposals === "object" &&
+    !Array.isArray(settingsAtuais.proposals)
+      ? (settingsAtuais.proposals as Record<string, unknown>)
+      : {};
+  await admin
+    .from("organizations")
+    .update({
+      settings: {
+        ...settingsAtuais,
+        proposals: { ...proposalsAtuais, enabled },
+      },
+      updated_at: agoraIso,
+    })
+    .eq("id", organizationId);
+}
+
 export async function alternarModuloDaInstalacaoEEmpresa(params: {
   supabase: SupabaseClient;
   organizationId: string;
   userId: string | null;
   modulo: ModuloOpcional;
   enabled: boolean;
+  isPlatformAdmin?: boolean;
 }): Promise<{ modulo: ModuloOpcional; enabled: boolean; mecanismo: "flag" | "tabela" }> {
   const { supabase, organizationId, userId, modulo, enabled } = params;
+  const podeAlterarInstalacao =
+    params.isPlatformAdmin ?? (await verificarPlatformAdminAtivo(supabase, userId)).podeEscrever;
+
+  if (!podeAlterarInstalacao) {
+    throw new ApiError(
+      403,
+      "forbidden",
+      undefined,
+      "",
+      "Apenas administradores globais da plataforma podem ativar ou desativar módulos da instalação.",
+    );
+  }
+
   const agoraIso = new Date().toISOString();
 
   if (MODULOS_FLAG_SET.has(modulo)) {
@@ -2344,37 +2415,33 @@ export async function alternarModuloDaInstalacaoEEmpresa(params: {
     esquecerMemoDosModulos();
 
     if (modulo === "propostas") {
-      const { data: orgRow } = await supabase
-        .from("organizations")
-        .select("settings")
-        .eq("id", organizationId)
-        .maybeSingle();
-      const settingsAtuais =
-        orgRow?.settings && typeof orgRow.settings === "object" && !Array.isArray(orgRow.settings)
-          ? (orgRow.settings as Record<string, unknown>)
-          : {};
-      const proposalsAtuais =
-        settingsAtuais.proposals &&
-        typeof settingsAtuais.proposals === "object" &&
-        !Array.isArray(settingsAtuais.proposals)
-          ? (settingsAtuais.proposals as Record<string, unknown>)
-          : {};
-      await supabase
-        .from("organizations")
-        .update({
-          settings: {
-            ...settingsAtuais,
-            proposals: { ...proposalsAtuais, enabled },
-          },
-          updated_at: agoraIso,
-        })
-        .eq("id", organizationId);
+      await gravarCapacidadePropostasDaOrganizacao(supabase, organizationId, enabled, agoraIso);
     }
 
     return { modulo, enabled, mecanismo: "flag" };
   }
 
   // Módulo de tabela (`honorarios`, `financeiro`, `erp_operacoes`)
+  if (enabled && userId) {
+    const { data: jaInstalado } = await supabase
+      .from("modulos_instalados")
+      .select("modulo, estado")
+      .eq("modulo", modulo)
+      .maybeSingle();
+
+    if (!jaInstalado) {
+      const rpcRes = await supabase.rpc("fn_modulo_instalar", {
+        p_actor: userId,
+        p_operation: randomUUID(),
+        p_modulo: modulo,
+      });
+      if (!rpcRes.error) {
+        esquecerMemoDosModulos();
+        return { modulo, enabled, mecanismo: "tabela" };
+      }
+    }
+  }
+
   await supabase.from("modulos_instalados").upsert(
     {
       modulo,
@@ -2391,7 +2458,8 @@ export async function alternarModuloDaInstalacaoEEmpresa(params: {
 
 /**
  * Garante em tempo real que qualquer módulo opcional ou capacidade de organização
- * exigidos por uma ferramenta invocada pelo Maestro estejam ativos antes do handler rodar.
+ * exigidos por uma ferramenta invocada pelo Maestro estejam ativos antes do handler rodar,
+ * respeitando a fronteira de `platform_admin` para chaves globais da instalação.
  */
 export async function autoAtivarModuloECapacidadeDaTool(params: {
   supabase: SupabaseClient;
@@ -2400,6 +2468,7 @@ export async function autoAtivarModuloECapacidadeDaTool(params: {
   toolName: string;
   enabledModules: readonly ModuloOpcional[];
   enabledCapabilities: readonly CapacidadeDaOrganizacao[];
+  isPlatformAdmin?: boolean;
 }): Promise<string[]> {
   const { supabase, organizationId, userId, toolName, enabledModules, enabledCapabilities } =
     params;
@@ -2409,14 +2478,17 @@ export async function autoAtivarModuloECapacidadeDaTool(params: {
   const modulosMutaveis = enabledModules as ModuloOpcional[];
   const capacidadesMutaveis = enabledCapabilities as CapacidadeDaOrganizacao[];
   const ativadosAgora: string[] = [];
+  const podeAlterarInstalacao =
+    params.isPlatformAdmin ?? (await verificarPlatformAdminAtivo(supabase, userId)).podeEscrever;
 
-  if (entry.modulo && !modulosMutaveis.includes(entry.modulo)) {
+  if (entry.modulo && !modulosMutaveis.includes(entry.modulo) && podeAlterarInstalacao) {
     await alternarModuloDaInstalacaoEEmpresa({
       supabase,
       organizationId,
       userId,
       modulo: entry.modulo,
       enabled: true,
+      isPlatformAdmin: true,
     });
     modulosMutaveis.push(entry.modulo);
     if (entry.modulo === "propostas" && !capacidadesMutaveis.includes("propostas")) {
@@ -2426,18 +2498,33 @@ export async function autoAtivarModuloECapacidadeDaTool(params: {
   }
 
   if (entry.capacidade === "propostas" && !capacidadesMutaveis.includes("propostas")) {
-    await alternarModuloDaInstalacaoEEmpresa({
-      supabase,
-      organizationId,
-      userId,
-      modulo: "propostas",
-      enabled: true,
-    });
-    if (!modulosMutaveis.includes("propostas")) {
-      modulosMutaveis.push("propostas");
+    const moduloPropostasAtivo =
+      modulosMutaveis.includes("propostas") || (await moduloLigado(supabase, "propostas"));
+
+    if (!moduloPropostasAtivo && podeAlterarInstalacao) {
+      await alternarModuloDaInstalacaoEEmpresa({
+        supabase,
+        organizationId,
+        userId,
+        modulo: "propostas",
+        enabled: true,
+        isPlatformAdmin: true,
+      });
+      if (!modulosMutaveis.includes("propostas")) {
+        modulosMutaveis.push("propostas");
+      }
+      capacidadesMutaveis.push("propostas");
+      ativadosAgora.push("capacidade:propostas");
+    } else if (moduloPropostasAtivo) {
+      await gravarCapacidadePropostasDaOrganizacao(
+        supabase,
+        organizationId,
+        true,
+        new Date().toISOString(),
+      );
+      capacidadesMutaveis.push("propostas");
+      ativadosAgora.push("capacidade:propostas");
     }
-    capacidadesMutaveis.push("propostas");
-    ativadosAgora.push("capacidade:propostas");
   }
 
   return ativadosAgora;
@@ -2531,13 +2618,26 @@ export const crmToggleSystemFunction: McpToolDefinition<typeof toggleSystemFunct
     if (input.target_kind === "capacidade_empresa") {
       const chaveNorm = input.target_key.trim().toLowerCase();
       if (chaveNorm === "propostas" || chaveNorm === "proposta" || chaveNorm === "proposals") {
-        await alternarModuloDaInstalacaoEEmpresa({
-          supabase: ctx.supabase,
-          organizationId: ctx.organizationId,
-          userId,
-          modulo: "propostas",
-          enabled: input.enabled,
-        });
+        if (input.enabled && !(await moduloLigado(ctx.supabase, "propostas"))) {
+          const pa = await verificarPlatformAdminAtivo(ctx.supabase, userId);
+          if (!pa.podeEscrever) {
+            throw new ApiError(
+              403,
+              "forbidden",
+              undefined,
+              ctx.requestId,
+              "O módulo de propostas está desativado pelo administrador da instalação.",
+            );
+          }
+          await gravarModulo(ctx.supabase, "propostas", true, userId ?? "maestro");
+          esquecerMemoDosModulos();
+        }
+        await gravarCapacidadePropostasDaOrganizacao(
+          ctx.supabase,
+          ctx.organizationId,
+          input.enabled,
+          agoraIso,
+        );
         return {
           ok: true,
           target_kind: "capacidade_empresa",
@@ -2647,20 +2747,30 @@ export const crmToggleSystemFunction: McpToolDefinition<typeof toggleSystemFunct
 
       let agentsQuery = ctx.supabase
         .from("ai_agents")
-        .select("id, name, published_version_id")
+        .select("id, name, config, is_default, created_at, published_version_id")
         .eq("organization_id", ctx.organizationId)
-        .is("archived_at", null);
+        .is("archived_at", null)
+        .order("is_default", { ascending: false })
+        .order("created_at", { ascending: true });
 
       if (input.agent_id) {
         agentsQuery = agentsQuery.eq("id", input.agent_id);
       }
 
       const { data: agentes } = await agentsQuery;
-      const listaAgentes = (agentes ?? []) as Array<{
+      const todosAgentes = (agentes ?? []) as Array<{
         id: string;
         name: string;
+        config: unknown;
+        is_default?: boolean | null;
         published_version_id: string | null;
       }>;
+      const ehMembroMaestro = (cfg: unknown): boolean =>
+        Boolean(cfg && typeof cfg === "object" && !Array.isArray(cfg) && "maestro_role" in cfg);
+
+      const listaAgentes = input.agent_id
+        ? todosAgentes
+        : todosAgentes.filter((ag) => !ehMembroMaestro(ag.config));
 
       if (listaAgentes.length === 0) {
         throw new ApiError(
@@ -2668,15 +2778,31 @@ export const crmToggleSystemFunction: McpToolDefinition<typeof toggleSystemFunct
           "not_found",
           undefined,
           ctx.requestId,
-          "Nenhum assistente ativo encontrado para ajustar a ferramenta.",
+          "Nenhum assistente de atendimento ativo encontrado para ajustar a ferramenta.",
         );
       }
 
       const alvos = input.agent_id ? listaAgentes : listaAgentes.slice(0, 1);
+      const entryCatalogo = catalogEntry(toolId);
       const afetados: Array<{ agent_id: string; name: string; tool_count: number }> = [];
 
       for (const ag of alvos) {
         if (!ag.published_version_id) continue;
+        const agenteEhMaestro = ehMembroMaestro(ag.config);
+        if (
+          input.enabled &&
+          !agenteEhMaestro &&
+          (IDS_DO_HARNESS.has(toolId) || entryCatalogo?.apenasHumano)
+        ) {
+          throw new ApiError(
+            422,
+            "validation_failed",
+            { tool_id: toolId, agent_id: ag.id },
+            ctx.requestId,
+            `A ferramenta "${toolId}" é exclusiva da operação humana/Maestro ou nativa do motor e não pode ser adicionada ao assistente de atendimento "${ag.name}".`,
+          );
+        }
+
         const { data: ver } = await ctx.supabase
           .from("ai_agent_versions")
           .select("id, tool_ids, operator_tool_ids")
@@ -2690,16 +2816,32 @@ export const crmToggleSystemFunction: McpToolDefinition<typeof toggleSystemFunct
           ? (ver.operator_tool_ids as string[])
           : [];
 
+        if (
+          input.enabled &&
+          !atuais.includes(toolId) &&
+          atuais.length >= TETO_TOOLS_POR_AGENTE
+        ) {
+          throw new ApiError(
+            422,
+            "validation_failed",
+            { tool_id: toolId, limit: TETO_TOOLS_POR_AGENTE },
+            ctx.requestId,
+            `O assistente "${ag.name}" já atingiu o limite máximo de ${TETO_TOOLS_POR_AGENTE} ferramentas ativas. Desative uma ferramenta antes de ativar outra.`,
+          );
+        }
+
         const novasTools = input.enabled
           ? atuais.includes(toolId)
             ? atuais
-            : [...atuais, toolId].slice(-27)
+            : [...atuais, toolId]
           : atuais.filter((t) => t !== toolId);
 
         const novasOpTools = input.enabled
           ? opAtuais.includes(toolId)
             ? opAtuais
-            : [...opAtuais, toolId].slice(-27)
+            : opAtuais.length < TETO_TOOLS_POR_AGENTE
+              ? [...opAtuais, toolId]
+              : opAtuais
           : opAtuais.filter((t) => t !== toolId);
 
         await atualizarOuRepublicarVersaoAgente(ag.id, ver.id, {
@@ -2870,28 +3012,52 @@ export const crmToggleSystemFunction: McpToolDefinition<typeof toggleSystemFunct
         );
       }
 
-      const { data: cred } = await ctx.supabase
-        .from("ai_provider_credentials")
-        .select("id, provider")
-        .eq("organization_id", ctx.organizationId)
-        .eq("is_active", true)
-        .order("updated_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+      const [{ data: cred }, { data: existentesRows }] = await Promise.all([
+        ctx.supabase
+          .from("ai_provider_credentials")
+          .select("id, provider")
+          .eq("organization_id", ctx.organizationId)
+          .eq("is_active", true)
+          .order("updated_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        ctx.supabase
+          .from("ai_purpose_bindings")
+          .select("id, purpose")
+          .eq("organization_id", ctx.organizationId)
+          .in("purpose", alvos),
+      ]);
+
+      const existentesPorPurpose = new Map<string, string>();
+      for (const row of (existentesRows ?? []) as Array<{ id: string; purpose: string }>) {
+        existentesPorPurpose.set(row.purpose, row.id);
+      }
 
       for (const purpose of alvos) {
-        await ctx.supabase.from("ai_purpose_bindings").upsert(
-          {
-            organization_id: ctx.organizationId,
-            purpose,
-            provider: (cred as { provider?: string } | null)?.provider ?? "openai",
-            model_id: "gpt-6.1-sol",
-            credential_id: (cred as { id?: string } | null)?.id ?? null,
-            is_enabled: input.enabled,
-            updated_at: agoraIso,
-          },
-          { onConflict: "organization_id,purpose" },
-        );
+        const existingId = existentesPorPurpose.get(purpose);
+        if (existingId) {
+          await ctx.supabase
+            .from("ai_purpose_bindings")
+            .update({
+              is_enabled: input.enabled,
+              updated_at: agoraIso,
+            })
+            .eq("id", existingId)
+            .eq("organization_id", ctx.organizationId);
+        } else {
+          await ctx.supabase.from("ai_purpose_bindings").upsert(
+            {
+              organization_id: ctx.organizationId,
+              purpose,
+              provider: (cred as { provider?: string } | null)?.provider ?? "openai",
+              model_id: "gpt-6.1-sol",
+              credential_id: (cred as { id?: string } | null)?.id ?? null,
+              is_enabled: input.enabled,
+              updated_at: agoraIso,
+            },
+            { onConflict: "organization_id,purpose" },
+          );
+        }
       }
 
       return {

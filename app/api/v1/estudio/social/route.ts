@@ -33,6 +33,21 @@ export const dynamic = "force-dynamic";
 
 const UUID_ZERO = "00000000-0000-0000-0000-000000000000";
 
+const tiktokTargetOptionsSchema = z
+  .object({
+    privacyLevel: z.string().trim().max(40).optional(),
+    privacy_level: z.string().trim().max(40).optional(),
+    allowComment: z.boolean().optional(),
+    allow_comment: z.boolean().optional(),
+    allowDuet: z.boolean().optional(),
+    allow_duet: z.boolean().optional(),
+    allowStitch: z.boolean().optional(),
+    allow_stitch: z.boolean().optional(),
+    videoMadeWithAi: z.boolean().optional(),
+    video_made_with_ai: z.boolean().optional(),
+  })
+  .optional();
+
 const targetSchema = z
   .object({
     platform: z.string().trim().min(1).max(40),
@@ -42,6 +57,7 @@ const targetSchema = z
     youtubeTitle: z.string().trim().max(100).optional(),
     instagram_content_type: z.string().trim().max(40).optional(),
     instagramContentType: z.string().trim().max(40).optional(),
+    tiktok: tiktokTargetOptionsSchema,
   })
   .refine((v) => Boolean(v.account_id || v.accountId), {
     message: "Informe account_id ou accountId.",
@@ -582,6 +598,17 @@ export async function POST(req: NextRequest): Promise<Response> {
       accountId: (t.account_id ?? t.accountId ?? "").trim(),
       youtubeTitle: t.youtube_title ?? t.youtubeTitle,
       instagramContentType: t.instagram_content_type ?? t.instagramContentType,
+      ...(t.tiktok
+        ? {
+            tiktok: {
+              privacyLevel: t.tiktok.privacyLevel ?? t.tiktok.privacy_level,
+              allowComment: t.tiktok.allowComment ?? t.tiktok.allow_comment,
+              allowDuet: t.tiktok.allowDuet ?? t.tiktok.allow_duet,
+              allowStitch: t.tiktok.allowStitch ?? t.tiktok.allow_stitch,
+              videoMadeWithAi: t.tiktok.videoMadeWithAi ?? t.tiktok.video_made_with_ai,
+            },
+          }
+        : {}),
     }));
 
     const scheduledFor = payload.scheduled_for ?? payload.scheduledFor ?? null;
@@ -601,10 +628,11 @@ export async function POST(req: NextRequest): Promise<Response> {
       organizationId: orgId,
       ...(temUsuarioReal ? { actorUserId: userId } : {}),
       resourceType: "estudio_social_post",
-      ...(resultado.postId ? { resourceId: resultado.postId } : {}),
+      resourceId: null,
       requestId,
       metadata: {
         operation: "estudio_publish",
+        external_post_id: resultado.postId ?? null,
         ok: resultado.ok,
         scheduled: Boolean(scheduledFor),
         platforms: alvosNormalizados.map((a) => a.platform),

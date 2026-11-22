@@ -170,7 +170,10 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_delete_financial_entry": { tokens: 183, motivo: MAESTRO },
   "crm_list_financial_catalog_and_accounts": { tokens: 127, motivo: MAESTRO },
   "crm_get_financial_executive_summary": { tokens: 206, motivo: MAESTRO },
-  "crm_manage_financial_accounts_and_budgets": { tokens: 1129, motivo: MAESTRO },
+  "crm_manage_financial_accounts_and_budgets": {
+    tokens: 1499,
+    motivo: "+370 para incluir payment_webhook (PagSeguro/Asaas/Stripe/Mercado Pago -> baixa financeira + funil Ganho, #9228)",
+  },
   "crm_list_comandas_and_orders": {
     tokens: 468,
     motivo: "+97 pelos filtros from_date e to_date (YYYY-MM-DD) sobre comandas e pedidos do núcleo (#9225)",
@@ -192,6 +195,11 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_manage_tracking_links": { tokens: 476, motivo: MAESTRO },
   "crm_get_estudio_status_and_assets": { tokens: 90, motivo: MAESTRO },
   "crm_estudio_create_or_publish_content": { tokens: 650, motivo: MAESTRO },
+  "crm_list_video_approval_queue": { tokens: 154, motivo: MAESTRO },
+  "crm_manage_video_approval_queue": {
+    tokens: 870,
+    motivo: "+196 para incluir sync_metrics, run_comment_automation, cover_timestamp_ms e tracking_link_id (#9228)",
+  },
   "crm_list_and_inspect_ai_agents": { tokens: 256, motivo: MAESTRO },
   "crm_list_followup_flows": { tokens: 260, motivo: MAESTRO },
   "crm_get_ai_usage_and_budget": { tokens: 238, motivo: MAESTRO },
@@ -220,6 +228,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "platform_list_and_inspect_tenants": { tokens: 233, motivo: MAESTRO },
   "platform_suspend_or_reactivate_tenant": { tokens: 226, motivo: MAESTRO },
   "platform_manage_saas_plans_and_incidents": { tokens: 420, motivo: MAESTRO },
+  "platform_create_tenant": { tokens: 417, motivo: MAESTRO },
   "get_lead_context": { tokens: 46, motivo: BASE },
   "send_message": { tokens: 137, motivo: BASE },
   "update_lead_state": { tokens: 240, motivo: BASE },
@@ -235,7 +244,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "schedule_followup (com negócio)": { tokens: 314, motivo: BASE },
 };
 
-const TETO_TOTAL = 71393;
+const TETO_TOTAL = 73204;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

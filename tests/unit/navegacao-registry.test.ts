@@ -112,11 +112,6 @@ describe("sidebarGroups", () => {
   });
 
   it("o CRM tem hub, e o sidebar dele fica só com o uso diário", () => {
-    // A lista é EXATA de propósito. `toContain` deixaria um sétimo item entrar
-    // calado no sidebar. Com IA e Canais reunidos em Configurações, a barra
-    // lateral acomoda Funis, Contatos, Tarefas, Prospecção, Produtos e Estúdio;
-    // Campanhas, Chamadas, Respostas rápidas e Propostas seguem no hub `/app/crm`
-    // (Comandas migrou para o grupo Financeiro).
     const crm = sidebarGroups(true, null).find((g) => g.group.id === "crm");
     expect(crm?.items.map((i) => i.href)).toEqual([
       "/app/kanban",
@@ -124,12 +119,19 @@ describe("sidebarGroups", () => {
       "/app/tasks",
       "/app/prospecting",
       "/app/products",
+    ]);
+    const marketing = sidebarGroups(true, null).find((g) => g.group.id === "marketing");
+    expect(marketing?.items.map((i) => i.href)).toEqual([
+      "/app/aprovacao-videos",
       "/app/estudio",
+      "/app/campaigns",
+      "/app/ads/meta",
     ]);
     const hubCrm = hubSections("crm", true, null).flatMap((s) => s.items.map((i) => i.href));
     expect(hubCrm).toContain("/app/templates");
     expect(hubCrm).not.toContain("/app/comandas");
     expect(NAV_GROUPS.find((g) => g.id === "crm")?.hub?.href).toBe("/app/crm");
+    expect(NAV_GROUPS.find((g) => g.id === "marketing")?.hub?.href).toBe("/app/marketing");
   });
 
   it("omite o grupo inteiro quando o papel não vê nenhum item dele", () => {
@@ -169,7 +171,6 @@ describe("sidebarGroups", () => {
     });
     expect(analise?.items.map((i) => i.href)).toEqual([
       "/app/metrics",
-      "/app/ads/meta",
       "/app/activities",
     ]);
     expect(NAV_GROUPS.find((g) => g.id === "analise")?.hub).toEqual({
@@ -195,7 +196,6 @@ describe("hubSections", () => {
     expect(secoes.map((s) => s.section)).toEqual(["O dia a dia da venda", "Preparar a venda", "Fechar a venda"]);
     expect(secoes.flatMap((s) => s.items.map((i) => i.href))).toEqual([
       "/app/kanban",
-      "/app/campaigns",
       "/app/contacts",
       "/app/companies",
       "/app/people",
@@ -210,7 +210,6 @@ describe("hubSections", () => {
       "/app/products",
       "/app/templates",
       "/app/imports",
-      "/app/estudio",
       "/app/settings/tenant/pipelines",
       "/app/proposals",
     ]);
@@ -248,15 +247,15 @@ describe("hubSections", () => {
     ]);
     expect(
       secoes.find((s) => s.section === "Os números do período")?.items.map((i) => i.href),
-    ).toEqual(["/app/metrics", "/app/ads/meta", "/app/activities"]);
+    ).toEqual(["/app/metrics", "/app/activities"]);
     expect(
       secoes.find((s) => s.section === "O histórico que se consulta")?.items.map((i) => i.href),
     ).toEqual(["/app/ai/evolution", "/app/audit"]);
   });
 
-  it("o Estúdio de Conteúdo só aparece no hub quando o módulo estudio_conteudo está ligado", () => {
+  it("o Estúdio de Conteúdo só aparece no hub de Marketing quando o módulo estudio_conteudo está ligado", () => {
     const hrefs = (modulos: readonly ModuloOpcional[]) =>
-      hubSections("crm", true, null, undefined, modulos).flatMap((s) => s.items.map((i) => i.href));
+      hubSections("marketing", true, null, undefined, modulos).flatMap((s) => s.items.map((i) => i.href));
     expect(hrefs([])).not.toContain("/app/estudio");
     expect(hrefs(["estudio_conteudo"])).toContain("/app/estudio");
   });

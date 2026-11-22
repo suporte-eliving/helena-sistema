@@ -21,6 +21,7 @@ import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 export type NavGroupId =
   | "atendimento"
   | "crm"
+  | "marketing"
   | "financeiro"
   | "ia"
   | "canais"
@@ -99,6 +100,11 @@ export interface NavMetadata {
 export const NAV_GROUPS: NavGroup[] = [
   { id: "atendimento", label: "Atendimento" },
   { id: "crm", label: "CRM", hub: { href: "/app/crm", label: "Ver tudo em CRM" } },
+  {
+    id: "marketing",
+    label: "Marketing",
+    hub: { href: "/app/marketing", label: "Ver tudo em Marketing" },
+  },
   {
     id: "financeiro",
     label: "Financeiro",
@@ -238,17 +244,6 @@ export const NAV_CATALOG = [
     group: "crm",
     section: "O dia a dia da venda",
     sidebar: true,
-  },
-  {
-    // A campanha vive no CRM e não em Conexões: quem a usa está pensando em
-    // QUEM vai falar, não no número que fala. O ritmo (que é de Conexões) ela
-    // herda, e só sabe deixar mais devagar.
-    href: "/app/campaigns",
-    label: "Campanhas",
-    description: "Fale com uma lista de contatos que você escolhe, no ritmo do número.",
-    icon: "Megaphone",
-    group: "crm",
-    section: "O dia a dia da venda",
   },
   {
     href: "/app/contacts",
@@ -430,15 +425,45 @@ export const NAV_CATALOG = [
     // Módulo opcional da instalação, desligado por padrão (doc 68, #1621).
     modulo: "crm_b2b",
   },
+  // ---- Marketing — criação, aprovação de vídeos, campanhas e mídia paga ----
+  {
+    href: "/app/aprovacao-videos",
+    label: "Aprovação de Vídeos",
+    description: "Revise vídeos sincronizados do Google Drive por personagem, aprove em 1 clique e publique automaticamente no Instagram e TikTok.",
+    icon: "ListChecks",
+    group: "marketing",
+    section: "Conteúdo e redes sociais",
+    minRole: "agent",
+    sidebar: true,
+  },
   {
     href: "/app/estudio",
     label: "Estúdio",
     description: "Edite vídeos e Reels com IA (Estúdio ou Hermes + Picsart), agende no Instagram e envie no WhatsApp.",
     icon: "Palette",
-    group: "crm",
-    section: "Preparar a venda",
+    group: "marketing",
+    section: "Conteúdo e redes sociais",
     minRole: "agent",
     modulo: "estudio_conteudo",
+    sidebar: true,
+  },
+  {
+    href: "/app/campaigns",
+    label: "Campanhas",
+    description: "Fale com uma lista de contatos que você escolhe, no ritmo do número.",
+    icon: "Megaphone",
+    group: "marketing",
+    section: "Campanhas e tráfego",
+    sidebar: true,
+  },
+  {
+    href: "/app/ads/meta",
+    label: "Meta Ads",
+    description: "Quanto custou cada resultado das campanhas que trazem gente para cá.",
+    icon: "Megaphone",
+    group: "marketing",
+    section: "Campanhas e tráfego",
+    minRole: "manager",
     sidebar: true,
   },
   {
@@ -884,22 +909,6 @@ export const NAV_CATALOG = [
     // `manager`, a MESMA régua da action: o alvo é o número pelo qual a
     // empresa cobra o próprio time, e quem o define não é quem o persegue.
     minRole: "manager",
-  },
-  {
-    // Logo abaixo de Desempenho porque responde a metade da MESMA pergunta: lá
-    // está o que aconteceu depois que a pessoa chegou; aqui, quanto custou
-    // trazê-la. Ler as duas juntas é o que fecha a conta do custo por cliente.
-    href: "/app/ads/meta",
-    label: "Meta Ads",
-    description: "Quanto custou cada resultado das campanhas que trazem gente para cá.",
-    icon: "Megaphone",
-    group: "analise",
-    section: "Os números do período",
-    // `manager`, e não o `viewer` de Desempenho: aqui não há recorte por
-    // pessoa — orçamento e criativo são da empresa inteira. Mesmo grau dos
-    // outros dois vizinhos do grupo.
-    minRole: "manager",
-    sidebar: true,
   },
   {
     // Irmã de "Desempenho", não a mesma coisa: lá é DESFECHO (funil agora,

@@ -1,19 +1,34 @@
 "use client";
 
-import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
+import { useId } from "react";
 import {
-  ResponsiveContainer,
-  LineChart,
+  Area,
+  AreaChart,
+  CartesianGrid,
+  Legend,
   Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
   XAxis,
   YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
 } from "recharts";
+
+import {
+  CHART_AXIS_TICK,
+  CHART_COLORS,
+  CHART_CURSOR_LINE,
+  CHART_GRID_PROPS,
+  CHART_SERIES_PALETTE,
+  ChartCard,
+  ChartTooltip,
+  type ChartTooltipItem,
+} from "@/components/charts";
+import { Badge } from "@/components/ui/badge";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
+import { useT } from "@/hooks/i18n/useT";
 import type { UsagePayload } from "@/lib/ai/usage/aggregate";
 import { formatCentsUSD } from "@/lib/money";
-import { useT } from "@/hooks/i18n/useT";
 
 interface Props {
   payload: UsagePayload;
@@ -38,35 +53,24 @@ function formatTokens(n: number): string {
   return String(n);
 }
 
-function ChartCard({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="rounded-lg border bg-card p-4">
-      <h3 className="mb-4 text-sm font-medium text-muted-foreground">{title}</h3>
-      {children}
-    </div>
-  );
+function formatSeconds(ms: number): string {
+  return `${(ms / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s`;
 }
 
 function EmptyChart() {
   const t = useT();
   return (
-    <div className="flex h-[200px] items-center justify-center text-sm text-muted-foreground">
+    <div className="flex h-[200px] items-center justify-center rounded-md border border-dashed border-border/70 bg-surface-elevated/30 text-sm text-text-muted">
       {t("Sem dados no período")}
     </div>
   );
 }
 
-const tooltipStyle = {
-  borderRadius: "8px",
-  fontSize: "12px",
-  border: "1px solid var(--color-border)",
-  background: "var(--color-surface)",
-};
-
 export function UsageChart({ payload }: Props) {
+  const uid = useId().replace(/:/g, "");
   const tagDoIdioma = useTagDeIdioma();
   const t = useT();
-  const { series } = payload;
+  const { series, totals } = payload;
 
   // Pre-build merged latency dataset for the dual-line chart.
   const latencyData = series.p50_latency_ms.map((p, i) => ({
@@ -85,112 +89,193 @@ export function UsageChart({ payload }: Props) {
   const hasLatency = latencyData.some((p) => p.p50 > 0 || p.p95 > 0);
   const hasHandoff = handoffData.some((p) => p.pct > 0);
 
+  const peakCostCents = series.cost_cents.reduce((m, p) => Math.max(m, p.value), 0);
+  const peakTokens = series.total_tokens.reduce((m, p) => Math.max(m, p.value), 0);
+  const peakHandoff = handoffData.reduce((m, p) => Math.max(m, p.pct), 0);
+
+  const costGradId = `ai-cost-${uid}`;
+  const tokensGradId = `ai-tokens-${uid}`;
+  const handoffGradId = `ai-handoff-${uid}`;
+
+  const tokenSeriesColor = CHART_SERIES_PALETTE[3];
+
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      <ChartCard title={t("Quanto gastou por dia (US$)")}>
+      <ChartCard
+        title={t("Quanto gastou por dia (US$)")}
+        action={
+          hasCost ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant="success" className="tabular-nums">
+                {t("Total")}: {formatCentsUSD(totals.cost_cents)}
+              </Badge>
+              <Badge variant="neutral" className="tabular-nums">
+                {t("Pico")}: {formatCentsUSD(peakCostCents)}
+              </Badge>
+            </div>
+          ) : null
+        }
+      >
         {!hasCost ? (
           <EmptyChart />
         ) : (
           <ResponsiveContainer width="100%" height={200}>
-            <LineChart
+            <AreaChart
               data={series.cost_cents}
-              margin={{ top: 4, right: 8, bottom: 0, left: 0 }}
+              margin={{ top: 6, right: 8, bottom: 0, left: 0 }}
             >
-              <CartesianGrid strokeDasharray="3 3" className="stroke-border/50" />
+              <defs>
+                <linearGradient id={costGradId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor={CHART_COLORS.success} stopOpacity={0.22} />
+                  <stop offset="95%" stopColor={CHART_COLORS.success} stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid {...CHART_GRID_PROPS} />
               <XAxis
                 dataKey="day"
-                tickFormatter={(v) => formatDateTick(v, tagDoIdioma)}
-                tick={{ fontSize: 11 }}
+                tickFormatter={(v) => formatDateTick(String(v), tagDoIdioma)}
+                tick={CHART_AXIS_TICK}
                 tickLine={false}
                 axisLine={false}
                 interval="preserveStartEnd"
               />
               <YAxis
-                tick={{ fontSize: 11 }}
+                tick={CHART_AXIS_TICK}
                 tickLine={false}
                 axisLine={false}
                 tickFormatter={(v: number) => formatCentsUSD(v)}
                 width={70}
               />
               <Tooltip
-                formatter={(value) => [formatCentsUSD(Number(value)), t("Custo")]}
-                labelFormatter={(label) => formatDateTick(String(label), tagDoIdioma)}
-                contentStyle={tooltipStyle}
+                cursor={CHART_CURSOR_LINE}
+                content={({ active, payload: items, label }) => (
+                  <ChartTooltip
+                    active={active}
+                    payload={items as ReadonlyArray<ChartTooltipItem> | undefined}
+                    label={label}
+                    labelFormatter={(l) => formatDateTick(String(l), tagDoIdioma)}
+                    valueFormatter={(val) => formatCentsUSD(val)}
+                  />
+                )}
               />
-              <Line
+              <Area
                 type="monotone"
                 dataKey="value"
-                stroke="hsl(142 76% 36%)"
+                name={t("Custo")}
+                stroke={CHART_COLORS.success}
                 strokeWidth={2}
+                fill={`url(#${costGradId})`}
                 dot={false}
+                activeDot={{ r: 4, strokeWidth: 2, stroke: CHART_COLORS.surface }}
               />
-            </LineChart>
+            </AreaChart>
           </ResponsiveContainer>
         )}
       </ChartCard>
 
-      <ChartCard title={t("Volume de texto processado por dia")}>
+      <ChartCard
+        title={t("Volume de texto processado por dia")}
+        action={
+          hasTokens ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant="neutral" className="tabular-nums">
+                {t("Total")}: {formatTokens(totals.total_tokens)}
+              </Badge>
+              <Badge variant="neutral" className="tabular-nums">
+                {t("Pico")}: {formatTokens(peakTokens)}
+              </Badge>
+            </div>
+          ) : null
+        }
+      >
         {!hasTokens ? (
           <EmptyChart />
         ) : (
           <ResponsiveContainer width="100%" height={200}>
-            <LineChart
+            <AreaChart
               data={series.total_tokens}
-              margin={{ top: 4, right: 8, bottom: 0, left: 0 }}
+              margin={{ top: 6, right: 8, bottom: 0, left: 0 }}
             >
-              <CartesianGrid strokeDasharray="3 3" className="stroke-border/50" />
+              <defs>
+                <linearGradient id={tokensGradId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor={tokenSeriesColor} stopOpacity={0.22} />
+                  <stop offset="95%" stopColor={tokenSeriesColor} stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid {...CHART_GRID_PROPS} />
               <XAxis
                 dataKey="day"
-                tickFormatter={(v) => formatDateTick(v, tagDoIdioma)}
-                tick={{ fontSize: 11 }}
+                tickFormatter={(v) => formatDateTick(String(v), tagDoIdioma)}
+                tick={CHART_AXIS_TICK}
                 tickLine={false}
                 axisLine={false}
                 interval="preserveStartEnd"
               />
               <YAxis
-                tick={{ fontSize: 11 }}
+                tick={CHART_AXIS_TICK}
                 tickLine={false}
                 axisLine={false}
                 tickFormatter={formatTokens}
                 width={50}
               />
               <Tooltip
-                formatter={(value) => [formatNumber(Number(value)), t("Tokens")]}
-                labelFormatter={(label) => formatDateTick(String(label), tagDoIdioma)}
-                contentStyle={tooltipStyle}
+                cursor={CHART_CURSOR_LINE}
+                content={({ active, payload: items, label }) => (
+                  <ChartTooltip
+                    active={active}
+                    payload={items as ReadonlyArray<ChartTooltipItem> | undefined}
+                    label={label}
+                    labelFormatter={(l) => formatDateTick(String(l), tagDoIdioma)}
+                    valueFormatter={(val) => formatNumber(val)}
+                  />
+                )}
               />
-              <Line
+              <Area
                 type="monotone"
                 dataKey="value"
-                stroke="hsl(262 83% 58%)"
+                name={t("Tokens")}
+                stroke={tokenSeriesColor}
                 strokeWidth={2}
+                fill={`url(#${tokensGradId})`}
                 dot={false}
+                activeDot={{ r: 4, strokeWidth: 2, stroke: CHART_COLORS.surface }}
               />
-            </LineChart>
+            </AreaChart>
           </ResponsiveContainer>
         )}
       </ChartCard>
 
-      <ChartCard title={t("Tempo de uma chamada à IA por dia (segundos)")}>
+      <ChartCard
+        title={t("Tempo de uma chamada à IA por dia (segundos)")}
+        action={
+          hasLatency ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant="info" className="tabular-nums">
+                p50: {formatSeconds(totals.p50_latency_ms)}
+              </Badge>
+              <Badge variant="error" className="tabular-nums">
+                p95: {formatSeconds(totals.p95_latency_ms)}
+              </Badge>
+            </div>
+          ) : null
+        }
+      >
         {!hasLatency ? (
           <EmptyChart />
         ) : (
           <ResponsiveContainer width="100%" height={200}>
-            <LineChart
-              data={latencyData}
-              margin={{ top: 4, right: 8, bottom: 0, left: 0 }}
-            >
-              <CartesianGrid strokeDasharray="3 3" className="stroke-border/50" />
+            <LineChart data={latencyData} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
+              <CartesianGrid {...CHART_GRID_PROPS} />
               <XAxis
                 dataKey="day"
-                tickFormatter={(v) => formatDateTick(v, tagDoIdioma)}
-                tick={{ fontSize: 11 }}
+                tickFormatter={(v) => formatDateTick(String(v), tagDoIdioma)}
+                tick={CHART_AXIS_TICK}
                 tickLine={false}
                 axisLine={false}
                 interval="preserveStartEnd"
               />
               <YAxis
-                tick={{ fontSize: 11 }}
+                tick={CHART_AXIS_TICK}
                 tickLine={false}
                 axisLine={false}
                 // O eixo TAMBÉM em segundos. Traduzir só o título e o tooltip
@@ -202,75 +287,116 @@ export function UsageChart({ payload }: Props) {
                 width={40}
               />
               <Tooltip
-                // Segundos, não milissegundos: 17.621 ms não diz nada a quem
-                // atende; 17,6 s diz.
-                formatter={(value, name) => [
-                  `${(Number(value) / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s`,
-                  name,
-                ]}
-                labelFormatter={(label) => formatDateTick(String(label), tagDoIdioma)}
-                contentStyle={tooltipStyle}
+                cursor={CHART_CURSOR_LINE}
+                content={({ active, payload: items, label }) => (
+                  <ChartTooltip
+                    active={active}
+                    payload={items as ReadonlyArray<ChartTooltipItem> | undefined}
+                    label={label}
+                    labelFormatter={(l) => formatDateTick(String(l), tagDoIdioma)}
+                    // Segundos, não milissegundos: 17.621 ms não diz nada a quem
+                    // atende; 17,6 s diz.
+                    valueFormatter={(val) => formatSeconds(val)}
+                  />
+                )}
               />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
+              <Legend
+                iconType="circle"
+                iconSize={8}
+                wrapperStyle={{
+                  fontSize: 12,
+                  paddingTop: 8,
+                  color: CHART_COLORS.textMuted,
+                }}
+              />
               <Line
                 type="monotone"
                 dataKey="p50"
                 name={t("a maioria responde em")}
-                stroke="hsl(199 89% 48%)"
+                stroke={CHART_COLORS.info}
                 strokeWidth={2}
                 dot={false}
+                activeDot={{ r: 4, strokeWidth: 2, stroke: CHART_COLORS.surface }}
               />
               <Line
                 type="monotone"
                 dataKey="p95"
                 name={t("pior caso comum")}
-                stroke="hsl(0 84% 60%)"
+                stroke={CHART_COLORS.error}
                 strokeWidth={2}
                 dot={false}
+                activeDot={{ r: 4, strokeWidth: 2, stroke: CHART_COLORS.surface }}
               />
             </LineChart>
           </ResponsiveContainer>
         )}
       </ChartCard>
 
-      <ChartCard title={t("Quanto foi para uma pessoa (%)")}>
+      <ChartCard
+        title={t("Quanto foi para uma pessoa (%)")}
+        action={
+          hasHandoff ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant="warning" className="tabular-nums">
+                {t("Média")}: {(totals.handoff_rate * 100).toFixed(1)}%
+              </Badge>
+              <Badge variant="neutral" className="tabular-nums">
+                {t("Pico")}: {peakHandoff.toFixed(1)}%
+              </Badge>
+            </div>
+          ) : null
+        }
+      >
         {!hasHandoff ? (
           <EmptyChart />
         ) : (
           <ResponsiveContainer width="100%" height={200}>
-            <LineChart
-              data={handoffData}
-              margin={{ top: 4, right: 8, bottom: 0, left: 0 }}
-            >
-              <CartesianGrid strokeDasharray="3 3" className="stroke-border/50" />
+            <AreaChart data={handoffData} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
+              <defs>
+                <linearGradient id={handoffGradId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor={CHART_COLORS.warning} stopOpacity={0.22} />
+                  <stop offset="95%" stopColor={CHART_COLORS.warning} stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid {...CHART_GRID_PROPS} />
               <XAxis
                 dataKey="day"
-                tickFormatter={(v) => formatDateTick(v, tagDoIdioma)}
-                tick={{ fontSize: 11 }}
+                tickFormatter={(v) => formatDateTick(String(v), tagDoIdioma)}
+                tick={CHART_AXIS_TICK}
                 tickLine={false}
                 axisLine={false}
                 interval="preserveStartEnd"
               />
               <YAxis
-                tick={{ fontSize: 11 }}
+                tick={CHART_AXIS_TICK}
                 tickLine={false}
                 axisLine={false}
                 tickFormatter={(v: number) => `${v.toFixed(0)}%`}
                 width={45}
               />
               <Tooltip
-                formatter={(value) => [`${Number(value).toFixed(2)}%`, t("Handoff")]}
-                labelFormatter={(label) => formatDateTick(String(label), tagDoIdioma)}
-                contentStyle={tooltipStyle}
+                cursor={CHART_CURSOR_LINE}
+                content={({ active, payload: items, label }) => (
+                  <ChartTooltip
+                    active={active}
+                    payload={items as ReadonlyArray<ChartTooltipItem> | undefined}
+                    label={label}
+                    labelFormatter={(l) => formatDateTick(String(l), tagDoIdioma)}
+                    valueFormatter={(val) => `${val.toFixed(2)}%`}
+                  />
+                )}
               />
-              <Line
+              <Area
                 type="monotone"
                 dataKey="pct"
-                stroke="hsl(38 92% 50%)"
+                name={t("Handoff")}
+                stroke={CHART_COLORS.warning}
                 strokeWidth={2}
+                fill={`url(#${handoffGradId})`}
                 dot={false}
+                activeDot={{ r: 4, strokeWidth: 2, stroke: CHART_COLORS.surface }}
               />
-            </LineChart>
+            </AreaChart>
           </ResponsiveContainer>
         )}
       </ChartCard>

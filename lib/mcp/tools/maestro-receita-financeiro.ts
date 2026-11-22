@@ -2203,12 +2203,19 @@ export const crmListFinancialCatalogAndAccounts: McpToolDefinition<
       qOrcamentos = qOrcamentos.eq("period_month", mesOrcamento);
     }
 
-    const [contasRes, formasRes, planosRes, recRes, orcRes] = await Promise.all([
+    const [contasRes, formasRes, planosRes, recRes, orcRes, payHooksRes] = await Promise.all([
       qContas,
       qFormas,
       qPlanos,
       qRecorrencias,
       qOrcamentos,
+      ctx.supabase
+        .from("payment_webhook_endpoints")
+        .select(
+          "id, name, gateway_provider, path_token, account_id, account_plan_id, pipeline_id, won_stage_id, send_welcome_whatsapp, is_active, events_processed, last_event_at",
+        )
+        .eq("organization_id", ctx.organizationId)
+        .order("created_at", { ascending: false }),
     ]);
 
     for (const r of [contasRes, formasRes, planosRes, recRes]) {
@@ -2236,12 +2243,22 @@ export const crmListFinancialCatalogAndAccounts: McpToolDefinition<
       account_plans: mapaPlanos.get(b.account_plan_id) ?? null,
     }));
 
+    const appBase = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(
+      /\/+$/,
+      "",
+    );
+    const paymentWebhooks = (!payHooksRes.error ? (payHooksRes.data ?? []) : []).map((w) => ({
+      ...w,
+      webhook_url: `${appBase}/api/v1/webhooks/payment/${String((w as { path_token: string }).path_token)}`,
+    }));
+
     return {
       accounts: contasRes.data ?? [],
       payment_methods: formasRes.data ?? [],
       account_plans: planosRes.data ?? [],
       recurring_entries: recRes.data ?? [],
       budgets,
+      payment_webhooks: paymentWebhooks,
     };
   },
 };
@@ -2474,7 +2491,14 @@ export const crmGetFinancialExecutiveSummary: McpToolDefinition<
 
 const manageFinancialAccountsAndBudgetsShape = {
   entity: z
-    .enum(["account", "payment_method", "account_plan", "recurring_entry", "budget"])
+    .enum([
+      "account",
+      "payment_method",
+      "account_plan",
+      "recurring_entry",
+      "budget",
+      "payment_webhook",
+    ])
     .describe("Qual item do catálogo financeiro criar ou atualizar."),
   id: z
     .string()
@@ -2484,14 +2508,40 @@ const manageFinancialAccountsAndBudgetsShape = {
   is_active: z
     .boolean()
     .optional()
-    .describe("Ativa ou inativa conta, forma de pagamento, plano de contas ou recorrência."),
+    .describe("Ativa ou inativa conta, forma de pagamento, plano de contas, recorrência ou webhook."),
   name: z
     .string()
     .trim()
     .min(2)
     .max(80)
     .optional()
-    .describe("Nome da conta, forma de pagamento, plano de contas ou recorrência."),
+    .describe("Nome da conta, forma de pagamento, plano de contas, recorrência ou webhook."),
+  gateway_provider: z
+    .enum(["pagseguro", "asaas", "stripe", "mercadopago", "generic"])
+    .optional()
+    .describe("Provedor do gateway quando entity='payment_webhook'."),
+  pipeline_id: z
+    .string()
+    .uuid()
+    .nullable()
+    .optional()
+    .describe("Funil alvo quando entity='payment_webhook'."),
+  won_stage_id: z
+    .string()
+    .uuid()
+    .nullable()
+    .optional()
+    .describe("Etapa Ganho alvo quando entity='payment_webhook'."),
+  send_welcome_whatsapp: z
+    .boolean()
+    .optional()
+    .describe("Envia mensagem automática de boas-vindas quando entity='payment_webhook'."),
+  welcome_template: z
+    .string()
+    .trim()
+    .max(1200)
+    .optional()
+    .describe("Texto de boas-vindas quando entity='payment_webhook'."),
   kind: z
     .enum(["cash", "bank", "other"])
     .optional()
@@ -2574,7 +2624,10 @@ const manageFinancialAccountsAndBudgetsShape = {
 };
 
 const MAPA_ENTIDADE_CATALOGO: Record<
-  Exclude<z.infer<z.ZodObject<typeof manageFinancialAccountsAndBudgetsShape>>["entity"], "budget">,
+  Exclude<
+    z.infer<z.ZodObject<typeof manageFinancialAccountsAndBudgetsShape>>["entity"],
+    "budget" | "payment_webhook"
+  >,
   EntidadeDoCatalogo
 > = {
   account: "contas",
@@ -2595,6 +2648,116 @@ export const crmManageFinancialAccountsAndBudgets: McpToolDefinition<
   requiresScope: "mcp:write",
   handler: async (input, ctx) => {
     const { actorUserId, actorApiTokenId } = atorDoContexto(ctx);
+
+    if (input.entity === "payment_webhook") {
+      const { randomBytes } = await import("node:crypto");
+      const agoraIso = new Date().toISOString();
+      const appBase = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(
+        /\/+$/,
+        "",
+      );
+
+      if (input.id) {
+        const patch: Record<string, unknown> = { updated_at: agoraIso };
+        if (input.name !== undefined) patch.name = input.name;
+        if (input.gateway_provider !== undefined) patch.gateway_provider = input.gateway_provider;
+        if (input.account_id !== undefined && input.account_id !== null) {
+          patch.account_id = input.account_id;
+        }
+        if (input.account_plan_id !== undefined) patch.account_plan_id = input.account_plan_id;
+        if (input.pipeline_id !== undefined) patch.pipeline_id = input.pipeline_id;
+        if (input.won_stage_id !== undefined) patch.won_stage_id = input.won_stage_id;
+        if (input.send_welcome_whatsapp !== undefined) {
+          patch.send_welcome_whatsapp = input.send_welcome_whatsapp;
+        }
+        if (input.welcome_template !== undefined) patch.welcome_template = input.welcome_template;
+        if (input.is_active !== undefined) patch.is_active = input.is_active;
+
+        const { data: atualizado, error: errUp } = await ctx.supabase
+          .from("payment_webhook_endpoints")
+          .update(patch)
+          .eq("organization_id", ctx.organizationId)
+          .eq("id", input.id)
+          .select("id, name, gateway_provider, path_token, account_id, is_active")
+          .maybeSingle();
+
+        if (errUp || !atualizado) {
+          return { error: errUp?.message ?? "Endpoint de webhook financeiro não encontrado." };
+        }
+        const upId = String((atualizado as { id: string }).id);
+        void audit({
+          action: "financeiro.payment_webhook_saved",
+          actorUserId,
+          actorApiTokenId,
+          organizationId: ctx.organizationId,
+          resourceType: "payment_webhook_endpoints",
+          resourceId: upId,
+          requestId: ctx.requestId,
+          bypassedRls: true,
+          metadata: {
+            gateway_provider: (atualizado as { gateway_provider: string }).gateway_provider,
+            is_active: (atualizado as { is_active: boolean }).is_active,
+          },
+        });
+        return {
+          action: "updated",
+          payment_webhook: {
+            ...atualizado,
+            webhook_url: `${appBase}/api/v1/webhooks/payment/${String((atualizado as { path_token: string }).path_token)}`,
+          },
+        };
+      }
+
+      if (!input.account_id) {
+        return { error: "Informe account_id (ex.: conta PagSeguro) para criar um payment_webhook." };
+      }
+      const prov = input.gateway_provider ?? "pagseguro";
+      const token = `${prov.slice(0, 2)}_${randomBytes(18).toString("hex")}`;
+      const { data: criadoHook, error: errCr } = await ctx.supabase
+        .from("payment_webhook_endpoints")
+        .insert({
+          organization_id: ctx.organizationId,
+          name: input.name ?? `${prov.toUpperCase()} — Recebimentos`,
+          gateway_provider: prov,
+          path_token: token,
+          account_id: input.account_id,
+          account_plan_id: input.account_plan_id ?? null,
+          pipeline_id: input.pipeline_id ?? null,
+          won_stage_id: input.won_stage_id ?? null,
+          send_welcome_whatsapp: input.send_welcome_whatsapp ?? true,
+          welcome_template: input.welcome_template ?? "",
+          is_active: input.is_active ?? true,
+          updated_at: agoraIso,
+        })
+        .select("id, name, gateway_provider, path_token, account_id, is_active")
+        .single();
+
+      if (errCr || !criadoHook) {
+        return { error: errCr?.message ?? "Não foi possível criar o endpoint de webhook financeiro." };
+      }
+      const crId = String((criadoHook as { id: string }).id);
+      void audit({
+        action: "financeiro.payment_webhook_saved",
+        actorUserId,
+        actorApiTokenId,
+        organizationId: ctx.organizationId,
+        resourceType: "payment_webhook_endpoints",
+        resourceId: crId,
+        requestId: ctx.requestId,
+        bypassedRls: true,
+        metadata: {
+          gateway_provider: prov,
+          account_id: input.account_id,
+        },
+      });
+      return {
+        action: "created",
+        payment_webhook: {
+          ...criadoHook,
+          webhook_url: `${appBase}/api/v1/webhooks/payment/${token}`,
+        },
+      };
+    }
 
     if (input.entity === "budget") {
       if (input.delete_budget === true) {

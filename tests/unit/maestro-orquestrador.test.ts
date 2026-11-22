@@ -59,7 +59,7 @@ import {
 } from "@/lib/maestro/specialists";
 
 describe("Maestro — Orquestrador Geral e Esquadrão de Especialistas", () => {
-  it("cobre 100% das 169 tools do catálogo nos 8 especialistas com zero órfãs e zero vazamento", () => {
+  it("cobre 100% das 172 tools do catálogo nos 8 especialistas com zero órfãs e zero vazamento", () => {
     expect(SPECIALIST_KEYS).toHaveLength(8);
     expect(MAESTRO_SPECIALISTS).toHaveLength(8);
     expect(MAESTRO_ORCHESTRATOR_META.agentName).toBe(
@@ -125,6 +125,9 @@ describe("Maestro — Orquestrador Geral e Esquadrão de Especialistas", () => {
       false,
     );
     expect(donosPorTool.get("crm_get_prospecting_site_audit")).toEqual(["esp_crescimento"]);
+    expect(donosPorTool.get("crm_list_video_approval_queue")).toEqual(["esp_crescimento"]);
+    expect(donosPorTool.get("crm_manage_video_approval_queue")).toEqual(["esp_crescimento"]);
+    expect(donosPorTool.get("platform_create_tenant")).toEqual(["esp_plataforma_saas"]);
     expect(donosPorTool.get("crm_resume_ai_attendance")).toEqual(["esp_atendimento"]);
     expect(donosPorTool.get("crm_set_conversation_sector")).toEqual(["esp_atendimento"]);
     expect(donosPorTool.get("crm_pause_ai_in_conversation")).toEqual(["esp_atendimento"]);

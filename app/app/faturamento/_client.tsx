@@ -20,17 +20,40 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { Fragment, useState } from "react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 
+import {
+  CHART_AXIS_TICK,
+  CHART_COLORS,
+  CHART_CURSOR_BAR,
+  CHART_GRID_PROPS,
+  ChartCard,
+  ChartTooltip,
+  corDaSerie,
+} from "@/components/charts";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { useT } from "@/hooks/i18n/useT";
 import { diaDeHojeLocal } from "@/lib/ai/pacing-knobs";
 import { apiClient } from "@/lib/api/client";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { formatCents } from "@/lib/money";
-import { Gear } from "@/lib/ui/icons";
+import { CalendarBlank, Gear } from "@/lib/ui/icons";
 
 import { AbaDreGerencial } from "./_dre";
 import { AbaFluxoProjetado } from "./_fluxo-projetado";
+import { AbaGatewaysPagamento } from "./_gateways-pagamento";
 import {
   ListaDeLancamentos,
   type Conta,
@@ -103,7 +126,12 @@ function blocosPorMoeda(r: Relatorio, moedaDaOrg: string): Array<[string, Totais
   );
 }
 
-type AbaFinanceira = "visao_geral" | "dre" | "orcamento" | "fluxo_projetado";
+type AbaFinanceira =
+  | "visao_geral"
+  | "dre"
+  | "orcamento"
+  | "fluxo_projetado"
+  | "gateways_pagamento";
 
 export function Faturamento({
   podeLancar,
@@ -241,19 +269,20 @@ export function Faturamento({
   const variasMoedas = blocos.length > 1;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-5">
       <nav
         aria-label={t("Visões do financeiro")}
-        className="flex flex-wrap items-center gap-1 border-b border-border pb-2"
+        className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-surface p-1.5 shadow-xs"
       >
         <button
           type="button"
           onClick={() => setAba("visao_geral")}
           data-testid="aba-btn-visao-geral"
-          className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+          aria-pressed={aba === "visao_geral"}
+          className={`rounded-md px-3.5 py-2 text-sm font-medium transition-all max-md:min-h-11 ${
             aba === "visao_geral"
-              ? "bg-surface-elevated text-text shadow-xs"
-              : "text-text-muted hover:text-text"
+              ? "bg-surface-elevated text-text shadow-xs ring-1 ring-border/80"
+              : "text-text-muted hover:bg-surface-elevated/60 hover:text-text"
           }`}
         >
           {t("Visão Geral")}
@@ -262,10 +291,11 @@ export function Faturamento({
           type="button"
           onClick={() => setAba("dre")}
           data-testid="aba-btn-dre"
-          className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+          aria-pressed={aba === "dre"}
+          className={`rounded-md px-3.5 py-2 text-sm font-medium transition-all max-md:min-h-11 ${
             aba === "dre"
-              ? "bg-surface-elevated text-text shadow-xs"
-              : "text-text-muted hover:text-text"
+              ? "bg-surface-elevated text-text shadow-xs ring-1 ring-border/80"
+              : "text-text-muted hover:bg-surface-elevated/60 hover:text-text"
           }`}
         >
           {t("DRE Gerencial")}
@@ -274,10 +304,11 @@ export function Faturamento({
           type="button"
           onClick={() => setAba("orcamento")}
           data-testid="aba-btn-orcamento"
-          className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+          aria-pressed={aba === "orcamento"}
+          className={`rounded-md px-3.5 py-2 text-sm font-medium transition-all max-md:min-h-11 ${
             aba === "orcamento"
-              ? "bg-surface-elevated text-text shadow-xs"
-              : "text-text-muted hover:text-text"
+              ? "bg-surface-elevated text-text shadow-xs ring-1 ring-border/80"
+              : "text-text-muted hover:bg-surface-elevated/60 hover:text-text"
           }`}
         >
           {t("Orçamento (Orçado × Realizado)")}
@@ -286,17 +317,31 @@ export function Faturamento({
           type="button"
           onClick={() => setAba("fluxo_projetado")}
           data-testid="aba-btn-fluxo-projetado"
-          className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+          aria-pressed={aba === "fluxo_projetado"}
+          className={`rounded-md px-3.5 py-2 text-sm font-medium transition-all max-md:min-h-11 ${
             aba === "fluxo_projetado"
-              ? "bg-surface-elevated text-text shadow-xs"
-              : "text-text-muted hover:text-text"
+              ? "bg-surface-elevated text-text shadow-xs ring-1 ring-border/80"
+              : "text-text-muted hover:bg-surface-elevated/60 hover:text-text"
           }`}
         >
           {t("Fluxo de Caixa Projetado")}
         </button>
+        <button
+          type="button"
+          onClick={() => setAba("gateways_pagamento")}
+          data-testid="aba-btn-gateways-pagamento"
+          aria-pressed={aba === "gateways_pagamento"}
+          className={`rounded-md px-3.5 py-2 text-sm font-medium transition-all max-md:min-h-11 ${
+            aba === "gateways_pagamento"
+              ? "bg-surface-elevated text-text shadow-xs ring-1 ring-border/80"
+              : "text-text-muted hover:bg-surface-elevated/60 hover:text-text"
+          }`}
+        >
+          {t("Gateways de Pagamento")}
+        </button>
         <Link
           href="/app/settings/tenant/financeiro"
-          className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-elevated px-3 py-1.5 text-xs font-medium text-text-muted transition-colors hover:text-text"
+          className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-xs font-medium text-text-muted transition-colors hover:border-border-strong hover:bg-surface-elevated hover:text-text max-md:min-h-11"
         >
           <Gear size={14} aria-hidden />
           {t("Contas e categorias")}
@@ -304,25 +349,29 @@ export function Faturamento({
       </nav>
 
       {aba === "visao_geral" || aba === "dre" ? (
-        <form className="flex flex-wrap items-end gap-2">
-          <label className="flex flex-col gap-1 text-xs text-text-muted">
+        <form className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-surface px-4 py-3 shadow-xs">
+          <div className="flex items-center gap-2 self-center pr-1 text-xs font-medium text-text-muted">
+            <CalendarBlank size={15} aria-hidden className="text-accent" />
+            <span>{t("Período")}</span>
+          </div>
+          <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
             {t("De")}
             <input
               type="date"
               value={de}
               data-testid="periodo-de"
               onChange={(e) => setDe(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
+              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-1.5 text-sm text-text tabular-nums transition-colors focus:border-accent focus:bg-surface focus:outline-none max-md:min-h-11"
             />
           </label>
-          <label className="flex flex-col gap-1 text-xs text-text-muted">
+          <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
             {t("Até")}
             <input
               type="date"
               value={ate}
               data-testid="periodo-ate"
               onChange={(e) => setAte(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
+              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-1.5 text-sm text-text tabular-nums transition-colors focus:border-accent focus:bg-surface focus:outline-none max-md:min-h-11"
             />
           </label>
         </form>
@@ -339,14 +388,18 @@ export function Faturamento({
         <AbaOrcamento moedaDaOrg={moedaDaOrg} podeGerirOrcamento={podeGerirOrcamento} />
       ) : aba === "fluxo_projetado" ? (
         <AbaFluxoProjetado moedaDaOrg={moedaDaOrg} />
+      ) : aba === "gateways_pagamento" ? (
+        <AbaGatewaysPagamento moedaDaOrg={moedaDaOrg} podeGerir={podeLancar} />
       ) : (
         <>
           {relatorio.isError ? (
-            <p className="text-sm text-danger">{t("Não foi possível carregar o período.")}</p>
+            <p className="rounded-lg border border-[color:var(--color-error)]/30 bg-[color:var(--color-error-bg)] px-4 py-3 text-sm text-[color:var(--color-error-fg)]">
+              {t("Não foi possível carregar o período.")}
+            </p>
           ) : null}
 
           {variasMoedas ? (
-            <p className="text-sm text-text-muted">
+            <p className="rounded-lg border border-border bg-surface-elevated/60 px-4 py-2.5 text-sm text-text-muted">
               {t("Moedas diferentes não se somam: cada uma tem o seu bloco.")}
             </p>
           ) : null}
@@ -366,8 +419,15 @@ export function Faturamento({
               />
             );
             return variasMoedas ? (
-              <section key={moeda} data-testid={`bloco-${moeda}`} className="flex flex-col gap-4">
-                <h2 className="text-base font-semibold">{moeda}</h2>
+              <section
+                key={moeda}
+                data-testid={`bloco-${moeda}`}
+                className="flex flex-col gap-4 rounded-xl border border-border bg-surface/40 p-4"
+              >
+                <div className="flex items-center gap-2 border-b border-border/70 pb-2">
+                  <span className="h-2 w-2 rounded-full bg-accent" aria-hidden />
+                  <h2 className="text-base font-semibold tracking-tight">{moeda}</h2>
+                </div>
                 {bloco}
               </section>
             ) : (
@@ -394,7 +454,7 @@ export function Faturamento({
 }
 
 /**
- * Os números de UMA moeda: cartões, resumo e as quatro listas.
+ * Os números de UMA moeda: cartões, resumo, gráficos comparativos e as quatro listas.
  *
  * ⚠️ Todo valor aqui é da moeda do bloco, inclusive a porcentagem de cada forma
  * de pagamento, que é sobre o faturado DESTA moeda. Dividir o real pelo
@@ -415,107 +475,393 @@ function BlocoDaMoeda({
   nomeDoContato: (id: string) => string;
 }) {
   const t = useT();
+
+  const temMovimento =
+    totais.entradas_cents > 0 || totais.saidas_cents > 0 || totais.por_forma.length > 0;
+
+  const dadosFluxo = [
+    {
+      nome: t("Entradas"),
+      valor: totais.entradas_cents,
+      cor: CHART_COLORS.success,
+    },
+    {
+      nome: t("Saídas"),
+      valor: totais.saidas_cents,
+      cor: CHART_COLORS.error,
+    },
+    {
+      nome: t("Saldo líquido"),
+      valor: totais.saldo_cents,
+      cor: totais.saldo_cents < 0 ? CHART_COLORS.error : CHART_COLORS.accent,
+    },
+  ];
+
+  const dadosFormas = totais.por_forma.map((f, idx) => ({
+    nome: f.nome,
+    valor: f.total_cents,
+    quantidade: f.quantidade,
+    percentual:
+      totais.faturado_cents > 0 ? Math.round((f.total_cents / totais.faturado_cents) * 100) : 0,
+    cor: corDaSerie(idx),
+  }));
+
+  const maxServico = Math.max(...totais.por_servico.map((s) => s.total_cents), 1);
+  const maxCliente = Math.max(...totais.por_cliente.map((c) => c.total_cents), 1);
+  const maxComissao = Math.max(...totais.por_profissional.map((p) => p.comissao_cents), 1);
+
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Cartao titulo={t("Entrou")} valor={formatCents(totais.entradas_cents, moeda)} destaque />
-        <Cartao titulo={t("Saiu")} valor={formatCents(totais.saidas_cents, moeda)} />
-        <Cartao titulo={t("Saldo")} valor={formatCents(totais.saldo_cents, moeda)} destaque />
-        <Cartao titulo={t("Ticket médio")} valor={formatCents(totais.ticket_medio_cents, moeda)} />
+        <Cartao
+          titulo={t("Entrou")}
+          valor={formatCents(totais.entradas_cents, moeda)}
+          destaque
+          tom="entrada"
+        />
+        <Cartao
+          titulo={t("Saiu")}
+          valor={formatCents(totais.saidas_cents, moeda)}
+          tom="saida"
+        />
+        <Cartao
+          titulo={t("Saldo")}
+          valor={formatCents(totais.saldo_cents, moeda)}
+          destaque
+          tom={totais.saldo_cents < 0 ? "saldo-negativo" : "saldo-positivo"}
+        />
+        <Cartao
+          titulo={t("Ticket médio")}
+          valor={formatCents(totais.ticket_medio_cents, moeda)}
+          tom="neutro"
+        />
       </div>
 
-      <p className="text-sm text-text-muted" data-testid="resumo-de-comandas">
-        {totais.comandas_finalizadas} {t("comanda(s) finalizada(s)")}
-        {totais.comandas_estornadas > 0
-          ? `, ${totais.comandas_estornadas} ${t("estornada(s)")}`
-          : ""}
-        {" · "}
-        {formatCents(totais.faturado_cents, moeda)} {t("faturado")}
-      </p>
-
-      {/*
-        ⚠️ O FATURADO E O QUE ENTROU PODEM DIFERIR, e isso não é defeito: uma
-        comanda fechada hoje pode ter lançamento com data de amanhã, e um
-        lançamento manual (aluguel, material) não veio de comanda nenhuma.
-        Comparar os dois é erro de leitura, e o aviso existe para que ninguém
-        passe a tarde procurando a diferença. Com várias moedas, ele entra só no
-        primeiro bloco: repetido em cada um, viraria ruído que ninguém lê.
-      */}
-      {comAviso ? (
-        <p className="text-xs text-text-muted">
-          {t(
-            "O faturado soma comandas; o que entrou soma lançamentos pagos. Os dois não precisam bater.",
-          )}
+      <div className="flex flex-col gap-1 rounded-lg border border-border/80 bg-surface-elevated/50 px-4 py-2.5">
+        <p className="text-sm font-medium text-text" data-testid="resumo-de-comandas">
+          {totais.comandas_finalizadas} {t("comanda(s) finalizada(s)")}
+          {totais.comandas_estornadas > 0
+            ? `, ${totais.comandas_estornadas} ${t("estornada(s)")}`
+            : ""}
+          {" · "}
+          <span className="tabular-nums">{formatCents(totais.faturado_cents, moeda)}</span>{" "}
+          {t("faturado")}
         </p>
+
+        {/*
+          ⚠️ O FATURADO E O QUE ENTROU PODEM DIFERIR, e isso não é defeito: uma
+          comanda fechada hoje pode ter lançamento com data de amanhã, e um
+          lançamento manual (aluguel, material) não veio de comanda nenhuma.
+          Comparar os dois é erro de leitura, e o aviso existe para que ninguém
+          passe a tarde procurando a diferença. Com várias moedas, ele entra só no
+          primeiro bloco: repetido em cada um, viraria ruído que ninguém lê.
+        */}
+        {comAviso ? (
+          <p className="text-xs text-text-muted">
+            {t(
+              "O faturado soma comandas; o que entrou soma lançamentos pagos. Os dois não precisam bater.",
+            )}
+          </p>
+        ) : null}
+      </div>
+
+      {temMovimento ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <ChartCard
+            title={t("Entradas × Saídas × Saldo")}
+            description={t("Comparativo consolidado do período")}
+          >
+            <div className="h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={dadosFluxo} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
+                  <CartesianGrid {...CHART_GRID_PROPS} />
+                  <XAxis
+                    dataKey="nome"
+                    tick={CHART_AXIS_TICK}
+                    tickLine={false}
+                    axisLine={false}
+                  />
+                  <YAxis
+                    tick={CHART_AXIS_TICK}
+                    tickLine={false}
+                    axisLine={false}
+                    width={78}
+                    tickFormatter={(v: number) => formatCents(v, moeda)}
+                  />
+                  <ReferenceLine
+                    y={0}
+                    stroke={CHART_COLORS.borderStrong}
+                    strokeDasharray="3 3"
+                  />
+                  <Tooltip
+                    cursor={CHART_CURSOR_BAR}
+                    content={<ChartTooltip valueFormatter={(v) => formatCents(v, moeda)} />}
+                  />
+                  <Bar
+                    dataKey="valor"
+                    name={t("Valor")}
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={56}
+                  >
+                    {dadosFluxo.map((item) => (
+                      <Cell key={item.nome} fill={item.cor} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </ChartCard>
+
+          <ChartCard
+            title={t("Distribuição por forma de pagamento")}
+            description={t("Participação sobre o faturado em comandas")}
+          >
+            {dadosFormas.length === 0 ? (
+              <div className="flex h-56 items-center justify-center rounded-md border border-dashed border-border/80 bg-surface-elevated/30 px-4 text-center text-sm text-text-muted">
+                {t("Sem formas de pagamento registradas no período.")}
+              </div>
+            ) : (
+              <div className="grid items-center gap-4 sm:grid-cols-[minmax(0,180px)_1fr]">
+                <div className="mx-auto h-48 w-full max-w-[190px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={dadosFormas}
+                        dataKey="valor"
+                        nameKey="nome"
+                        cx="50%"
+                        cy="50%"
+                        innerRadius="58%"
+                        outerRadius="84%"
+                        paddingAngle={dadosFormas.length > 1 ? 2 : 0}
+                        stroke={CHART_COLORS.surface}
+                        strokeWidth={2}
+                      >
+                        {dadosFormas.map((entry) => (
+                          <Cell key={entry.nome} fill={entry.cor} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        content={<ChartTooltip valueFormatter={(v) => formatCents(v, moeda)} />}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+
+                <ul className="flex flex-col gap-2">
+                  {dadosFormas.map((entry) => (
+                    <li
+                      key={entry.nome}
+                      className="flex items-center justify-between gap-3 rounded-md px-2 py-1 text-xs transition-colors hover:bg-surface-elevated/60"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span
+                          aria-hidden
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: entry.cor }}
+                        />
+                        <span className="truncate font-medium text-text">
+                          {`${entry.nome} · ${
+                            totais.faturado_cents > 0 ? `${entry.percentual}%` : "—"
+                          }`}
+                        </span>
+                      </span>
+                      <span className="shrink-0 font-semibold tabular-nums text-text-muted">
+                        {formatCents(entry.valor, moeda)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </ChartCard>
+        </div>
       ) : null}
 
-      <Tabela titulo={t("Por forma de pagamento")} vazio={t("Nenhuma comanda no período.")}>
-        {totais.por_forma.map((f) => (
-          <tr key={f.nome} className="border-b border-border/60">
-            <td className="py-1">{f.nome}</td>
-            <td className="py-1 text-right text-text-muted">{f.quantidade}</td>
-            <td className="py-1 text-right tabular-nums">{formatCents(f.total_cents, moeda)}</td>
-            <td className="py-1 text-right text-text-muted">
-              {totais.faturado_cents > 0
-                ? `${Math.round((f.total_cents / totais.faturado_cents) * 100)}%`
-                : "—"}
-            </td>
-          </tr>
-        ))}
-      </Tabela>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Tabela titulo={t("Por forma de pagamento")} vazio={t("Nenhuma comanda no período.")}>
+          {totais.por_forma.map((f, idx) => {
+            const pct =
+              totais.faturado_cents > 0
+                ? Math.round((f.total_cents / totais.faturado_cents) * 100)
+                : 0;
+            return (
+              <tr
+                key={f.nome}
+                className="border-b border-border/50 transition-colors last:border-b-0 hover:bg-surface-elevated/40"
+              >
+                <td className="py-2 pr-3 font-medium text-text">{f.nome}</td>
+                <td className="py-2 pr-3 text-right text-text-muted tabular-nums">
+                  {f.quantidade}
+                </td>
+                <td className="py-2 pr-3 text-right tabular-nums">
+                  <span>{formatCents(f.total_cents, moeda)}</span>
+                  <div
+                    aria-hidden
+                    className="mt-1 ml-auto h-1 w-20 overflow-hidden rounded-full bg-surface-elevated"
+                  >
+                    <div
+                      className="h-full rounded-full transition-[width] duration-300"
+                      style={{
+                        width: `${Math.min(100, Math.max(0, pct))}%`,
+                        backgroundColor: corDaSerie(idx),
+                      }}
+                    />
+                  </div>
+                </td>
+                <td className="py-2 text-right text-xs font-medium text-text-muted tabular-nums">
+                  {totais.faturado_cents > 0 ? `${pct}%` : "—"}
+                </td>
+              </tr>
+            );
+          })}
+        </Tabela>
 
-      <Tabela titulo={t("Serviços que mais faturaram")} vazio={t("Nenhum item no período.")}>
-        {totais.por_servico.map((sv) => (
-          <tr key={sv.nome} className="border-b border-border/60">
-            <td className="py-1">{sv.nome}</td>
-            <td className="py-1 text-right text-text-muted">{sv.quantidade}</td>
-            <td className="py-1 text-right tabular-nums" colSpan={2}>
-              {formatCents(sv.total_cents, moeda)}
-            </td>
-          </tr>
-        ))}
-      </Tabela>
+        <Tabela titulo={t("Serviços que mais faturaram")} vazio={t("Nenhum item no período.")}>
+          {totais.por_servico.map((sv) => {
+            const pct = Math.round((sv.total_cents / maxServico) * 100);
+            return (
+              <tr
+                key={sv.nome}
+                className="border-b border-border/50 transition-colors last:border-b-0 hover:bg-surface-elevated/40"
+              >
+                <td className="py-2 pr-3 font-medium text-text">{sv.nome}</td>
+                <td className="py-2 pr-3 text-right text-text-muted tabular-nums">
+                  {sv.quantidade}
+                </td>
+                <td className="py-2 text-right tabular-nums" colSpan={2}>
+                  <span>{formatCents(sv.total_cents, moeda)}</span>
+                  <div
+                    aria-hidden
+                    className="mt-1 ml-auto h-1 w-24 overflow-hidden rounded-full bg-surface-elevated"
+                  >
+                    <div
+                      className="h-full rounded-full transition-[width] duration-300"
+                      style={{
+                        width: `${Math.min(100, Math.max(0, pct))}%`,
+                        backgroundColor: CHART_COLORS.accent,
+                      }}
+                    />
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </Tabela>
 
-      <Tabela titulo={t("Clientes que mais gastaram")} vazio={t("Nenhum cliente no período.")}>
-        {totais.por_cliente.map((c) => (
-          <tr key={c.contact_id} className="border-b border-border/60">
-            <td className="py-1">{nomeDoContato(c.contact_id)}</td>
-            <td className="py-1 text-right text-text-muted">{c.comandas}</td>
-            <td className="py-1 text-right tabular-nums" colSpan={2}>
-              {formatCents(c.total_cents, moeda)}
-            </td>
-          </tr>
-        ))}
-      </Tabela>
+        <Tabela titulo={t("Clientes que mais gastaram")} vazio={t("Nenhum cliente no período.")}>
+          {totais.por_cliente.map((c) => {
+            const pct = Math.round((c.total_cents / maxCliente) * 100);
+            return (
+              <tr
+                key={c.contact_id}
+                className="border-b border-border/50 transition-colors last:border-b-0 hover:bg-surface-elevated/40"
+              >
+                <td className="py-2 pr-3 font-medium text-text">{nomeDoContato(c.contact_id)}</td>
+                <td className="py-2 pr-3 text-right text-text-muted tabular-nums">
+                  {c.comandas}
+                </td>
+                <td className="py-2 text-right tabular-nums" colSpan={2}>
+                  <span>{formatCents(c.total_cents, moeda)}</span>
+                  <div
+                    aria-hidden
+                    className="mt-1 ml-auto h-1 w-24 overflow-hidden rounded-full bg-surface-elevated"
+                  >
+                    <div
+                      className="h-full rounded-full transition-[width] duration-300"
+                      style={{
+                        width: `${Math.min(100, Math.max(0, pct))}%`,
+                        backgroundColor: CHART_COLORS.info,
+                      }}
+                    />
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </Tabela>
 
-      <Tabela titulo={t("Comissão por pessoa")} vazio={t("Nenhuma comissão no período.")}>
-        {totais.por_profissional.map((p) => (
-          <tr key={p.attendant_user_id ?? "sem"} className="border-b border-border/60">
-            <td className="py-1">{nomeDe(p.attendant_user_id)}</td>
-            <td className="py-1 text-right text-text-muted">{p.itens}</td>
-            <td className="py-1 text-right tabular-nums" colSpan={2}>
-              {formatCents(p.comissao_cents, moeda)}
-            </td>
-          </tr>
-        ))}
-      </Tabela>
+        <Tabela titulo={t("Comissão por pessoa")} vazio={t("Nenhuma comissão no período.")}>
+          {totais.por_profissional.map((p) => {
+            const pct = Math.round((p.comissao_cents / maxComissao) * 100);
+            return (
+              <tr
+                key={p.attendant_user_id ?? "sem"}
+                className="border-b border-border/50 transition-colors last:border-b-0 hover:bg-surface-elevated/40"
+              >
+                <td className="py-2 pr-3 font-medium text-text">{nomeDe(p.attendant_user_id)}</td>
+                <td className="py-2 pr-3 text-right text-text-muted tabular-nums">{p.itens}</td>
+                <td className="py-2 text-right tabular-nums" colSpan={2}>
+                  <span>{formatCents(p.comissao_cents, moeda)}</span>
+                  <div
+                    aria-hidden
+                    className="mt-1 ml-auto h-1 w-24 overflow-hidden rounded-full bg-surface-elevated"
+                  >
+                    <div
+                      className="h-full rounded-full transition-[width] duration-300"
+                      style={{
+                        width: `${Math.min(100, Math.max(0, pct))}%`,
+                        backgroundColor: CHART_COLORS.success,
+                      }}
+                    />
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </Tabela>
+      </div>
     </>
   );
 }
+
+type TomCartao = "neutro" | "entrada" | "saida" | "saldo-positivo" | "saldo-negativo";
 
 function Cartao({
   titulo,
   valor,
   destaque,
+  tom = "neutro",
 }: {
   titulo: string;
   valor: string;
   destaque?: boolean;
+  tom?: TomCartao;
 }) {
+  const corValor =
+    tom === "entrada"
+      ? "text-[color:var(--color-success-fg)]"
+      : tom === "saldo-negativo"
+        ? "text-[color:var(--color-error-fg)]"
+        : tom === "saldo-positivo"
+          ? "text-accent"
+          : "text-text";
+
+  const barraTopo =
+    tom === "entrada"
+      ? "before:bg-[color:var(--color-success)]"
+      : tom === "saida"
+        ? "before:bg-[color:var(--color-error)]"
+        : tom === "saldo-negativo"
+          ? "before:bg-[color:var(--color-error)]"
+          : tom === "saldo-positivo"
+            ? "before:bg-accent"
+            : "before:bg-border-strong";
+
   return (
-    <div className="rounded-md border border-border p-3">
-      <p className="text-xs text-text-muted">{titulo}</p>
-      <p className={`tabular-nums ${destaque ? "text-xl font-semibold" : "text-lg"}`}>{valor}</p>
+    <div
+      className={`relative flex flex-col justify-between gap-2 overflow-hidden rounded-lg border border-border bg-surface p-4 shadow-xs transition-[border-color,box-shadow] duration-150 before:absolute before:inset-x-0 before:top-0 before:h-0.5 hover:border-border-strong hover:shadow-sm ${barraTopo} ${
+        destaque ? "bg-surface-elevated/40" : ""
+      }`}
+    >
+      <p className="text-xs font-medium text-text-muted">{titulo}</p>
+      <p
+        className={`tabular-nums tracking-tight ${
+          destaque ? "text-2xl font-semibold" : "text-xl font-semibold"
+        } ${corValor}`}
+      >
+        {valor}
+      </p>
     </div>
   );
 }
@@ -531,14 +877,16 @@ function Tabela({
 }) {
   const temLinha = Array.isArray(children) ? children.length > 0 : Boolean(children);
   return (
-    <section className="rounded-md border border-border p-3">
-      <h2 className="mb-2 text-sm font-semibold">{titulo}</h2>
+    <section className="rounded-lg border border-border bg-surface p-4 shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-border-strong/70">
+      <h2 className="mb-3 border-b border-border/60 pb-2 text-sm font-semibold tracking-tight text-text">
+        {titulo}
+      </h2>
       {temLinha ? (
         <table className="w-full text-sm">
           <tbody>{children}</tbody>
         </table>
       ) : (
-        <p className="text-sm text-text-muted">{vazio}</p>
+        <p className="py-4 text-center text-sm text-text-muted">{vazio}</p>
       )}
     </section>
   );

@@ -30,6 +30,8 @@ const ESCOPOS_DECLARADOS: Record<string, string> = {
   "meetings.space.created": "Google Meet:",
   adwords: "Google Ads:",
   datamanager: "Google Ads:",
+  "drive.readonly": "Google Drive:",
+  "userinfo.email": "Google Drive:",
 };
 
 function escoposPedidosPeloCodigo(): Map<string, string[]> {

@@ -44,7 +44,7 @@ export class NativeEditorialContract {
   verifiedVersion = -1;
   inspectedVersion = -1;
   finishFailures = 0;
-  private applications: Array<{ tool: string; start: number | null; end: number | null; ids: string[]; features: EditorialFeature[]; resourceId: string }> = [];
+  private applications: Array<{ tool: string; start: number | null; end: number | null; ids: string[]; features: EditorialFeature[]; targetAssetRef: string }> = [];
   private originalRequestRead = false;
   private mutationBeforePlan = false;
   private importedBrandMedia = new Map<string, string>();
@@ -119,7 +119,7 @@ export class NativeEditorialContract {
     const start = typeof args.startSeconds === "number" ? args.startSeconds : null;
     this.applications.push({ tool: name, ids, features, start,
       end: start !== null && typeof args.durationSeconds === "number" ? start + args.durationSeconds : null,
-      resourceId: String(args.sceneId ?? args.templateId ?? args.mediaId ?? ""),
+      targetAssetRef: String(args.sceneId ?? args.templateId ?? args.mediaId ?? ""),
     });
   }
 
@@ -129,7 +129,7 @@ export class NativeEditorialContract {
     const evidence: EditorialEvidence[] = [];
     for (const beat of this.plan?.beats ?? []) {
       for (const applied of this.applications) {
-        if (applied.tool !== beat.tool || (beat.resourceId && applied.resourceId !== beat.resourceId)) continue;
+        if (applied.tool !== beat.tool || (beat.resourceId && applied.targetAssetRef !== beat.resourceId)) continue;
         const ids = applied.ids.filter(id => {
           const element = retained.get(id);
           if (applied.tool === "delete_element" && this.plan?.mode === "simple" && beat.features.length === 0) {

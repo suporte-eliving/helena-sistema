@@ -163,6 +163,14 @@ export async function aplicarEfeitosPosEntrada(
   //
   // Custo zero para quem nunca ligou o aviso: a leitura vem do memo de 30 s e
   // sai sem tocar o banco quando não há número interno configurado.
+  // Comando executivo do Maestro enviado pelo WhatsApp corporativo/pessoal de um
+  // membro ativo da equipe ("Maestro ...", "SIM", "DESFAZER"): roda ANTES do corte
+  // do número interno de avisos para que o administrador possa usar o mesmo número
+  // pessoal tanto para receber alertas quanto para comandar o Maestro.
+  if (await tentarComandoMaestroDaEquipe(admin, entrada)) {
+    return;
+  }
+
   if (await ehContatoDoNumeroInterno(admin, entrada.organizationId, entrada.contactId)) {
     logger.info("[pos-entrada] efeitos pulados: mensagem do número interno de avisos", {
       organizationId: entrada.organizationId,
@@ -172,12 +180,6 @@ export async function aplicarEfeitosPosEntrada(
   }
 
   await aplicarOptOut(admin, entrada);
-  // Comando executivo do Maestro enviado pelo WhatsApp corporativo/pessoal de um
-  // membro ativo da equipe ("Maestro ...", "SIM", "DESFAZER"): roda com custo zero
-  // quando o texto não casa com o vocabulário de comando, e nunca derruba a ingestão.
-  if (await tentarComandoMaestroDaEquipe(admin, entrada)) {
-    return;
-  }
   // Contato pessoal (spec 21, etapa 6): a mensagem já está gravada, com o
   // carimbo de não-lida que o ingest gravou — mas NADA nasce dela: sem negócio,
   // sem campanha, sem follow-up, sem IA (fila e resposta). O STOP continua na
@@ -565,7 +567,7 @@ async function tentarComandoMaestroDaEquipe(
               type: "text",
               status: "sent",
               body: resultado.replyText,
-              sent_via: "ai_agent",
+              sent_via: "ai",
               sent_by_user_id: resultado.memberUserId ?? null,
               sent_at: agoraIso,
               metadata: {
@@ -615,8 +617,7 @@ async function tentarComandoMaestroDaEquipe(
                     media_storage_path: storagePath,
                     media_mime: voiceMime,
                     media_size_bytes: audioBuffer.byteLength,
-                    sent_via: "ai_agent",
-                    sent_by_user_id: resultado.memberUserId ?? null,
+                    sent_via: "ai",
                     sent_at: new Date().toISOString(),
                     metadata: {
                       maestro_mission_id: resultado.missionId ?? null,
@@ -649,6 +650,56 @@ async function tentarComandoMaestroDaEquipe(
     logger.warn("[pos-entrada] comando Maestro da equipe falhou (os efeitos normais seguem)", {
       organization_id: entrada.organizationId,
       conversation_id: entrada.conversationId,
+      detail: err instanceof Error ? err.message.slice(0, 160) : "desconhecido",
+    });
+    return false;
+  }
+}
+
+/**
+ * Aciona o interceptador de comandos de equipe do Maestro assim que uma nota de voz
+ * recebida termina de ser transcrita pelo `media-derive-worker` (onde `body` era nulo
+ * no momento do webhook de entrada).
+ */
+export async function tentarComandoMaestroPorAudioTranscrito(
+  admin: Admin,
+  params: {
+    organizationId: string;
+    conversationId: string;
+    messageId: string;
+    transcricao: string;
+  },
+): Promise<boolean> {
+  if (!params.transcricao.trim()) return false;
+  try {
+    const { data: convRaw } = await admin
+      .from("conversations")
+      .select("contact_id, channel_session_id")
+      .eq("organization_id", params.organizationId)
+      .eq("id", params.conversationId)
+      .maybeSingle();
+
+    const conv = convRaw as {
+      contact_id?: string | null;
+      channel_session_id?: string | null;
+    } | null;
+    if (!conv?.contact_id || !conv?.channel_session_id) return false;
+
+    return await tentarComandoMaestroDaEquipe(admin, {
+      organizationId: params.organizationId,
+      conversationId: params.conversationId,
+      contactId: conv.contact_id,
+      channelSessionId: conv.channel_session_id,
+      messageId: params.messageId,
+      nomeDoContato: null,
+      origem: "media_derive_audio",
+      messageType: "audio",
+      texto: params.transcricao,
+    });
+  } catch (err) {
+    logger.warn("[pos-entrada] falha ao avaliar comando de áudio do Maestro pós-transcrição", {
+      organization_id: params.organizationId,
+      conversation_id: params.conversationId,
       detail: err instanceof Error ? err.message.slice(0, 160) : "desconhecido",
     });
     return false;

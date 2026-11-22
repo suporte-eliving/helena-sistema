@@ -131,4 +131,28 @@ export const TOOLS_MAESTRO_CRESCIMENTO_MARKETING = declararTools([
     modulo: "estudio_conteudo",
     apenasHumano: true,
   },
+  {
+    name: "crm_list_video_approval_queue",
+    category: "read",
+    rotulo: "Consultar fila de aprovação de vídeos sociais",
+    explicacao:
+      "Lista os vídeos importados da nuvem na fila editorial por personagem e situação, exibindo horários agendados e erros.",
+    oQueToca: "Aprovação de vídeos",
+    risco: "seguro",
+    pacotes: [],
+    modulo: "estudio_conteudo",
+    apenasHumano: true,
+  },
+  {
+    name: "crm_manage_video_approval_queue",
+    category: "write",
+    rotulo: "Sincronizar, aprovar ou reprovar vídeos da fila",
+    explicacao:
+      "Sincroniza a pasta de vídeos, edita legendas, aprova na grade automática, publica agora ou reprova itens da fila.",
+    oQueToca: "Aprovação de vídeos",
+    risco: "atencao",
+    pacotes: [],
+    modulo: "estudio_conteudo",
+    apenasHumano: true,
+  },
 ]);

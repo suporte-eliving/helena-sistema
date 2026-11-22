@@ -1203,6 +1203,16 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "assinatura de construtor (WordPress.com gratuito): URL final contendo o domínio vira o rótulo. Nunca chamada, nunca exibida.",
   },
+  "ctrl.maton.ai": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "endpoint de controle da Maton para listar conexões ativas autorizadas pela empresa na sincronização do Google Drive.",
+  },
+  "gateway.maton.ai": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "gateway autenticado da Maton para leitura e download sob demanda de arquivos de vídeo e legendas do Google Drive.",
+  },
 };
 
 describe("catraca de host de terceiro no código que embarca", () => {

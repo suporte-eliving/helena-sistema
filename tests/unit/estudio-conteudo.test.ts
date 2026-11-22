@@ -334,8 +334,8 @@ describe("Estúdio de Conteúdo — isolamento multi-tenant, catálogo e motores
     );
     expect(itemMenu).toBeDefined();
     expect(itemMenu?.label).toBe("Estúdio");
-    expect(itemMenu?.group).toBe("crm");
-    expect(itemMenu?.section).toBe("Preparar a venda");
+    expect(itemMenu?.group).toBe("marketing");
+    expect(itemMenu?.section).toBe("Conteúdo e redes sociais");
     expect(itemMenu?.sidebar).toBe(true);
   });
 

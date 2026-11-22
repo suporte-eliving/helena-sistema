@@ -165,6 +165,14 @@ CRONS="
 # pagar, e a diferença entre nascer às 5h ou às 17h não muda nada para quem paga.
 # Barato: uma consulta por instalação, e quem não tem molde nenhum sai na hora.
 50 5 * * *|60|api/v1/cron/recurring-entries
+# FILA DE APROVAÇÃO DE VÍDEOS (Google Drive -> Instagram Reels & TikTok).
+# Sync de pasta a cada 10 min (só grava metadados/legendas, sem baixar MP4) e
+# publicação automática a cada 2 min respeitando grade diária (1..10/dia) e idempotência.
+*/10 * * * *|60|api/v1/cron/social-drive-sync
+*/2 * * * *|120|api/v1/cron/social-publish
+*/3 * * * *|60|api/v1/cron/social-comments-automation
+*/30 * * * *|60|api/v1/cron/social-metrics-sync
+15 */4 * * *|60|api/v1/cron/ai-credentials-health
 "
 
 # CRONTAB_PATH é ponto de injeção do teste (tests/shell/scheduler-entrypoint.test.sh).

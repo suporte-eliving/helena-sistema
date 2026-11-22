@@ -14,6 +14,7 @@ import { logger } from "@/lib/logger";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { audit } from "@/lib/audit";
+import { parseWhatsappMaestroIntent } from "@/lib/maestro/whatsapp-command";
 
 const RESPOSTA = /^(RESPONDER|PERGUNTAR)\s+([0-9a-f-]{36})\s+([\s\S]+)$/i;
 const CasoId = z.string().uuid();
@@ -114,7 +115,12 @@ export async function consumirComResultado(
   //
   // A mensagem que passa não é "quase perdida": ela segue o caminho normal do
   // ingestor, vira contato e conversa como a de qualquer cliente.
-  if (entrada.direction === "inbound" && !comando && destinoDoAvisoEhDeMembroDaEquipe(config)) {
+  if (
+    entrada.direction === "inbound" &&
+    !comando &&
+    (destinoDoAvisoEhDeMembroDaEquipe(config) ||
+      parseWhatsappMaestroIntent(entrada.texto ?? "").kind !== "none")
+  ) {
     return { consumed: false, result: null };
   }
 

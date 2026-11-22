@@ -15,6 +15,11 @@ const PATHS = [
   "/api/v1/cron/prospecting",
   "/api/v1/cron/event-log-drain",
   "/api/v1/cron/followup-flow-worker",
+  "/api/v1/cron/social-publish",
+  "/api/v1/cron/social-drive-sync",
+  "/api/v1/cron/social-comments-automation",
+  "/api/v1/cron/social-metrics-sync",
+  "/api/v1/cron/ai-credentials-health",
 ] as const;
 
 function requiredEnv(name: string): string {

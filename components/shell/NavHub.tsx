@@ -12,7 +12,7 @@ import type { ExtensionGuideView } from "@/lib/extensions/view";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
 import { hubSections, type NavGroupId } from "@/lib/navigation/registry";
-import { BookOpen, Lightbulb, ListChecks, Warning } from "@/lib/ui/icons";
+import { BookOpen, CaretRight, Lightbulb, ListChecks, Warning } from "@/lib/ui/icons";
 
 interface NavHubProps {
   interfaceSettings?: InterfaceSettings;
@@ -103,40 +103,73 @@ export function NavHub({
     ).map((secao) => ({ groupId, ...secao })),
   );
 
+  const extensionCardCount = extensionGuides.reduce(
+    (total, guide) => total + (guide.manifest.contributions.crm_cards?.length ?? 0),
+    0,
+  );
+
   return (
-    <div className="flex h-full flex-col gap-8 p-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{traduzir(title, locale)}</h1>
-        {subtitle && <p className="text-sm text-muted-foreground">{traduzir(subtitle, locale)}</p>}
+    <div className="mx-auto flex h-full w-full max-w-6xl flex-col gap-8 px-5 py-6 sm:px-6 sm:py-8">
+      <header className="space-y-1.5 border-b border-border pb-5">
+        <h1 className="text-2xl font-semibold tracking-tight text-text">
+          {traduzir(title, locale)}
+        </h1>
+        {subtitle && (
+          <p className="max-w-2xl text-sm leading-relaxed text-text-muted">
+            {traduzir(subtitle, locale)}
+          </p>
+        )}
       </header>
 
       {secoes.map(({ groupId, section, items }) => (
         <section
           key={`${groupId}-${section}`}
           aria-labelledby={`hub-${groupId}-${slug(section)}`}
-          className="space-y-3"
+          className="space-y-3.5"
         >
-          <h2
-            id={`hub-${groupId}-${slug(section)}`}
-            className="text-xs font-medium tracking-wider text-muted-foreground uppercase"
-          >
-            {traduzir(section, locale)}
-          </h2>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+          <div className="flex items-center gap-2">
+            <h2
+              id={`hub-${groupId}-${slug(section)}`}
+              className="text-xs font-semibold tracking-wider text-text-muted uppercase"
+            >
+              {traduzir(section, locale)}
+            </h2>
+            <span
+              aria-hidden
+              className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-surface-elevated px-1.5 text-[11px] font-medium tabular-nums text-text-subtle"
+            >
+              {items.length}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
             {items.map((item) => {
               const Icon = item.icon;
               return (
-                <Link key={item.href} href={item.href} className="block">
-                  <Card className="flex h-full gap-3 p-4 transition-colors hover:border-border-strong">
-                    <Icon
-                      size={20}
-                      weight="regular"
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="group block rounded-lg focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:outline-hidden"
+                >
+                  <Card className="flex h-full items-start gap-3.5 rounded-lg border border-border bg-surface p-4 shadow-xs transition-[border-color,box-shadow,transform] duration-150 ease-out motion-safe:group-hover:-translate-y-0.5 group-hover:border-border-strong group-hover:shadow-sm group-active:translate-y-0">
+                    <span
                       aria-hidden
-                      className="mt-0.5 shrink-0 text-muted-foreground"
-                    />
-                    <div>
-                      <h3 className="text-sm font-semibold">{traduzir(item.label, locale)}</h3>
-                      <p className="mt-1 text-xs text-muted-foreground">
+                      className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-surface-elevated p-2 text-accent transition-colors duration-150 group-hover:bg-accent-soft"
+                    >
+                      <Icon size={18} weight="duotone" aria-hidden />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-sm font-semibold text-text transition-colors duration-150 group-hover:text-accent">
+                          {traduzir(item.label, locale)}
+                        </h3>
+                        <CaretRight
+                          size={15}
+                          weight="bold"
+                          aria-hidden
+                          className="shrink-0 text-text-subtle opacity-0 transition-[opacity,transform] duration-150 ease-out motion-safe:group-hover:translate-x-0.5 group-hover:text-accent group-hover:opacity-100 motion-safe:group-focus-visible:translate-x-0.5 group-focus-visible:opacity-100"
+                        />
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-text-muted">
                         {traduzir(item.description, locale)}
                       </p>
                     </div>
@@ -149,16 +182,26 @@ export function NavHub({
       ))}
 
       {group === "crm" && (extensionGuides.length > 0 || extensionsUnavailable) ? (
-        <section aria-labelledby="hub-crm-orientacoes-instaladas" className="space-y-3">
+        <section aria-labelledby="hub-crm-orientacoes-instaladas" className="space-y-3.5">
           <div className="flex flex-wrap items-end justify-between gap-2">
             <div>
-              <h2
-                id="hub-crm-orientacoes-instaladas"
-                className="text-xs font-medium tracking-wider text-muted-foreground uppercase"
-              >
-                {traduzir("Orientações instaladas", locale)}
-              </h2>
-              <p className="mt-1 text-xs text-muted-foreground">
+              <div className="flex items-center gap-2">
+                <h2
+                  id="hub-crm-orientacoes-instaladas"
+                  className="text-xs font-semibold tracking-wider text-text-muted uppercase"
+                >
+                  {traduzir("Orientações instaladas", locale)}
+                </h2>
+                {!extensionsUnavailable && extensionCardCount > 0 ? (
+                  <span
+                    aria-hidden
+                    className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-surface-elevated px-1.5 text-[11px] font-medium tabular-nums text-text-subtle"
+                  >
+                    {extensionCardCount}
+                  </span>
+                ) : null}
+              </div>
+              <p className="mt-1 text-xs text-text-muted">
                 {traduzir(
                   "Guias adicionados depois da instalação, sem acesso aos dados do CRM.",
                   locale,
@@ -167,25 +210,26 @@ export function NavHub({
             </div>
             <Link
               href="/app/extensions"
-              className="text-xs font-medium text-accent underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden"
+              className="inline-flex items-center gap-1 text-xs font-medium text-accent underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden"
             >
               {traduzir("Gerenciar extensões", locale)}
+              <CaretRight size={13} weight="bold" aria-hidden />
             </Link>
           </div>
 
           {extensionsUnavailable ? (
-            <Card className="flex gap-3 border-warning/40 bg-warning-bg p-4">
-              <Warning
-                size={20}
-                weight="duotone"
+            <Card className="flex items-start gap-3.5 rounded-lg border-warning/40 bg-warning-bg p-4 shadow-xs">
+              <span
                 aria-hidden
-                className="mt-0.5 shrink-0 text-warning-fg"
-              />
-              <div>
-                <h3 className="text-sm font-semibold">
+                className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-warning/15 p-2 text-warning-fg"
+              >
+                <Warning size={18} weight="duotone" aria-hidden />
+              </span>
+              <div className="min-w-0">
+                <h3 className="text-sm font-semibold text-text">
                   {traduzir("Não foi possível conferir as orientações instaladas", locale)}
                 </h3>
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p className="mt-1 text-xs leading-relaxed text-text-muted">
                   {traduzir(
                     "Abra Extensões para tentar novamente e ver o estado registrado no servidor.",
                     locale,
@@ -194,7 +238,7 @@ export function NavHub({
               </div>
             </Card>
           ) : (
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
               {extensionGuides.flatMap((guide) =>
                 // `?? []`: módulo de DADOS não contribui card; ele aparece na ficha do contato,
                 // não no hub. Sem a guarda, o hub quebraria ao encontrar um instalado.
@@ -206,26 +250,36 @@ export function NavHub({
                       key={`${guide.installation_id}:${contribution.id}`}
                       href={`/app/extensions/${encodeURIComponent(guide.installation_id)}?card=${encodeURIComponent(contribution.id)}`}
                       data-testid={`extension-contribution-${guide.installation_id}-${contribution.id}`}
-                      className="block rounded-lg focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:outline-hidden"
+                      className="group block rounded-lg focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:outline-hidden"
                     >
                       <Card
-                        className={`flex h-full gap-3 transition-colors hover:border-border-strong ${compact ? "p-3" : "p-4"}`}
+                        className={`flex h-full items-start gap-3.5 rounded-lg border border-border bg-surface shadow-xs transition-[border-color,box-shadow,transform] duration-150 ease-out motion-safe:group-hover:-translate-y-0.5 group-hover:border-border-strong group-hover:shadow-sm group-active:translate-y-0 ${compact ? "p-3" : "p-4"}`}
                       >
-                        <Icon
-                          size={20}
-                          weight="duotone"
+                        <span
                           aria-hidden
-                          className="mt-0.5 shrink-0 text-accent"
-                        />
-                        <div className="min-w-0">
-                          <p className="truncate text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                            {localize(guide.manifest.display.title, locale).text}
-                          </p>
-                          <h3 className="mt-0.5 text-sm font-semibold">
-                            {localize(contribution.title, locale).text}
-                          </h3>
+                          className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-surface-elevated p-2 text-accent transition-colors duration-150 group-hover:bg-accent-soft"
+                        >
+                          <Icon size={18} weight="duotone" aria-hidden />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="truncate text-[11px] font-medium tracking-wide text-text-muted uppercase">
+                                {localize(guide.manifest.display.title, locale).text}
+                              </p>
+                              <h3 className="mt-0.5 text-sm font-semibold text-text transition-colors duration-150 group-hover:text-accent">
+                                {localize(contribution.title, locale).text}
+                              </h3>
+                            </div>
+                            <CaretRight
+                              size={15}
+                              weight="bold"
+                              aria-hidden
+                              className="mt-1 shrink-0 text-text-subtle opacity-0 transition-[opacity,transform] duration-150 ease-out motion-safe:group-hover:translate-x-0.5 group-hover:text-accent group-hover:opacity-100 motion-safe:group-focus-visible:translate-x-0.5 group-focus-visible:opacity-100"
+                            />
+                          </div>
                           {guide.configuration.show_description ? (
-                            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                            <p className="mt-1 text-xs leading-relaxed text-text-muted">
                               {localize(contribution.description, locale).text}
                             </p>
                           ) : null}

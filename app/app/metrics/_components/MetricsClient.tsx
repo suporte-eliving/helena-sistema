@@ -3,11 +3,23 @@
 import { useT } from "@/hooks/i18n/useT";
 import { useState } from "react";
 
+import {
+  HorizontalBarRow,
+  KpiMetricCard,
+  corDaSerie,
+} from "@/components/charts";
 import { useAttendantMetrics, type AttendantMetric } from "@/hooks/metrics/useAttendantMetrics";
 import { EmptyState } from "@/components/empty/EmptyState";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatarDuracao } from "@/lib/metrics/canais";
-import { WarningOctagon } from "@/lib/ui/icons";
+import {
+  ChatsCircle,
+  CheckCircle,
+  Funnel,
+  Users,
+  WarningOctagon,
+  XCircle,
+} from "@/lib/ui/icons";
 import { AtritoPanel } from "./AtritoPanel";
 import { CanaisPanel } from "./CanaisPanel";
 import { MetaDoMesPanel, type EstadoDaMeta } from "./MetaDoMesPanel";
@@ -92,9 +104,14 @@ export function MetricsClient({ canCompare, currentUserId }: Props) {
         aria-busy="true"
         aria-label={t("Carregando o desempenho")}
       >
-        {canCompare ? <Skeleton className="h-10 w-64" /> : null}
-        <Skeleton className="h-32 w-full" />
-        <Skeleton className="h-48 w-full" />
+        {canCompare ? <Skeleton className="h-12 w-full rounded-lg" /> : null}
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-24 w-full rounded-lg" />
+          ))}
+        </div>
+        <Skeleton className="h-32 w-full rounded-lg" />
+        <Skeleton className="h-48 w-full rounded-lg" />
         <div className="flex flex-col gap-2">
           <Skeleton className="h-5 w-40" />
           {[0, 1, 2, 3].map((i) => (
@@ -128,31 +145,103 @@ export function MetricsClient({ canCompare, currentUserId }: Props) {
 
   const metrics = data.data;
   const funnelTotal = metrics.funnel.reduce((acc, s) => acc + s.count, 0);
-  const maxCount = Math.max(1, ...metrics.funnel.map((s) => s.count));
+  const totalWon = metrics.attendants.reduce((acc, a) => acc + a.won, 0);
+  const totalLost = metrics.attendants.reduce((acc, a) => acc + a.lost, 0);
+  const totalConversations = metrics.attendants.reduce(
+    (acc, a) => acc + a.conversations_handled,
+    0,
+  );
+  const totalClosed = totalWon + totalLost;
+  const conversionHint =
+    totalClosed > 0
+      ? `${t("Conversão")}: ${Math.round((totalWon / totalClosed) * 100)}%`
+      : `${t("Conversão")}: —`;
 
   return (
     <div className="flex flex-col gap-6">
       {canCompare ? (
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-sm text-muted-foreground">{t("Atendente")}</span>
-          <Select value={owner} onValueChange={setOwner}>
-            <SelectTrigger className="w-full max-w-64">
-              <SelectValue placeholder={t("Todos os atendentes")} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>{t("Todos os atendentes")}</SelectItem>
-              {(team.data?.data ?? [])
-                .filter((m) => m.role !== "viewer")
-                .map((m) => (
-                  <SelectItem key={m.user_id} value={m.user_id}>
-                    {rotuloDoMembro(m, t)}
-                    {m.user_id === currentUserId ? ` ${t("(você)")}` : ""}
-                  </SelectItem>
-                ))}
-            </SelectContent>
-          </Select>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface-elevated/60 px-4 py-2.5 shadow-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-2 text-sm font-medium text-text">
+              <Users className="h-4 w-4 text-text-muted" aria-hidden />
+              {t("Atendente")}
+            </span>
+            <Select value={owner} onValueChange={setOwner}>
+              <SelectTrigger className="w-full max-w-64 bg-surface sm:w-64">
+                <SelectValue placeholder={t("Todos os atendentes")} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>{t("Todos os atendentes")}</SelectItem>
+                {(team.data?.data ?? [])
+                  .filter((m) => m.role !== "viewer")
+                  .map((m) => (
+                    <SelectItem key={m.user_id} value={m.user_id}>
+                      {rotuloDoMembro(m, t)}
+                      {m.user_id === currentUserId ? ` ${t("(você)")}` : ""}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {selectedOwner ? (
+            <span className="inline-flex items-center rounded-full border border-border bg-surface px-2.5 py-0.5 text-xs font-medium text-text-muted">
+              {t("Filtro")}
+            </span>
+          ) : null}
         </div>
       ) : null}
+
+      {/* Faixa executiva de KPIs derivada estritamente de `metrics`, sem somar
+          moedas nem inventar taxa quando o denominador é zero. */}
+      <div
+        className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+        aria-label={t("Resumo do período")}
+      >
+        <KpiMetricCard
+          label={t("Funil aberto")}
+          value={funnelTotal}
+          tone="accent"
+          prominent
+          icon={<Funnel className="h-4 w-4" />}
+          hint={
+            metrics.funnel.length > 0
+              ? `${metrics.funnel.length} ${metrics.funnel.length === 1 ? t("etapa") : t("etapas")}`
+              : "—"
+          }
+        />
+        <KpiMetricCard
+          label={t("Ganhos")}
+          value={totalWon}
+          tone="success"
+          prominent
+          icon={<CheckCircle className="h-4 w-4" />}
+          hint={conversionHint}
+        />
+        <KpiMetricCard
+          label={t("Perdidos")}
+          value={totalLost}
+          tone={totalLost > 0 ? "error" : "default"}
+          prominent
+          icon={<XCircle className="h-4 w-4" />}
+          hint={
+            totalClosed > 0
+              ? `${Math.round((totalLost / totalClosed) * 100)}% ${t("dos encerrados")}`
+              : "—"
+          }
+        />
+        <KpiMetricCard
+          label={t("Conversas")}
+          value={totalConversations}
+          tone="info"
+          prominent
+          icon={<ChatsCircle className="h-4 w-4" />}
+          hint={
+            metrics.attendants.length > 0
+              ? `${metrics.attendants.length} ${metrics.attendants.length === 1 ? t("atendente") : t("atendentes")}`
+              : "—"
+          }
+        />
+      </div>
 
       {/* Acima do funil e da performance de propósito: é o número do sistema
           inteiro, ao qual as métricas de área se subordinam (doutrina §3.6).
@@ -185,34 +274,35 @@ export function MetricsClient({ canCompare, currentUserId }: Props) {
       />
 
       <Card>
-        <CardHeader>
+        <CardHeader className="pb-4">
           <CardTitle className="text-base">
             {t("Funil")} {selectedOwner ? t("do atendente") : ""} · {funnelTotal}{" "}
             {funnelTotal === 1 ? t("aberto") : t("abertos")}
           </CardTitle>
         </CardHeader>
-        <CardContent className="flex flex-col gap-3">
+        <CardContent className="flex flex-col gap-3.5">
           {metrics.funnel.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t("Nenhuma etapa configurada.")}</p>
           ) : (
-            metrics.funnel.map((s) => (
-              <div key={s.stage_id} className="flex items-center gap-3">
-                <span className="w-24 shrink-0 truncate text-sm md:w-40">{s.stage_name}</span>
-                <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
-                  <div
-                    className="h-full rounded-full bg-primary transition-[width]"
-                    style={{ width: `${(s.count / maxCount) * 100}%` }}
-                  />
-                </div>
-                <span className="w-8 shrink-0 text-right text-sm tabular-nums">{s.count}</span>
-              </div>
-            ))
+            metrics.funnel.map((s, idx) => {
+              const share = funnelTotal > 0 ? Math.round((s.count / funnelTotal) * 100) : 0;
+              return (
+                <HorizontalBarRow
+                  key={s.stage_id}
+                  label={s.stage_name}
+                  valueLabel={s.count}
+                  secondaryLabel={`${share}%`}
+                  percent={funnelTotal > 0 ? (s.count / funnelTotal) * 100 : 0}
+                  color={corDaSerie(idx)}
+                />
+              );
+            })
           )}
         </CardContent>
       </Card>
 
       <Card>
-        <CardHeader>
+        <CardHeader className="pb-4">
           <CardTitle className="text-base">
             {canCompare ? t("Performance por atendente") : t("Sua performance")}
           </CardTitle>

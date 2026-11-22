@@ -82,7 +82,7 @@ describe("Sidebar agrupado", () => {
       .filter(Boolean);
     // Organização, Agente de IA e Canais não têm cabeçalho na barra lateral:
     // ficam reunidos em Configurações no rodapé fixo, liberando a dobra para a operação diária.
-    expect(titulos).toEqual(["Atendimento", "CRM", "Financeiro", "Análise"]);
+    expect(titulos).toEqual(["Atendimento", "CRM", "Marketing", "Financeiro", "Análise"]);
     expect(titulos).not.toContain("Agente de IA");
     expect(titulos).not.toContain("Canais");
   });
@@ -238,6 +238,10 @@ describe("Sidebar agrupado", () => {
     expect(screen.getByRole("link", { name: /Ver tudo em CRM/ })).toHaveAttribute(
       "href",
       "/app/crm",
+    );
+    expect(screen.getByRole("link", { name: /Ver tudo em Marketing/ })).toHaveAttribute(
+      "href",
+      "/app/marketing",
     );
     expect(screen.getByRole("link", { name: /Ver tudo em Financeiro/ })).toHaveAttribute(
       "href",

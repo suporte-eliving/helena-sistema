@@ -4,15 +4,29 @@ import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import * as React from "react";
 import Link from "next/link";
 import {
+  Area,
+  AreaChart,
   CartesianGrid,
-  Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
 
+import {
+  CHART_AXIS_TICK,
+  CHART_COLORS,
+  CHART_CURSOR_LINE,
+  CHART_GRID_PROPS,
+  CHART_SERIES_PALETTE,
+  ChartCard,
+  ChartTooltip,
+  HorizontalBarRow,
+  KpiMetricCard,
+  type ChartTooltipItem,
+  type KpiTone,
+} from "@/components/charts";
+import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,6 +36,18 @@ import { EvolutionTimeline } from "@/components/ai/EvolutionTimeline";
 import { useEvolution } from "@/hooks/ai/useEvolution";
 import type { EvolutionPayload } from "@/lib/ai/evolution/aggregate";
 import { useT } from "@/hooks/i18n/useT";
+import {
+  Brain,
+  CalendarBlank,
+  CheckCircle,
+  FlowArrow,
+  Lightbulb,
+  PuzzlePiece,
+  Receipt,
+  Users,
+  WarningOctagon,
+  XCircle,
+} from "@/lib/ui/icons";
 
 /**
  * O painel responde UMA pergunta do dono do negócio: "o que meu agente aprendeu
@@ -136,21 +162,31 @@ function diaCurto(s: string, idioma: string): string {
 }
 
 function Bloco({
+  passo,
   titulo,
   descricao,
   children,
   testId,
 }: {
+  passo: string;
   titulo: string;
   descricao: string;
   children: React.ReactNode;
   testId: string;
 }) {
   return (
-    <section className="flex flex-col gap-3" data-testid={testId}>
-      <div>
-        <h2 className="text-lg font-semibold tracking-tight">{titulo}</h2>
-        <p className="text-sm text-text-muted">{descricao}</p>
+    <section className="flex flex-col gap-4" data-testid={testId}>
+      <div className="flex items-start gap-3 border-b border-border/60 pb-3">
+        <span
+          aria-hidden
+          className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-surface-elevated text-[11px] font-semibold tabular-nums text-text-muted"
+        >
+          {passo}
+        </span>
+        <div className="min-w-0 space-y-0.5">
+          <h2 className="text-base font-semibold tracking-tight text-text">{titulo}</h2>
+          <p className="text-sm leading-relaxed text-text-muted">{descricao}</p>
+        </div>
       </div>
       {children}
     </section>
@@ -161,18 +197,25 @@ function StatCard({
   rotulo,
   valor,
   significa,
+  tone = "default",
+  icon,
 }: {
   rotulo: string;
   valor: string;
   /** O que o número quer dizer. Nunca opcional: número sozinho não informa. */
   significa: string;
+  tone?: KpiTone;
+  icon?: React.ReactNode;
 }) {
   return (
-    <Card className="flex flex-col p-4">
-      <p className="text-xs text-text-muted">{rotulo}</p>
-      <p className="mt-1 text-2xl font-semibold tracking-tight">{valor}</p>
-      <p className="mt-2 text-xs leading-relaxed text-text-muted">{significa}</p>
-    </Card>
+    <KpiMetricCard
+      label={rotulo}
+      value={valor}
+      hint={significa}
+      tone={tone}
+      icon={icon}
+      prominent
+    />
   );
 }
 
@@ -190,15 +233,15 @@ function Vazio({
   acoes?: Array<{ href: string; label: string }>;
 }) {
   return (
-    <div className="flex flex-col items-start gap-2 p-1">
+    <div className="flex flex-col items-start gap-2.5 rounded-md border border-dashed border-border/70 bg-surface-elevated/30 p-3.5">
       <p className="text-sm leading-relaxed text-text-muted">{texto}</p>
       {acoes && acoes.length > 0 && (
-        <div className="flex flex-wrap gap-x-4 gap-y-1">
+        <div className="flex flex-wrap gap-x-4 gap-y-1.5">
           {acoes.map((a) => (
             <Link
               key={a.href}
               href={a.href}
-              className="text-sm font-medium text-accent underline underline-offset-4"
+              className="text-sm font-medium text-accent underline underline-offset-4 transition-colors hover:text-accent-hover"
             >
               {a.label}
             </Link>
@@ -214,66 +257,97 @@ function GraficoDiario({
   significa,
   dados,
   cor,
+  badgeVariant = "neutral",
   vazio,
 }: {
   titulo: string;
   significa: string;
   dados: Array<{ day: string; value: number }>;
   cor: string;
+  badgeVariant?: BadgeProps["variant"];
   vazio: React.ReactNode;
 }) {
+  const uid = React.useId().replace(/:/g, "");
+  const gradId = `evolution-area-${uid}`;
   const tagDoIdioma = useTagDeIdioma();
   const t = useT();
   const temDado = dados.some((p) => p.value > 0);
   const total = dados.reduce((acc, p) => acc + p.value, 0);
+  const pico = dados.reduce((max, p) => Math.max(max, p.value), 0);
+
   return (
-    <Card className="p-4">
-      <h3 className="text-sm font-medium">{titulo}</h3>
-      <p className="mt-1 text-xs leading-relaxed text-text-muted">{significa}</p>
-      {!temDado ? (
-        <div className="mt-4">{vazio}</div>
-      ) : (
-        <>
-          <p className="mt-3 text-2xl font-semibold tracking-tight">
-            {num(total)}{" "}
-            <span className="text-xs font-normal text-text-muted">{t("no período")}</span>
-          </p>
-          <div className="mt-2">
-            <ResponsiveContainer width="100%" height={160}>
-              <LineChart data={dados} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" className="stroke-border/50" />
-                <XAxis
-                  dataKey="day"
-                  tickFormatter={(v) => diaCurto(v, tagDoIdioma)}
-                  tick={{ fontSize: 11 }}
-                  tickLine={false}
-                  axisLine={false}
-                  interval="preserveStartEnd"
-                />
-                <YAxis
-                  tick={{ fontSize: 11 }}
-                  tickLine={false}
-                  axisLine={false}
-                  allowDecimals={false}
-                  width={36}
-                />
-                <Tooltip
-                  formatter={(v) => [num(Number(v)), t("no dia")]}
-                  labelFormatter={(l) => diaCurto(String(l), tagDoIdioma)}
-                  contentStyle={{
-                    borderRadius: "8px",
-                    fontSize: "12px",
-                    border: "1px solid var(--color-border)",
-                    background: "var(--color-surface)",
-                  }}
-                />
-                <Line type="monotone" dataKey="value" stroke={cor} strokeWidth={2} dot={false} />
-              </LineChart>
-            </ResponsiveContainer>
+    <ChartCard
+      title={titulo}
+      description={significa}
+      action={
+        temDado ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge variant={badgeVariant} className="tabular-nums">
+              {t("Total")}: {num(total)}
+            </Badge>
+            <Badge variant="neutral" className="tabular-nums">
+              {t("Pico")}: {num(pico)}
+            </Badge>
           </div>
-        </>
+        ) : null
+      }
+    >
+      {!temDado ? (
+        vazio
+      ) : (
+        <div className="w-full">
+          <ResponsiveContainer width="100%" height={184}>
+            <AreaChart data={dados} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
+              <defs>
+                <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor={cor} stopOpacity={0.22} />
+                  <stop offset="95%" stopColor={cor} stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid {...CHART_GRID_PROPS} />
+              <XAxis
+                dataKey="day"
+                tickFormatter={(v) => diaCurto(String(v), tagDoIdioma)}
+                tick={CHART_AXIS_TICK}
+                tickLine={false}
+                axisLine={false}
+                interval="preserveStartEnd"
+              />
+              <YAxis
+                tick={CHART_AXIS_TICK}
+                tickLine={false}
+                axisLine={false}
+                allowDecimals={false}
+                tickFormatter={num}
+                width={36}
+              />
+              <Tooltip
+                cursor={CHART_CURSOR_LINE}
+                content={({ active, payload: items, label }) => (
+                  <ChartTooltip
+                    active={active}
+                    payload={items as ReadonlyArray<ChartTooltipItem> | undefined}
+                    label={label}
+                    labelFormatter={(l) => diaCurto(String(l), tagDoIdioma)}
+                    valueFormatter={(val) => num(val)}
+                  />
+                )}
+              />
+              <Area
+                type="monotone"
+                dataKey="value"
+                name={t("no dia")}
+                stroke={cor}
+                strokeWidth={2}
+                fill={`url(#${gradId})`}
+                dot={false}
+                activeDot={{ r: 4, fill: cor, strokeWidth: 2, stroke: CHART_COLORS.surface }}
+              />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
       )}
-    </Card>
+    </ChartCard>
   );
 }
 
@@ -281,62 +355,116 @@ function Ranking({
   titulo,
   significa,
   contagem,
+  cor = CHART_COLORS.accent,
   vazio,
 }: {
   titulo: string;
   significa: string;
   contagem: Record<string, number>;
+  cor?: string;
   vazio: React.ReactNode;
 }) {
+  const t = useT();
   const linhas = Object.entries(contagem)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 8);
   const maior = linhas[0]?.[1] ?? 0;
+  const total = Object.values(contagem).reduce((acc, qtd) => acc + qtd, 0);
+
   return (
-    <Card className="p-4">
-      <h3 className="text-sm font-medium">{titulo}</h3>
-      <p className="mt-1 text-xs leading-relaxed text-text-muted">{significa}</p>
+    <ChartCard
+      title={titulo}
+      description={significa}
+      action={
+        linhas.length > 0 ? (
+          <Badge variant="neutral" className="tabular-nums">
+            {t("Total")}: {num(total)}
+          </Badge>
+        ) : null
+      }
+    >
       {linhas.length === 0 ? (
-        <div className="mt-4">{vazio}</div>
+        vazio
       ) : (
-        <ul className="mt-3 flex flex-col gap-2">
+        <ul className="flex flex-col gap-3">
           {linhas.map(([nome, qtd]) => (
-            <li key={nome} className="flex flex-col gap-1">
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="truncate text-sm" title={nome}>
-                  {nome}
-                </span>
-                <span className="shrink-0 text-sm tabular-nums text-text-muted">
-                  {num(qtd)}
-                </span>
-              </div>
-              <div className="h-1.5 w-full rounded-full bg-surface-elevated">
-                <div
-                  className="h-1.5 rounded-full bg-accent"
-                  style={{ width: `${maior > 0 ? Math.max(4, (qtd / maior) * 100) : 0}%` }}
-                />
-              </div>
+            <li key={nome}>
+              <HorizontalBarRow
+                label={<span title={nome}>{nome}</span>}
+                valueLabel={num(qtd)}
+                secondaryLabel={total > 0 ? `${Math.round((qtd / total) * 100)}%` : undefined}
+                percent={maior > 0 ? Math.max(4, (qtd / maior) * 100) : 0}
+                color={cor}
+              />
             </li>
           ))}
         </ul>
       )}
-    </Card>
+    </ChartCard>
   );
 }
 
 function Carregando() {
+  const t = useT();
   return (
-    <div className="flex flex-col gap-4" data-testid="evolution-carregando">
-      <div className="grid gap-3 sm:grid-cols-3">
-        {Array.from({ length: 3 }).map((_, i) => (
-          <Card key={i} className="p-4">
-            <Skeleton className="h-3 w-28" />
-            <Skeleton className="mt-2 h-8 w-16" />
-            <Skeleton className="mt-3 h-3 w-full" />
-          </Card>
-        ))}
+    <div
+      className="flex flex-col gap-8"
+      data-testid="evolution-carregando"
+      role="status"
+      aria-busy="true"
+    >
+      <span className="sr-only">{t("Carregando…")}</span>
+      <div className="flex flex-col gap-4">
+        <div className="flex items-center gap-3 border-b border-border/60 pb-3">
+          <Skeleton className="h-6 w-6 rounded-md" />
+          <div className="space-y-1.5">
+            <Skeleton className="h-4 w-48" />
+            <Skeleton className="h-3.5 w-80 max-w-full" />
+          </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <Card key={i} className="flex flex-col gap-2.5 p-4">
+              <Skeleton className="h-3.5 w-32" />
+              <Skeleton className="h-7 w-16" />
+              <Skeleton className="h-3 w-full" />
+            </Card>
+          ))}
+        </div>
+        <Card className="flex flex-col gap-3 p-5">
+          <Skeleton className="h-4 w-52" />
+          <Skeleton className="h-3 w-72 max-w-full" />
+          <div className="space-y-2.5 pt-1">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <Skeleton key={i} className="h-10 w-full rounded-md" />
+            ))}
+          </div>
+        </Card>
       </div>
-      <Skeleton className="h-64 w-full" />
+
+      <div className="flex flex-col gap-4">
+        <div className="flex items-center gap-3 border-b border-border/60 pb-3">
+          <Skeleton className="h-6 w-6 rounded-md" />
+          <div className="space-y-1.5">
+            <Skeleton className="h-4 w-36" />
+            <Skeleton className="h-3.5 w-72 max-w-full" />
+          </div>
+        </div>
+        <div className="grid gap-4 lg:grid-cols-3">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <Card key={i} className="flex flex-col gap-4 p-5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="space-y-1.5">
+                  <Skeleton className="h-4 w-36" />
+                  <Skeleton className="h-3 w-48" />
+                </div>
+                <Skeleton className="h-5 w-16 rounded-full" />
+              </div>
+              <Skeleton className="h-44 w-full rounded-md" />
+            </Card>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
@@ -349,18 +477,26 @@ export function EvolutionClient({ defaultRange }: { defaultRange: { from: string
 
   return (
     <div className="flex flex-col gap-8">
-      <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-end sm:gap-4">
-        <div className="flex-1">
-          <p className="text-sm font-medium">{t("Período analisado")}</p>
-          <p className="text-xs text-text-muted">
-            {t(
-              "Todos os números desta página são só deste intervalo. Mude as datas para comparar um mês com o outro.",
-            )}
-          </p>
+      <Card className="flex flex-col gap-4 border-border/80 bg-surface p-4 shadow-xs sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex items-start gap-3">
+          <span
+            aria-hidden
+            className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface-elevated text-text-muted"
+          >
+            <CalendarBlank size={16} />
+          </span>
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-sm font-semibold text-text">{t("Período analisado")}</p>
+            <p className="text-xs leading-relaxed text-text-muted">
+              {t(
+                "Todos os números desta página são só deste intervalo. Mude as datas para comparar um mês com o outro.",
+              )}
+            </p>
+          </div>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
-            <Label htmlFor="evolution-de" className="text-xs text-text-muted">
+            <Label htmlFor="evolution-de" className="text-xs font-medium text-text-muted">
               {t("De")}
             </Label>
             <Input
@@ -368,11 +504,12 @@ export function EvolutionClient({ defaultRange }: { defaultRange: { from: string
               type="date"
               value={from}
               max={to}
+              className="tabular-nums"
               onChange={(e) => setFrom(e.target.value)}
             />
           </div>
           <div className="space-y-1">
-            <Label htmlFor="evolution-ate" className="text-xs text-text-muted">
+            <Label htmlFor="evolution-ate" className="text-xs font-medium text-text-muted">
               {t("Até")}
             </Label>
             <Input
@@ -380,6 +517,7 @@ export function EvolutionClient({ defaultRange }: { defaultRange: { from: string
               type="date"
               value={to}
               min={from}
+              className="tabular-nums"
               onChange={(e) => setTo(e.target.value)}
             />
           </div>
@@ -387,10 +525,16 @@ export function EvolutionClient({ defaultRange }: { defaultRange: { from: string
       </Card>
 
       {q.error ? (
-        <Card className="p-6 text-sm" data-testid="evolution-erro">
-          {t(
-            "Não conseguimos carregar os números agora. Recarregue a página em alguns instantes — se continuar assim, avise quem cuida da sua instalação.",
-          )}
+        <Card
+          className="flex items-start gap-3 border-error/30 bg-error-bg/40 p-5 text-sm text-text"
+          data-testid="evolution-erro"
+        >
+          <WarningOctagon size={18} className="mt-0.5 shrink-0 text-error-fg" aria-hidden />
+          <p className="leading-relaxed">
+            {t(
+              "Não conseguimos carregar os números agora. Recarregue a página em alguns instantes — se continuar assim, avise quem cuida da sua instalação.",
+            )}
+          </p>
         </Card>
       ) : !q.data ? (
         <Carregando />
@@ -415,6 +559,7 @@ function Conteudo({ payload }: { payload: NonNullable<ReturnType<typeof useEvolu
   return (
     <>
       <Bloco
+        passo="01"
         testId="bloco-aprendeu"
         titulo={t("O que seu agente aprendeu")}
         descricao={t("Tudo o que entrou na cabeça dele neste período, e de onde veio.")}
@@ -426,6 +571,8 @@ function Conteudo({ payload }: { payload: NonNullable<ReturnType<typeof useEvolu
             significa={t(
               "Instruções publicadas na Memória da IA. Valem para toda conversa, de todos os agentes.",
             )}
+            tone="accent"
+            icon={<Brain size={16} />}
           />
           <StatCard
             rotulo={t("Melhorias que você aprovou")}
@@ -433,6 +580,8 @@ function Conteudo({ payload }: { payload: NonNullable<ReturnType<typeof useEvolu
             significa={t(
               "Sugestões que o sistema tirou dos próprios atendimentos e que você revisou e aceitou.",
             )}
+            tone="warning"
+            icon={<Lightbulb size={16} />}
           />
           <StatCard
             rotulo={t("Habilidades instaladas")}
@@ -440,49 +589,59 @@ function Conteudo({ payload }: { payload: NonNullable<ReturnType<typeof useEvolu
             significa={t(
               "Skills que o agente passou a carregar quando a conversa pede — por exemplo, fechar um agendamento.",
             )}
+            tone="info"
+            icon={<PuzzlePiece size={16} />}
           />
         </div>
-        <Card className="p-4">
-          <h3 className="text-sm font-medium">{t("Linha do tempo do aprendizado")}</h3>
-          <p className="mt-1 text-xs text-text-muted">
-            {t("Cada linha é uma coisa nova que o agente passou a saber, na ordem em que aconteceu.")}
-          </p>
-          <div className="mt-3">
-            {learned.timeline.length === 0 ? (
-              // Um só texto, e não dois: a linha do tempo é montada das MESMAS três
-              // fontes dos três contadores acima, então `timeline.length === 0` é
-              // equivalente a "os três contadores são zero". O ramo "aprendeu algo
-              // mas não tem data" era inalcançável.
-              <Vazio
-                texto={t(
-                  "Seu agente ainda não aprendeu nada neste período. Ele aprende de três jeitos: você publica uma regra na Memória da IA, aprova uma sugestão de melhoria na aba Propostas do agente, ou instala uma habilidade em Skills da IA.",
-                )}
-                acoes={[
-                  { href: "/app/ai/memory", label: t("Publicar uma regra") },
-                  { href: "/app/ai/agents", label: t("Ver sugestões de melhoria") },
-                  { href: "/app/ai/skills", label: t("Instalar uma habilidade") },
-                ]}
-              />
-            ) : (
-              <EvolutionTimeline items={learned.timeline} />
-            )}
-          </div>
-        </Card>
+        <ChartCard
+          title={t("Linha do tempo do aprendizado")}
+          description={t(
+            "Cada linha é uma coisa nova que o agente passou a saber, na ordem em que aconteceu.",
+          )}
+          action={
+            learned.timeline.length > 0 ? (
+              <Badge variant="neutral" className="tabular-nums">
+                {t("Total")}: {num(learned.timeline.length)}
+              </Badge>
+            ) : null
+          }
+        >
+          {learned.timeline.length === 0 ? (
+            // Um só texto, e não dois: a linha do tempo é montada das MESMAS três
+            // fontes dos três contadores acima, então `timeline.length === 0` é
+            // equivalente a "os três contadores são zero". O ramo "aprendeu algo
+            // mas não tem data" era inalcançável.
+            <Vazio
+              texto={t(
+                "Seu agente ainda não aprendeu nada neste período. Ele aprende de três jeitos: você publica uma regra na Memória da IA, aprova uma sugestão de melhoria na aba Propostas do agente, ou instala uma habilidade em Skills da IA.",
+              )}
+              acoes={[
+                { href: "/app/ai/memory", label: t("Publicar uma regra") },
+                { href: "/app/ai/agents", label: t("Ver sugestões de melhoria") },
+                { href: "/app/ai/skills", label: t("Instalar uma habilidade") },
+              ]}
+            />
+          ) : (
+            <EvolutionTimeline items={learned.timeline} />
+          )}
+        </ChartCard>
       </Bloco>
 
       <Bloco
+        passo="02"
         testId="bloco-fez"
         titulo={t("O que ele fez")}
         descricao={t("O trabalho do dia a dia: quantas vezes ele usou cada recurso que você deu a ele.")}
       >
-        <div className="grid gap-3 lg:grid-cols-3">
+        <div className="grid gap-4 lg:grid-cols-3">
           <GraficoDiario
             titulo={t("Habilidades usadas")}
             significa={t(
               "Quantas vezes o agente puxou uma habilidade especializada para dar conta da conversa.",
             )}
             dados={activity.series.skill_activations}
-            cor="hsl(262 83% 58%)"
+            cor={CHART_COLORS.accent}
+            badgeVariant="default"
             vazio={
               <Vazio
                 texto={t(
@@ -498,7 +657,8 @@ function Conteudo({ payload }: { payload: NonNullable<ReturnType<typeof useEvolu
               "Quantas vezes o sistema leu o que o cliente queria e escolheu qual atendimento devia responder.",
             )}
             dados={activity.series.router_decisions}
-            cor="hsl(199 89% 48%)"
+            cor={CHART_COLORS.info}
+            badgeVariant="info"
             vazio={
               <Vazio
                 texto={t(
@@ -514,7 +674,8 @@ function Conteudo({ payload }: { payload: NonNullable<ReturnType<typeof useEvolu
               "Quantas vezes o agente foi procurar a resposta no que você escreveu, em vez de improvisar.",
             )}
             dados={activity.series.knowledge_searches}
-            cor="hsl(142 76% 36%)"
+            cor={CHART_SERIES_PALETTE[4]}
+            badgeVariant="success"
             vazio={
               <Vazio
                 texto={t(
@@ -534,7 +695,8 @@ function Conteudo({ payload }: { payload: NonNullable<ReturnType<typeof useEvolu
             "Quantas vezes alguém da equipe perguntou ao acervo pela caixa ao lado da conversa. Não entra nos números do agente.",
           )}
           dados={activity.series.knowledge_searches_equipe}
-          cor="hsl(32 95% 44%)"
+          cor={CHART_COLORS.warning}
+          badgeVariant="warning"
           vazio={
             <Vazio
               texto={t("Ninguém da equipe consultou o acervo pela conversa neste período.")}
@@ -542,11 +704,12 @@ function Conteudo({ payload }: { payload: NonNullable<ReturnType<typeof useEvolu
             />
           }
         />
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-2">
           <Ranking
             titulo={t("Habilidades mais usadas")}
             significa={t("Onde o agente mais precisou de conhecimento especializado.")}
             contagem={activity.by_skill}
+            cor={CHART_COLORS.accent}
             vazio={
               <Vazio
                 texto={t("Nenhuma habilidade foi usada neste período, então não há o que ranquear.")}
@@ -560,6 +723,7 @@ function Conteudo({ payload }: { payload: NonNullable<ReturnType<typeof useEvolu
               "O que os clientes mais quiseram, segundo o que o roteador entendeu de cada conversa.",
             )}
             contagem={activity.by_intent}
+            cor={CHART_COLORS.info}
             vazio={
               <Vazio
                 texto={t(
@@ -573,6 +737,7 @@ function Conteudo({ payload }: { payload: NonNullable<ReturnType<typeof useEvolu
       </Bloco>
 
       <Bloco
+        passo="03"
         testId="bloco-resultado"
         titulo={t("O que mudou no resultado")}
         descricao={descricaoResultado(outcome, t)}
@@ -582,31 +747,42 @@ function Conteudo({ payload }: { payload: NonNullable<ReturnType<typeof useEvolu
             rotulo={t("Negócios fechados pelo agente")}
             valor={num(outcome.won)}
             significa={t(SIGNIFICA_GANHOS)}
+            tone="success"
+            icon={<CheckCircle size={16} />}
           />
           <StatCard
             rotulo={t("Negócios perdidos pelo agente")}
             valor={num(outcome.lost)}
             significa={t(SIGNIFICA_PERDIDOS)}
+            tone="error"
+            icon={<XCircle size={16} />}
           />
           <StatCard
             rotulo={t("Mudanças de passo no atendimento")}
             valor={num(outcome.stage_transitions)}
             significa={t(SIGNIFICA_MUDANCAS)}
+            tone="info"
+            icon={<FlowArrow size={16} />}
           />
           <StatCard
             rotulo={t("Casos que precisaram de uma pessoa")}
             valor={taxaDeAjuda(outcome.handoff_rate, t)}
             significa={t(SIGNIFICA_AJUDA)}
+            tone={outcome.handoff_rate > 0 ? "warning" : "default"}
+            icon={<Users size={16} />}
           />
           <StatCard
             rotulo={t("Custo da IA no período")}
             valor={usd.format(outcome.cost_cents / 100)}
             significa={t("O que você pagou aos provedores de IA para tudo isto acontecer.")}
+            tone="default"
+            icon={<Receipt size={16} />}
           />
         </div>
       </Bloco>
 
       <Bloco
+        passo="04"
         testId="bloco-travando"
         titulo={t("O que está travando")}
         descricao={t(

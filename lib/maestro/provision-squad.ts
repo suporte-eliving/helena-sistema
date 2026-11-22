@@ -675,10 +675,10 @@ export async function provisionMaestroSquad(
         .eq("organization_id", input.organizationId)
         .eq("is_active", true),
       admin
-        .from("followup_flows")
-        .select("pointer_id")
+        .from("followup_flow_pointers")
+        .select("id")
         .eq("organization_id", input.organizationId)
-        .eq("is_active", true),
+        .eq("status", "active"),
       admin
         .from("organizations")
         .select("settings")
@@ -707,9 +707,9 @@ export async function provisionMaestroSquad(
   const pipelineIds = ((pipelinesRes.data ?? []) as Array<{ id: string }>).map((p) => p.id);
   const knowledgeSourceIds = ((kbRes.data ?? []) as Array<{ id: string }>).map((k) => k.id);
   const followupFlowPointerIds = (
-    (followupRes.data ?? []) as Array<{ pointer_id?: string | null }>
+    (followupRes.data ?? []) as Array<{ id?: string | null }>
   )
-    .map((f) => f.pointer_id)
+    .map((f) => f.id)
     .filter((pid): pid is string => typeof pid === "string" && pid.length > 0);
   const existingAgents = (agentsRes.data ?? []) as Array<{
     id: string;
@@ -870,7 +870,7 @@ export async function provisionMaestroSquad(
         metadata: {
           ponto: pontoId,
           provider,
-          model_id: bareModel,
+          model_id: modeloDoPonto,
           credential_id: credentialId,
         },
       });
@@ -1416,4 +1416,104 @@ export async function resolveMaestroModelForOrg(params: {
   throw new Error(
     "Nenhuma credencial de IA ativa foi encontrada na organização ou na instalação. Cadastre uma chave em IA › Credenciais e provisione o Esquadrão Maestro.",
   );
+}
+
+export function ehErroDeCredencialOuIndisponibilidadeLlm(err: unknown): boolean {
+  const texto = (err instanceof Error ? `${err.name} ${err.message}` : String(err)).toLowerCase();
+  const statusAttr =
+    err && typeof err === "object" && "statusCode" in err
+      ? Number((err as { statusCode?: unknown }).statusCode)
+      : err && typeof err === "object" && "status" in err
+        ? Number((err as { status?: unknown }).status)
+        : NaN;
+
+  if (
+    statusAttr === 401 ||
+    statusAttr === 402 ||
+    statusAttr === 403 ||
+    statusAttr === 429 ||
+    (statusAttr >= 500 && statusAttr <= 599)
+  ) {
+    return true;
+  }
+
+  return (
+    texto.includes("401") ||
+    texto.includes("402") ||
+    texto.includes("429") ||
+    texto.includes("502") ||
+    texto.includes("503") ||
+    texto.includes("504") ||
+    texto.includes("unauthorized") ||
+    texto.includes("invalid_api_key") ||
+    texto.includes("insufficient_quota") ||
+    texto.includes("credit balance") ||
+    texto.includes("rate limit") ||
+    texto.includes("usage limit") ||
+    texto.includes("expired") ||
+    texto.includes("expirad") ||
+    texto.includes("renovacao") ||
+    texto.includes("timeout")
+  );
+}
+
+export async function resolveMaestroModelCandidatesForOrg(params: {
+  admin: SupabaseClient;
+  organizationId: string;
+  pointId: MaestroPointId;
+  specialistKey?: SpecialistKey | null;
+  memberKey?: string | null;
+  stepInstruction?: string | null;
+  preferOrchestratorAgent?: boolean;
+}): Promise<ResolvedMaestroRuntimeModel[]> {
+  const primario = await resolveMaestroModelForOrg(params);
+  const lista: ResolvedMaestroRuntimeModel[] = [primario];
+  const vistos = new Set<string>([`${primario.provider}::${primario.modelId}`]);
+
+  const ordemReserva = [
+    DEFAULT_MAESTRO_PROVIDER,
+    "openrouter",
+    "anthropic",
+    "google",
+    PROVEDOR_POR_ASSINATURA,
+  ];
+
+  for (const prov of ordemReserva) {
+    if (prov === primario.provider) continue;
+    const chaveRes = await resolverChaveParaProvider(
+      params.admin,
+      params.organizationId,
+      prov,
+      null,
+      null,
+    );
+    if (!chaveRes) continue;
+    const modeloPadrao = modeloPadraoParaPonto(
+      chaveRes.effectiveProvider,
+      params.pointId,
+      params.preferOrchestratorAgent,
+    );
+    const chaveUnica = `${chaveRes.effectiveProvider}::${modeloPadrao}`;
+    if (vistos.has(chaveUnica)) continue;
+    vistos.add(chaveUnica);
+
+    lista.push({
+      model: resolverLinguagemDoMaestro(
+        chaveRes.effectiveProvider,
+        chaveRes.apiKey,
+        modeloPadrao,
+        chaveRes.baseUrl,
+      ),
+      provider: chaveRes.effectiveProvider,
+      modelId: modeloPadrao,
+      agentId: primario.agentId,
+      systemPromptOverride: primario.systemPromptOverride,
+      publishedToolIds: primario.publishedToolIds,
+      skillNames: primario.skillNames,
+      pipelineIds: primario.pipelineIds,
+      maxSteps: primario.maxSteps,
+    });
+  }
+
+  return lista;
 }

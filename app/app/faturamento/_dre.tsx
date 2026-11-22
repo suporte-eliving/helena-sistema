@@ -2,12 +2,33 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 
+import {
+  CHART_AXIS_TICK,
+  CHART_COLORS,
+  CHART_CURSOR_BAR,
+  CHART_GRID_PROPS,
+  ChartCard,
+  ChartTooltip,
+  KpiMetricCard,
+} from "@/components/charts";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { blocosPorMoedaGenerico, type GrupoDre } from "@/lib/financeiro/gerencial";
 import { formatCents } from "@/lib/money";
+import { CaretDown, CaretRight } from "@/lib/ui/icons";
 
 import { traduzirGrupoDre } from "./_grupos-dre-i18n";
 
@@ -101,24 +122,31 @@ export function AbaDreGerencial({
   const blocos = blocosPorMoedaGenerico(consulta.data?.por_moeda, CASCATA_VAZIA, moedaDaOrg);
 
   return (
-    <div className="flex flex-col gap-4" data-testid="aba-dre-gerencial">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface-elevated p-3">
-        <div>
-          <h2 className="text-sm font-semibold">{t("Demonstrativo de Resultado (DRE Gerencial)")}</h2>
+    <div className="flex flex-col gap-5" data-testid="aba-dre-gerencial">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-4 shadow-xs">
+        <div className="space-y-0.5">
+          <h2 className="text-sm font-semibold tracking-tight text-text">
+            {t("Demonstrativo de Resultado (DRE Gerencial)")}
+          </h2>
           <p className="text-xs text-text-muted">
             {regime === "competencia"
-              ? t("Regime de competência: considera receitas e despesas pela data de competência, pagas ou a vencer.")
-              : t("Regime de caixa: considera apenas lançamentos efetivamente pagos ou recebidos no período.")}
+              ? t(
+                  "Regime de competência: considera receitas e despesas pela data de competência, pagas ou a vencer.",
+                )
+              : t(
+                  "Regime de caixa: considera apenas lançamentos efetivamente pagos ou recebidos no período.",
+                )}
           </p>
         </div>
-        <div className="flex items-center gap-1 rounded-md border border-border bg-surface p-1">
+        <div className="flex items-center gap-1 rounded-md border border-border bg-surface-elevated p-1">
           <button
             type="button"
             onClick={() => setRegime("competencia")}
             data-testid="dre-regime-competencia"
-            className={`rounded-sm px-3 py-1.5 text-xs font-medium transition-colors ${
+            aria-pressed={regime === "competencia"}
+            className={`rounded-sm px-3 py-1.5 text-xs font-medium transition-all ${
               regime === "competencia"
-                ? "bg-accent text-white"
+                ? "bg-accent text-white shadow-xs"
                 : "text-text-muted hover:text-text"
             }`}
           >
@@ -128,8 +156,11 @@ export function AbaDreGerencial({
             type="button"
             onClick={() => setRegime("caixa")}
             data-testid="dre-regime-caixa"
-            className={`rounded-sm px-3 py-1.5 text-xs font-medium transition-colors ${
-              regime === "caixa" ? "bg-accent text-white" : "text-text-muted hover:text-text"
+            aria-pressed={regime === "caixa"}
+            className={`rounded-sm px-3 py-1.5 text-xs font-medium transition-all ${
+              regime === "caixa"
+                ? "bg-accent text-white shadow-xs"
+                : "text-text-muted hover:text-text"
             }`}
           >
             {t("Caixa")}
@@ -140,7 +171,9 @@ export function AbaDreGerencial({
       {consulta.isLoading ? (
         <p className="text-sm text-text-muted">{t("Apurando demonstrativo do período…")}</p>
       ) : consulta.isError ? (
-        <p className="text-sm text-danger">{t("Não foi possível carregar o DRE do período.")}</p>
+        <p className="rounded-lg border border-[color:var(--color-error)]/30 bg-[color:var(--color-error-bg)] px-4 py-3 text-sm text-[color:var(--color-error-fg)]">
+          {t("Não foi possível carregar o DRE do período.")}
+        </p>
       ) : (
         blocos.map(([moeda, dre]) => {
           const linhasCascata: Array<{
@@ -251,12 +284,52 @@ export function AbaDreGerencial({
             },
           ];
 
+          const dadosCascata = [
+            {
+              nome: t("Receita Bruta"),
+              valor: dre.receita_bruta_cents,
+              cor: CHART_COLORS.accent,
+            },
+            {
+              nome: t("Receita Líquida"),
+              valor: dre.receita_liquida_cents,
+              cor: dre.receita_liquida_cents < 0 ? CHART_COLORS.error : CHART_COLORS.accent,
+            },
+            {
+              nome: t("Margem de Contribuição"),
+              valor: dre.margem_contribuicao_cents,
+              cor:
+                dre.margem_contribuicao_cents < 0 ? CHART_COLORS.error : CHART_COLORS.info,
+            },
+            {
+              nome: t("EBITDA"),
+              valor: dre.ebitda_cents,
+              cor: dre.ebitda_cents < 0 ? CHART_COLORS.error : CHART_COLORS.success,
+            },
+            {
+              nome: t("Lucro Líquido"),
+              valor: dre.lucro_liquido_cents,
+              cor: dre.lucro_liquido_cents < 0 ? CHART_COLORS.error : CHART_COLORS.success,
+            },
+            {
+              nome: t("Geração de Caixa"),
+              valor: dre.geracao_caixa_liquida_cents,
+              cor:
+                dre.geracao_caixa_liquida_cents < 0 ? CHART_COLORS.error : CHART_COLORS.success,
+            },
+          ];
+
           return (
             <section key={moeda} className="flex flex-col gap-4" data-testid={`dre-moeda-${moeda}`}>
-              {blocos.length > 1 ? <h3 className="text-base font-semibold">{moeda}</h3> : null}
+              {blocos.length > 1 ? (
+                <div className="flex items-center gap-2 border-b border-border/70 pb-1.5">
+                  <span className="h-2 w-2 rounded-full bg-accent" aria-hidden />
+                  <h3 className="text-base font-semibold tracking-tight">{moeda}</h3>
+                </div>
+              ) : null}
 
               {dre.sem_plano_qtd > 0 ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[color:var(--color-warning)]/40 bg-[color:var(--color-warning-bg)] px-4 py-3 text-sm text-[color:var(--color-warning-fg)]">
                   <span>
                     {dre.sem_plano_qtd}{" "}
                     {t("lançamento(s) manual(is) sem plano de contas neste período")} (
@@ -269,63 +342,101 @@ export function AbaDreGerencial({
               ) : null}
 
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-md border border-border bg-surface-elevated p-3">
-                  <p className="text-xs text-text-muted">{t("Receita Líquida")}</p>
-                  <p className="text-lg font-semibold tabular-nums">
-                    {formatCents(dre.receita_liquida_cents, moeda)}
-                  </p>
-                  <p className="text-xs text-text-muted">
-                    {percentualSobreReceita(dre.receita_liquida_cents, dre.receita_bruta_cents)}{" "}
-                    {t("da receita bruta")}
-                  </p>
-                </div>
-                <div className="rounded-md border border-border bg-surface-elevated p-3">
-                  <p className="text-xs text-text-muted">{t("Margem de Contribuição")}</p>
-                  <p className="text-lg font-semibold tabular-nums">
-                    {formatCents(dre.margem_contribuicao_cents, moeda)}
-                  </p>
-                  <p className="text-xs text-text-muted">
-                    {percentualSobreReceita(dre.margem_contribuicao_cents, dre.receita_bruta_cents)}{" "}
-                    {t("da receita bruta")}
-                  </p>
-                </div>
-                <div className="rounded-md border border-border bg-surface-elevated p-3">
-                  <p className="text-xs text-text-muted">{t("EBITDA")}</p>
-                  <p
-                    className={`text-lg font-semibold tabular-nums ${
-                      dre.ebitda_cents < 0 ? "text-danger" : ""
-                    }`}
-                  >
-                    {formatCents(dre.ebitda_cents, moeda)}
-                  </p>
-                  <p className="text-xs text-text-muted">
-                    {percentualSobreReceita(dre.ebitda_cents, dre.receita_bruta_cents)}{" "}
-                    {t("de margem operacional")}
-                  </p>
-                </div>
-                <div className="rounded-md border border-border bg-surface-elevated p-3">
-                  <p className="text-xs text-text-muted">{t("Lucro Líquido")}</p>
-                  <p
-                    className={`text-xl font-semibold tabular-nums ${
-                      dre.lucro_liquido_cents < 0 ? "text-danger" : "text-emerald-600 dark:text-emerald-400"
-                    }`}
-                  >
-                    {formatCents(dre.lucro_liquido_cents, moeda)}
-                  </p>
-                  <p className="text-xs text-text-muted">
-                    {percentualSobreReceita(dre.lucro_liquido_cents, dre.receita_bruta_cents)}{" "}
-                    {t("de margem líquida")}
-                  </p>
-                </div>
+                <KpiMetricCard
+                  label={t("Receita Líquida")}
+                  value={formatCents(dre.receita_liquida_cents, moeda)}
+                  hint={`${percentualSobreReceita(
+                    dre.receita_liquida_cents,
+                    dre.receita_bruta_cents,
+                  )} ${t("da receita bruta")}`}
+                  tone="default"
+                />
+                <KpiMetricCard
+                  label={t("Margem de Contribuição")}
+                  value={formatCents(dre.margem_contribuicao_cents, moeda)}
+                  hint={`${percentualSobreReceita(
+                    dre.margem_contribuicao_cents,
+                    dre.receita_bruta_cents,
+                  )} ${t("da receita bruta")}`}
+                  tone={dre.margem_contribuicao_cents < 0 ? "error" : "info"}
+                />
+                <KpiMetricCard
+                  label={t("EBITDA")}
+                  value={formatCents(dre.ebitda_cents, moeda)}
+                  hint={`${percentualSobreReceita(
+                    dre.ebitda_cents,
+                    dre.receita_bruta_cents,
+                  )} ${t("de margem operacional")}`}
+                  tone={dre.ebitda_cents < 0 ? "error" : "accent"}
+                />
+                <KpiMetricCard
+                  label={t("Lucro Líquido")}
+                  value={formatCents(dre.lucro_liquido_cents, moeda)}
+                  hint={`${percentualSobreReceita(
+                    dre.lucro_liquido_cents,
+                    dre.receita_bruta_cents,
+                  )} ${t("de margem líquida")}`}
+                  tone={dre.lucro_liquido_cents < 0 ? "error" : "success"}
+                  prominent
+                />
               </div>
 
-              <div className="overflow-x-auto rounded-md border border-border">
+              <ChartCard
+                title={t("Cascata gerencial")}
+                description={t("Evolução da receita bruta até o lucro líquido e geração de caixa")}
+              >
+                <div className="h-60 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={dadosCascata}
+                      margin={{ top: 8, right: 12, bottom: 0, left: 4 }}
+                    >
+                      <CartesianGrid {...CHART_GRID_PROPS} />
+                      <XAxis
+                        dataKey="nome"
+                        tick={CHART_AXIS_TICK}
+                        tickLine={false}
+                        axisLine={false}
+                        interval={0}
+                      />
+                      <YAxis
+                        tick={CHART_AXIS_TICK}
+                        tickLine={false}
+                        axisLine={false}
+                        width={78}
+                        tickFormatter={(v: number) => formatCents(v, moeda)}
+                      />
+                      <ReferenceLine
+                        y={0}
+                        stroke={CHART_COLORS.borderStrong}
+                        strokeDasharray="3 3"
+                      />
+                      <Tooltip
+                        cursor={CHART_CURSOR_BAR}
+                        content={<ChartTooltip valueFormatter={(v) => formatCents(v, moeda)} />}
+                      />
+                      <Bar
+                        dataKey="valor"
+                        name={t("Valor")}
+                        radius={[6, 6, 0, 0]}
+                        maxBarSize={52}
+                      >
+                        {dadosCascata.map((item) => (
+                          <Cell key={item.nome} fill={item.cor} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </ChartCard>
+
+              <div className="overflow-x-auto rounded-lg border border-border bg-surface shadow-xs">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-border bg-surface-elevated text-left text-xs text-text-muted">
-                      <th className="p-2.5">{t("Linha do Demonstrativo")}</th>
-                      <th className="p-2.5 text-right">{t("Valor")}</th>
-                      <th className="p-2.5 text-right">{t("AV %")}</th>
+                    <tr className="border-b border-border bg-surface-elevated/80 text-left text-xs font-medium text-text-muted">
+                      <th className="px-4 py-3">{t("Linha do Demonstrativo")}</th>
+                      <th className="px-4 py-3 text-right">{t("Valor")}</th>
+                      <th className="px-4 py-3 text-right">{t("AV %")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -398,21 +509,31 @@ function FragmentDre({
   return (
     <>
       <tr
-        className={`border-b border-border/60 ${
-          subtotal ? "bg-surface-elevated/70 font-semibold" : ""
+        className={`border-b border-border/60 transition-colors ${
+          subtotal
+            ? "bg-surface-elevated/70 font-semibold text-text"
+            : "hover:bg-surface-elevated/35"
         }`}
       >
-        <td className="p-2.5">
+        <td className="px-4 py-2.5">
           <div className="flex items-center gap-2">
             <span className="w-7 font-mono text-xs text-text-muted">{sinal}</span>
             {podeExpandir ? (
               <button
                 type="button"
                 onClick={aoAlternar}
-                className="text-left hover:underline"
+                aria-expanded={aberto}
+                className="inline-flex items-center gap-1.5 text-left transition-colors hover:text-accent"
               >
-                {rotulo}{" "}
-                <span className="text-xs text-text-muted">({planos.length})</span>
+                {aberto ? (
+                  <CaretDown size={13} aria-hidden className="shrink-0 text-text-muted" />
+                ) : (
+                  <CaretRight size={13} aria-hidden className="shrink-0 text-text-muted" />
+                )}
+                <span>{rotulo}</span>
+                <span className="rounded-full bg-surface-elevated px-1.5 py-0.5 text-[11px] font-medium text-text-muted tabular-nums">
+                  {planos.length}
+                </span>
               </button>
             ) : (
               <span>{rotulo}</span>
@@ -420,28 +541,28 @@ function FragmentDre({
           </div>
         </td>
         <td
-          className={`p-2.5 text-right tabular-nums ${
-            subtotal && negativo ? "text-danger" : ""
+          className={`px-4 py-2.5 text-right tabular-nums ${
+            subtotal && negativo ? "text-[color:var(--color-error-fg)]" : ""
           }`}
         >
           {valorFormatado}
         </td>
-        <td className="p-2.5 text-right text-xs text-text-muted tabular-nums">{av}</td>
+        <td className="px-4 py-2.5 text-right text-xs text-text-muted tabular-nums">{av}</td>
       </tr>
       {aberto
         ? planos.map((p) => (
             <tr
               key={`${p.account_plan_id ?? "sem"}-${p.name}`}
-              className="border-b border-border/40 bg-surface/50 text-xs text-text-muted"
+              className="border-b border-border/40 bg-surface-elevated/30 text-xs text-text-muted"
             >
-              <td className="py-1.5 pr-2.5 pl-11">
+              <td className="py-2 pr-4 pl-14">
                 {p.code ? `${p.code} · ` : ""}
                 {p.sem_plano ? traduzirGrupoDre(p.dre_group, t) : p.name} ({p.quantidade})
               </td>
-              <td className="py-1.5 px-2.5 text-right tabular-nums">
+              <td className="px-4 py-2 text-right font-medium tabular-nums">
                 {formatCents(p.total_cents, moeda)}
               </td>
-              <td className="py-1.5 px-2.5 text-right">—</td>
+              <td className="px-4 py-2 text-right">—</td>
             </tr>
           ))
         : null}

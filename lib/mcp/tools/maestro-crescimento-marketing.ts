@@ -67,6 +67,26 @@ import {
   normalizeProspectPhone,
   searchSchema,
 } from "@/lib/prospecting/schema";
+import {
+  sincronizarPastaDrive,
+  temDriveConectadoViaMaton,
+} from "@/lib/video-approval/google-drive";
+import {
+  garantirBucketMidiaSocial,
+  publicarVideoDaFila,
+} from "@/lib/video-approval/publisher";
+import {
+  calcularProximosHorariosDaGrade,
+  intercalarPorPersonagem,
+  resolverContasDestino,
+} from "@/lib/video-approval/schedule";
+import {
+  DEFAULT_PUBLISH_SLOTS,
+  MAX_SOCIAL_VIDEO_BYTES,
+  VIDEO_APPROVAL_STATUSES,
+  videoTargetAccountSchema,
+  type VideoTargetAccount,
+} from "@/lib/video-approval/types";
 
 function atorDoContexto(ctx: McpContext): {
   actorUserId: string | null;
@@ -1918,10 +1938,14 @@ export const crmEstudioCreateOrPublishContent: McpToolDefinition<
       const resolved = mimeMap[rawContentType] ?? (ehImagem
         ? { ext: "png", mime: "image/png" }
         : { ext: "mp4", mime: "video/mp4" });
+      if (bytes.byteLength > MAX_SOCIAL_VIDEO_BYTES) {
+        return { error: "O arquivo do Estúdio excede o tamanho máximo suportado (150 MB)." };
+      }
+      const bucketAlvo = await garantirBucketMidiaSocial(ctx.supabase);
       const storagePath = `${ctx.organizationId}/social-posts/${randomUUID()}.${resolved.ext}`;
 
       const { error: upErr } = await ctx.supabase.storage
-        .from("whatsapp-media")
+        .from(bucketAlvo)
         .upload(storagePath, bytes, {
           contentType: resolved.mime,
           upsert: false,
@@ -1932,7 +1956,7 @@ export const crmEstudioCreateOrPublishContent: McpToolDefinition<
       }
 
       const { data: signedData, error: signErr } = await ctx.supabase.storage
-        .from("whatsapp-media")
+        .from(bucketAlvo)
         .createSignedUrl(storagePath, 7200);
 
       if (signErr || !signedData?.signedUrl) {
@@ -1955,12 +1979,15 @@ export const crmEstudioCreateOrPublishContent: McpToolDefinition<
     const publicado = await publicarMidiaCanaisSociaisCrm(ctx.supabase, ctx.organizationId, {
       content: input.content ?? "",
       mediaItems: mediaItemsFinais,
-      targets: input.targets.map((t) => ({
-        platform: t.platform,
-        accountId: t.account_id,
-        youtubeTitle: t.youtube_title,
-        instagramContentType: t.instagram_content_type,
-      })),
+      targets: input.targets.map((t) => {
+        const tipoIg = t.instagram_content_type?.trim().toLowerCase();
+        return {
+          platform: t.platform,
+          accountId: t.account_id,
+          youtubeTitle: t.youtube_title,
+          instagramContentType: tipoIg === "reels" ? "reel" : t.instagram_content_type,
+        };
+      }),
       scheduledFor: input.scheduled_for ?? null,
     });
 
@@ -1987,6 +2014,593 @@ export const crmEstudioCreateOrPublishContent: McpToolDefinition<
   },
 };
 
+// ─── 12. crm_list_video_approval_queue (READ) ─────────────────────────────────
+
+const listVideoApprovalShape = {
+  status: z
+    .enum(VIDEO_APPROVAL_STATUSES)
+    .optional()
+    .describe("Filtra por situação na fila editorial."),
+  character_name: z
+    .string()
+    .trim()
+    .max(80)
+    .optional()
+    .describe("Filtra pelo nome do personagem/subpasta."),
+  search: z
+    .string()
+    .trim()
+    .max(120)
+    .optional()
+    .describe("Busca por título ou nome do arquivo."),
+  limit: z.number().int().min(1).max(100).optional().default(25),
+};
+
+export const crmListVideoApprovalQueue: McpToolDefinition<typeof listVideoApprovalShape> = {
+  name: "crm_list_video_approval_queue",
+  description:
+    "Lista os vídeos da fila de aprovação (`social_video_queue`), contadores por situação/personagem e configuração da grade automática e conexão Drive.",
+  inputSchema: listVideoApprovalShape,
+  category: "read",
+  requiresRole: "manager",
+  requiresScope: "mcp:read",
+  handler: async (input, ctx) => {
+    let query = ctx.supabase
+      .from("social_video_queue")
+      .select(
+        "id, drive_file_name, size_bytes, character_name, title, caption_instagram, caption_tiktok, status, publish_mode, target_accounts, cover_timestamp_ms, tracking_link_id, views_count, likes_count, comments_count, shares_count, saves_count, leads_count, metrics_updated_at, scheduled_for, published_at, last_error, retry_count, updated_at",
+      )
+      .eq("organization_id", ctx.organizationId)
+      .order("scheduled_for", { ascending: true, nullsFirst: false })
+      .order("created_at", { ascending: false })
+      .limit(input.limit);
+
+    if (input.status) {
+      query = query.eq("status", input.status);
+    }
+    if (input.character_name) {
+      query = query.ilike("character_name", input.character_name);
+    }
+    if (input.search) {
+      const safe = input.search.replace(/[,%()]/g, "").trim();
+      if (safe) {
+        query = query.or(`title.ilike.%${safe}%,drive_file_name.ilike.%${safe}%`);
+      }
+    }
+
+    const [itemsRes, statsRes, topRes, rulesRes, sourceRes, matonConnected] = await Promise.all([
+      query,
+      ctx.supabase
+        .from("social_video_queue")
+        .select(
+          "status, character_name, views_count, likes_count, comments_count, shares_count, saves_count, leads_count",
+        )
+        .eq("organization_id", ctx.organizationId),
+      ctx.supabase
+        .from("social_video_queue")
+        .select(
+          "id, title, character_name, status, views_count, likes_count, comments_count, shares_count, saves_count, leads_count, published_at",
+        )
+        .eq("organization_id", ctx.organizationId)
+        .eq("status", "published")
+        .order("views_count", { ascending: false })
+        .order("leads_count", { ascending: false })
+        .limit(10),
+      ctx.supabase
+        .from("social_comment_rules")
+        .select("id, name, keywords, character_filter, is_active, triggers_count, last_triggered_at")
+        .eq("organization_id", ctx.organizationId)
+        .order("created_at", { ascending: true }),
+      ctx.supabase
+        .from("social_drive_sources")
+        .select(
+          "status, root_folder_id, root_folder_name, daily_limit, timezone, publish_slots, interleave_characters, default_targets, default_cover_timestamp_ms, auto_append_tracking_link, low_queue_alert_threshold, last_sync_at, last_sync_error",
+        )
+        .eq("organization_id", ctx.organizationId)
+        .maybeSingle(),
+      temDriveConectadoViaMaton(ctx.supabase, ctx.organizationId),
+    ]);
+
+    if (itemsRes.error) {
+      throw new ApiError(500, "internal_error", undefined, ctx.requestId, itemsRes.error.message);
+    }
+
+    const countsByStatus: Record<string, number> = {};
+    const countsByCharacter: Record<string, number> = {};
+    const metricsSummary = {
+      total_views: 0,
+      total_likes: 0,
+      total_comments: 0,
+      total_shares: 0,
+      total_saves: 0,
+      total_leads: 0,
+      by_character: {} as Record<string, { views: number; likes: number; leads: number }>,
+    };
+
+    for (const row of (statsRes.data ?? []) as Array<{
+      status: string;
+      character_name: string;
+      views_count?: number | null;
+      likes_count?: number | null;
+      comments_count?: number | null;
+      shares_count?: number | null;
+      saves_count?: number | null;
+      leads_count?: number | null;
+    }>) {
+      countsByStatus[row.status] = (countsByStatus[row.status] ?? 0) + 1;
+      const ch = row.character_name || "Geral";
+      countsByCharacter[ch] = (countsByCharacter[ch] ?? 0) + 1;
+
+      const views = Number(row.views_count ?? 0);
+      const likes = Number(row.likes_count ?? 0);
+      const comments = Number(row.comments_count ?? 0);
+      const shares = Number(row.shares_count ?? 0);
+      const saves = Number(row.saves_count ?? 0);
+      const leads = Number(row.leads_count ?? 0);
+
+      metricsSummary.total_views += views;
+      metricsSummary.total_likes += likes;
+      metricsSummary.total_comments += comments;
+      metricsSummary.total_shares += shares;
+      metricsSummary.total_saves += saves;
+      metricsSummary.total_leads += leads;
+
+      const cAgg = metricsSummary.by_character[ch] ?? { views: 0, likes: 0, leads: 0 };
+      cAgg.views += views;
+      cAgg.likes += likes;
+      cAgg.leads += leads;
+      metricsSummary.by_character[ch] = cAgg;
+    }
+
+    const src = sourceRes.data as Record<string, unknown> | null;
+    const driveStatus =
+      src?.status === "disconnected" && matonConnected
+        ? "connected"
+        : (src?.status ?? (matonConnected ? "connected" : "disconnected"));
+
+    return {
+      total_in_queue: (statsRes.data ?? []).length,
+      counts_by_status: countsByStatus,
+      counts_by_character: countsByCharacter,
+      metrics_summary: metricsSummary,
+      top_performing_videos: topRes.data ?? [],
+      comment_automation_rules: rulesRes.data ?? [],
+      drive_source: src
+        ? {
+            ...src,
+            status: driveStatus,
+          }
+        : { status: driveStatus },
+      items: itemsRes.data ?? [],
+    };
+  },
+};
+
+// ─── 13. crm_manage_video_approval_queue (WRITE) ──────────────────────────────
+
+const manageVideoApprovalShape = {
+  action: z
+    .enum([
+      "sync_drive",
+      "sync_metrics",
+      "run_comment_automation",
+      "approve",
+      "bulk_approve",
+      "reject",
+      "update_captions",
+    ])
+    .describe(
+      "Operação: 'sync_drive', 'sync_metrics', 'run_comment_automation', 'approve', 'bulk_approve', 'reject' ou 'update_captions'.",
+    ),
+  video_id: z.string().uuid().optional().describe("ID do vídeo em approve, reject ou update_captions."),
+  video_ids: z
+    .array(z.string().uuid())
+    .max(100)
+    .optional()
+    .describe("Lista de IDs em bulk_approve."),
+  publish_mode: z
+    .enum(["auto_grid", "immediate", "manual_schedule"])
+    .optional()
+    .default("auto_grid")
+    .describe("Modo de aprovação: grade automática, publicação imediata ou horário manual."),
+  scheduled_for: z
+    .string()
+    .datetime()
+    .optional()
+    .describe("Horário ISO-8601 obrigatório em manual_schedule."),
+  title: z.string().trim().max(200).optional(),
+  caption_instagram: z.string().max(2200).optional(),
+  caption_tiktok: z.string().max(2200).optional(),
+  cover_timestamp_ms: z
+    .number()
+    .int()
+    .min(0)
+    .max(60000)
+    .optional()
+    .describe("Instante da capa do vídeo em milissegundos (padrão 1800ms)."),
+  tracking_link_id: z
+    .string()
+    .uuid()
+    .nullable()
+    .optional()
+    .describe("ID opcional de link rastreável em ad_tracking_links para atribuição do vídeo."),
+  reason: z.string().trim().max(500).optional().describe("Motivo opcional em reject."),
+};
+
+export const crmManageVideoApprovalQueue: McpToolDefinition<typeof manageVideoApprovalShape> = {
+  name: "crm_manage_video_approval_queue",
+  description:
+    "Opera a fila de aprovação de vídeos (`social_video_queue`): sincroniza Google Drive, atualiza legendas, aprova na grade automática ou imediatamente, aprova em lote intercalando personagens ou reprova.",
+  inputSchema: manageVideoApprovalShape,
+  category: "write",
+  requiresRole: "manager",
+  requiresScope: "mcp:write",
+  handler: async (input, ctx) => {
+    const { actorUserId, actorApiTokenId } = atorDoContexto(ctx);
+    const agora = new Date();
+    const agoraIso = agora.toISOString();
+
+    if (input.action === "sync_drive") {
+      const resumo = await sincronizarPastaDrive(ctx.supabase, ctx.organizationId);
+      void audit({
+        action: "video_approval.drive_synced",
+        actorUserId,
+        actorApiTokenId,
+        organizationId: ctx.organizationId,
+        resourceType: "social_video_queue",
+        requestId: ctx.requestId,
+        metadata: { ...resumo, via: "maestro" },
+      });
+      return { action: "drive_synced", ...resumo };
+    }
+
+    if (input.action === "sync_metrics") {
+      const { sincronizarMetricasVideosDaOrg } = await import("@/lib/video-approval/metrics");
+      const resumo = await sincronizarMetricasVideosDaOrg(ctx.supabase, ctx.organizationId);
+      if (resumo.videosAtualizados > 0) {
+        void audit({
+          action: "video_approval.metrics_synced",
+          actorUserId,
+          actorApiTokenId,
+          organizationId: ctx.organizationId,
+          resourceType: "social_video_queue",
+          requestId: ctx.requestId,
+          metadata: { ...resumo, via: "maestro" },
+        });
+      }
+      return { action: "metrics_synced", ...resumo };
+    }
+
+    if (input.action === "run_comment_automation") {
+      const { processarAutomacaoComentariosSociais } = await import(
+        "@/lib/video-approval/comment-automation"
+      );
+      const resumo = await processarAutomacaoComentariosSociais(ctx.supabase, {
+        orgId: ctx.organizationId,
+      });
+      if (resumo.dmsEnviadas + resumo.respostasPublicasEnviadas > 0) {
+        void audit({
+          action: "video_approval.comments_automated",
+          actorUserId,
+          actorApiTokenId,
+          organizationId: ctx.organizationId,
+          resourceType: "social_comment_rules",
+          requestId: ctx.requestId,
+          metadata: { ...resumo, via: "maestro" },
+        });
+      }
+      return { action: "comments_automated", ...resumo };
+    }
+
+    if (input.action === "update_captions") {
+      if (!input.video_id) {
+        return { error: "Informe video_id para atualizar título ou legendas." };
+      }
+      const patch: Record<string, unknown> = { updated_at: agoraIso };
+      if (input.title !== undefined) patch.title = input.title;
+      if (input.caption_instagram !== undefined) patch.caption_instagram = input.caption_instagram;
+      if (input.caption_tiktok !== undefined) patch.caption_tiktok = input.caption_tiktok;
+      if (input.cover_timestamp_ms !== undefined) patch.cover_timestamp_ms = input.cover_timestamp_ms;
+      if (input.tracking_link_id !== undefined) patch.tracking_link_id = input.tracking_link_id;
+
+      const { data: updated, error } = await ctx.supabase
+        .from("social_video_queue")
+        .update(patch)
+        .eq("id", input.video_id)
+        .eq("organization_id", ctx.organizationId)
+        .select("id, title, status, updated_at")
+        .maybeSingle();
+
+      if (error || !updated) {
+        return { error: error?.message ?? "Vídeo não encontrado nesta empresa." };
+      }
+      return { action: "captions_updated", video: updated };
+    }
+
+    if (input.action === "reject") {
+      if (!input.video_id) {
+        return { error: "Informe video_id para reprovar o vídeo." };
+      }
+      const { data: rejected, error } = await ctx.supabase
+        .from("social_video_queue")
+        .update({
+          status: "rejected",
+          rejected_reason: input.reason ?? "",
+          scheduled_for: null,
+          next_retry_at: null,
+          updated_at: agoraIso,
+        })
+        .eq("id", input.video_id)
+        .eq("organization_id", ctx.organizationId)
+        .neq("status", "publishing")
+        .select("id, title, status")
+        .maybeSingle();
+
+      if (error || !rejected) {
+        return { error: error?.message ?? "Não foi possível reprovar o vídeo informado." };
+      }
+      void audit({
+        action: "video_approval.rejected",
+        actorUserId,
+        actorApiTokenId,
+        organizationId: ctx.organizationId,
+        resourceType: "social_video_queue",
+        resourceId: input.video_id,
+        requestId: ctx.requestId,
+        metadata: { reason: input.reason ?? "" },
+      });
+      return { action: "rejected", video: rejected };
+    }
+
+    const idsAlvo =
+      input.action === "bulk_approve"
+        ? (input.video_ids ?? [])
+        : input.video_id
+          ? [input.video_id]
+          : [];
+
+    if (idsAlvo.length === 0) {
+      return { error: "Informe video_id (approve) ou video_ids (bulk_approve)." };
+    }
+
+    const [{ data: videosRows }, { data: sourceRow }] = await Promise.all([
+      ctx.supabase
+        .from("social_video_queue")
+        .select("id, title, character_name, status, target_accounts")
+        .eq("organization_id", ctx.organizationId)
+        .in("id", idsAlvo),
+      ctx.supabase
+        .from("social_drive_sources")
+        .select(
+          "daily_limit, timezone, publish_slots, interleave_characters, default_targets, character_targets",
+        )
+        .eq("organization_id", ctx.organizationId)
+        .maybeSingle(),
+    ]);
+
+    const parseTargets = (raw: unknown): VideoTargetAccount[] => {
+      if (!Array.isArray(raw)) return [];
+      return raw
+        .map((it) => videoTargetAccountSchema.safeParse(it))
+        .filter((r) => r.success)
+        .map((r) => r.data);
+    };
+
+    const defaultTargets = parseTargets(sourceRow?.default_targets);
+    const charTargetsRaw =
+      sourceRow?.character_targets &&
+      typeof sourceRow.character_targets === "object" &&
+      !Array.isArray(sourceRow.character_targets)
+        ? (sourceRow.character_targets as Record<string, unknown>)
+        : {};
+    const characterTargets: Record<string, VideoTargetAccount[]> = {};
+    for (const [k, v] of Object.entries(charTargetsRaw)) {
+      const parsed = parseTargets(v);
+      if (parsed.length > 0) characterTargets[k] = parsed;
+    }
+
+    const elegiveis = ((videosRows ?? []) as Array<{
+      id: string;
+      title: string;
+      character_name: string;
+      status: string;
+      target_accounts: unknown;
+    }>).filter((v) => v.status !== "publishing" && v.status !== "published");
+
+    if (elegiveis.length === 0) {
+      return { error: "Nenhum vídeo elegível encontrado para aprovação." };
+    }
+
+    const interleave =
+      typeof sourceRow?.interleave_characters === "boolean"
+        ? sourceRow.interleave_characters
+        : true;
+    const ordenados =
+      elegiveis.length > 1 && interleave ? intercalarPorPersonagem(elegiveis) : elegiveis;
+
+    if (input.publish_mode === "manual_schedule") {
+      if (!input.scheduled_for) {
+        return { error: "Informe scheduled_for (ISO-8601) para agendamento manual." };
+      }
+      const alvo = ordenados[0]!;
+      const contas = resolverContasDestino(
+        { character_name: alvo.character_name, target_accounts: parseTargets(alvo.target_accounts) },
+        { defaultTargets, characterTargets },
+      );
+      if (contas.length === 0) {
+        return { error: "Nenhuma conta social padrão ou do vídeo configurada para publicar." };
+      }
+      await ctx.supabase
+        .from("social_video_queue")
+        .update({
+          status: "scheduled",
+          publish_mode: "manual_schedule",
+          scheduled_for: input.scheduled_for,
+          target_accounts: contas,
+          approved_by: actorUserId,
+          approved_at: agoraIso,
+          rejected_reason: null,
+          last_error: null,
+          retry_count: 0,
+          next_retry_at: null,
+          ...(input.caption_instagram !== undefined
+            ? { caption_instagram: input.caption_instagram }
+            : {}),
+          ...(input.caption_tiktok !== undefined ? { caption_tiktok: input.caption_tiktok } : {}),
+          updated_at: agoraIso,
+        })
+        .eq("id", alvo.id)
+        .eq("organization_id", ctx.organizationId);
+
+      return {
+        action: "scheduled_manual",
+        video_id: alvo.id,
+        scheduled_for: input.scheduled_for,
+      };
+    }
+
+    if (input.publish_mode === "immediate") {
+      const resultados: Array<{ video_id: string; status: string; ok: boolean; error?: string }> = [];
+      for (const v of ordenados) {
+        const contas = resolverContasDestino(
+          { character_name: v.character_name, target_accounts: parseTargets(v.target_accounts) },
+          { defaultTargets, characterTargets },
+        );
+        if (contas.length === 0) {
+          resultados.push({
+            video_id: v.id,
+            status: "failed",
+            ok: false,
+            error: "Sem contas sociais configuradas.",
+          });
+          continue;
+        }
+        await ctx.supabase
+          .from("social_video_queue")
+          .update({
+            status: "approved",
+            publish_mode: "immediate",
+            scheduled_for: agoraIso,
+            target_accounts: contas,
+            approved_by: actorUserId,
+            approved_at: agoraIso,
+            rejected_reason: null,
+            last_error: null,
+            retry_count: 0,
+            next_retry_at: null,
+            ...(ordenados.length === 1 && input.caption_instagram !== undefined
+              ? { caption_instagram: input.caption_instagram }
+              : {}),
+            ...(ordenados.length === 1 && input.caption_tiktok !== undefined
+              ? { caption_tiktok: input.caption_tiktok }
+              : {}),
+            updated_at: agoraIso,
+          })
+          .eq("id", v.id)
+          .eq("organization_id", ctx.organizationId);
+
+        const pub = await publicarVideoDaFila(ctx.supabase, ctx.organizationId, v.id);
+        resultados.push({
+          video_id: v.id,
+          status: pub.status,
+          ok: pub.ok,
+          ...(pub.error ? { error: pub.error } : {}),
+        });
+      }
+      return { action: "published_immediate", results: resultados };
+    }
+
+    // auto_grid
+    const dailyLimit = typeof sourceRow?.daily_limit === "number" ? sourceRow.daily_limit : 4;
+    const timezone =
+      typeof sourceRow?.timezone === "string" && sourceRow.timezone.trim()
+        ? sourceRow.timezone
+        : "America/Sao_Paulo";
+    const publishSlots =
+      Array.isArray(sourceRow?.publish_slots) && sourceRow.publish_slots.length > 0
+        ? sourceRow.publish_slots.filter((s): s is string => typeof s === "string")
+        : [...DEFAULT_PUBLISH_SLOTS];
+
+    const { data: agendadosRows } = await ctx.supabase
+      .from("social_video_queue")
+      .select("scheduled_for")
+      .eq("organization_id", ctx.organizationId)
+      .in("status", ["scheduled", "approved", "publishing"])
+      .not("scheduled_for", "is", null)
+      .gte("scheduled_for", agoraIso);
+
+    const jaAgendadosIso = (agendadosRows ?? [])
+      .map((r) => (typeof r.scheduled_for === "string" ? r.scheduled_for : null))
+      .filter((s): s is string => Boolean(s));
+
+    const slots = calcularProximosHorariosDaGrade({
+      quantidade: ordenados.length,
+      dailyLimit,
+      publishSlots,
+      timezone,
+      jaAgendadosIso,
+      agora,
+    });
+
+    const agendados: Array<{ video_id: string; title: string; scheduled_for: string }> = [];
+    for (const [idx, v] of ordenados.entries()) {
+      const slot = slots[idx];
+      if (!slot) continue;
+      const contas = resolverContasDestino(
+        { character_name: v.character_name, target_accounts: parseTargets(v.target_accounts) },
+        { defaultTargets, characterTargets },
+      );
+      if (contas.length === 0) continue;
+
+      await ctx.supabase
+        .from("social_video_queue")
+        .update({
+          status: "scheduled",
+          publish_mode: "auto_grid",
+          scheduled_for: slot,
+          target_accounts: contas,
+          approved_by: actorUserId,
+          approved_at: agoraIso,
+          rejected_reason: null,
+          last_error: null,
+          retry_count: 0,
+          next_retry_at: null,
+          ...(ordenados.length === 1 && input.caption_instagram !== undefined
+            ? { caption_instagram: input.caption_instagram }
+            : {}),
+          ...(ordenados.length === 1 && input.caption_tiktok !== undefined
+            ? { caption_tiktok: input.caption_tiktok }
+            : {}),
+          updated_at: agoraIso,
+        })
+        .eq("id", v.id)
+        .eq("organization_id", ctx.organizationId);
+
+      agendados.push({ video_id: v.id, title: v.title, scheduled_for: slot });
+    }
+
+    void audit({
+      action: "video_approval.approved",
+      actorUserId,
+      actorApiTokenId,
+      organizationId: ctx.organizationId,
+      resourceType: "social_video_queue",
+      requestId: ctx.requestId,
+      metadata: {
+        mode: "auto_grid",
+        approved_count: agendados.length,
+        via: "maestro",
+      },
+    });
+
+    return {
+      action: "scheduled_in_grid",
+      approved_count: agendados.length,
+      scheduled: agendados,
+    };
+  },
+};
+
 export const TOOLS_HANDLER_MAESTRO_CRESCIMENTO_MARKETING = [
   crmListAndGetCampaigns,
   crmPreviewCampaignAudience,
@@ -1999,4 +2613,6 @@ export const TOOLS_HANDLER_MAESTRO_CRESCIMENTO_MARKETING = [
   crmManageTrackingLinks,
   crmGetEstudioStatusAndAssets,
   crmEstudioCreateOrPublishContent,
+  crmListVideoApprovalQueue,
+  crmManageVideoApprovalQueue,
 ];

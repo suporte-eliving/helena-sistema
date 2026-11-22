@@ -106,20 +106,26 @@ export async function POST(
   }
 
   try {
+    const podeAdminPlataforma = escreveComoPlatformAdmin(authz.user);
+    const codigoEnviado = (parsedBody.data.confirmation_code ?? "SIM").trim().toUpperCase();
     let targetStepId = parsedBody.data.step_id;
     let confirmedCount = 1;
 
     if (!targetStepId) {
       const { data: awaitingSteps } = await admin
         .from("maestro_mission_steps")
-        .select("id")
+        .select("id, specialist_key, confirmation_code")
         .eq("organization_id", authz.org.orgId)
         .eq("mission_id", missionId)
         .eq("status", "awaiting_confirmation")
         .order("wave_index", { ascending: true })
         .order("created_at", { ascending: true });
 
-      const pendingList = awaitingSteps ?? [];
+      const pendingList = (awaitingSteps ?? []) as Array<{
+        id: string;
+        specialist_key: string | null;
+        confirmation_code: string | null;
+      }>;
       if (pendingList.length === 0) {
         return fail(
           "unprocessable_entity",
@@ -127,6 +133,32 @@ export async function POST(
           422,
           { requestId },
         );
+      }
+
+      for (const stepPendente of pendingList) {
+        if (stepPendente.specialist_key === "esp_plataforma_saas" && !podeAdminPlataforma) {
+          return fail(
+            "forbidden_role",
+            "Apenas administradores de plataforma podem confirmar ações globais de SaaS.",
+            403,
+            { requestId },
+          );
+        }
+        if (stepPendente.confirmation_code) {
+          const esperado = stepPendente.confirmation_code.trim().toUpperCase();
+          if (
+            codigoEnviado !== esperado &&
+            codigoEnviado !== "SIM" &&
+            codigoEnviado !== "CONFIRMAR"
+          ) {
+            return fail(
+              "validation_failed",
+              `Código de confirmação inválido. Digite "${stepPendente.confirmation_code}".`,
+              422,
+              { requestId },
+            );
+          }
+        }
       }
 
       confirmedCount = pendingList.length;

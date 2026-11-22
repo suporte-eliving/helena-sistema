@@ -16,15 +16,22 @@
  */
 import { useState } from "react";
 import {
+  Area,
+  AreaChart,
   CartesianGrid,
-  Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
 
+import {
+  CHART_AXIS_TICK,
+  CHART_COLORS,
+  CHART_CURSOR_LINE,
+  CHART_GRID_PROPS,
+  ChartTooltip,
+} from "@/components/charts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -94,13 +101,30 @@ export function SeriePanel() {
   const serie = data.data;
   const baldes = serie.baldes;
   const formatar = (n: number) => n.toLocaleString(tagDoIdioma);
+  const pico = baldes.length > 0 ? Math.max(...baldes.map((b) => b.ganhos)) : 0;
+  const media = baldes.length > 0 ? serie.total / baldes.length : 0;
+  const mediaFormatada = media.toLocaleString(tagDoIdioma, { maximumFractionDigits: 1 });
 
   return (
     <Card>
-      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
-        <CardTitle className="text-base">
-          {t("Ganhos por período")} · {serie.total}
-        </CardTitle>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0 pb-4">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <CardTitle className="text-base">
+            {t("Ganhos por período")} · {serie.total}
+          </CardTitle>
+          {baldes.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-text-muted">
+              <span className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-elevated/70 px-2.5 py-0.5 tabular-nums">
+                <span>{t("Pico")}:</span>
+                <strong className="font-semibold text-text">{formatar(pico)}</strong>
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-elevated/70 px-2.5 py-0.5 tabular-nums">
+                <span>{t("Média")}:</span>
+                <strong className="font-semibold text-text">{mediaFormatada}</strong>
+              </span>
+            </div>
+          ) : null}
+        </div>
         <Select
           value={granularidade}
           onValueChange={(v) => {
@@ -117,28 +141,34 @@ export function SeriePanel() {
           </SelectContent>
         </Select>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+      <CardContent className="flex flex-col gap-5">
         {baldes.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("Sem ganhos no período.")}</p>
         ) : (
           <>
             <div data-testid="ganhos-no-tempo" className="h-64 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart
+                <AreaChart
                   data={baldes}
-                  margin={{ top: 4, right: 8, bottom: 0, left: 0 }}
+                  margin={{ top: 8, right: 12, bottom: 0, left: 0 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" className="stroke-border/50" />
+                  <defs>
+                    <linearGradient id="serie-ganhos-fill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor={CHART_COLORS.accent} stopOpacity={0.22} />
+                      <stop offset="100%" stopColor={CHART_COLORS.accent} stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid {...CHART_GRID_PROPS} />
                   <XAxis
                     dataKey="balde"
                     tickFormatter={(v: string) => rotuloDoBalde(v, tagDoIdioma)}
-                    tick={{ fontSize: 11 }}
+                    tick={CHART_AXIS_TICK}
                     tickLine={false}
                     axisLine={false}
                     interval="preserveStartEnd"
                   />
                   <YAxis
-                    tick={{ fontSize: 11 }}
+                    tick={CHART_AXIS_TICK}
                     tickLine={false}
                     axisLine={false}
                     allowDecimals={false}
@@ -146,49 +176,53 @@ export function SeriePanel() {
                     width={45}
                   />
                   <Tooltip
-                    formatter={(value) => [formatar(Number(value)), t("Ganhos")]}
-                    labelFormatter={(label) => rotuloDoBalde(String(label), tagDoIdioma)}
-                    contentStyle={{
-                      borderRadius: "8px",
-                      fontSize: "12px",
-                      // Tokens de verdade do globals.css: `--border` resolve
-                      // para hex e `hsl()` não aceita hex — a borda sumia.
-                      border: "1px solid var(--color-border)",
-                      background: "var(--color-surface)",
-                    }}
+                    cursor={CHART_CURSOR_LINE}
+                    content={
+                      <ChartTooltip
+                        labelFormatter={(label) => rotuloDoBalde(String(label), tagDoIdioma)}
+                        valueFormatter={(value) => formatar(value)}
+                      />
+                    }
                   />
-                  <Line
+                  <Area
                     type="monotone"
                     dataKey="ganhos"
-                    // `--accent` não existe no globals.css: o `hsl()` em volta dele
-                    // computava `none` e a linha não aparecia. `--color-accent`
-                    // segue a marca do revendedor.
-                    stroke="var(--color-accent)"
+                    name={t("Ganhos")}
+                    stroke={CHART_COLORS.accent}
                     strokeWidth={2}
+                    fill="url(#serie-ganhos-fill)"
                     dot={false}
+                    activeDot={{
+                      r: 5,
+                      fill: CHART_COLORS.accent,
+                      stroke: CHART_COLORS.surface,
+                      strokeWidth: 2,
+                    }}
                   />
-                </LineChart>
+                </AreaChart>
               </ResponsiveContainer>
             </div>
 
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("Período")}</TableHead>
-                  <TableHead className="text-right">{t("Ganhos")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {baldes.map((b) => (
-                  <TableRow key={b.balde}>
-                    <TableCell className="font-medium tabular-nums">
-                      {rotuloDoBalde(b.balde, tagDoIdioma)}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">{formatar(b.ganhos)}</TableCell>
+            <div className="border-t border-border/70 pt-3">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t("Período")}</TableHead>
+                    <TableHead className="text-right">{t("Ganhos")}</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {baldes.map((b) => (
+                    <TableRow key={b.balde}>
+                      <TableCell className="font-medium tabular-nums">
+                        {rotuloDoBalde(b.balde, tagDoIdioma)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{formatar(b.ganhos)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
             {serie.truncado && (
               <p className="text-xs text-muted-foreground">
                 {t("Série cortada no teto de leitura.")}

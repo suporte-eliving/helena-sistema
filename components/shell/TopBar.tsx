@@ -8,17 +8,18 @@ import { SearchTrigger } from "./SearchTrigger";
 
 export function TopBar() {
   return (
-    <header className="sticky top-[var(--faixas-de-cima,0px)] z-20 flex h-14 items-center justify-between gap-2 border-b bg-background/95 px-3 backdrop-blur md:gap-4 md:px-6">
-      <div className="flex min-w-0 items-center gap-2">
+    <header className="sticky top-[var(--faixas-de-cima,0px)] z-20 flex h-14 items-center justify-between gap-2 border-b border-border/80 bg-surface/90 px-3 shadow-xs backdrop-blur-md transition-colors duration-fast md:gap-4 md:px-6">
+      <div className="flex min-w-0 items-center gap-1.5 md:gap-2">
         <MobileSidebar />
         <TenantSwitcher />
       </div>
       <div className="flex min-w-0 flex-1 justify-center md:max-w-md">
         <SearchTrigger />
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1.5 md:gap-2.5">
         <AlertsBell />
         <AvisoDePropostaEmDestaque />
+        <span aria-hidden className="hidden h-5 w-px bg-border/80 md:block" />
         <UserMenu />
       </div>
     </header>

@@ -47,6 +47,8 @@ import {
 } from "./memory";
 import {
   buildMaestroFastProviderOptions,
+  ehErroDeCredencialOuIndisponibilidadeLlm,
+  resolveMaestroModelCandidatesForOrg,
   resolveMaestroModelForOrg,
   temperaturaCompativelMaestro,
   verificarPlatformAdmin,
@@ -234,6 +236,8 @@ const TOOLS_OPERACIONAIS_ATENDENTE_MAESTRO = new Set<string>([
   "crm_get_financial_executive_summary",
   "crm_get_estudio_status_and_assets",
   "crm_estudio_create_or_publish_content",
+  "crm_list_video_approval_queue",
+  "crm_manage_video_approval_queue",
 ]);
 
 /**
@@ -1138,8 +1142,10 @@ async function executarPassoDoEspecialista(params: {
     ) {
       return false;
     }
+    if (!isPlatformAdmin && deModuloDesligado(def.name, blueprint.enabledModules)) {
+      return false;
+    }
     if (!podeAutoAtivarFuncoes) {
-      if (deModuloDesligado(def.name, blueprint.enabledModules)) return false;
       if (deCapacidadeDesligada(def.name, blueprint.enabledCapabilities)) return false;
     }
     return true;
@@ -1261,6 +1267,7 @@ async function executarPassoDoEspecialista(params: {
                 toolName: def.name,
                 enabledModules: blueprint.enabledModules,
                 enabledCapabilities: blueprint.enabledCapabilities,
+                isPlatformAdmin,
               })
             : [];
 
@@ -1653,19 +1660,67 @@ async function executarPassoDoEspecialista(params: {
 
   const inicioLlmMs = Date.now();
   try {
-    const resposta = await generateText({
-      model: runtimeModel.model,
-      system: systemPrompt,
-      prompt: promptPasso,
-      tools: Object.keys(toolSet).length > 0 ? toolSet : undefined,
-      stopWhen: stepCountIs(Math.min(runtimeModel.maxSteps, 12)),
-      temperature: temperaturaCompativel(runtimeModel.modelId),
-      providerOptions: buildMaestroFastProviderOptions(
-        runtimeModel.provider,
-        runtimeModel.modelId,
-      ),
-      maxRetries: 1,
-    });
+    let modeloEfetivo = runtimeModel;
+    let resposta: Awaited<ReturnType<typeof generateText>>;
+    try {
+      resposta = await generateText({
+        model: modeloEfetivo.model,
+        system: systemPrompt,
+        prompt: promptPasso,
+        tools: Object.keys(toolSet).length > 0 ? toolSet : undefined,
+        stopWhen: stepCountIs(Math.min(modeloEfetivo.maxSteps, 12)),
+        temperature: temperaturaCompativel(modeloEfetivo.modelId),
+        providerOptions: buildMaestroFastProviderOptions(
+          modeloEfetivo.provider,
+          modeloEfetivo.modelId,
+        ),
+        maxRetries: 1,
+      });
+    } catch (errPrimario) {
+      if (!ehErroDeCredencialOuIndisponibilidadeLlm(errPrimario)) {
+        throw errPrimario;
+      }
+      const reservas = await resolveMaestroModelCandidatesForOrg({
+        admin,
+        organizationId: mission.organization_id,
+        pointId: "maestro_especialista",
+        specialistKey: step.specialist_key,
+        stepInstruction: `${step.title} ${step.instruction}`,
+      });
+      const alternativas = reservas.filter(
+        (c) => `${c.provider}::${c.modelId}` !== `${modeloEfetivo.provider}::${modeloEfetivo.modelId}`,
+      );
+      if (alternativas.length === 0) {
+        throw errPrimario;
+      }
+      let recuperado: Awaited<ReturnType<typeof generateText>> | null = null;
+      let ultimoErro = errPrimario;
+      for (const alt of alternativas) {
+        try {
+          recuperado = await generateText({
+            model: alt.model,
+            system: systemPrompt,
+            prompt: promptPasso,
+            tools: Object.keys(toolSet).length > 0 ? toolSet : undefined,
+            stopWhen: stepCountIs(Math.min(alt.maxSteps, 12)),
+            temperature: temperaturaCompativel(alt.modelId),
+            providerOptions: buildMaestroFastProviderOptions(alt.provider, alt.modelId),
+            maxRetries: 1,
+          });
+          modeloEfetivo = alt;
+          break;
+        } catch (errAlt) {
+          ultimoErro = errAlt;
+          if (!ehErroDeCredencialOuIndisponibilidadeLlm(errAlt)) {
+            throw errAlt;
+          }
+        }
+      }
+      if (!recuperado) {
+        throw ultimoErro;
+      }
+      resposta = recuperado;
+    }
 
     let tokensInProprio = resposta.totalUsage?.inputTokens ?? 0;
     let tokensOutProprio = resposta.totalUsage?.outputTokens ?? 0;
@@ -1678,18 +1733,18 @@ async function executarPassoDoEspecialista(params: {
 
     const costCentsProprio =
       (await computeCostCents({
-        provider: runtimeModel.provider,
-        model: runtimeModel.modelId,
+        provider: modeloEfetivo.provider,
+        model: modeloEfetivo.modelId,
         inputTokens: tokensInProprio,
         outputTokens: tokensOutProprio,
       })) ?? 0;
 
     await registrarChamadaDeIa(admin, {
       organization_id: mission.organization_id,
-      agent_id: runtimeModel.agentId,
+      agent_id: modeloEfetivo.agentId,
       purpose: "maestro_especialista",
-      provider: runtimeModel.provider,
-      model: runtimeModel.modelId,
+      provider: modeloEfetivo.provider,
+      model: modeloEfetivo.modelId,
       input_tokens: tokensInProprio,
       output_tokens: tokensOutProprio,
       cost_cents: costCentsProprio,
@@ -2958,8 +3013,8 @@ export async function confirmMaestroStep(
     throw new Error("Apenas administradores de plataforma podem confirmar ações globais de SaaS.");
   }
 
-  if (input.confirmationCode && passo.confirmation_code) {
-    const enviado = input.confirmationCode.trim().toUpperCase();
+  if (passo.confirmation_code) {
+    const enviado = (input.confirmationCode ?? "").trim().toUpperCase();
     const esperado = passo.confirmation_code.trim().toUpperCase();
     if (enviado !== esperado && enviado !== "SIM" && enviado !== "CONFIRMAR") {
       throw new Error(`Código de confirmação inválido. Digite "${passo.confirmation_code}".`);

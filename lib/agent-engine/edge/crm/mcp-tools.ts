@@ -141,7 +141,7 @@ export async function buildMcpTurnTools(
   if (cobertas.length > 0) {
     log.info('capacidades do catálogo cobertas pela nativa — fora do turno', { cobertas });
   }
-  if (allowed.length === 0) {
+  if (allowed.length === 0 && !agentConfig.proposalAiDraftEnabled) {
     return null;
   }
 

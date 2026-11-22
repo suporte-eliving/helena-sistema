@@ -536,13 +536,22 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
       !ENVIADO_POR_PESSOA.has(msg.sent_via ?? "") &&
       text.trim() !== ""
     ) {
-      await avaliarPedidosFalados(admin, {
+      const { tentarComandoMaestroPorAudioTranscrito } = await import("@/lib/channels/pos-entrada");
+      const tratadoPeloMaestro = await tentarComandoMaestroPorAudioTranscrito(admin, {
         organizationId: msg.organization_id,
-        messageId: msg.id,
         conversationId: msg.conversation_id,
+        messageId: msg.id,
         transcricao: text,
-        recebidaEm: msg.created_at ?? null,
       });
+      if (!tratadoPeloMaestro) {
+        await avaliarPedidosFalados(admin, {
+          organizationId: msg.organization_id,
+          messageId: msg.id,
+          conversationId: msg.conversation_id,
+          transcricao: text,
+          recebidaEm: msg.created_at ?? null,
+        });
+      }
     }
     return { consumer_key, status: "ok" };
   } catch (err) {

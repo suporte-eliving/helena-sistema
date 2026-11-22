@@ -76636,3 +76636,380 @@ create policy "maestro_operator_memories_delete" on public.maestro_operator_memo
   );
 
 notify pgrst, 'reload schema';
+
+-- ============================================================================
+-- 9227: Fila de aprovacao de videos (Google Drive -> Instagram & TikTok)
+-- ============================================================================
+-- manifest: Fila de aprovacao de videos do Google Drive com grade automatica (1..10/dia por personagem) e publicacao automatica no Instagram e TikTok (social_drive_sources, social_video_queue, social_publish_jobs) com RLS estrita por organization_id.
+
+create table if not exists public.social_drive_sources (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null unique references public.organizations(id) on delete cascade,
+  connected_by_user_id uuid references auth.users(id) on delete set null,
+  account_email text,
+  oauth_access_token_encrypted text,
+  oauth_refresh_token_encrypted text,
+  token_expires_at timestamptz,
+  scopes text[] not null default '{}'::text[],
+  root_folder_id text,
+  root_folder_name text,
+  status text not null default 'disconnected' check (
+    status in ('disconnected', 'connected', 'token_expired', 'error')
+  ),
+  daily_limit integer not null default 4 check (daily_limit between 1 and 10),
+  timezone text not null default 'America/Sao_Paulo',
+  publish_slots text[] not null default array[
+    '09:00', '11:30', '14:00', '16:30', '18:30',
+    '20:00', '21:00', '08:00', '13:00', '19:30'
+  ],
+  interleave_characters boolean not null default true,
+  default_targets jsonb not null default '[]'::jsonb,
+  character_targets jsonb not null default '{}'::jsonb,
+  default_tiktok_options jsonb not null default '{"privacyLevel":"PUBLIC_TO_EVERYONE","allowComment":true,"allowDuet":true,"allowStitch":true,"videoMadeWithAi":false}'::jsonb,
+  last_sync_at timestamptz,
+  last_sync_error text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_social_drive_sources_status
+  on public.social_drive_sources (status, updated_at desc);
+
+create table if not exists public.social_video_queue (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  source_id uuid references public.social_drive_sources(id) on delete set null,
+  drive_file_id text not null,
+  drive_file_name text not null,
+  drive_md5 text,
+  drive_web_view_link text,
+  drive_thumbnail_link text,
+  size_bytes bigint,
+  drive_srt_file_id text,
+  drive_caption_file_id text,
+  character_name text not null default 'Geral',
+  title text not null,
+  caption_instagram text not null default '',
+  caption_tiktok text not null default '',
+  srt_content text,
+  status text not null default 'pending_approval' check (
+    status in (
+      'pending_approval',
+      'approved',
+      'scheduled',
+      'publishing',
+      'published',
+      'rejected',
+      'failed'
+    )
+  ),
+  publish_mode text not null default 'auto_grid' check (
+    publish_mode in ('auto_grid', 'immediate', 'manual_schedule')
+  ),
+  target_accounts jsonb not null default '[]'::jsonb,
+  tiktok_options jsonb not null default '{}'::jsonb,
+  scheduled_for timestamptz,
+  approved_by uuid references auth.users(id) on delete set null,
+  approved_at timestamptz,
+  rejected_reason text,
+  published_at timestamptz,
+  last_error text,
+  retry_count integer not null default 0,
+  next_retry_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (organization_id, drive_file_id)
+);
+
+create index if not exists idx_social_video_queue_org_status_sched
+  on public.social_video_queue (organization_id, status, scheduled_for asc);
+
+create index if not exists idx_social_video_queue_org_char_status
+  on public.social_video_queue (organization_id, character_name, status, created_at desc);
+
+create index if not exists idx_social_video_queue_due
+  on public.social_video_queue (status, scheduled_for asc)
+  where status in ('approved', 'scheduled');
+
+create table if not exists public.social_publish_jobs (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  video_id uuid not null references public.social_video_queue(id) on delete cascade,
+  platform text not null,
+  account_id text not null,
+  account_label text,
+  content_type text not null default 'reel',
+  status text not null default 'queued' check (
+    status in ('queued', 'submitting', 'submitted', 'published', 'failed')
+  ),
+  external_post_id text,
+  permalink text,
+  error_message text,
+  attempts integer not null default 0,
+  submitted_at timestamptz,
+  published_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (organization_id, video_id, platform, account_id, content_type)
+);
+
+create index if not exists idx_social_publish_jobs_video
+  on public.social_publish_jobs (organization_id, video_id);
+
+create index if not exists idx_social_publish_jobs_submitted
+  on public.social_publish_jobs (status, updated_at asc)
+  where status = 'submitted';
+
+alter table public.social_drive_sources enable row level security;
+alter table public.social_video_queue enable row level security;
+alter table public.social_publish_jobs enable row level security;
+
+revoke all on public.social_drive_sources from anon;
+revoke all on public.social_video_queue from anon;
+revoke all on public.social_publish_jobs from anon;
+
+grant select, insert, update, delete on public.social_drive_sources to authenticated, service_role;
+grant select, insert, update, delete on public.social_video_queue to authenticated, service_role;
+grant select, insert, update, delete on public.social_publish_jobs to authenticated, service_role;
+
+drop policy if exists "tenant_isolation_social_drive_sources_all" on public.social_drive_sources;
+create policy "tenant_isolation_social_drive_sources_all" on public.social_drive_sources
+  for all to authenticated
+  using (
+    (select public.fn_is_platform_admin())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  )
+  with check (
+    organization_id in (select public.fn_user_org_ids())
+    and public.fn_role_at_least(organization_id, 'agent')
+  );
+
+drop policy if exists "tenant_isolation_social_video_queue_all" on public.social_video_queue;
+create policy "tenant_isolation_social_video_queue_all" on public.social_video_queue
+  for all to authenticated
+  using (
+    (select public.fn_is_platform_admin())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  )
+  with check (
+    organization_id in (select public.fn_user_org_ids())
+    and public.fn_role_at_least(organization_id, 'agent')
+  );
+
+drop policy if exists "tenant_isolation_social_publish_jobs_all" on public.social_publish_jobs;
+create policy "tenant_isolation_social_publish_jobs_all" on public.social_publish_jobs
+  for all to authenticated
+  using (
+    (select public.fn_is_platform_admin())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  )
+  with check (
+    organization_id in (select public.fn_user_org_ids())
+    and public.fn_role_at_least(organization_id, 'agent')
+  );
+
+-- ---- Automacao social (capa, Comment-to-DM, metricas) e webhook de pagamentos (migration 9228) ----
+
+alter table public.social_drive_sources
+  add column if not exists default_cover_timestamp_ms integer not null default 1800
+    check (default_cover_timestamp_ms between 0 and 60000),
+  add column if not exists auto_append_tracking_link boolean not null default true,
+  add column if not exists low_queue_alert_threshold integer not null default 4
+    check (low_queue_alert_threshold between 0 and 50),
+  add column if not exists last_low_queue_alert_at timestamptz;
+
+alter table public.social_video_queue
+  add column if not exists cover_timestamp_ms integer not null default 1800
+    check (cover_timestamp_ms between 0 and 60000),
+  add column if not exists tracking_link_id uuid references public.ad_tracking_links(id) on delete set null,
+  add column if not exists views_count bigint not null default 0,
+  add column if not exists likes_count bigint not null default 0,
+  add column if not exists comments_count bigint not null default 0,
+  add column if not exists shares_count bigint not null default 0,
+  add column if not exists saves_count bigint not null default 0,
+  add column if not exists leads_count integer not null default 0,
+  add column if not exists metrics_updated_at timestamptz;
+
+create index if not exists idx_social_video_queue_org_views
+  on public.social_video_queue (organization_id, views_count desc, leads_count desc);
+
+alter table public.social_publish_jobs
+  add column if not exists metrics jsonb not null default '{}'::jsonb,
+  add column if not exists last_comment_sync_at timestamptz;
+
+create index if not exists idx_social_publish_jobs_published_sync
+  on public.social_publish_jobs (organization_id, status, last_comment_sync_at asc nulls first)
+  where status = 'published';
+
+create table if not exists public.social_comment_rules (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  name text not null check (char_length(btrim(name)) between 1 and 120),
+  keywords text[] not null default '{}'::text[],
+  match_mode text not null default 'contains' check (
+    match_mode in ('contains', 'exact', 'any')
+  ),
+  character_filter text,
+  public_reply_template text not null default '',
+  dm_reply_template text not null default '',
+  tracking_link_id uuid references public.ad_tracking_links(id) on delete set null,
+  is_active boolean not null default true,
+  triggers_count integer not null default 0,
+  last_triggered_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_social_comment_rules_org_active
+  on public.social_comment_rules (organization_id, is_active, created_at asc);
+
+create table if not exists public.social_comment_dispatches (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  rule_id uuid references public.social_comment_rules(id) on delete set null,
+  video_id uuid references public.social_video_queue(id) on delete set null,
+  platform text not null,
+  account_id text not null,
+  external_post_id text not null,
+  external_comment_id text not null,
+  commenter_handle text,
+  comment_text text,
+  public_replied boolean not null default false,
+  dm_sent boolean not null default false,
+  error_message text,
+  created_at timestamptz not null default now(),
+  unique (organization_id, platform, external_comment_id)
+);
+
+create index if not exists idx_social_comment_dispatches_org_post
+  on public.social_comment_dispatches (organization_id, external_post_id, created_at desc);
+
+create table if not exists public.payment_webhook_endpoints (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  name text not null check (char_length(btrim(name)) between 1 and 120),
+  gateway_provider text not null default 'pagseguro' check (
+    gateway_provider in ('pagseguro', 'asaas', 'stripe', 'mercadopago', 'generic')
+  ),
+  path_token text not null unique,
+  secret_encrypted text,
+  account_id uuid not null references public.financial_accounts(id) on delete restrict,
+  account_plan_id uuid references public.account_plans(id) on delete set null,
+  pipeline_id uuid references public.crm_pipelines(id) on delete set null,
+  won_stage_id uuid references public.crm_stages(id) on delete set null,
+  send_welcome_whatsapp boolean not null default true,
+  welcome_template text not null default '',
+  is_active boolean not null default true,
+  events_processed integer not null default 0,
+  last_event_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_payment_webhook_endpoints_org
+  on public.payment_webhook_endpoints (organization_id, is_active, created_at desc);
+
+create table if not exists public.payment_webhook_receipts (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  endpoint_id uuid references public.payment_webhook_endpoints(id) on delete set null,
+  gateway_provider text not null,
+  external_charge_id text not null,
+  amount_cents bigint not null check (amount_cents > 0),
+  currency text not null default 'BRL' check (char_length(currency) = 3),
+  financial_entry_id uuid references public.financial_entries(id) on delete set null,
+  contact_id uuid references public.contacts(id) on delete set null,
+  lead_id uuid references public.crm_leads(id) on delete set null,
+  welcome_sent boolean not null default false,
+  processed_at timestamptz not null default now(),
+  unique (organization_id, gateway_provider, external_charge_id)
+);
+
+create index if not exists idx_payment_webhook_receipts_org
+  on public.payment_webhook_receipts (organization_id, processed_at desc);
+
+alter table public.social_comment_rules enable row level security;
+alter table public.social_comment_dispatches enable row level security;
+alter table public.payment_webhook_endpoints enable row level security;
+alter table public.payment_webhook_receipts enable row level security;
+
+revoke all on public.social_comment_rules from anon;
+revoke all on public.social_comment_dispatches from anon;
+revoke all on public.payment_webhook_endpoints from anon;
+revoke all on public.payment_webhook_receipts from anon;
+
+grant select, insert, update, delete on public.social_comment_rules to authenticated, service_role;
+grant select, insert, update, delete on public.social_comment_dispatches to authenticated, service_role;
+grant select, insert, update, delete on public.payment_webhook_endpoints to authenticated, service_role;
+grant select, insert, update, delete on public.payment_webhook_receipts to authenticated, service_role;
+
+drop policy if exists "tenant_isolation_social_comment_rules_all" on public.social_comment_rules;
+create policy "tenant_isolation_social_comment_rules_all" on public.social_comment_rules
+  for all to authenticated
+  using (
+    (select public.fn_is_platform_admin())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  )
+  with check (
+    organization_id in (select public.fn_user_org_ids())
+    and public.fn_role_at_least(organization_id, 'agent')
+  );
+
+drop policy if exists "tenant_isolation_social_comment_dispatches_all" on public.social_comment_dispatches;
+create policy "tenant_isolation_social_comment_dispatches_all" on public.social_comment_dispatches
+  for all to authenticated
+  using (
+    (select public.fn_is_platform_admin())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  )
+  with check (
+    organization_id in (select public.fn_user_org_ids())
+    and public.fn_role_at_least(organization_id, 'agent')
+  );
+
+drop policy if exists "tenant_isolation_payment_webhook_endpoints_all" on public.payment_webhook_endpoints;
+create policy "tenant_isolation_payment_webhook_endpoints_all" on public.payment_webhook_endpoints
+  for all to authenticated
+  using (
+    (select public.fn_is_platform_admin())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
+  )
+  with check (
+    organization_id in (select public.fn_user_org_ids())
+    and public.fn_role_at_least(organization_id, 'manager')
+  );
+
+drop policy if exists "tenant_isolation_payment_webhook_receipts_all" on public.payment_webhook_receipts;
+create policy "tenant_isolation_payment_webhook_receipts_all" on public.payment_webhook_receipts
+  for all to authenticated
+  using (
+    (select public.fn_is_platform_admin())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
+  )
+  with check (
+    organization_id in (select public.fn_user_org_ids())
+    and public.fn_role_at_least(organization_id, 'manager')
+  );
+
+notify pgrst, 'reload schema';

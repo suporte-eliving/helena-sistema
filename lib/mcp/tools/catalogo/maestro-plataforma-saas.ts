@@ -53,4 +53,15 @@ export const TOOLS_MAESTRO_PLATAFORMA_SAAS = declararTools([
     pacotes: [],
     apenasHumano: true,
   },
+  {
+    name: "platform_create_tenant",
+    category: "write",
+    rotulo: "Criar nova empresa cliente na instalação",
+    explicacao:
+      "Cadastra uma nova empresa na instalação com identificador único, plano inicial e convite para o administrador responsável.",
+    oQueToca: "Administração da instalação",
+    risco: "critico",
+    pacotes: [],
+    apenasHumano: true,
+  },
 ]);

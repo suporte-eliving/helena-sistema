@@ -1,8 +1,28 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
+import {
+  Area,
+  Bar,
+  CartesianGrid,
+  ComposedChart,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 
+import {
+  CHART_AXIS_TICK,
+  CHART_COLORS,
+  CHART_CURSOR_LINE,
+  CHART_GRID_PROPS,
+  ChartCard,
+  ChartTooltip,
+  KpiMetricCard,
+} from "@/components/charts";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { blocosPorMoedaGenerico } from "@/lib/financeiro/gerencial";
@@ -67,6 +87,14 @@ const FLUXO_VAZIO: BlocoFluxoMoeda = {
   serie_diaria: [],
 };
 
+function formatarDiaCurto(diaIso: string): string {
+  const partes = diaIso.split("-");
+  if (partes.length === 3) {
+    return `${partes[2]}/${partes[1]}`;
+  }
+  return diaIso;
+}
+
 export function AbaFluxoProjetado({ moedaDaOrg }: { moedaDaOrg: string }) {
   const t = useT();
   const [dias, setDias] = useState<30 | 60 | 90>(30);
@@ -84,24 +112,29 @@ export function AbaFluxoProjetado({ moedaDaOrg }: { moedaDaOrg: string }) {
   const blocos = blocosPorMoedaGenerico(consulta.data?.por_moeda, FLUXO_VAZIO, moedaDaOrg);
 
   return (
-    <div className="flex flex-col gap-4" data-testid="aba-fluxo-projetado">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface-elevated p-3">
-        <div>
-          <h2 className="text-sm font-semibold">{t("Fluxo de Caixa Projetado")}</h2>
+    <div className="flex flex-col gap-5" data-testid="aba-fluxo-projetado">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-4 shadow-xs">
+        <div className="space-y-0.5">
+          <h2 className="text-sm font-semibold tracking-tight text-text">
+            {t("Fluxo de Caixa Projetado")}
+          </h2>
           <p className="text-xs text-text-muted">
-            {t("Combina saldo real das contas, lançamentos pendentes e recorrências futuras sem dupla contagem.")}
+            {t(
+              "Combina saldo real das contas, lançamentos pendentes e recorrências futuras sem dupla contagem.",
+            )}
           </p>
         </div>
-        <div className="flex items-center gap-1 rounded-md border border-border bg-surface p-1">
+        <div className="flex items-center gap-1 rounded-md border border-border bg-surface-elevated p-1">
           {([30, 60, 90] as const).map((horizonte) => (
             <button
               key={horizonte}
               type="button"
               onClick={() => setDias(horizonte)}
               data-testid={`fluxo-dias-${horizonte}`}
-              className={`rounded-sm px-3 py-1.5 text-xs font-medium transition-colors ${
+              aria-pressed={dias === horizonte}
+              className={`rounded-sm px-3 py-1.5 text-xs font-medium transition-all ${
                 dias === horizonte
-                  ? "bg-accent text-white"
+                  ? "bg-accent text-white shadow-xs"
                   : "text-text-muted hover:text-text"
               }`}
             >
@@ -118,128 +151,192 @@ export function AbaFluxoProjetado({ moedaDaOrg }: { moedaDaOrg: string }) {
       {consulta.isLoading ? (
         <p className="text-sm text-text-muted">{t("Calculando projeção diária de caixa…")}</p>
       ) : consulta.isError ? (
-        <p className="text-sm text-danger">{t("Não foi possível carregar o fluxo projetado.")}</p>
+        <p className="rounded-lg border border-[color:var(--color-error)]/30 bg-[color:var(--color-error-bg)] px-4 py-3 text-sm text-[color:var(--color-error-fg)]">
+          {t("Não foi possível carregar o fluxo projetado.")}
+        </p>
       ) : (
-        blocos.map(([moeda, fluxo]) => (
-          <section key={moeda} className="flex flex-col gap-4">
-            {blocos.length > 1 ? <h3 className="text-base font-semibold">{moeda}</h3> : null}
+        blocos.map(([moeda, fluxo]) => {
+          const maxConta = Math.max(
+            ...fluxo.contas.map((c) => Math.abs(c.saldo_atual_cents)),
+            1,
+          );
+          return (
+            <section key={moeda} className="flex flex-col gap-4">
+              {blocos.length > 1 ? (
+                <div className="flex items-center gap-2 border-b border-border/70 pb-1.5">
+                  <span className="h-2 w-2 rounded-full bg-accent" aria-hidden />
+                  <h3 className="text-base font-semibold tracking-tight">{moeda}</h3>
+                </div>
+              ) : null}
 
-            {fluxo.vencidas_qtd > 0 ? (
-              <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-                <strong>{fluxo.vencidas_qtd}</strong>{" "}
-                {t("compromisso(s) pendente(s) com vencimento anterior a hoje:")}{" "}
-                {t("a pagar")} {formatCents(fluxo.vencidas_pagar_cents, moeda)} ·{" "}
-                {t("a receber")} {formatCents(fluxo.vencidas_receber_cents, moeda)}.
-              </div>
-            ) : null}
+              {fluxo.vencidas_qtd > 0 ? (
+                <div className="rounded-lg border border-[color:var(--color-warning)]/40 bg-[color:var(--color-warning-bg)] px-4 py-3 text-sm text-[color:var(--color-warning-fg)]">
+                  <strong>{fluxo.vencidas_qtd}</strong>{" "}
+                  {t("compromisso(s) pendente(s) com vencimento anterior a hoje:")}{" "}
+                  {t("a pagar")} {formatCents(fluxo.vencidas_pagar_cents, moeda)} ·{" "}
+                  {t("a receber")} {formatCents(fluxo.vencidas_receber_cents, moeda)}.
+                </div>
+              ) : null}
 
-            {fluxo.menor_saldo_projetado_cents < 0 ? (
-              <div className="rounded-md border border-danger/40 bg-danger/10 p-3 text-sm text-danger">
-                {t("Atenção de tesouraria: projeção indica vale negativo em")}{" "}
-                <strong>{fluxo.data_menor_saldo ?? "—"}</strong> (
-                {formatCents(fluxo.menor_saldo_projetado_cents, moeda)}).
-              </div>
-            ) : null}
+              {fluxo.menor_saldo_projetado_cents < 0 ? (
+                <div className="rounded-lg border border-[color:var(--color-error)]/40 bg-[color:var(--color-error-bg)] px-4 py-3 text-sm text-[color:var(--color-error-fg)]">
+                  {t("Atenção de tesouraria: projeção indica vale negativo em")}{" "}
+                  <strong>{fluxo.data_menor_saldo ?? "—"}</strong> (
+                  {formatCents(fluxo.menor_saldo_projetado_cents, moeda)}).
+                </div>
+              ) : null}
 
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-md border border-border bg-surface-elevated p-3">
-                <p className="text-xs text-text-muted">{t("Saldo Atual")}</p>
-                <p className="text-lg font-semibold tabular-nums">
-                  {formatCents(fluxo.saldo_atual_cents, moeda)}
-                </p>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <KpiMetricCard
+                  label={t("Saldo Atual")}
+                  value={formatCents(fluxo.saldo_atual_cents, moeda)}
+                  tone="default"
+                />
+                <KpiMetricCard
+                  label={t("Entradas Previstas")}
+                  value={`+${formatCents(fluxo.entradas_previstas_cents, moeda)}`}
+                  tone="success"
+                />
+                <KpiMetricCard
+                  label={t("Saídas Previstas")}
+                  value={`-${formatCents(fluxo.saidas_previstas_cents, moeda)}`}
+                  tone="error"
+                />
+                <KpiMetricCard
+                  label={t("Saldo Projetado Final")}
+                  value={formatCents(fluxo.saldo_final_projetado_cents, moeda)}
+                  hint={
+                    fluxo.data_menor_saldo
+                      ? `${t("Menor saldo:")} ${formatCents(
+                          fluxo.menor_saldo_projetado_cents,
+                          moeda,
+                        )}`
+                      : undefined
+                  }
+                  tone={fluxo.saldo_final_projetado_cents < 0 ? "error" : "accent"}
+                  prominent
+                />
               </div>
-              <div className="rounded-md border border-border bg-surface-elevated p-3">
-                <p className="text-xs text-text-muted">{t("Entradas Previstas")}</p>
-                <p className="text-lg font-semibold text-emerald-600 tabular-nums dark:text-emerald-400">
-                  +{formatCents(fluxo.entradas_previstas_cents, moeda)}
-                </p>
-              </div>
-              <div className="rounded-md border border-border bg-surface-elevated p-3">
-                <p className="text-xs text-text-muted">{t("Saídas Previstas")}</p>
-                <p className="text-lg font-semibold tabular-nums">
-                  -{formatCents(fluxo.saidas_previstas_cents, moeda)}
-                </p>
-              </div>
-              <div className="rounded-md border border-border bg-surface-elevated p-3">
-                <p className="text-xs text-text-muted">{t("Saldo Projetado Final")}</p>
-                <p
-                  className={`text-xl font-semibold tabular-nums ${
-                    fluxo.saldo_final_projetado_cents < 0 ? "text-danger" : ""
-                  }`}
-                >
-                  {formatCents(fluxo.saldo_final_projetado_cents, moeda)}
-                </p>
-              </div>
-            </div>
 
-            {fluxo.serie_diaria.length > 1 ? (
-              <CurvaDeSaldo serie={fluxo.serie_diaria} moeda={moeda} />
-            ) : null}
+              {fluxo.serie_diaria.length > 0 ? (
+                <CurvaDeSaldo serie={fluxo.serie_diaria} moeda={moeda} />
+              ) : null}
 
-            <div className="grid gap-4 lg:grid-cols-2">
-              <section className="rounded-md border border-border p-3">
-                <h3 className="mb-2 text-sm font-semibold">{t("Saldo atual por conta")}</h3>
-                {fluxo.contas.length === 0 ? (
-                  <p className="text-sm text-text-muted">{t("Nenhuma conta ativa cadastrada.")}</p>
-                ) : (
-                  <ul className="space-y-1.5 text-sm">
-                    {fluxo.contas.map((c) => (
-                      <li
-                        key={c.id}
-                        className="flex items-center justify-between border-b border-border/50 py-1"
-                      >
-                        <span>{c.name}</span>
-                        <span className="font-medium tabular-nums">
-                          {formatCents(c.saldo_atual_cents, moeda)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-
-              <section className="rounded-md border border-border p-3">
-                <h3 className="mb-2 text-sm font-semibold">{t("Próximos compromissos e recorrências")}</h3>
-                {fluxo.proximos_eventos.length === 0 ? (
-                  <p className="text-sm text-text-muted">
-                    {t("Nenhum vencimento ou recorrência prevista neste horizonte.")}
-                  </p>
-                ) : (
-                  <ul className="max-h-72 space-y-1.5 overflow-y-auto text-sm">
-                    {fluxo.proximos_eventos.map((ev, idx) => (
-                      <li
-                        key={`${ev.vencimento}-${ev.titulo}-${idx}`}
-                        className="flex items-center justify-between gap-2 border-b border-border/50 py-1"
-                      >
-                        <div className="min-w-0">
-                          <span className="mr-2 font-mono text-xs text-text-muted">
-                            {ev.vencimento}
-                          </span>
-                          <span className="truncate">{ev.titulo}</span>
-                          {ev.origem === "recurring_forecast" ? (
-                            <span className="ml-2 rounded-sm bg-surface-elevated px-1.5 py-0.5 text-[11px] text-text-muted">
-                              {t("recorrência")}
+              <div className="grid gap-4 lg:grid-cols-2">
+                <section className="rounded-lg border border-border bg-surface p-4 shadow-xs">
+                  <div className="mb-3 flex items-center justify-between gap-2 border-b border-border/60 pb-2">
+                    <h3 className="text-sm font-semibold tracking-tight text-text">
+                      {t("Saldo atual por conta")}
+                    </h3>
+                    {fluxo.contas.length > 0 ? (
+                      <span className="rounded-full bg-surface-elevated px-2 py-0.5 text-xs font-medium text-text-muted tabular-nums">
+                        {fluxo.contas.length}
+                      </span>
+                    ) : null}
+                  </div>
+                  {fluxo.contas.length === 0 ? (
+                    <p className="py-4 text-center text-sm text-text-muted">
+                      {t("Nenhuma conta ativa cadastrada.")}
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-border/50 text-sm">
+                      {fluxo.contas.map((c) => {
+                        const pct = Math.round(
+                          (Math.abs(c.saldo_atual_cents) / maxConta) * 100,
+                        );
+                        return (
+                          <li
+                            key={c.id}
+                            className="flex items-center justify-between gap-3 py-2.5 transition-colors hover:bg-surface-elevated/40"
+                          >
+                            <span className="min-w-0 truncate font-medium text-text">
+                              {c.name}
                             </span>
-                          ) : null}
-                        </div>
-                        <span
-                          className={`shrink-0 tabular-nums ${
-                            ev.direction === "in"
-                              ? "text-emerald-600 dark:text-emerald-400"
-                              : "text-text"
-                          }`}
+                            <div className="flex shrink-0 flex-col items-end gap-1">
+                              <span
+                                className={`font-semibold tabular-nums ${
+                                  c.saldo_atual_cents < 0
+                                    ? "text-[color:var(--color-error-fg)]"
+                                    : "text-text"
+                                }`}
+                              >
+                                {formatCents(c.saldo_atual_cents, moeda)}
+                              </span>
+                              <div
+                                aria-hidden
+                                className="h-1 w-20 overflow-hidden rounded-full bg-surface-elevated"
+                              >
+                                <div
+                                  className="h-full rounded-full transition-[width] duration-300"
+                                  style={{
+                                    width: `${Math.min(100, Math.max(0, pct))}%`,
+                                    backgroundColor:
+                                      c.saldo_atual_cents < 0
+                                        ? CHART_COLORS.error
+                                        : CHART_COLORS.accent,
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </section>
+
+                <section className="rounded-lg border border-border bg-surface p-4 shadow-xs">
+                  <div className="mb-3 flex items-center justify-between gap-2 border-b border-border/60 pb-2">
+                    <h3 className="text-sm font-semibold tracking-tight text-text">
+                      {t("Próximos compromissos e recorrências")}
+                    </h3>
+                    {fluxo.proximos_eventos.length > 0 ? (
+                      <span className="rounded-full bg-surface-elevated px-2 py-0.5 text-xs font-medium text-text-muted tabular-nums">
+                        {fluxo.proximos_eventos.length}
+                      </span>
+                    ) : null}
+                  </div>
+                  {fluxo.proximos_eventos.length === 0 ? (
+                    <p className="py-4 text-center text-sm text-text-muted">
+                      {t("Nenhum vencimento ou recorrência prevista neste horizonte.")}
+                    </p>
+                  ) : (
+                    <ul className="max-h-72 divide-y divide-border/50 overflow-y-auto text-sm">
+                      {fluxo.proximos_eventos.map((ev, idx) => (
+                        <li
+                          key={`${ev.vencimento}-${ev.titulo}-${idx}`}
+                          className="flex items-center justify-between gap-3 py-2 transition-colors hover:bg-surface-elevated/40"
                         >
-                          {ev.direction === "in" ? "+" : "-"}
-                          {formatCents(ev.amount_cents, moeda)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-            </div>
-          </section>
-        ))
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="shrink-0 rounded-sm bg-surface-elevated px-1.5 py-0.5 font-mono text-[11px] text-text-muted tabular-nums">
+                              {ev.vencimento}
+                            </span>
+                            <span className="truncate font-medium text-text">{ev.titulo}</span>
+                            {ev.origem === "recurring_forecast" ? (
+                              <span className="shrink-0 rounded-full border border-border bg-surface-elevated px-2 py-0.5 text-[11px] text-text-muted">
+                                {t("recorrência")}
+                              </span>
+                            ) : null}
+                          </div>
+                          <span
+                            className={`shrink-0 font-semibold tabular-nums ${
+                              ev.direction === "in"
+                                ? "text-[color:var(--color-success-fg)]"
+                                : "text-[color:var(--color-error-fg)]"
+                            }`}
+                          >
+                            {ev.direction === "in" ? "+" : "-"}
+                            {formatCents(ev.amount_cents, moeda)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </div>
+            </section>
+          );
+        })
       )}
     </div>
   );
@@ -247,58 +344,126 @@ export function AbaFluxoProjetado({ moedaDaOrg }: { moedaDaOrg: string }) {
 
 function CurvaDeSaldo({ serie, moeda }: { serie: PontoDiario[]; moeda: string }) {
   const t = useT();
-  const valores = serie.map((p) => p.saldo_projetado_cents);
-  const min = Math.min(...valores, 0);
-  const max = Math.max(...valores, 1);
-  const amplitude = Math.max(max - min, 1);
+  const rawId = useId();
+  const gradId = `saldo-grad-${rawId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
-  const largura = 720;
-  const altura = 140;
-  const pontosSvg = serie
-    .map((p, idx) => {
-      const x = (idx / Math.max(serie.length - 1, 1)) * largura;
-      const y = altura - ((p.saldo_projetado_cents - min) / amplitude) * (altura - 20) - 10;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
-
-  const yZero = altura - ((0 - min) / amplitude) * (altura - 20) - 10;
   const primeiro = serie[0];
   const ultimo = serie[serie.length - 1];
 
+  const dados = serie.map((p) => ({
+    dia: p.dia,
+    diaCurto: formatarDiaCurto(p.dia),
+    entradas: p.entradas_cents,
+    saidas: -Math.abs(p.saidas_cents),
+    saldo: p.saldo_projetado_cents,
+  }));
+
   return (
-    <div className="rounded-md border border-border p-3">
-      <div className="mb-2 flex items-center justify-between text-xs text-text-muted">
-        <span>{t("Trajetória diária do saldo projetado")}</span>
-        <span className="tabular-nums">
+    <ChartCard
+      title={t("Trajetória diária do saldo projetado")}
+      description={t("Entradas, saídas previstas e evolução do saldo dia a dia")}
+      action={
+        <span className="rounded-md bg-surface-elevated px-2.5 py-1 text-xs text-text-muted tabular-nums">
           {primeiro?.dia} ({formatCents(primeiro?.saldo_projetado_cents ?? 0, moeda)}) →{" "}
           {ultimo?.dia} ({formatCents(ultimo?.saldo_projetado_cents ?? 0, moeda)})
         </span>
-      </div>
-      <svg
-        viewBox={`0 0 ${largura} ${altura}`}
-        className="h-36 w-full overflow-visible"
+      }
+      footer={
+        <div className="flex flex-wrap items-center gap-4">
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              aria-hidden
+              className="h-2 w-2 rounded-full"
+              style={{ backgroundColor: CHART_COLORS.success }}
+            />
+            {t("Entradas")}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              aria-hidden
+              className="h-2 w-2 rounded-full"
+              style={{ backgroundColor: CHART_COLORS.error }}
+            />
+            {t("Saídas")}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              aria-hidden
+              className="h-2 w-2 rounded-full"
+              style={{ backgroundColor: CHART_COLORS.accent }}
+            />
+            {t("Saldo projetado")}
+          </span>
+        </div>
+      }
+    >
+      <div
+        className="h-64 w-full"
         role="img"
         aria-label={t("Trajetória diária do saldo projetado")}
       >
-        <line
-          x1={0}
-          y1={yZero}
-          x2={largura}
-          y2={yZero}
-          stroke="currentColor"
-          strokeOpacity={0.2}
-          strokeDasharray="4 4"
-        />
-        <polyline
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={2.5}
-          className="text-accent"
-          points={pontosSvg}
-        />
-      </svg>
-    </div>
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart data={dados} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
+            <defs>
+              <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor={CHART_COLORS.accent} stopOpacity={0.28} />
+                <stop offset="95%" stopColor={CHART_COLORS.accent} stopOpacity={0.02} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid {...CHART_GRID_PROPS} />
+            <XAxis
+              dataKey="diaCurto"
+              tick={CHART_AXIS_TICK}
+              tickLine={false}
+              axisLine={false}
+              interval="preserveStartEnd"
+            />
+            <YAxis
+              tick={CHART_AXIS_TICK}
+              tickLine={false}
+              axisLine={false}
+              width={78}
+              tickFormatter={(v: number) => formatCents(v, moeda)}
+            />
+            <ReferenceLine
+              y={0}
+              stroke={CHART_COLORS.borderStrong}
+              strokeDasharray="4 4"
+            />
+            <Tooltip
+              cursor={CHART_CURSOR_LINE}
+              content={<ChartTooltip valueFormatter={(v) => formatCents(v, moeda)} />}
+            />
+            <Bar
+              dataKey="entradas"
+              name={t("Entradas")}
+              fill={CHART_COLORS.success}
+              fillOpacity={0.85}
+              radius={[4, 4, 0, 0]}
+              maxBarSize={18}
+            />
+            <Bar
+              dataKey="saidas"
+              name={t("Saídas")}
+              fill={CHART_COLORS.error}
+              fillOpacity={0.85}
+              radius={[0, 0, 4, 4]}
+              maxBarSize={18}
+            />
+            <Area
+              type="monotone"
+              dataKey="saldo"
+              name={t("Saldo projetado")}
+              stroke={CHART_COLORS.accent}
+              strokeWidth={2.5}
+              fill={`url(#${gradId})`}
+              dot={false}
+              activeDot={{ r: 4, fill: CHART_COLORS.accent }}
+            />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+    </ChartCard>
   );
 }
 

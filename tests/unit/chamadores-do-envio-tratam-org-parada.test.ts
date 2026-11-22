@@ -24,6 +24,10 @@ const CHAMADORES: Record<string, string> = {
   "lib/followup/enviar-texto-fixo.ts": TRATA, // lib/followup/enviar-texto-fixo.test.ts
   "lib/agent-engine/edge/crm/send-message.ts":
     "propaga o 403 como ApiError; sendWithLedger relança a suspensão e o agent-worker encerra o job terminal",
+  "app/api/v1/estudio/enviar-whatsapp/route.ts":
+    "rota de API: requireRole já nega a org parada; o ApiError 403 org_suspended vira a resposta JSON de quem clicou",
+  "app/api/v1/estudio/whatsapp-destinos/route.ts":
+    "rota de API: requireRole já nega a org parada; o ApiError 403 org_suspended sobe para quem disparou o envio",
   "app/api/v1/messages/route.ts": "rota de API: o ApiError 403 org_suspended vira a resposta JSON de quem chamou",
   "app/api/v1/messages/[id]/retry/route.ts":
     "rota de API: requireRole já recusa a org parada; se a suspensão chegar no meio, o ApiError devolve a linha ao estado lido e vira a resposta JSON",
@@ -36,6 +40,8 @@ const CHAMADORES: Record<string, string> = {
   "lib/automation/actions/send-ai-message.ts": "o desfecho vira failed na execução da regra; registro do instante, sem retentativa",
   "lib/automation/actions/send-whatsapp.ts": "o desfecho vira failed na execução da regra; registro do instante, sem retentativa",
   "lib/campanhas/acoes.ts": "ação disparada da tela: o erro sobe para quem clicou, sem estado gravado",
+  "lib/financeiro/payment-webhooks.ts":
+    "boas-vindas best-effort de um instante após conciliação: welcome_sent fica false sem fila de retentativa",
   "lib/mcp/tools/maestro-atendimento.ts":
     "ferramenta MCP de reenvio: o catch devolve a linha ao estado lido e relança o ApiError 403 org_suspended ao chamador",
   "lib/mcp/tools/messages.ts": "ferramenta MCP: o erro sobe ao cliente; o token da org parada já é recusado antes",

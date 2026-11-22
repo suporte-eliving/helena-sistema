@@ -28,9 +28,13 @@ import {
   CaretDown,
   CaretUp,
   Check,
+  Info,
+  Kanban,
   PencilSimple,
   Plus,
   Trash,
+  Users,
+  Warning,
 } from "@/lib/ui/icons";
 import { useArquivarFunil, useCriarFunil, useEditarFunil } from "@/hooks/pipelines/usePipelines";
 
@@ -234,21 +238,33 @@ export function FunisClient({
   }
 
   const formularioDeCriacao = novo !== null && (
-    <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center" data-testid="form-novo-funil">
-      <Input
-        autoFocus
-        value={novo}
-        onChange={(e) => setNovo(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") criarFunil();
-          if (e.key === "Escape") setNovo(null);
-        }}
-        placeholder={t("Nome do funil — ex.: Consultas, Obras, Matrículas")}
-        aria-label={t("Nome do novo funil")}
-        data-testid="nome-do-novo-funil"
-        disabled={ocupado}
-      />
-      <div className="flex gap-2">
+    <Card
+      className="flex w-full flex-col gap-3 rounded-xl border-accent/25 bg-surface p-4 shadow-sm sm:flex-row sm:items-center sm:px-5"
+      data-testid="form-novo-funil"
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        <span
+          aria-hidden
+          className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-accent/20 bg-accent-soft text-accent sm:flex"
+        >
+          <Kanban size={18} weight="duotone" />
+        </span>
+        <Input
+          autoFocus
+          value={novo}
+          onChange={(e) => setNovo(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") criarFunil();
+            if (e.key === "Escape") setNovo(null);
+          }}
+          placeholder={t("Nome do funil — ex.: Consultas, Obras, Matrículas")}
+          aria-label={t("Nome do novo funil")}
+          data-testid="nome-do-novo-funil"
+          disabled={ocupado}
+          className="bg-bg/60 focus-visible:bg-surface"
+        />
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
         <Button onClick={criarFunil} disabled={ocupado || !novo.trim()} data-testid="confirmar-novo-funil">
           {t("Criar funil")}
         </Button>
@@ -273,35 +289,41 @@ export function FunisClient({
    * permanente por um gesto que se faz uma vez por ano.
    */
   const gavetaDeArquivados = podeGerenciar && arquivados.length > 0 && (
-    <div className="flex flex-col gap-2" data-testid="arquivados">
+    <div className="mt-2 flex w-full flex-col gap-3 border-t border-border/70 pt-4" data-testid="arquivados">
       <Button
         variant="ghost"
         size="sm"
-        className="self-start text-muted-foreground"
+        className="self-start rounded-lg border border-transparent px-3 text-text-muted hover:border-border hover:bg-surface hover:text-text"
         onClick={() => setArquivoAberto((aberto) => !aberto)}
         aria-expanded={arquivoAberto}
         aria-controls={ID_DA_LISTA_DE_ARQUIVADOS}
         data-testid="arquivados-abrir"
       >
-        <Archive size={16} className="mr-2" aria-hidden />
-        {t("Funis arquivados")} ({arquivados.length})
+        <Archive size={16} className="mr-1.5" aria-hidden />
+        <span>
+          {t("Funis arquivados")}{" "}
+          <span className="font-mono text-[11px] text-text-subtle">({arquivados.length})</span>
+        </span>
         {arquivoAberto ? (
-          <CaretUp size={16} className="ml-2" aria-hidden />
+          <CaretUp size={15} className="ml-1.5 text-text-subtle" aria-hidden />
         ) : (
-          <CaretDown size={16} className="ml-2" aria-hidden />
+          <CaretDown size={15} className="ml-1.5 text-text-subtle" aria-hidden />
         )}
       </Button>
 
       {arquivoAberto && (
         <>
-          <p className="text-xs text-muted-foreground" data-testid="arquivados-explicacao">
+          <p
+            className="rounded-lg border border-border/70 bg-surface-elevated/60 px-3.5 py-2.5 text-xs leading-relaxed text-text-muted"
+            data-testid="arquivados-explicacao"
+          >
             {t(
               "Funil arquivado não aparece na lista nem recebe negócio novo. Abrir é leitura: nada muda até você tirar do arquivo. Traga de volta para usar outra vez, ou exclua de vez para liberar o nome.",
             )}
           </p>
           <ul
             id={ID_DA_LISTA_DE_ARQUIVADOS}
-            className="flex flex-col divide-y divide-border rounded-md border border-border"
+            className="flex flex-col divide-y divide-border/80 overflow-hidden rounded-xl border border-border bg-surface/80 shadow-xs"
           >
             {arquivados.map((funil) => {
               const excluindoAqui = excluindo?.id === funil.id ? excluindo : null;
@@ -309,7 +331,7 @@ export function FunisClient({
               return (
                 <li
                   key={funil.id}
-                  className="flex flex-col gap-3 p-4"
+                  className="flex flex-col gap-3 px-4 py-3.5 transition-colors duration-fast hover:bg-surface sm:px-5"
                   data-testid={`arquivado-${funil.id}`}
                 >
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -323,27 +345,39 @@ export function FunisClient({
                     */}
                     <Link
                       href={`/app/pipelines/${funil.id}`}
-                      className="min-h-6 min-w-0 flex-1 truncate py-0.5 text-sm text-muted-foreground underline-offset-2 hover:text-text hover:underline"
+                      className="group flex min-h-6 min-w-0 flex-1 items-center gap-2.5 py-0.5 text-sm text-text-muted transition-colors duration-fast hover:text-text"
                       aria-label={`${t("Abrir")} «${funil.name}» ${t("sem tirar do arquivo")}`}
                       data-testid={`abrir-arquivado-${funil.id}`}
                     >
-                      {funil.name}
+                      <span
+                        aria-hidden
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface-elevated text-text-subtle transition-colors duration-fast group-hover:border-border-strong group-hover:text-text-muted"
+                      >
+                        <Archive size={15} />
+                      </span>
+                      <span className="truncate font-medium underline-offset-4 group-hover:underline">
+                        {funil.name}
+                      </span>
                     </Link>
-                    <span className="shrink-0 text-xs text-muted-foreground">/{funil.slug}</span>
-                    <div className="flex shrink-0 flex-wrap gap-1">
+                    <span className="shrink-0 rounded-md border border-border/60 bg-surface-elevated/70 px-2 py-0.5 font-mono text-[11px] text-text-subtle">
+                      /{funil.slug}
+                    </span>
+                    <div className="flex shrink-0 flex-wrap items-center gap-1">
                       <Button
                         variant="ghost"
                         size="sm"
+                        className="text-text-muted hover:bg-accent-soft hover:text-accent"
                         onClick={() => aplicar(funil.id, { is_archived: false })}
                         disabled={ocupado}
                         data-testid={`desarquivar-${funil.id}`}
                       >
-                        <ArrowBendUpLeft size={16} className="mr-1" aria-hidden />{" "}
+                        <ArrowBendUpLeft size={15} className="mr-1" aria-hidden />{" "}
                         {t("Tirar do arquivo")}
                       </Button>
                       <Button
                         variant="ghost"
                         size="sm"
+                        className="text-text-muted hover:bg-error-bg hover:text-error-fg"
                         onClick={() => {
                           setErro(null);
                           setExcluindo({ id: funil.id, erro: null });
@@ -351,14 +385,14 @@ export function FunisClient({
                         disabled={ocupado}
                         data-testid={`excluir-arquivado-${funil.id}`}
                       >
-                        <Trash size={16} className="mr-1" aria-hidden /> {t("Excluir de vez")}
+                        <Trash size={15} className="mr-1" aria-hidden /> {t("Excluir de vez")}
                       </Button>
                     </div>
                   </div>
 
                   {erro?.id === funil.id && (
                     <p
-                      className="text-sm leading-relaxed text-destructive"
+                      className="rounded-lg border border-error/25 bg-error-bg/50 px-3.5 py-2.5 text-sm leading-relaxed text-error-fg"
                       data-testid={`erro-arquivado-${funil.id}`}
                     >
                       {erro.texto}
@@ -381,14 +415,22 @@ export function FunisClient({
                     }}
                   >
                     <AlertDialogContent
-                      className="sm:max-w-md"
+                      className="border-border bg-surface shadow-lg sm:max-w-md sm:rounded-xl"
                       data-testid={`excluir-painel-${funil.id}`}
                     >
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>
-                          {t("Excluir de vez")} «{funil.name}»?
-                        </AlertDialogTitle>
-                        <AlertDialogDescription>
+                      <AlertDialogHeader className="space-y-2.5">
+                        <div className="flex items-center gap-3">
+                          <span
+                            aria-hidden
+                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-error/20 bg-error-bg text-error-fg"
+                          >
+                            <Trash size={18} weight="duotone" />
+                          </span>
+                          <AlertDialogTitle className="text-base font-semibold tracking-tight text-text">
+                            {t("Excluir de vez")} «{funil.name}»?
+                          </AlertDialogTitle>
+                        </div>
+                        <AlertDialogDescription className="text-sm leading-relaxed text-text-muted">
                           {t(
                             "Isso não tem volta: o funil e as etapas dele somem. Se ele já recebeu negócio, a exclusão é recusada e ele continua arquivado.",
                           )}
@@ -400,14 +442,14 @@ export function FunisClient({
                         // negócios o funil tem, ou qual formulário aponta para
                         // ele. Trocá-la por "erro ao excluir" seria um beco.
                         <p
-                          className="text-sm leading-relaxed"
+                          className="rounded-lg border border-error/25 bg-error-bg/50 px-3.5 py-2.5 text-sm leading-relaxed text-error-fg"
                           data-testid={`excluir-erro-${funil.id}`}
                         >
                           {excluindoAqui?.erro}
                         </p>
                       )}
 
-                      <AlertDialogFooter>
+                      <AlertDialogFooter className="gap-2 pt-1">
                         <AlertDialogCancel
                           disabled={ocupado}
                           data-testid={`excluir-cancelar-${funil.id}`}
@@ -446,8 +488,8 @@ export function FunisClient({
 
   if (funis.length === 0) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-4">
-        {formularioDeCriacao}
+      <div className="flex flex-1 flex-col items-center justify-center gap-5 py-6">
+        <div className="w-full max-w-2xl">{formularioDeCriacao}</div>
         {novo === null && (
           // ⚠️ O BOTÃO CRIA AQUI MESMO. O texto anterior mandava "Ir para
           // Configurações", e lá a tela de funis mandava de volta para o quadro:
@@ -463,51 +505,76 @@ export function FunisClient({
           />
         )}
         {erro && (
-          <p className="text-sm text-destructive" data-testid="erro-geral">
+          <p
+            className="w-full max-w-2xl rounded-lg border border-error/25 bg-error-bg/50 px-3.5 py-2.5 text-sm leading-relaxed text-error-fg"
+            data-testid="erro-geral"
+          >
             {erro.texto}
           </p>
         )}
         {/* Sem nenhum funil vivo, a gaveta é a ÚNICA saída de quem tem tudo
             arquivado — e sem ela a tela mandaria criar um funil novo por cima
             de um arquivo que o usuário não consegue ver. */}
-        {gavetaDeArquivados}
+        <div className="w-full max-w-2xl">{gavetaDeArquivados}</div>
       </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-4">
-      {(podeGerenciar || podeImportar) && (
-        <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-          {/* A porta da importação fica AQUI, e não numa tela própria: é desta
-              lista que se escolhe o funil, e a planilha precisa de um destino.
-              Uma rota nova exigiria um item de menu para uma coisa que se faz
-              uma vez por mês — ruído permanente para um gesto ocasional. */}
-          {podeImportar ? <ImportarLeads funis={funis} /> : null}
-          {podeGerenciar && novo === null ? (
-            <Button onClick={() => setNovo("")} disabled={ocupado} data-testid="novo-funil" className="w-full sm:w-auto">
-              <Plus size={16} className="mr-2" aria-hidden /> {t("Novo funil")}
-            </Button>
-          ) : null}
+      <div className="flex flex-col gap-3 rounded-xl border border-border/80 bg-surface/80 px-4 py-3 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2">
+          <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-accent-soft px-2 font-mono text-xs font-semibold text-accent">
+            {funis.length}
+          </span>
+          <span className="text-sm font-medium text-text-muted">
+            {funis.length === 1 ? t("funil ativo") : t("funis ativos")}
+          </span>
         </div>
-      )}
+        {(podeGerenciar || podeImportar) && (
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            {/* A porta da importação fica AQUI, e não numa tela própria: é desta
+                lista que se escolhe o funil, e a planilha precisa de um destino.
+                Uma rota nova exigiria um item de menu para uma coisa que se faz
+                uma vez por mês — ruído permanente para um gesto ocasional. */}
+            {podeImportar ? <ImportarLeads funis={funis} /> : null}
+            {podeGerenciar && novo === null ? (
+              <Button
+                onClick={() => setNovo("")}
+                disabled={ocupado}
+                data-testid="novo-funil"
+                className="w-full sm:w-auto"
+              >
+                <Plus size={16} className="mr-1.5" aria-hidden /> {t("Novo funil")}
+              </Button>
+            ) : null}
+          </div>
+        )}
+      </div>
 
       {formularioDeCriacao}
 
       {erro?.id === null && (
-        <p className="text-sm text-destructive" data-testid="erro-geral">
+        <p
+          className="rounded-lg border border-error/25 bg-error-bg/50 px-3.5 py-2.5 text-sm leading-relaxed text-error-fg"
+          data-testid="erro-geral"
+        >
           {erro.texto}
         </p>
       )}
 
-      <ul className="flex flex-col divide-y divide-border rounded-md border border-border">
+      <ul className="flex flex-col gap-3">
         {funis.map((funil, i) => {
           const renomeandoAqui = renomeando?.id === funil.id ? renomeando : null;
           const arquivandoAqui = arquivando?.id === funil.id ? arquivando : null;
           const erroDaLinha = erro?.id === funil.id ? erro.texto : null;
 
           return (
-            <li key={funil.id} className="flex flex-col gap-3 p-4" data-testid={`funil-${funil.id}`}>
+            <li
+              key={funil.id}
+              className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 shadow-xs transition-[border-color,box-shadow] duration-fast ease-out hover:border-border-strong hover:shadow-sm sm:px-5"
+              data-testid={`funil-${funil.id}`}
+            >
               {/* `sm:flex-wrap`: a linha do funil QUEBRA em vez de espremer a
                   coluna do nome. Em ~900px o grupo de ações (Renomear/Tornar
                   padrão/Funil de clientes/Arquivar) e o `shrink-0` que ele
@@ -520,26 +587,28 @@ export function FunisClient({
                   a permissão de quebrar. */}
               <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
                 {podeGerenciar && (
-                  <div className="flex shrink-0 flex-wrap gap-1">
+                  <div className="flex shrink-0 flex-wrap items-center gap-0.5 self-start rounded-lg border border-border/70 bg-surface-elevated/60 p-0.5 sm:self-auto">
                     <Button
                       variant="ghost"
                       size="icon"
+                      className="text-text-muted hover:bg-surface hover:text-text lg:h-7 lg:w-7"
                       aria-label={`${t("Subir")} «${funil.name}» ${t("na lista")}`}
                       data-testid={`subir-${funil.id}`}
                       disabled={ocupado || i === 0}
                       onClick={() => aplicar(funil.id, { depois_de: vizinhoAoMover(funis, i, "subir") })}
                     >
-                      <CaretUp size={16} aria-hidden />
+                      <CaretUp size={15} aria-hidden />
                     </Button>
                     <Button
                       variant="ghost"
                       size="icon"
+                      className="text-text-muted hover:bg-surface hover:text-text lg:h-7 lg:w-7"
                       aria-label={`${t("Descer")} «${funil.name}» ${t("na lista")}`}
                       data-testid={`descer-${funil.id}`}
                       disabled={ocupado || i === funis.length - 1}
                       onClick={() => aplicar(funil.id, { depois_de: vizinhoAoMover(funis, i, "descer") })}
                     >
-                      <CaretDown size={16} aria-hidden />
+                      <CaretDown size={15} aria-hidden />
                     </Button>
                   </div>
                 )}
@@ -554,7 +623,7 @@ export function FunisClient({
                     (`sm:flex-wrap` acima), não o selo que cruza o slug. */}
                 <div className="flex-1">
                   {renomeandoAqui ? (
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
                       <Input
                         autoFocus
                         value={renomeandoAqui.nome}
@@ -566,6 +635,7 @@ export function FunisClient({
                         aria-label={`${t("Novo nome de")} «${funil.name}»`}
                         data-testid={`nome-${funil.id}`}
                         disabled={ocupado}
+                        className="bg-bg/60 focus-visible:bg-surface"
                       />
                       <Button
                         size="sm"
@@ -582,30 +652,48 @@ export function FunisClient({
                   ) : (
                     <Link
                       href={`/app/pipelines/${funil.id}`}
-                      className="group flex flex-col"
+                      className="group flex items-center gap-3 rounded-lg py-0.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2"
                       data-testid={`abrir-${funil.id}`}
                     >
-                      <span className="flex items-center gap-2">
-                        <span className="text-sm font-medium group-hover:underline">{funil.name}</span>
-                        {funil.is_default && (
-                          <Badge variant="secondary" className="text-[10px]">
-                            {t("Padrão")}
-                          </Badge>
-                        )}
-                        {clientesLigado && funil.is_client_pipeline && (
-                          <Badge variant="secondary" className="text-[10px]">
-                            {t("Clientes")}
-                          </Badge>
+                      <span
+                        aria-hidden
+                        className={
+                          funil.is_default
+                            ? "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-accent/20 bg-accent-soft text-accent transition-colors duration-fast"
+                            : "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-surface-elevated text-text-muted transition-colors duration-fast group-hover:border-accent/20 group-hover:bg-accent-soft group-hover:text-accent"
+                        }
+                      >
+                        <Kanban size={18} weight="duotone" />
+                      </span>
+                      <span className="flex flex-col gap-0.5">
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold tracking-tight text-text transition-colors duration-fast group-hover:text-accent group-hover:underline underline-offset-4">
+                            {funil.name}
+                          </span>
+                          {funil.is_default && (
+                            <Badge variant="default" className="px-2 py-0 text-[11px] font-medium">
+                              {t("Padrão")}
+                            </Badge>
+                          )}
+                          {clientesLigado && funil.is_client_pipeline && (
+                            <Badge variant="info" className="px-2 py-0 text-[11px] font-medium">
+                              {t("Clientes")}
+                            </Badge>
+                          )}
+                        </span>
+                        {funil.description && (
+                          <span className="text-xs leading-relaxed text-text-muted">
+                            {funil.description}
+                          </span>
                         )}
                       </span>
-                      {funil.description && (
-                        <span className="text-xs text-muted-foreground">{funil.description}</span>
-                      )}
                     </Link>
                   )}
                 </div>
 
-                <span className="shrink-0 text-xs text-muted-foreground">/{funil.slug}</span>
+                <span className="shrink-0 self-start rounded-md border border-border/70 bg-surface-elevated/80 px-2 py-0.5 font-mono text-[11px] text-text-subtle sm:self-auto">
+                  /{funil.slug}
+                </span>
 
                 {/*
                   SEM `shrink-0`, que era a CAUSA: com ele o grupo exigia a
@@ -616,25 +704,27 @@ export function FunisClient({
                   desce inteiro, dentro do cartão.
                 */}
                 {podeGerenciar && !renomeandoAqui && (
-                  <div className="flex min-w-0 flex-wrap gap-1">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1 border-t border-border/60 pt-2.5 sm:border-t-0 sm:pt-0">
                     <Button
                       variant="ghost"
                       size="sm"
+                      className="text-text-muted hover:text-accent"
                       onClick={() => setRenomeando({ id: funil.id, nome: funil.name })}
                       disabled={ocupado}
                       data-testid={`renomear-${funil.id}`}
                     >
-                      <PencilSimple size={16} className="mr-1" aria-hidden /> {t("Renomear")}
+                      <PencilSimple size={15} className="mr-1" aria-hidden /> {t("Renomear")}
                     </Button>
                     {!funil.is_default && (
                       <Button
                         variant="ghost"
                         size="sm"
+                        className="text-text-muted hover:text-accent"
                         onClick={() => aplicar(funil.id, { is_default: true })}
                         disabled={ocupado}
                         data-testid={`padrao-${funil.id}`}
                       >
-                        <Check size={16} className="mr-1" aria-hidden /> {t("Tornar padrão")}
+                        <Check size={15} className="mr-1" aria-hidden /> {t("Tornar padrão")}
                       </Button>
                     )}
                     {/*
@@ -647,13 +737,18 @@ export function FunisClient({
                       <Button
                         variant="ghost"
                         size="sm"
+                        className={
+                          funil.is_client_pipeline
+                            ? "text-info-fg hover:bg-info-bg hover:text-info-fg"
+                            : "text-text-muted hover:text-accent"
+                        }
                         onClick={() =>
                           aplicar(funil.id, { is_client_pipeline: !funil.is_client_pipeline })
                         }
                         disabled={ocupado}
                         data-testid={`clientes-${funil.id}`}
                       >
-                        <Check size={16} className="mr-1" aria-hidden />{" "}
+                        <Users size={15} className="mr-1" aria-hidden />{" "}
                         {funil.is_client_pipeline
                           ? t("Deixar de ser funil de clientes")
                           : t("Funil de clientes")}
@@ -662,6 +757,7 @@ export function FunisClient({
                     <Button
                       variant="ghost"
                       size="sm"
+                      className="text-text-muted hover:bg-error-bg hover:text-error-fg"
                       onClick={() => {
                         setErro(null);
                         setArquivando({ id: funil.id, erro: null });
@@ -669,35 +765,56 @@ export function FunisClient({
                       disabled={ocupado}
                       data-testid={`arquivar-${funil.id}`}
                     >
-                      <Archive size={16} className="mr-1" aria-hidden /> {t("Arquivar")}
+                      <Archive size={15} className="mr-1" aria-hidden /> {t("Arquivar")}
                     </Button>
                   </div>
                 )}
               </div>
 
               {erroDaLinha && (
-                <p className="text-sm leading-relaxed text-destructive" data-testid={`erro-${funil.id}`}>
+                <p
+                  className="rounded-lg border border-error/25 bg-error-bg/50 px-3.5 py-2.5 text-sm leading-relaxed text-error-fg"
+                  data-testid={`erro-${funil.id}`}
+                >
                   {erroDaLinha}
                 </p>
               )}
 
               {arquivandoAqui && (
-                <Card className="space-y-3 p-4" data-testid={`arquivar-painel-${funil.id}`}>
+                <Card
+                  className={
+                    arquivandoAqui.erro
+                      ? "space-y-3 rounded-lg border-error/25 bg-error-bg/40 p-4 shadow-none"
+                      : "space-y-3 rounded-lg border-border-strong/70 bg-surface-elevated/80 p-4 shadow-none"
+                  }
+                  data-testid={`arquivar-painel-${funil.id}`}
+                >
                   {arquivandoAqui.erro ? (
                     // A recusa da rota, INTEIRA: é ela que diz qual formulário ou
                     // automação está no caminho, e o que fazer antes de tentar de novo.
-                    <p className="text-sm leading-relaxed" data-testid={`arquivar-erro-${funil.id}`}>
-                      {arquivandoAqui.erro}
-                    </p>
+                    <div className="flex items-start gap-2.5">
+                      <Warning size={16} className="mt-0.5 shrink-0 text-error-fg" aria-hidden />
+                      <p
+                        className="text-sm leading-relaxed text-error-fg"
+                        data-testid={`arquivar-erro-${funil.id}`}
+                      >
+                        {arquivandoAqui.erro}
+                      </p>
+                    </div>
                   ) : (
-                    <p className="text-sm leading-relaxed">
-                      {t("Arquivar")} «{funil.name}»?{" "}
-                      {t(
-                        "Ele sai desta lista e para de receber negócio novo. O histórico continua guardado, e nada é apagado.",
-                      )}
-                    </p>
+                    <div className="flex items-start gap-2.5">
+                      <Archive size={16} className="mt-0.5 shrink-0 text-text-muted" aria-hidden />
+                      <p className="text-sm leading-relaxed text-text">
+                        {t("Arquivar")} «{funil.name}»?{" "}
+                        <span className="text-text-muted">
+                          {t(
+                            "Ele sai desta lista e para de receber negócio novo. O histórico continua guardado, e nada é apagado.",
+                          )}
+                        </span>
+                      </p>
+                    </div>
                   )}
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button
                       size="sm"
                       onClick={() => pedirArquivamento(funil.id, false)}
@@ -714,6 +831,7 @@ export function FunisClient({
                     <Button
                       variant="ghost"
                       size="sm"
+                      className="text-error-fg hover:bg-error-bg hover:text-error-fg"
                       onClick={() => pedirArquivamento(funil.id, true)}
                       disabled={ocupado}
                       data-testid={`excluir-${funil.id}`}
@@ -742,22 +860,29 @@ export function FunisClient({
 
         Com a regra desligada, o rodapé é a PORTA para ela: diz onde se liga.
       */}
-      {clientesLigado ? (
-        <p className="mt-4 text-xs text-muted-foreground" data-testid="funis-rodape-clientes">
-          {t(
-            "Quem já tem atendimento marcado entra pelo funil de clientes. Sem um funil marcado, entra pelo padrão.",
-          )}
-        </p>
-      ) : (
-        <p className="mt-4 text-xs text-muted-foreground" data-testid="funis-rodape-clientes">
-          {t(
-            "Para separar quem já é cliente, ligue “Clientes pela agenda” em Configurações › Tipos de agendamento. Enquanto estiver desligado, todo contato novo entra pelo funil padrão.",
-          )}{" "}
-          <Link href="/app/settings/tenant/agenda" className="underline" data-testid="funis-rodape-ligar">
-            {t("Abrir Tipos de agendamento")}
-          </Link>
-        </p>
-      )}
+      <div className="mt-2 flex items-start gap-2.5 rounded-xl border border-border/70 bg-surface-elevated/60 px-4 py-3 text-xs leading-relaxed text-text-muted">
+        <Info size={16} className="mt-0.5 shrink-0 text-text-subtle" aria-hidden />
+        {clientesLigado ? (
+          <p data-testid="funis-rodape-clientes">
+            {t(
+              "Quem já tem atendimento marcado entra pelo funil de clientes. Sem um funil marcado, entra pelo padrão.",
+            )}
+          </p>
+        ) : (
+          <p data-testid="funis-rodape-clientes">
+            {t(
+              "Para separar quem já é cliente, ligue “Clientes pela agenda” em Configurações › Tipos de agendamento. Enquanto estiver desligado, todo contato novo entra pelo funil padrão.",
+            )}{" "}
+            <Link
+              href="/app/settings/tenant/agenda"
+              className="font-medium text-accent underline underline-offset-4 transition-colors duration-fast hover:text-accent-hover"
+              data-testid="funis-rodape-ligar"
+            >
+              {t("Abrir Tipos de agendamento")}
+            </Link>
+          </p>
+        )}
+      </div>
     </div>
   );
 }

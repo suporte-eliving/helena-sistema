@@ -1,0 +1,1000 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import {
+  configuracaoDoGoogle,
+  type AppDoGoogleConfigurado,
+} from "@/lib/agenda/google/config";
+import {
+  ENDERECO_DE_CONSENTIMENTO,
+  fundirTokens,
+  precisaRenovar,
+  type AppDoGoogle,
+  type TokenDoGoogle,
+} from "@/lib/agenda/google/oauth";
+import { renovarToken } from "@/lib/agenda/google/token";
+import { env } from "@/lib/env";
+import { logger } from "@/lib/logger";
+import { MediaTooLargeError } from "@/lib/messaging/media/types";
+import { decryptWebhookSecret, encryptWebhookSecret } from "@/lib/webhooks/secrets";
+
+import { extrairCodigoBaseDoArquivo } from "./schedule";
+import { MAX_SOCIAL_VIDEO_BYTES } from "./types";
+
+export const CAMINHO_CALLBACK_DRIVE = "/api/v1/videos/drive/callback";
+
+export const ESCOPOS_DRIVE: readonly string[] = [
+  "https://www.googleapis.com/auth/drive.readonly",
+  "https://www.googleapis.com/auth/userinfo.email",
+];
+
+export const NOME_VINCULO_DRIVE = "social_drive_oauth_bind";
+
+const DRIVE_API_FILES_URL = "https://www.googleapis.com/drive/v3/files";
+const MATON_DRIVE_FILES_URL = "https://gateway.maton.ai/google-drive/drive/v3/files";
+const MATON_CTRL_CONNECTIONS_URL = "https://ctrl.maton.ai/connections";
+const GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v2/userinfo";
+
+export interface DriveAuthTransport {
+  filesBaseUrl: string;
+  headers: Record<string, string>;
+  via: "oauth_direct" | "maton_gateway";
+}
+const FOLDER_MIME = "application/vnd.google-apps.folder";
+const FOLGA_RENOVACAO_DRIVE_MS = 5 * 60_000;
+const MAX_CAPTION_BYTES = 32 * 1024;
+const MAX_SRT_BYTES = 64 * 1024;
+const MAX_PAGINAS_DRIVE = 20;
+
+const VIDEO_EXT_RE = /\.(mp4|mov|webm|m4v)$/i;
+const SRT_EXT_RE = /\.srt$/i;
+const TXT_EXT_RE = /\.txt$/i;
+
+interface DriveSourceRow {
+  id: string;
+  organization_id: string;
+  account_email: string | null;
+  oauth_access_token_encrypted: string | null;
+  oauth_refresh_token_encrypted: string | null;
+  token_expires_at: string | null;
+  scopes: string[] | null;
+  root_folder_id: string | null;
+  status: string;
+}
+
+interface DriveFileEntry {
+  id: string;
+  name: string;
+  mimeType: string;
+  size?: string;
+  md5Checksum?: string;
+  webViewLink?: string;
+  thumbnailLink?: string;
+}
+
+interface ExistingQueueRow {
+  id: string;
+  drive_file_id: string;
+  status: string;
+  caption_instagram: string;
+  caption_tiktok: string;
+  srt_content: string | null;
+}
+
+interface GrupoMidiaDrive {
+  characterName: string;
+  video: DriveFileEntry;
+  srt: DriveFileEntry | null;
+  caption: DriveFileEntry | null;
+}
+
+export interface ResultadoSincronizacaoDrive {
+  encontrados: number;
+  inseridos: number;
+  atualizados: number;
+  personagens: string[];
+}
+
+export interface BufferArquivoDrive {
+  buffer: Buffer;
+  contentType: string;
+  sizeBytes: number;
+}
+
+/**
+ * Resolve o app OAuth do Google para o Google Drive, reutilizando a credencial
+ * da instalação e sobrescrevendo `redirectUri` para o callback de vídeos.
+ */
+export async function configuracaoOAuthDrive(
+  origemLocal?: string,
+): Promise<AppDoGoogleConfigurado | null> {
+  const app = await configuracaoDoGoogle(origemLocal);
+  if (!app) return null;
+
+  const base = (origemLocal?.trim() || env.NEXT_PUBLIC_APP_URL.trim()).replace(/\/+$/, "");
+  return {
+    clientId: app.clientId,
+    clientSecret: app.clientSecret,
+    redirectUri: `${base}${CAMINHO_CALLBACK_DRIVE}`,
+  };
+}
+
+/**
+ * Monta a URL de consentimento OAuth do Google para leitura do Google Drive.
+ */
+export function montarUrlConsentimentoDrive(
+  app: AppDoGoogle,
+  state: string,
+  loginHint?: string | null,
+): string {
+  const clientId = app.clientId.trim();
+  const redirectUri = app.redirectUri.trim();
+  const stateLimpo = state.trim();
+
+  if (!clientId) {
+    throw new Error("Client ID do Google ausente para iniciar autorização do Drive.");
+  }
+  if (!redirectUri) {
+    throw new Error("Endereço de retorno OAuth ausente para autorização do Drive.");
+  }
+  if (!stateLimpo) {
+    throw new Error("Parâmetro state ausente para autorização do Drive.");
+  }
+
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    response_type: "code",
+    scope: ESCOPOS_DRIVE.join(" "),
+    access_type: "offline",
+    prompt: "consent select_account",
+    include_granted_scopes: "true",
+    state: stateLimpo,
+  });
+
+  const dica = loginHint?.trim();
+  if (dica) {
+    params.set("login_hint", dica);
+  }
+
+  return `${ENDERECO_DE_CONSENTIMENTO}?${params.toString()}`;
+}
+
+/**
+ * Consulta o e-mail da conta Google autenticada pelo access token.
+ */
+export async function obterEmailDaContaGoogle(accessToken: string): Promise<string | null> {
+  const token = accessToken.trim();
+  if (!token) return null;
+
+  try {
+    const resposta = await fetch(GOOGLE_USERINFO_URL, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(10_000),
+      cache: "no-store",
+    });
+    if (!resposta.ok) return null;
+
+    const bruto: unknown = await resposta.json();
+    if (!bruto || typeof bruto !== "object") return null;
+    const email = (bruto as Record<string, unknown>).email;
+    return typeof email === "string" && email.trim() ? email.trim() : null;
+  } catch (erro) {
+    logger.warn("[video-approval-drive] falha ao consultar userinfo do Google", {
+      error: erro instanceof Error ? erro.message : String(erro),
+    });
+    return null;
+  }
+}
+
+/**
+ * Obtém um access token válido do Google Drive para a organização, renovando
+ * automaticamente quando falta menos de 5 minutos para expirar.
+ */
+export async function obterAccessTokenValidoDrive(
+  admin: SupabaseClient,
+  orgId: string,
+): Promise<string> {
+  const { data, error } = await admin
+    .from("social_drive_sources")
+    .select(
+      "id, organization_id, account_email, oauth_access_token_encrypted, oauth_refresh_token_encrypted, token_expires_at, scopes, root_folder_id, status",
+    )
+    .eq("organization_id", orgId)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Falha ao ler configuração do Google Drive: ${error.message}`);
+  }
+
+  const fonte = data as DriveSourceRow | null;
+  if (!fonte || fonte.status === "disconnected") {
+    throw new Error("Google Drive não conectado para esta organização.");
+  }
+
+  const agora = new Date();
+  const accessToken = fonte.oauth_access_token_encrypted
+    ? await decryptWebhookSecret(admin, fonte.oauth_access_token_encrypted)
+    : null;
+  const refreshToken = fonte.oauth_refresh_token_encrypted
+    ? await decryptWebhookSecret(admin, fonte.oauth_refresh_token_encrypted)
+    : null;
+
+  const precisa =
+    !accessToken || precisaRenovar(fonte.token_expires_at, agora, FOLGA_RENOVACAO_DRIVE_MS);
+
+  if (!precisa && accessToken) {
+    return accessToken;
+  }
+
+  if (!refreshToken) {
+    await admin
+      .from("social_drive_sources")
+      .update({
+        status: "token_expired",
+        last_sync_error: "Refresh token ausente. Reconecte a conta Google.",
+        updated_at: agora.toISOString(),
+      })
+      .eq("organization_id", orgId);
+    throw new Error("Token do Google Drive expirado. Reconecte a conta Google.");
+  }
+
+  const app = await configuracaoOAuthDrive();
+  if (!app) {
+    throw new Error("Credenciais OAuth do Google não configuradas nesta instalação.");
+  }
+
+  const renovacao = await renovarToken(app, refreshToken, { agora });
+  if (!renovacao.ok) {
+    const revogado =
+      renovacao.detalhe.toLowerCase().includes("invalid_grant") ||
+      (renovacao.motivo === "erro_do_google" && renovacao.status === 400);
+
+    if (revogado) {
+      await admin
+        .from("social_drive_sources")
+        .update({
+          status: "token_expired",
+          last_sync_error: renovacao.detalhe,
+          updated_at: agora.toISOString(),
+        })
+        .eq("organization_id", orgId);
+    }
+
+    throw new Error(`Falha ao renovar acesso ao Google Drive: ${renovacao.detalhe}`);
+  }
+
+  const tokenAtual: TokenDoGoogle = {
+    access_token: accessToken ?? "",
+    refresh_token: refreshToken,
+    scope: Array.isArray(fonte.scopes) ? fonte.scopes : [...ESCOPOS_DRIVE],
+    token_type: "Bearer",
+    expira_em: fonte.token_expires_at ?? agora.toISOString(),
+  };
+
+  const fundido = fundirTokens(tokenAtual, renovacao.token);
+  const accessCifrado = await encryptWebhookSecret(admin, fundido.access_token);
+  if (!accessCifrado) {
+    throw new Error("Não foi possível cifrar o novo token de acesso do Google Drive.");
+  }
+
+  const refreshCifrado = fundido.refresh_token
+    ? await encryptWebhookSecret(admin, fundido.refresh_token)
+    : fonte.oauth_refresh_token_encrypted;
+
+  await admin
+    .from("social_drive_sources")
+    .update({
+      oauth_access_token_encrypted: accessCifrado,
+      oauth_refresh_token_encrypted: refreshCifrado ?? fonte.oauth_refresh_token_encrypted,
+      token_expires_at: fundido.expira_em,
+      scopes: fundido.scope.length > 0 ? fundido.scope : [...ESCOPOS_DRIVE],
+      status: "connected",
+      updated_at: agora.toISOString(),
+    })
+    .eq("organization_id", orgId);
+
+  return fundido.access_token;
+}
+
+interface MarketingMatonConnectionRow {
+  id: string;
+  credential_encrypted: string | null;
+  scope_mode: string | null;
+  allowed_organization_ids: string[] | null;
+}
+
+/**
+ * Resolve o transporte Google Drive via conexão Maton já configurada em
+ * `marketing_provider_connections` + `marketing_drive_sources`.
+ */
+async function resolverTransporteDriveMaton(
+  admin: SupabaseClient,
+  orgId: string,
+): Promise<DriveAuthTransport | null> {
+  const { data: conexoes, error } = await admin
+    .from("marketing_provider_connections")
+    .select("id, credential_encrypted, scope_mode, allowed_organization_ids")
+    .eq("provider", "maton")
+    .eq("enabled", true)
+    .order("updated_at", { ascending: false });
+
+  if (error || !Array.isArray(conexoes) || conexoes.length === 0) {
+    return null;
+  }
+
+  const elegivel = (conexoes as MarketingMatonConnectionRow[]).find((row) => {
+    if (!row.credential_encrypted) return false;
+    if (row.scope_mode === "all") return true;
+    return Array.isArray(row.allowed_organization_ids) && row.allowed_organization_ids.includes(orgId);
+  });
+
+  if (!elegivel?.credential_encrypted) return null;
+
+  const matonKey = await decryptWebhookSecret(admin, elegivel.credential_encrypted);
+  if (!matonKey?.trim()) return null;
+
+  const { data: driveSource } = await admin
+    .from("marketing_drive_sources")
+    .select("remote_connection_id")
+    .eq("organization_id", orgId)
+    .maybeSingle();
+
+  let connectionId =
+    driveSource && typeof driveSource.remote_connection_id === "string"
+      ? driveSource.remote_connection_id.trim()
+      : "";
+
+  if (!connectionId) {
+    try {
+      const resp = await fetch(MATON_CTRL_CONNECTIONS_URL, {
+        headers: { Authorization: `Bearer ${matonKey.trim()}` },
+        signal: AbortSignal.timeout(10_000),
+        cache: "no-store",
+      });
+      if (resp.ok) {
+        const raw: unknown = await resp.json().catch(() => null);
+        const list =
+          raw && typeof raw === "object" && Array.isArray((raw as { connections?: unknown }).connections)
+            ? ((raw as { connections: unknown[] }).connections)
+            : Array.isArray(raw)
+              ? raw
+              : [];
+        const activeDrive = list.find(
+          (item): item is { app?: string; status?: string; connection_id?: string } =>
+            Boolean(item) &&
+            typeof item === "object" &&
+            (item as Record<string, unknown>).app === "google-drive" &&
+            (item as Record<string, unknown>).status === "ACTIVE" &&
+            typeof (item as Record<string, unknown>).connection_id === "string",
+        );
+        if (activeDrive?.connection_id) {
+          connectionId = activeDrive.connection_id.trim();
+        }
+      }
+    } catch {
+      // Sem conexão descoberta no gateway; deixa o chamador reportar desconectado.
+    }
+  }
+
+  if (!connectionId) return null;
+
+  return {
+    filesBaseUrl: MATON_DRIVE_FILES_URL,
+    headers: {
+      Authorization: `Bearer ${matonKey.trim()}`,
+      "Maton-Connection": connectionId,
+    },
+    via: "maton_gateway",
+  };
+}
+
+/**
+ * Indica se a organização já dispõe de acesso ao Google Drive via Maton ativo.
+ */
+export async function temDriveConectadoViaMaton(
+  admin: SupabaseClient,
+  orgId: string,
+): Promise<boolean> {
+  try {
+    return Boolean(await resolverTransporteDriveMaton(admin, orgId));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolve o transporte efetivo do Google Drive: OAuth direto salvo em
+ * `social_drive_sources` ou fallback transparente para a conexão Google Drive
+ * ativa no Maton (`marketing_provider_connections` + `marketing_drive_sources`).
+ */
+export async function resolverTransporteDrive(
+  admin: SupabaseClient,
+  orgId: string,
+): Promise<DriveAuthTransport> {
+  const { data } = await admin
+    .from("social_drive_sources")
+    .select("status, oauth_access_token_encrypted, oauth_refresh_token_encrypted")
+    .eq("organization_id", orgId)
+    .maybeSingle();
+
+  const temOAuthDireto = Boolean(
+    data &&
+    data.status !== "disconnected" &&
+    (data.oauth_access_token_encrypted || data.oauth_refresh_token_encrypted),
+  );
+
+  if (temOAuthDireto) {
+    const accessToken = await obterAccessTokenValidoDrive(admin, orgId);
+    return {
+      filesBaseUrl: DRIVE_API_FILES_URL,
+      headers: { Authorization: `Bearer ${accessToken}` },
+      via: "oauth_direct",
+    };
+  }
+
+  const maton = await resolverTransporteDriveMaton(admin, orgId);
+  if (maton) {
+    return maton;
+  }
+
+  const accessToken = await obterAccessTokenValidoDrive(admin, orgId);
+  return {
+    filesBaseUrl: DRIVE_API_FILES_URL,
+    headers: { Authorization: `Bearer ${accessToken}` },
+    via: "oauth_direct",
+  };
+}
+
+async function listarFilhosPastaDrive(
+  transporte: DriveAuthTransport,
+  folderId: string,
+): Promise<DriveFileEntry[]> {
+  const escapedId = folderId.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  const arquivos: DriveFileEntry[] = [];
+  let pageToken: string | undefined;
+
+  for (let pagina = 0; pagina < MAX_PAGINAS_DRIVE; pagina += 1) {
+    const params = new URLSearchParams({
+      q: `'${escapedId}' in parents and trashed = false`,
+      fields:
+        "nextPageToken,files(id,name,mimeType,size,md5Checksum,webViewLink,thumbnailLink)",
+      pageSize: "1000",
+      supportsAllDrives: "true",
+      includeItemsFromAllDrives: "true",
+      orderBy: "name",
+    });
+
+    if (pageToken) {
+      params.set("pageToken", pageToken);
+    }
+
+    const resposta = await fetch(`${transporte.filesBaseUrl}?${params.toString()}`, {
+      headers: transporte.headers,
+      signal: AbortSignal.timeout(20_000),
+      cache: "no-store",
+    });
+
+    if (!resposta.ok) {
+      const corpo = await resposta.text().catch(() => "");
+      throw new Error(
+        `Google Drive retornou HTTP ${resposta.status} ao listar pasta${corpo ? `: ${corpo.slice(0, 200)}` : "."}`,
+      );
+    }
+
+    const bruto: unknown = await resposta.json();
+    if (!bruto || typeof bruto !== "object") break;
+
+    const obj = bruto as { files?: unknown; nextPageToken?: unknown };
+    if (Array.isArray(obj.files)) {
+      for (const item of obj.files) {
+        if (!item || typeof item !== "object") continue;
+        const reg = item as Record<string, unknown>;
+        if (typeof reg.id !== "string" || typeof reg.name !== "string") continue;
+        arquivos.push({
+          id: reg.id,
+          name: reg.name,
+          mimeType: typeof reg.mimeType === "string" ? reg.mimeType : "",
+          size: typeof reg.size === "string" ? reg.size : undefined,
+          md5Checksum: typeof reg.md5Checksum === "string" ? reg.md5Checksum : undefined,
+          webViewLink: typeof reg.webViewLink === "string" ? reg.webViewLink : undefined,
+          thumbnailLink: typeof reg.thumbnailLink === "string" ? reg.thumbnailLink : undefined,
+        });
+      }
+    }
+
+    if (typeof obj.nextPageToken === "string" && obj.nextPageToken.trim()) {
+      pageToken = obj.nextPageToken.trim();
+    } else {
+      break;
+    }
+  }
+
+  return arquivos;
+}
+
+function ehVideo(arquivo: DriveFileEntry): boolean {
+  return arquivo.mimeType.toLowerCase().startsWith("video/") || VIDEO_EXT_RE.test(arquivo.name);
+}
+
+function ehSrt(arquivo: DriveFileEntry): boolean {
+  return SRT_EXT_RE.test(arquivo.name);
+}
+
+function ehLegendaTxt(arquivo: DriveFileEntry): boolean {
+  return TXT_EXT_RE.test(arquivo.name);
+}
+
+function pontuarArquivoLegenda(name: string): number {
+  const lower = name.toLowerCase();
+  if (lower.includes("legenda_post") || lower.includes("legenda-post")) return 3;
+  if (lower.includes("legenda") || lower.includes("caption")) return 2;
+  return 1;
+}
+
+function agruparArquivosDaPasta(
+  characterName: string,
+  arquivos: readonly DriveFileEntry[],
+): GrupoMidiaDrive[] {
+  const videosPorChave = new Map<string, DriveFileEntry[]>();
+  const srtsPorChave = new Map<string, DriveFileEntry>();
+  const textosPorChave = new Map<string, DriveFileEntry>();
+
+  for (const arquivo of arquivos) {
+    if (arquivo.mimeType === FOLDER_MIME) continue;
+    const base = extrairCodigoBaseDoArquivo(arquivo.name).toLowerCase();
+    if (!base) continue;
+
+    if (ehVideo(arquivo)) {
+      const lista = videosPorChave.get(base);
+      if (lista) {
+        lista.push(arquivo);
+      } else {
+        videosPorChave.set(base, [arquivo]);
+      }
+    } else if (ehSrt(arquivo)) {
+      if (!srtsPorChave.has(base)) {
+        srtsPorChave.set(base, arquivo);
+      }
+    } else if (ehLegendaTxt(arquivo)) {
+      const atual = textosPorChave.get(base);
+      if (!atual || pontuarArquivoLegenda(arquivo.name) > pontuarArquivoLegenda(atual.name)) {
+        textosPorChave.set(base, arquivo);
+      }
+    }
+  }
+
+  const grupos: GrupoMidiaDrive[] = [];
+  for (const [chave, videos] of videosPorChave.entries()) {
+    const srt = srtsPorChave.get(chave) ?? null;
+    const caption = textosPorChave.get(chave) ?? null;
+    for (const video of videos) {
+      grupos.push({ characterName, video, srt, caption });
+    }
+  }
+
+  return grupos;
+}
+
+async function lerStreamLimitado(
+  resposta: Response,
+  maxBytes: number,
+  lancarSeExceder: boolean,
+): Promise<Buffer> {
+  const contentLength = Number(resposta.headers.get("content-length") ?? "");
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    if (lancarSeExceder) {
+      await resposta.body?.cancel().catch(() => undefined);
+      throw new MediaTooLargeError();
+    }
+  }
+
+  if (!resposta.body) {
+    const arr = await resposta.arrayBuffer();
+    if (arr.byteLength > maxBytes) {
+      if (lancarSeExceder) throw new MediaTooLargeError();
+      return Buffer.from(arr.slice(0, maxBytes));
+    }
+    return Buffer.from(arr);
+  }
+
+  const reader = resposta.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+
+      if (total + value.byteLength > maxBytes) {
+        if (lancarSeExceder) {
+          await reader.cancel().catch(() => undefined);
+          throw new MediaTooLargeError();
+        }
+        const restante = maxBytes - total;
+        if (restante > 0) {
+          chunks.push(value.subarray(0, restante));
+          total += restante;
+        }
+        await reader.cancel().catch(() => undefined);
+        break;
+      }
+
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  return Buffer.concat(chunks, total);
+}
+
+async function baixarTextoDrive(
+  transporte: DriveAuthTransport,
+  fileId: string,
+  maxBytes: number,
+): Promise<string | null> {
+  try {
+    const url = `${transporte.filesBaseUrl}/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`;
+    const resposta = await fetch(url, {
+      headers: transporte.headers,
+      signal: AbortSignal.timeout(15_000),
+      cache: "no-store",
+    });
+    if (!resposta.ok) return null;
+
+    const buf = await lerStreamLimitado(resposta, maxBytes, false);
+    return buf.toString("utf8").replace(/^\uFEFF/, "").trim();
+  } catch (erro) {
+    logger.warn("[video-approval-drive] falha ao baixar texto auxiliar do Drive", {
+      fileId,
+      error: erro instanceof Error ? erro.message : String(erro),
+    });
+    return null;
+  }
+}
+
+function derivarTitulo(legenda: string, fileName: string): string {
+  const primeiraLinha = legenda
+    .split(/\r?\n/)
+    .map((linha) => linha.trim())
+    .find((linha) => linha.length > 0);
+
+  if (primeiraLinha) {
+    return primeiraLinha.slice(0, 180);
+  }
+
+  const limpo = fileName
+    .replace(/\.[^.]+$/, "")
+    .replace(/[_\-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return (limpo || fileName).slice(0, 180);
+}
+
+function parseSizeBytes(size?: string): number | null {
+  if (!size) return null;
+  const n = Number(size);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+}
+
+/**
+ * Sincroniza a pasta configurada do Google Drive com `social_video_queue`.
+ * Pareia vídeos com `.srt` e `.txt` de legenda pelo código base, baixa apenas os
+ * arquivos de texto leves e preserva o status/edições de itens já existentes.
+ */
+export async function sincronizarPastaDrive(
+  admin: SupabaseClient,
+  orgId: string,
+): Promise<ResultadoSincronizacaoDrive> {
+  const { data: fonteData, error: fonteErr } = await admin
+    .from("social_drive_sources")
+    .select("id, root_folder_id, status, default_cover_timestamp_ms")
+    .eq("organization_id", orgId)
+    .maybeSingle();
+
+  if (fonteErr) {
+    throw new Error(`Falha ao carregar fonte do Google Drive: ${fonteErr.message}`);
+  }
+
+  const fonte = fonteData as {
+    id: string;
+    root_folder_id: string | null;
+    status: string;
+    default_cover_timestamp_ms?: number | null;
+  } | null;
+  if (!fonte) {
+    throw new Error("Conecte sua conta Google Drive antes de sincronizar.");
+  }
+
+  const rootFolderId = fonte.root_folder_id?.trim();
+  if (!rootFolderId) {
+    throw new Error("Configure a pasta raiz do Google Drive antes de sincronizar.");
+  }
+
+  const agoraIso = new Date().toISOString();
+
+  try {
+    const transporte = await resolverTransporteDrive(admin, orgId);
+    const itensRaiz = await listarFilhosPastaDrive(transporte, rootFolderId);
+
+    const subpastas = itensRaiz.filter(
+      (item) => item.mimeType === FOLDER_MIME && !item.name.trim().startsWith("_"),
+    );
+    const arquivosRaiz = itensRaiz.filter((item) => item.mimeType !== FOLDER_MIME);
+
+    const todosGrupos: GrupoMidiaDrive[] = [];
+    const personagensSet = new Set<string>();
+
+    const gruposRaiz = agruparArquivosDaPasta("Geral", arquivosRaiz);
+    if (gruposRaiz.length > 0) {
+      personagensSet.add("Geral");
+      todosGrupos.push(...gruposRaiz);
+    }
+
+    for (const subpasta of subpastas) {
+      const nomePersonagem = subpasta.name.trim() || "Geral";
+      const filhos = await listarFilhosPastaDrive(transporte, subpasta.id);
+      const gruposSub = agruparArquivosDaPasta(nomePersonagem, filhos);
+      if (gruposSub.length > 0) {
+        personagensSet.add(nomePersonagem);
+        todosGrupos.push(...gruposSub);
+      }
+    }
+
+    const [{ data: existentesData, error: existentesErr }, { data: trackingLinksData }] =
+      await Promise.all([
+        admin
+          .from("social_video_queue")
+          .select("id, drive_file_id, status, caption_instagram, caption_tiktok, srt_content")
+          .eq("organization_id", orgId),
+        admin
+          .from("ad_tracking_links")
+          .select("id, name")
+          .eq("organization_id", orgId)
+          .eq("enabled", true),
+      ]);
+
+    if (existentesErr) {
+      throw new Error(`Falha ao consultar fila atual de vídeos: ${existentesErr.message}`);
+    }
+
+    const linksAtivos = (trackingLinksData ?? []) as Array<{ id: string; name: string }>;
+    const escolherTrackingLinkParaPersonagem = (charName: string): string | null => {
+      if (linksAtivos.length === 0) return null;
+      const norm = charName
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim();
+      const exato = linksAtivos.find((l) =>
+        l.name
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase()
+          .includes(norm),
+      );
+      return (exato ?? linksAtivos[0])?.id ?? null;
+    };
+
+    const coverPadraoMs =
+      typeof (fonte as { default_cover_timestamp_ms?: unknown }).default_cover_timestamp_ms ===
+      "number"
+        ? Math.max(
+            0,
+            Math.round(
+              (fonte as { default_cover_timestamp_ms: number }).default_cover_timestamp_ms,
+            ),
+          )
+        : 1800;
+
+    const existentesPorFileId = new Map<string, ExistingQueueRow>();
+    for (const row of (existentesData ?? []) as ExistingQueueRow[]) {
+      existentesPorFileId.set(row.drive_file_id, row);
+    }
+
+    let inseridos = 0;
+    let atualizados = 0;
+    const novosRegistros: Record<string, unknown>[] = [];
+
+    for (const grupo of todosGrupos) {
+      const existente = existentesPorFileId.get(grupo.video.id);
+      const sizeBytes = parseSizeBytes(grupo.video.size);
+      const captionSize = parseSizeBytes(grupo.caption?.size);
+      const srtSize = parseSizeBytes(grupo.srt?.size);
+
+      if (!existente) {
+        const legenda =
+          grupo.caption && (captionSize === null || captionSize <= MAX_CAPTION_BYTES)
+            ? ((await baixarTextoDrive(transporte, grupo.caption.id, MAX_CAPTION_BYTES)) ?? "")
+            : "";
+
+        const srt =
+          grupo.srt && (srtSize === null || srtSize <= MAX_SRT_BYTES)
+            ? await baixarTextoDrive(transporte, grupo.srt.id, MAX_SRT_BYTES)
+            : null;
+
+        novosRegistros.push({
+          organization_id: orgId,
+          source_id: fonte.id,
+          drive_file_id: grupo.video.id,
+          drive_file_name: grupo.video.name,
+          drive_md5: grupo.video.md5Checksum ?? null,
+          drive_web_view_link: grupo.video.webViewLink ?? null,
+          drive_thumbnail_link: grupo.video.thumbnailLink ?? null,
+          size_bytes: sizeBytes,
+          drive_srt_file_id: grupo.srt?.id ?? null,
+          drive_caption_file_id: grupo.caption?.id ?? null,
+          character_name: grupo.characterName,
+          title: derivarTitulo(legenda, grupo.video.name),
+          caption_instagram: legenda.slice(0, 2200),
+          caption_tiktok: legenda.slice(0, 2200),
+          srt_content: srt,
+          cover_timestamp_ms: coverPadraoMs,
+          tracking_link_id: escolherTrackingLinkParaPersonagem(grupo.characterName),
+          status: "pending_approval",
+          updated_at: agoraIso,
+        });
+        continue;
+      }
+
+      // Atualiza apenas metadados do Drive para não sobrescrever vídeos já decididos/editados.
+      const patch: Record<string, unknown> = {
+        drive_file_name: grupo.video.name,
+        drive_md5: grupo.video.md5Checksum ?? null,
+        drive_web_view_link: grupo.video.webViewLink ?? null,
+        drive_thumbnail_link: grupo.video.thumbnailLink ?? null,
+        size_bytes: sizeBytes,
+        drive_srt_file_id: grupo.srt?.id ?? null,
+        drive_caption_file_id: grupo.caption?.id ?? null,
+        updated_at: agoraIso,
+      };
+
+      // Só preenche legenda/SRT se ainda estiverem vazios e o item ainda aguarda aprovação.
+      if (existente.status === "pending_approval") {
+        const semLegenda =
+          !existente.caption_instagram.trim() && !existente.caption_tiktok.trim();
+        if (
+          semLegenda &&
+          grupo.caption &&
+          (captionSize === null || captionSize <= MAX_CAPTION_BYTES)
+        ) {
+          const legenda = await baixarTextoDrive(transporte, grupo.caption.id, MAX_CAPTION_BYTES);
+          if (legenda) {
+            patch.caption_instagram = legenda.slice(0, 2200);
+            patch.caption_tiktok = legenda.slice(0, 2200);
+          }
+        }
+
+        if (!existente.srt_content && grupo.srt && (srtSize === null || srtSize <= MAX_SRT_BYTES)) {
+          const srt = await baixarTextoDrive(transporte, grupo.srt.id, MAX_SRT_BYTES);
+          if (srt) {
+            patch.srt_content = srt;
+          }
+        }
+      }
+
+      const { error: updErr } = await admin
+        .from("social_video_queue")
+        .update(patch)
+        .eq("id", existente.id)
+        .eq("organization_id", orgId);
+
+      if (updErr) {
+        logger.warn("[video-approval-drive] falha ao atualizar metadados de vídeo existente", {
+          orgId,
+          videoId: existente.id,
+          error: updErr.message,
+        });
+      } else {
+        atualizados += 1;
+      }
+    }
+
+    if (novosRegistros.length > 0) {
+      const { data: insertedRows, error: upsertErr } = await admin
+        .from("social_video_queue")
+        .upsert(novosRegistros, {
+          onConflict: "organization_id,drive_file_id",
+          ignoreDuplicates: true,
+        })
+        .select("id");
+
+      if (upsertErr) {
+        throw new Error(`Falha ao gravar novos vídeos na fila: ${upsertErr.message}`);
+      }
+      inseridos = insertedRows?.length ?? novosRegistros.length;
+    }
+
+    await admin
+      .from("social_drive_sources")
+      .update({
+        status: "connected",
+        last_sync_at: agoraIso,
+        last_sync_error: null,
+        updated_at: agoraIso,
+      })
+      .eq("organization_id", orgId);
+
+    return {
+      encontrados: todosGrupos.length,
+      inseridos,
+      atualizados,
+      personagens: [...personagensSet].sort((a, b) => a.localeCompare(b, "pt-BR")),
+    };
+  } catch (erro) {
+    const mensagem = erro instanceof Error ? erro.message : "Erro ao sincronizar pasta do Drive.";
+    await admin
+      .from("social_drive_sources")
+      .update({
+        last_sync_error: mensagem.slice(0, 500),
+        updated_at: agoraIso,
+      })
+      .eq("organization_id", orgId);
+    throw erro;
+  }
+}
+
+/**
+ * Faz proxy/stream direto de um arquivo do Google Drive (suportando Range / HTTP 206).
+ */
+export async function streamArquivoDrive(
+  admin: SupabaseClient,
+  orgId: string,
+  driveFileId: string,
+  rangeHeader?: string | null,
+): Promise<Response> {
+  const transporte = await resolverTransporteDrive(admin, orgId);
+  const url = `${transporte.filesBaseUrl}/${encodeURIComponent(driveFileId)}?alt=media&supportsAllDrives=true`;
+
+  const headers: Record<string, string> = {
+    ...transporte.headers,
+  };
+  if (rangeHeader?.trim()) {
+    headers.Range = rangeHeader.trim();
+  }
+
+  return fetch(url, {
+    headers,
+    cache: "no-store",
+  });
+}
+
+/**
+ * Baixa o conteúdo binário de um vídeo do Google Drive sob demanda, validando
+ * o teto de tamanho (`maxBytes`, padrão `MAX_SOCIAL_VIDEO_BYTES` = 150 MB).
+ */
+export async function baixarBufferArquivoDrive(
+  admin: SupabaseClient,
+  orgId: string,
+  driveFileId: string,
+  maxBytes: number = MAX_SOCIAL_VIDEO_BYTES,
+): Promise<BufferArquivoDrive> {
+  const transporte = await resolverTransporteDrive(admin, orgId);
+  const url = `${transporte.filesBaseUrl}/${encodeURIComponent(driveFileId)}?alt=media&supportsAllDrives=true`;
+
+  const resposta = await fetch(url, {
+    headers: transporte.headers,
+    signal: AbortSignal.timeout(120_000),
+    cache: "no-store",
+  });
+
+  if (!resposta.ok) {
+    const corpo = await resposta.text().catch(() => "");
+    throw new Error(
+      `Falha ao baixar vídeo do Google Drive (HTTP ${resposta.status})${corpo ? `: ${corpo.slice(0, 200)}` : "."}`,
+    );
+  }
+
+  const buffer = await lerStreamLimitado(resposta, maxBytes, true);
+  const contentType = resposta.headers.get("content-type")?.split(";")[0]?.trim() || "video/mp4";
+
+  return {
+    buffer,
+    contentType,
+    sizeBytes: buffer.byteLength,
+  };
+}

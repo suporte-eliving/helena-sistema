@@ -7,9 +7,20 @@
  * `"SIM"`, `"CONFIRMAR"` ou `"DESFAZER"` para missões recentes desse membro nas
  * últimas 2 horas. Nunca lança exceção para o fluxo de atendimento externo.
  */
+import { audit } from "@/lib/audit";
 import { roleAtLeast, type Role } from "@/lib/auth/types";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  calcularProximosHorariosDaGrade,
+  intercalarPorPersonagem,
+  resolverContasDestino,
+} from "@/lib/video-approval/schedule";
+import {
+  DEFAULT_PUBLISH_SLOTS,
+  videoTargetAccountSchema,
+  type VideoTargetAccount,
+} from "@/lib/video-approval/types";
 
 import {
   confirmMaestroStep,
@@ -137,6 +148,331 @@ export function parseWhatsappMaestroIntent(rawText: string): IntencaoDetectada {
   }
 
   return { kind: "mission", commandBody: corpo };
+}
+
+export type IntencaoVideoFastPath =
+  | { kind: "status" }
+  | { kind: "approve_batch"; count: number | null; characterHint: string | null };
+
+export function parseFastPathVideoQueueCommand(commandBody: string): IntencaoVideoFastPath | null {
+  const semAcento = commandBody
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!/\bvideos?\b/.test(semAcento) && !/\bgrade\b/.test(semAcento)) {
+    return null;
+  }
+
+  // 1. Aprovação em lote na grade: "aprovar 10 videos", "aprova 4 videos da Sirlene", "aprovar grade"
+  const temAprovar = /\b(?:aprov(?:ar|a|e)|liberar|agendar\s+grade)\b/.test(semAcento);
+  const temNegacaoOuReprovar = /\b(?:nao|reprovar|rejeitar|excluir|apagar|cancelar)\b/.test(
+    semAcento,
+  );
+  if (temAprovar && !temNegacaoOuReprovar) {
+    const matchNum = semAcento.match(/\b(\d{1,2})\b/);
+    const count = matchNum ? Math.max(1, Math.min(50, Number(matchNum[1]))) : null;
+    const matchPersonagem = commandBody.match(
+      /\b(?:d[oa]s?|personagem)\s+([A-Za-zÀ-ÿ.\s]{2,30}?)(?:\s+na\s+grade|\s+no\s+instagram|\s+agora|[.!?,]|$)/i,
+    );
+    const rawHint = matchPersonagem?.[1]?.trim() ?? "";
+    const characterHint =
+      rawHint && !/^(grade|fila|videos?|proximos?|todos?)$/i.test(rawHint) ? rawHint : null;
+
+    return {
+      kind: "approve_batch",
+      count,
+      characterHint,
+    };
+  }
+
+  // 2. Status rápido da fila/grade: "fila de videos", "quantos videos na grade", "status dos videos"
+  if (
+    /\b(?:fila|grade|status|resumo|quantos)\b/.test(semAcento) &&
+    !/\b(?:criar|editar|alterar|mudar|configurar)\b/.test(semAcento)
+  ) {
+    return { kind: "status" };
+  }
+
+  return null;
+}
+
+async function tryExecuteFastPathVideoQueueCommand(params: {
+  admin: ReturnType<typeof createAdminClient>;
+  organizationId: string;
+  memberUserId: string;
+  memberRole: Role;
+  commandBody: string;
+}): Promise<string | null> {
+  const { admin, organizationId, memberUserId, memberRole, commandBody } = params;
+  const parsed = parseFastPathVideoQueueCommand(commandBody);
+  if (!parsed) return null;
+
+  if (!roleAtLeast(memberRole, "agent")) {
+    return null;
+  }
+
+  const agora = new Date();
+  const agoraIso = agora.toISOString();
+
+  if (parsed.kind === "status") {
+    const [{ data: filaRows }, { data: sourceRow }] = await Promise.all([
+      admin
+        .from("social_video_queue")
+        .select(
+          "id, title, character_name, status, scheduled_for, views_count, likes_count, leads_count",
+        )
+        .eq("organization_id", organizationId),
+      admin
+        .from("social_drive_sources")
+        .select("daily_limit, timezone")
+        .eq("organization_id", organizationId)
+        .maybeSingle(),
+    ]);
+
+    const rows = (filaRows ?? []) as Array<{
+      id: string;
+      title: string;
+      character_name: string;
+      status: string;
+      scheduled_for: string | null;
+      views_count?: number | null;
+      likes_count?: number | null;
+      leads_count?: number | null;
+    }>;
+
+    let pendentes = 0;
+    let agendados = 0;
+    let publicados = 0;
+    let falhas = 0;
+    let viewsTotal = 0;
+    let leadsTotal = 0;
+    let proximoIso: string | null = null;
+
+    for (const r of rows) {
+      if (r.status === "pending_approval") pendentes += 1;
+      else if (r.status === "scheduled" || r.status === "approved" || r.status === "publishing") {
+        agendados += 1;
+        if (r.scheduled_for && r.scheduled_for >= agoraIso) {
+          if (!proximoIso || r.scheduled_for < proximoIso) {
+            proximoIso = r.scheduled_for;
+          }
+        }
+      } else if (r.status === "published") publicados += 1;
+      else if (r.status === "failed") falhas += 1;
+
+      viewsTotal += Number(r.views_count ?? 0);
+      leadsTotal += Number(r.leads_count ?? 0);
+    }
+
+    const dailyLimit =
+      typeof (sourceRow as { daily_limit?: unknown } | null)?.daily_limit === "number"
+        ? (sourceRow as { daily_limit: number }).daily_limit
+        : 4;
+    const tz =
+      typeof (sourceRow as { timezone?: unknown } | null)?.timezone === "string"
+        ? (sourceRow as { timezone: string }).timezone
+        : "America/Sao_Paulo";
+
+    const proximoFmt = proximoIso
+      ? new Intl.DateTimeFormat("pt-BR", {
+          timeZone: tz,
+          day: "2-digit",
+          month: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+        }).format(new Date(proximoIso))
+      : "nenhum horário futuro na fila";
+
+    return [
+      `🎬 *Resumo da Grade de Vídeos* (${dailyLimit}/dia):`,
+      `• Aguardando aprovação: *${pendentes}*`,
+      `• Agendados na grade: *${agendados}* (próximo: ${proximoFmt})`,
+      `• Publicados: *${publicados}*${falhas > 0 ? ` | Com erro: *${falhas}*` : ""}`,
+      viewsTotal > 0 || leadsTotal > 0
+        ? `• Resultado acumulado: *${viewsTotal.toLocaleString("pt-BR")}* views · *${leadsTotal}* leads`
+        : "",
+      pendentes > 0
+        ? `\nPara aprovar agora em 10s, responda:\n👉 *Maestro aprovar ${Math.min(10, pendentes)} vídeos*`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  // Aprovação rápida em lote na grade automática
+  const [{ data: sourceRow }, { data: agendadosAtuais }] = await Promise.all([
+    admin
+      .from("social_drive_sources")
+      .select(
+        "daily_limit, timezone, publish_slots, interleave_characters, default_targets, character_targets",
+      )
+      .eq("organization_id", organizationId)
+      .maybeSingle(),
+    admin
+      .from("social_video_queue")
+      .select("scheduled_for")
+      .eq("organization_id", organizationId)
+      .in("status", ["scheduled", "approved", "publishing"])
+      .not("scheduled_for", "is", null)
+      .gte("scheduled_for", agoraIso),
+  ]);
+
+  const dailyLimit =
+    typeof sourceRow?.daily_limit === "number" ? sourceRow.daily_limit : 4;
+  const qtdDesejada = parsed.count ?? dailyLimit;
+
+  let pendentesQuery = admin
+    .from("social_video_queue")
+    .select("id, title, character_name, target_accounts")
+    .eq("organization_id", organizationId)
+    .eq("status", "pending_approval")
+    .order("created_at", { ascending: true })
+    .limit(200);
+
+  if (parsed.characterHint) {
+    const safeChar = parsed.characterHint.replace(/[%_,()]/g, " ").trim();
+    if (safeChar) {
+      pendentesQuery = pendentesQuery.ilike("character_name", `%${safeChar}%`);
+    }
+  }
+
+  const { data: pendentesRows } = await pendentesQuery;
+  const candidatos = (pendentesRows ?? []) as Array<{
+    id: string;
+    title: string;
+    character_name: string;
+    target_accounts: unknown;
+  }>;
+
+  if (candidatos.length === 0) {
+    return parsed.characterHint
+      ? `Nenhum vídeo pendente encontrado para "${parsed.characterHint}" na fila.`
+      : "Não há vídeos aguardando aprovação na fila no momento.";
+  }
+
+  const parseTargets = (raw: unknown): VideoTargetAccount[] => {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .map((it) => videoTargetAccountSchema.safeParse(it))
+      .filter((r) => r.success)
+      .map((r) => r.data);
+  };
+
+  const defaultTargets = parseTargets(sourceRow?.default_targets);
+  const charTargetsRaw =
+    sourceRow?.character_targets &&
+    typeof sourceRow.character_targets === "object" &&
+    !Array.isArray(sourceRow.character_targets)
+      ? (sourceRow.character_targets as Record<string, unknown>)
+      : {};
+  const characterTargets: Record<string, VideoTargetAccount[]> = {};
+  for (const [k, v] of Object.entries(charTargetsRaw)) {
+    const list = parseTargets(v);
+    if (list.length > 0) characterTargets[k] = list;
+  }
+
+  const interleave =
+    typeof sourceRow?.interleave_characters === "boolean"
+      ? sourceRow.interleave_characters
+      : true;
+
+  const intercalados = interleave ? intercalarPorPersonagem(candidatos) : candidatos;
+  const lote = intercalados.slice(0, qtdDesejada);
+
+  const timezone =
+    typeof sourceRow?.timezone === "string" && sourceRow.timezone.trim()
+      ? sourceRow.timezone
+      : "America/Sao_Paulo";
+  const publishSlots =
+    Array.isArray(sourceRow?.publish_slots) && sourceRow.publish_slots.length > 0
+      ? sourceRow.publish_slots.filter((s): s is string => typeof s === "string")
+      : [...DEFAULT_PUBLISH_SLOTS];
+
+  const jaAgendadosIso = (agendadosAtuais ?? [])
+    .map((r) => (typeof r.scheduled_for === "string" ? r.scheduled_for : null))
+    .filter((s): s is string => Boolean(s));
+
+  const slots = calcularProximosHorariosDaGrade({
+    quantidade: lote.length,
+    dailyLimit,
+    publishSlots,
+    timezone,
+    jaAgendadosIso,
+    agora,
+  });
+
+  const aprovados: Array<{ id: string; character: string; slot: string }> = [];
+  for (let i = 0; i < lote.length; i += 1) {
+    const v = lote[i]!;
+    const slot = slots[i];
+    if (!slot) break;
+    const contas = resolverContasDestino(
+      { character_name: v.character_name, target_accounts: parseTargets(v.target_accounts) },
+      { defaultTargets, characterTargets },
+    );
+    if (contas.length === 0) continue;
+
+    const { error: upErr } = await admin
+      .from("social_video_queue")
+      .update({
+        status: "scheduled",
+        publish_mode: "auto_grid",
+        scheduled_for: slot,
+        target_accounts: contas,
+        approved_by: memberUserId,
+        approved_at: agoraIso,
+        rejected_reason: null,
+        last_error: null,
+        retry_count: 0,
+        next_retry_at: null,
+        updated_at: agoraIso,
+      })
+      .eq("id", v.id)
+      .eq("organization_id", organizationId);
+
+    if (!upErr) {
+      aprovados.push({ id: v.id, character: v.character_name, slot });
+    }
+  }
+
+  if (aprovados.length === 0) {
+    return "Não foi possível agendar os vídeos porque nenhuma conta social padrão (Instagram/TikTok) está selecionada nas configurações da fila.";
+  }
+
+  await audit({
+    action: "maestro.whatsapp_video_fastpath",
+    actorUserId: memberUserId,
+    organizationId,
+    resourceType: "social_video_queue",
+    resourceId: aprovados[0]!.id,
+    bypassedRls: true,
+    metadata: {
+      approved_count: aprovados.length,
+    },
+  });
+
+  const fmtSlot = (iso: string) =>
+    new Intl.DateTimeFormat("pt-BR", {
+      timeZone: timezone,
+      day: "2-digit",
+      month: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(iso));
+
+  const personagensResumo = [...new Set(aprovados.map((a) => a.character))].join(", ");
+  const primeiroSlot = fmtSlot(aprovados[0]!.slot);
+  const ultimoSlot = fmtSlot(aprovados[aprovados.length - 1]!.slot);
+
+  return [
+    `✅ *${aprovados.length} vídeo(s) aprovado(s) na grade automática!*`,
+    `• Personagens intercalados: ${personagensResumo}`,
+    `• Janela agendada: ${primeiroSlot} até ${ultimoSlot} (${dailyLimit}/dia)`,
+    `• Formatos ativos: Reels Fixo + Story 24h + TikTok`,
+  ].join("\n");
 }
 
 export async function tryHandleTeamWhatsappMaestroCommand(
@@ -283,6 +619,21 @@ export async function tryHandleTeamWhatsappMaestroCommand(
         return { handled: false, reason: "not_maestro_command" };
       }
 
+      if (
+        passosPendentes.some((s) => s.specialist_key === "esp_plataforma_saas") &&
+        !isPlatformAdmin
+      ) {
+        return {
+          handled: true,
+          action: "nothing_pending",
+          missionId,
+          memberUserId,
+          memberRole,
+          replyText:
+            "Apenas administradores globais da plataforma podem confirmar ações globais da instalação.",
+        };
+      }
+
       // Se houver mais de um passo aguardando confirmação na mesma onda, marca os demais e confirma o último disparando o retomador
       const agoraIso = new Date().toISOString();
       if (passosPendentes.length > 1) {
@@ -377,7 +728,28 @@ export async function tryHandleTeamWhatsappMaestroCommand(
       };
     }
 
-    // 3. Missão explícita ("Maestro ...") ou continuação natural da conversa ativa
+    // 3. Atalho determinístico de 10s para Fila & Grade de Vídeos (opera mesmo sem gastar chamada LLM)
+    if (corpoDaMissao) {
+      const fastVideoReply = await tryExecuteFastPathVideoQueueCommand({
+        admin,
+        organizationId: input.organizationId,
+        memberUserId,
+        memberRole,
+        commandBody: corpoDaMissao,
+      });
+      if (fastVideoReply) {
+        return {
+          handled: true,
+          action: "executed_mission",
+          missionId: null,
+          memberUserId,
+          memberRole,
+          replyText: fastVideoReply,
+        };
+      }
+    }
+
+    // 4. Missão explícita ("Maestro ...") ou continuação natural da conversa ativa
     const session =
       sessaoPreResolvida ??
       (await resolveOrCreateMaestroSession(admin, {

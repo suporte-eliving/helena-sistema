@@ -58,10 +58,15 @@ export type MaestroUndoStatus = "not_applicable" | "available" | "undone" | "fai
 /** Contexto ativo da tela aberta no momento em que o usuário acionou o Maestro. */
 export interface MaestroActiveContext {
   pathname?: string | null;
+  screenModule?: string | null;
   leadId?: string | null;
   contactId?: string | null;
   conversationId?: string | null;
   pipelineId?: string | null;
+  proposalId?: string | null;
+  productId?: string | null;
+  agentId?: string | null;
+  companyId?: string | null;
 }
 
 export interface BlueprintCustomField {

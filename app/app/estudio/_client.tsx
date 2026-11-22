@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {
   Brain,
   CalendarDays,
+  CheckCircle2,
   Clapperboard,
   Film,
   LayoutDashboard,
@@ -38,6 +40,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useT } from "@/hooks/i18n/useT";
+import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 
 type RotaDoEstudio =
   | "/overview"
@@ -111,6 +114,10 @@ function rotuloDaConversa(conversa: ConversaResumo): string {
 
 export function EstudioClient() {
   const t = useT();
+  const emEspanhol = useIdioma() === "es";
+  const rotuloFilaAprovacao = emEspanhol
+    ? "Cola de Aprobación (Drive)"
+    : "Fila de Aprovação (Drive)";
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [rotaAtiva, setRotaAtiva] = useState<RotaDoEstudio>("/overview");
@@ -460,6 +467,13 @@ export function EstudioClient() {
                 ? t("Estúdio online")
                 : t("Estúdio parado")}
           </Badge>
+
+          <Button asChild size="sm" variant="outline">
+            <Link href="/app/aprovacao-videos">
+              <CheckCircle2 className="mr-1.5 size-3.5" />
+              {rotuloFilaAprovacao}
+            </Link>
+          </Button>
 
           <Button
             type="button"

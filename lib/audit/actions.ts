@@ -1497,6 +1497,23 @@ export const AUDIT_ACTIONS = [
   "ai.estudio_openai_editor_settings_updated",
   /** Provider-reported tokens; no prompts, credentials or inferred prices. */
   "ai.estudio_editor_usage_recorded",
+  // Fila de aprovação de vídeos (Google Drive -> Aprovação -> Instagram & TikTok)
+  "video_approval.drive_connected",
+  "video_approval.drive_synced",
+  "video_approval.config_updated",
+  "video_approval.approved",
+  "video_approval.rejected",
+  "video_approval.published",
+  "video_approval.comments_automated",
+  "video_approval.metrics_synced",
+  "video_approval.low_queue_alert_sent",
+  // Saúde proativa de credenciais de IA, comando rápido WhatsApp e webhooks de pagamento
+  "ai.credentials_health_alert_sent",
+  "maestro.whatsapp_video_fastpath",
+  "team.whatsapp_updated",
+  "financeiro.payment_webhook_saved",
+  "financeiro.payment_webhook_deleted",
+  "financeiro.payment_webhook_settled",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

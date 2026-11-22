@@ -1,6 +1,7 @@
 "use client";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useState } from "react";
 
 import { useT } from "@/hooks/i18n/useT";
@@ -28,13 +29,23 @@ function MedidaLinha({ m }: { m: Medida }) {
   // resto do produto: o texto fixo casa no dicionário, e o que traz número
   // interpolado degrada para português sem quebrar nada.
   const t = useT();
+  const formatado = formatarMedida(m);
+  const ausente = m.valor === null;
   return (
-    <div className="flex items-baseline justify-between gap-4 py-1.5">
+    <div className="flex items-baseline justify-between gap-4 py-2 first:pt-1 last:pb-0">
       <div className="min-w-0">
-        <p className="text-sm md:truncate">{t(m.rotulo)}</p>
+        <p className="text-sm text-text md:truncate">{t(m.rotulo)}</p>
         {m.nota ? <p className="mt-0.5 text-xs text-muted-foreground">{t(m.nota)}</p> : null}
       </div>
-      <span className="shrink-0 text-sm font-medium tabular-nums">{formatarMedida(m)}</span>
+      <span
+        className={`shrink-0 rounded-full px-2 py-0.5 text-sm tabular-nums ${
+          ausente
+            ? "text-text-muted"
+            : "bg-surface-elevated/80 font-semibold text-text"
+        }`}
+      >
+        {formatado}
+      </span>
     </div>
   );
 }
@@ -42,28 +53,39 @@ function MedidaLinha({ m }: { m: Medida }) {
 function ParCard({ par }: { par: Par }) {
   const t = useT();
   return (
-    <Card>
+    <Card className="transition-[border-color,box-shadow] duration-150 hover:border-border-strong">
       <CardHeader className="pb-3">
-        <CardTitle className="text-sm font-normal text-muted-foreground">{t(par.titulo)}</CardTitle>
+        <CardTitle className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-text-muted">
+          <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+          <span>{t(par.titulo)}</span>
+        </CardTitle>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4 sm:flex-row">
+      <CardContent className="flex flex-col gap-5 sm:flex-row">
         {/* Eficiência — o que o sistema é empurrado a maximizar. */}
-        <div className="sm:w-48 sm:shrink-0">
-          <p className="text-2xl font-semibold tabular-nums">{formatarMedida(par.eficiencia)}</p>
-          <p className="mt-1 text-sm text-muted-foreground">{t(par.eficiencia.rotulo)}</p>
+        <div className="rounded-md border border-border/70 bg-surface-elevated/45 p-4 sm:w-56 sm:shrink-0">
+          <p className="text-3xl font-semibold tracking-tight tabular-nums text-text">
+            {formatarMedida(par.eficiencia)}
+          </p>
+          <p className="mt-1.5 text-sm font-medium text-text-muted">{t(par.eficiencia.rotulo)}</p>
           {par.eficiencia.nota ? (
             <p className="mt-1 text-xs text-muted-foreground">{t(par.eficiencia.nota)}</p>
           ) : null}
         </div>
 
         {/* O custo disso. Mesmo cartão, sempre. */}
-        <div className="min-w-0 flex-1 border-t pt-3 sm:border-l sm:border-t-0 sm:pl-6 sm:pt-0">
-          <p className="mb-1 text-xs uppercase tracking-wide text-muted-foreground">
+        <div className="min-w-0 flex-1 border-t border-border/70 pt-3 sm:border-l sm:border-t-0 sm:pl-6 sm:pt-0">
+          <p className="mb-2 flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-text-muted">
+            <span
+              aria-hidden
+              className="h-1.5 w-1.5 shrink-0 rounded-full bg-[color:var(--color-warning)]"
+            />
             {t("O que isso custou")}
           </p>
-          {par.danos.map((d) => (
-            <MedidaLinha key={d.chave} m={d} />
-          ))}
+          <div className="divide-y divide-border/60">
+            {par.danos.map((d) => (
+              <MedidaLinha key={d.chave} m={d} />
+            ))}
+          </div>
         </div>
       </CardContent>
     </Card>
@@ -87,8 +109,8 @@ function ReguaAbandono({ horas, padrao, podeEditar }: { horas: number; padrao: n
   if (!podeEditar) {
     return (
       <p className="text-xs text-muted-foreground">
-        {t("Uma conversa conta como perdida no silêncio após")} <strong>{horas}h</strong>{" "}
-        {t("sem resposta")}
+        {t("Uma conversa conta como perdida no silêncio após")}{" "}
+        <strong className="font-semibold text-text">{horas}h</strong> {t("sem resposta")}
         {horas === padrao ? ` ${t("(padrão do sistema)")}` : ""}.
       </p>
     );
@@ -98,7 +120,7 @@ function ReguaAbandono({ horas, padrao, podeEditar }: { horas: number; padrao: n
     <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <span>{t("Contar como perdida no silêncio após")}</span>
       <Input
-        className="h-7 w-20 text-xs"
+        className="h-7 w-20 bg-surface text-xs tabular-nums"
         value={valor}
         inputMode="numeric"
         aria-label={t("Horas de silêncio até considerar a conversa perdida")}
@@ -124,7 +146,11 @@ function ReguaAbandono({ horas, padrao, podeEditar }: { horas: number; padrao: n
       {salvar.isError ? (
         <span className="text-destructive">{t("Não foi possível salvar. Tente de novo.")}</span>
       ) : null}
-      {horas === padrao && !sujo ? <span>{t("(padrão do sistema)")}</span> : null}
+      {horas === padrao && !sujo ? (
+        <span className="rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] text-text-muted">
+          {t("(padrão do sistema)")}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -134,7 +160,16 @@ export function AtritoPanel({ podeEditarRegua }: { podeEditarRegua: boolean }) {
   const { data, isLoading, isError } = useAtritoMetrics();
 
   if (isLoading) {
-    return <p className="text-sm text-muted-foreground">{t("Carregando o índice de atrito…")}</p>;
+    return (
+      <section
+        className="flex flex-col gap-3"
+        aria-busy="true"
+        aria-label={t("Carregando o índice de atrito…")}
+      >
+        <Skeleton className="h-5 w-32" />
+        <Skeleton className="h-32 w-full" />
+      </section>
+    );
   }
   // Falha aberta na informação: dizer que não carregou é melhor que sumir com a
   // seção — seção ausente lê-se como "não há atrito" (doutrina cap. 4.5).
@@ -149,24 +184,28 @@ export function AtritoPanel({ podeEditarRegua }: { podeEditarRegua: boolean }) {
 
   return (
     <section className="flex flex-col gap-3">
-      <div>
-        <h2 className="text-base font-medium">{t("Atrito")}</h2>
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-base font-semibold tracking-tight text-text">{t("Atrito")}</h2>
+        </div>
         <p className="text-sm text-muted-foreground">
           {t("O que o resultado custou para os dois lados.")}{" "}
           {escopo.demandas === 0 ? (
             <>{t("Nenhuma demanda encerrada no período — os números abaixo ainda não têm base.")}</>
           ) : (
             <>
-              {t("Base:")} {escopo.demandas}{" "}
+              {t("Base:")} <strong className="font-medium text-text tabular-nums">{escopo.demandas}</strong>{" "}
               {escopo.demandas === 1 ? t("demanda encerrada") : t("demandas encerradas")}{" "}
-              {t("nos últimos 30 dias, e")} {escopo.demandas_abertas} {t("ainda abertas.")}
+              {t("nos últimos 30 dias, e")}{" "}
+              <strong className="font-medium text-text tabular-nums">{escopo.demandas_abertas}</strong>{" "}
+              {t("ainda abertas.")}
             </>
           )}
         </p>
         {/* A régua fica AQUI, no cabeçalho, e não no rodapé da seção: o rótulo
             do dano interpola as horas ("após 72h") e quem lê o número precisa
             enxergar de onde ele veio sem rolar a tela (cap. 3.4, regra 4). */}
-        <div className="mt-2">
+        <div className="rounded-md border border-border/80 bg-surface-elevated/45 px-3.5 py-2">
           <ReguaAbandono
             horas={regua.abandono_horas}
             padrao={regua.default}

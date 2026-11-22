@@ -81,6 +81,10 @@ export const PUBLIC_PATHS: RegExp[] = [
   // Ancorados com `$` de propósito — `/^\/api\/v1\/agenda\/google\// deixaria
   // qualquer sub-path futuro nascer público de carona.
   /^\/api\/v1\/agenda\/google\/callback$/,
+  // Volta do consentimento OAuth do Google Drive para a Fila de Aprovação de Vídeos.
+  // Mesma natureza do callback da agenda acima: state assinado + cookie de vínculo Lax,
+  // e volta via página-ponte HTML 200 para preservar o cookie SameSite=Strict.
+  /^\/api\/v1\/videos\/drive\/callback$/,
   // OAuth POR CONTATO de servidor MCP externo (migration 9095). Quem chega é o
   // navegador do CLIENTE FINAL — nunca teve sessão nossa. A autoridade é o
   // `state` de `mcp_oauth_pedidos` (256 bits, uso único, 10 min, amarrado a

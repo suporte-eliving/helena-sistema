@@ -1,7 +1,28 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Activity, Eye, RefreshCw, Users, Wallet } from "lucide-react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 
+import {
+  CHART_AXIS_TICK,
+  CHART_COLORS,
+  CHART_CURSOR_BAR,
+  ChartCard,
+  ChartTooltip,
+  type ChartTooltipItem,
+  KpiMetricCard,
+  corDaSerie,
+} from "@/components/charts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,11 +33,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useT } from "@/hooks/i18n/useT";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useMetaAdAccounts, useMetaCampaigns } from "@/hooks/ads/useMetaAds";
-import { ApiError } from "@/lib/api/types";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
+import { useT } from "@/hooks/i18n/useT";
+import { ApiError } from "@/lib/api/types";
 import type { Idioma } from "@/lib/i18n/idiomas";
+import type { LinhaDeCampanha } from "@/lib/plataformas-de-anuncio/types";
 
 import { TabelaDeCampanhas } from "./TabelaDeCampanhas";
 
@@ -87,6 +110,124 @@ function haDias(dias: number): { de: string; ate: string } {
 }
 
 const PERSONALIZADO = "personalizado";
+const TRACO = "—";
+
+interface DadoTopCampanha {
+  campanhaId: string;
+  nomeCompleto: string;
+  nomeCurto: string;
+  gasto: number;
+  impressoes: number | null;
+  ctr: number | null;
+  resultadoValor: number | null;
+  cor: string;
+}
+
+function somaOuNulo(valores: Array<number | null>): { total: number | null; medidos: number } {
+  let total = 0;
+  let medidos = 0;
+  for (const valor of valores) {
+    if (valor !== null && Number.isFinite(valor)) {
+      total += valor;
+      medidos += 1;
+    }
+  }
+  return { total: medidos > 0 ? total : null, medidos };
+}
+
+function formatarMoeda(valor: number, moeda: string, locale: string): string {
+  return valor.toLocaleString(locale, {
+    style: "currency",
+    currency: moeda,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function formatarMoedaCompacta(valor: number, moeda: string, locale: string): string {
+  return valor.toLocaleString(locale, {
+    style: "currency",
+    currency: moeda,
+    notation: valor >= 10_000 ? "compact" : "standard",
+    maximumFractionDigits: valor >= 10_000 ? 1 : 0,
+  });
+}
+
+function truncarRotulo(texto: string, limite = 28): string {
+  if (texto.length <= limite) return texto;
+  return `${texto.slice(0, limite - 1).trimEnd()}…`;
+}
+
+function TooltipCampanha({
+  active,
+  payload,
+  moeda,
+  tagDoIdioma,
+  rotuloGasto,
+  rotuloImpressoes,
+  rotuloCtr,
+  rotuloResultado,
+}: {
+  active?: boolean;
+  payload?: ReadonlyArray<{ payload?: DadoTopCampanha }>;
+  moeda: string;
+  tagDoIdioma: string;
+  rotuloGasto: string;
+  rotuloImpressoes: string;
+  rotuloCtr: string;
+  rotuloResultado: string;
+}) {
+  const item = payload?.[0]?.payload;
+  if (!active || !item) return null;
+
+  const itens: ChartTooltipItem[] = [
+    { name: rotuloGasto, value: item.gasto, color: item.cor, dataKey: "gasto" },
+  ];
+  if (item.impressoes !== null) {
+    itens.push({
+      name: rotuloImpressoes,
+      value: item.impressoes,
+      color: CHART_COLORS.info,
+      dataKey: "impressoes",
+    });
+  }
+  if (item.ctr !== null) {
+    itens.push({
+      name: rotuloCtr,
+      value: item.ctr,
+      color: CHART_COLORS.warning,
+      dataKey: "ctr",
+    });
+  }
+  if (item.resultadoValor !== null) {
+    itens.push({
+      name: rotuloResultado,
+      value: item.resultadoValor,
+      color: CHART_COLORS.success,
+      dataKey: "resultado",
+    });
+  }
+
+  return (
+    <ChartTooltip
+      active={active}
+      label={item.nomeCompleto}
+      payload={itens}
+      valueFormatter={(valor, _nome, dataKey) => {
+        if (dataKey === "gasto") {
+          return formatarMoeda(valor, moeda, tagDoIdioma);
+        }
+        if (dataKey === "ctr") {
+          return `${valor.toLocaleString(tagDoIdioma, {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })}%`;
+        }
+        return valor.toLocaleString(tagDoIdioma, { maximumFractionDigits: 0 });
+      }}
+    />
+  );
+}
 
 interface Props {
   contaPadrao: string | null;
@@ -130,6 +271,43 @@ export function MetaAdsClient({ contaPadrao }: Props) {
     ate: intervalo.ate,
   });
 
+  const listaDeCampanhas = useMemo<LinhaDeCampanha[]>(
+    () => campanhas.data?.data.campanhas ?? [],
+    [campanhas.data],
+  );
+
+  const resumoExecutivo = useMemo(() => {
+    const totalCampanhas = listaDeCampanhas.length;
+    const gasto = somaOuNulo(listaDeCampanhas.map((c) => c.gasto));
+    const impressoes = somaOuNulo(listaDeCampanhas.map((c) => c.impressoes));
+    const alcance = somaOuNulo(listaDeCampanhas.map((c) => c.alcance));
+    const ativas = listaDeCampanhas.filter((c) => c.veiculacao === "ACTIVE").length;
+
+    const topPorGasto: DadoTopCampanha[] = listaDeCampanhas
+      .filter((c): c is LinhaDeCampanha & { gasto: number } => c.gasto !== null && c.gasto > 0)
+      .sort((a, b) => b.gasto - a.gasto)
+      .slice(0, 8)
+      .map((c, idx) => ({
+        campanhaId: c.campanhaId,
+        nomeCompleto: c.nome,
+        nomeCurto: truncarRotulo(c.nome),
+        gasto: c.gasto,
+        impressoes: c.impressoes,
+        ctr: c.ctr,
+        resultadoValor: c.resultado.valor,
+        cor: corDaSerie(idx),
+      }));
+
+    return {
+      totalCampanhas,
+      gasto,
+      impressoes,
+      alcance,
+      ativas,
+      topPorGasto,
+    };
+  }, [listaDeCampanhas]);
+
   function trocarPreset(valor: string) {
     setPreset(valor);
     if (valor !== PERSONALIZADO) setIntervalo(haDias(Number(valor)));
@@ -144,99 +322,115 @@ export function MetaAdsClient({ contaPadrao }: Props) {
 
   const erro = contas.error ?? campanhas.error;
   const carregando = contas.isLoading || campanhas.isFetching;
+  const alturaGraficoTop = Math.max(216, resumoExecutivo.topPorGasto.length * 40 + 28);
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="conta">{t("Conta de anúncios")}</Label>
-          <Select
-            value={contaEfetiva ?? ""}
-            onValueChange={setConta}
-            disabled={listaDeContas.length === 0}
+    <div className="flex flex-col gap-5">
+      <div className="rounded-lg border border-border bg-surface p-4 shadow-xs">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="conta" className="text-xs font-medium text-text-muted">
+              {t("Conta de anúncios")}
+            </Label>
+            <Select
+              value={contaEfetiva ?? ""}
+              onValueChange={setConta}
+              disabled={listaDeContas.length === 0}
+            >
+              <SelectTrigger id="conta" className="w-72 bg-surface">
+                <SelectValue placeholder={t("Carregando…")} />
+              </SelectTrigger>
+              <SelectContent>
+                {listaDeContas.map((c) => {
+                  const aviso = STATUS_DA_CONTA[c.status];
+                  return (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.nome}
+                      {aviso ? ` — ${t(aviso)}` : ""}
+                    </SelectItem>
+                  );
+                })}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="periodo" className="text-xs font-medium text-text-muted">
+              {t("Período")}
+            </Label>
+            <Select value={preset} onValueChange={trocarPreset}>
+              <SelectTrigger id="periodo" className="w-52 bg-surface">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="7">{t("Últimos 7 dias")}</SelectItem>
+                <SelectItem value="14">{t("Últimos 14 dias")}</SelectItem>
+                <SelectItem value="30">{t("Últimos 30 dias")}</SelectItem>
+                <SelectItem value="90">{t("Últimos 90 dias")}</SelectItem>
+                <SelectItem value={PERSONALIZADO}>{t("Personalizado")}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          {preset === PERSONALIZADO && (
+            <>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="de" className="text-xs font-medium text-text-muted">
+                  {t("De")}
+                </Label>
+                <Input
+                  id="de"
+                  type="date"
+                  className="w-40 bg-surface"
+                  value={intervalo.de}
+                  max={intervalo.ate}
+                  onChange={(e) => setIntervalo((i) => ({ ...i, de: e.target.value }))}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="ate" className="text-xs font-medium text-text-muted">
+                  {t("Até")}
+                </Label>
+                <Input
+                  id="ate"
+                  type="date"
+                  className="w-40 bg-surface"
+                  value={intervalo.ate}
+                  min={intervalo.de}
+                  max={comoData(ontem())}
+                  onChange={(e) => setIntervalo((i) => ({ ...i, ate: e.target.value }))}
+                />
+              </div>
+            </>
+          )}
+
+          {/*
+            `disabled` enquanto busca não é polimento: cada clique gasta 2 chamadas
+            na plataforma (campanhas + insights), e a conta sondada está em
+            `development_access`, cuja cota é justa. Um botão clicável durante a
+            busca convida ao clique repetido que provoca o próprio rate limit.
+          */}
+          <Button
+            onClick={() => campanhas.refetch()}
+            disabled={carregando || !contaEfetiva}
+            className="sm:ml-auto"
           >
-            <SelectTrigger id="conta" className="w-72">
-              <SelectValue placeholder={t("Carregando…")} />
-            </SelectTrigger>
-            <SelectContent>
-              {listaDeContas.map((c) => {
-                const aviso = STATUS_DA_CONTA[c.status];
-                return (
-                  <SelectItem key={c.id} value={c.id}>
-                    {c.nome}
-                    {aviso ? ` — ${t(aviso)}` : ""}
-                  </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
+            <RefreshCw className={`h-4 w-4 ${carregando ? "animate-spin" : ""}`} />
+            {carregando ? t("Atualizando…") : t("Atualizar")}
+          </Button>
         </div>
-
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="periodo">{t("Período")}</Label>
-          <Select value={preset} onValueChange={trocarPreset}>
-            <SelectTrigger id="periodo" className="w-52">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="7">{t("Últimos 7 dias")}</SelectItem>
-              <SelectItem value="14">{t("Últimos 14 dias")}</SelectItem>
-              <SelectItem value="30">{t("Últimos 30 dias")}</SelectItem>
-              <SelectItem value="90">{t("Últimos 90 dias")}</SelectItem>
-              <SelectItem value={PERSONALIZADO}>{t("Personalizado")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        {preset === PERSONALIZADO && (
-          <>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="de">{t("De")}</Label>
-              <Input
-                id="de"
-                type="date"
-                className="w-40"
-                value={intervalo.de}
-                max={intervalo.ate}
-                onChange={(e) => setIntervalo((i) => ({ ...i, de: e.target.value }))}
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="ate">{t("Até")}</Label>
-              <Input
-                id="ate"
-                type="date"
-                className="w-40"
-                value={intervalo.ate}
-                min={intervalo.de}
-                max={comoData(ontem())}
-                onChange={(e) => setIntervalo((i) => ({ ...i, ate: e.target.value }))}
-              />
-            </div>
-          </>
-        )}
-
-        {/*
-          `disabled` enquanto busca não é polimento: cada clique gasta 2 chamadas
-          na plataforma (campanhas + insights), e a conta sondada está em
-          `development_access`, cuja cota é justa. Um botão clicável durante a
-          busca convida ao clique repetido que provoca o próprio rate limit.
-        */}
-        <Button onClick={() => campanhas.refetch()} disabled={carregando || !contaEfetiva}>
-          {carregando ? t("Atualizando…") : t("Atualizar")}
-        </Button>
       </div>
 
       {erro && (
         <div
           role="alert"
-          className="rounded-md border border-red-500/40 bg-red-500/10 p-4 text-sm"
+          className="rounded-lg border border-[color:var(--color-error)]/35 bg-[color:var(--color-error-bg)] p-4 text-sm text-[color:var(--color-error-fg)]"
         >
           <p className="font-medium">{mensagemDeErro(erro)}</p>
           {erro instanceof ApiError && (
             // O id da requisição vai junto: é o que liga esta tela ao log do
             // servidor quando alguém precisar investigar.
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="mt-1 text-xs text-text-muted">
               {t("Código")}: {erro.code} · {t("Requisição")}: {erro.requestId}
             </p>
           )}
@@ -245,8 +439,135 @@ export function MetaAdsClient({ contaPadrao }: Props) {
 
       {campanhas.data && !erro && (
         <>
+          {listaDeCampanhas.length > 0 && (
+            <section className="flex flex-col gap-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <KpiMetricCard
+                  label={t("Total investido")}
+                  value={
+                    resumoExecutivo.gasto.total !== null
+                      ? formatarMoeda(resumoExecutivo.gasto.total, moeda, tagDoIdioma)
+                      : TRACO
+                  }
+                  hint={`${resumoExecutivo.gasto.medidos} ${t("de")} ${resumoExecutivo.totalCampanhas} ${t("com gasto no período")}`}
+                  icon={<Wallet className="h-4 w-4" />}
+                  tone="accent"
+                  prominent
+                />
+
+                <KpiMetricCard
+                  label={t("Impressões")}
+                  value={
+                    resumoExecutivo.impressoes.total !== null
+                      ? resumoExecutivo.impressoes.total.toLocaleString(tagDoIdioma, {
+                          maximumFractionDigits: 0,
+                        })
+                      : TRACO
+                  }
+                  hint={`${resumoExecutivo.impressoes.medidos} ${t("de")} ${resumoExecutivo.totalCampanhas} ${t("com entrega no período")}`}
+                  icon={<Eye className="h-4 w-4" />}
+                  tone="info"
+                />
+
+                <KpiMetricCard
+                  label={t("Alcance")}
+                  value={
+                    resumoExecutivo.alcance.total !== null
+                      ? resumoExecutivo.alcance.total.toLocaleString(tagDoIdioma, {
+                          maximumFractionDigits: 0,
+                        })
+                      : TRACO
+                  }
+                  hint={`${resumoExecutivo.alcance.medidos} ${t("de")} ${resumoExecutivo.totalCampanhas} ${t("campanhas")}`}
+                  icon={<Users className="h-4 w-4" />}
+                  tone="default"
+                />
+
+                <KpiMetricCard
+                  label={t("Campanhas ativas")}
+                  value={`${resumoExecutivo.ativas} / ${resumoExecutivo.totalCampanhas}`}
+                  hint={`${Math.round((resumoExecutivo.ativas / resumoExecutivo.totalCampanhas) * 100)}% ${t("em veiculação")}`}
+                  icon={<Activity className="h-4 w-4" />}
+                  tone={resumoExecutivo.ativas > 0 ? "success" : "default"}
+                />
+              </div>
+
+              <ChartCard
+                title={t("Top campanhas por valor gasto")}
+                description={t("Comparativo das principais campanhas por investimento no período")}
+              >
+                {resumoExecutivo.topPorGasto.length === 0 ? (
+                  <div className="flex h-44 items-center justify-center rounded-md border border-dashed border-border/80 bg-surface-elevated/30 px-4 text-center text-sm text-text-muted">
+                    {t("Sem gasto registrado no período.")}
+                  </div>
+                ) : (
+                  <div className="w-full" style={{ height: alturaGraficoTop }}>
+                    <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                      <BarChart
+                        data={resumoExecutivo.topPorGasto}
+                        layout="vertical"
+                        margin={{ top: 4, right: 20, bottom: 4, left: 4 }}
+                      >
+                        <CartesianGrid
+                          strokeDasharray="3 3"
+                          horizontal={false}
+                          stroke={CHART_COLORS.border}
+                          strokeOpacity={0.7}
+                        />
+                        <XAxis
+                          type="number"
+                          tick={CHART_AXIS_TICK}
+                          tickLine={false}
+                          axisLine={false}
+                          tickFormatter={(v: number) => formatarMoedaCompacta(v, moeda, tagDoIdioma)}
+                        />
+                        <YAxis
+                          type="category"
+                          dataKey="nomeCurto"
+                          width={176}
+                          tick={CHART_AXIS_TICK}
+                          tickLine={false}
+                          axisLine={false}
+                        />
+                        <Tooltip
+                          cursor={CHART_CURSOR_BAR}
+                          content={(tooltipProps) => (
+                            <TooltipCampanha
+                              active={tooltipProps.active}
+                              payload={
+                                tooltipProps.payload as ReadonlyArray<{
+                                  payload?: DadoTopCampanha;
+                                }>
+                              }
+                              moeda={moeda}
+                              tagDoIdioma={tagDoIdioma}
+                              rotuloGasto={t("Valor Gasto")}
+                              rotuloImpressoes={t("Impressões")}
+                              rotuloCtr={t("CTR")}
+                              rotuloResultado={t("Resultado")}
+                            />
+                          )}
+                        />
+                        <Bar
+                          dataKey="gasto"
+                          name={t("Valor Gasto")}
+                          radius={[0, 6, 6, 0]}
+                          maxBarSize={24}
+                        >
+                          {resumoExecutivo.topPorGasto.map((item) => (
+                            <Cell key={item.campanhaId} fill={item.cor} />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </ChartCard>
+            </section>
+          )}
+
           <TabelaDeCampanhas
-            linhas={campanhas.data.data.campanhas}
+            linhas={listaDeCampanhas}
             moeda={moeda}
             avisos={campanhas.data.data.avisos}
           />
@@ -255,7 +576,7 @@ export function MetaAdsClient({ contaPadrao }: Props) {
             idêntica a uma recém-atualizada — e a promessa desta tela é
             justamente "número de agora".
           */}
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs tabular-nums text-text-muted">
             {t("Período")}: {intervalo.de} {t("a")} {intervalo.ate} · {t("lido em")}{" "}
             {new Date(campanhas.data.data.lido_em).toLocaleString(tagDoIdioma)}
           </p>
@@ -263,7 +584,25 @@ export function MetaAdsClient({ contaPadrao }: Props) {
       )}
 
       {campanhas.isLoading && !erro && (
-        <p className="text-sm text-muted-foreground">{t("Carregando campanhas…")}</p>
+        <div className="flex flex-col gap-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="flex flex-col gap-2.5 rounded-lg border border-border bg-surface p-4 shadow-xs"
+              >
+                <Skeleton className="h-3.5 w-24" />
+                <Skeleton className="h-7 w-32" />
+                <Skeleton className="h-3 w-28" />
+              </div>
+            ))}
+          </div>
+          <div className="rounded-lg border border-border bg-surface p-4 shadow-xs">
+            <Skeleton className="mb-3 h-4 w-48" />
+            <Skeleton className="h-44 w-full" />
+          </div>
+          <p className="text-sm text-text-muted">{t("Carregando campanhas…")}</p>
+        </div>
       )}
     </div>
   );

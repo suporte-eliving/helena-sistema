@@ -225,6 +225,12 @@ export default async function PrivacyPage() {
               "enviar ao Google Ads as vendas que um anúncio trouxe, para que ele aprenda com elas, criar e listar ações de conversão e ler as métricas das campanhas da própria conta de anúncios.",
             )}
           </li>
+          <li>
+            <strong>{t("Google Drive:")}</strong>{" "}
+            {t(
+              "ler em modo somente leitura a pasta configurada pelo operador e identificar o e-mail da conta conectada para importar vídeos, legendas e textos aprovados para a fila interna de publicação.",
+            )}
+          </li>
         </ul>
         <p>
           {t(
