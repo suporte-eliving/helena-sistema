@@ -241,4 +241,11 @@ describe("dev-crons: agendador por rota, guarda de sobreposição e isolamento d
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(log.error).toHaveBeenCalledTimes(1);
   });
+
+  it("dá timeout ampliado para rotas pesadas de Drive e upload social", () => {
+    const drive = CRON_ROUTES.find((r) => r.path === "/api/v1/cron/social-drive-sync");
+    const pub = CRON_ROUTES.find((r) => r.path === "/api/v1/cron/social-publish");
+    expect(drive?.timeoutMs).toBeGreaterThanOrEqual(120_000);
+    expect(pub?.timeoutMs).toBeGreaterThanOrEqual(180_000);
+  });
 });

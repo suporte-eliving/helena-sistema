@@ -22,6 +22,7 @@ export interface DevCronRoute {
   readonly path: string;
   readonly method: "POST" | "GET";
   readonly intervalMs: number;
+  readonly timeoutMs?: number;
 }
 
 const SEC = 1_000;
@@ -30,7 +31,7 @@ const MIN = 60 * SEC;
 /**
  * Cadências locais por rota (métodos verificados em `app/api/v1/cron/<rota>/route.ts`).
  * - Filas e workers rápidos: 15s–60s
- * - Social e prospecção: 60s (drive sync a cada 5 min)
+ * - Social e prospecção: 60s (drive sync a cada 5 min; timeout ampliado p/ uploads/Drive)
  * - Métricas sociais: 5 min
  * - Saúde de credenciais e canais: 15 min (nunca a cada 15s)
  */
@@ -43,11 +44,11 @@ export const CRON_ROUTES: readonly DevCronRoute[] = [
   { path: "/api/v1/cron/agenda-reminder", method: "POST", intervalMs: 60 * SEC },
   { path: "/api/v1/cron/task-reminder", method: "POST", intervalMs: 60 * SEC },
   { path: "/api/v1/cron/snooze-watcher", method: "POST", intervalMs: 60 * SEC },
-  { path: "/api/v1/cron/prospecting", method: "POST", intervalMs: 60 * SEC },
-  { path: "/api/v1/cron/social-publish", method: "POST", intervalMs: 60 * SEC },
-  { path: "/api/v1/cron/social-comments-automation", method: "POST", intervalMs: 60 * SEC },
-  { path: "/api/v1/cron/social-drive-sync", method: "POST", intervalMs: 5 * MIN },
-  { path: "/api/v1/cron/social-metrics-sync", method: "POST", intervalMs: 5 * MIN },
+  { path: "/api/v1/cron/prospecting", method: "POST", intervalMs: 60 * SEC, timeoutMs: 60 * SEC },
+  { path: "/api/v1/cron/social-publish", method: "POST", intervalMs: 60 * SEC, timeoutMs: 180 * SEC },
+  { path: "/api/v1/cron/social-comments-automation", method: "POST", intervalMs: 60 * SEC, timeoutMs: 60 * SEC },
+  { path: "/api/v1/cron/social-drive-sync", method: "POST", intervalMs: 5 * MIN, timeoutMs: 120 * SEC },
+  { path: "/api/v1/cron/social-metrics-sync", method: "POST", intervalMs: 5 * MIN, timeoutMs: 60 * SEC },
   { path: "/api/v1/cron/ai-credentials-health", method: "POST", intervalMs: 15 * MIN },
   { path: "/api/v1/cron/channel-health", method: "POST", intervalMs: 15 * MIN },
 ] as const;
@@ -132,10 +133,11 @@ export function createDevCronsRunner(options: DevCronsRunnerOptions): {
         }
         lastRunAt.set(route.path, tickStartedAt);
         try {
+          const routeTimeoutMs = route.timeoutMs ?? timeoutMs;
           const res = await fetchImpl(`${options.baseUrl}${route.path}`, {
             method: route.method,
             headers: { Authorization: `Bearer ${options.secret}` },
-            signal: AbortSignal.timeout(timeoutMs),
+            signal: AbortSignal.timeout(routeTimeoutMs),
           });
           const body = await res.text();
           const snippet = body.length > 240 ? `${body.slice(0, 240)}…` : body;
