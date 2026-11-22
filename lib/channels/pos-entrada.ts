@@ -55,7 +55,6 @@ import { casarOrigemPorHorario } from "@/lib/leads/origem-por-horario";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { ehPedidoDeOptOut } from "@/lib/opt-out/deteccao";
 import { ehContatoDoNumeroInterno } from "@/lib/escalacao/numero-interno-de-aviso";
-import { acelerarFollowupDoInbound, drenarEventosDoInbound } from "@/lib/dev/kick-local-pipeline";
 import { origemDoNegocioPeloCanal } from "@/lib/channels/origem-do-negocio";
 import { autorizarContatoParaIA } from "@/lib/ai/elegibilidade/autorizacao";
 import { casarCampanha, lerCampanhas } from "@/lib/ai/elegibilidade/campanha";
@@ -64,14 +63,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EventRow } from "@/lib/event-log/dispatcher";
 import { applyReactivityEvent, createSupabaseReactivityClient } from "@/lib/followup/reactivity";
 import { aplicarRespostaNaCampanha } from "@/lib/campanhas/resposta";
-import {
-  CHANNEL_SESSION_REF_COLUMNS,
-  getAdapter,
-  resolveSessionRef,
-  type ChannelSessionRef,
-} from "@/lib/channels";
+import type { ChannelSessionRef } from "@/lib/channels";
 import { marcarConversaComMensagem } from "@/lib/channels/marcar-conversa";
-import { tryHandleTeamWhatsappMaestroCommand } from "@/lib/maestro/whatsapp-command";
+import {
+  acelerarFollowupDoInbound,
+  drenarEventosDoInbound,
+} from "@/lib/dev/kick-local-pipeline";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -167,10 +164,36 @@ export async function aplicarEfeitosPosEntrada(
   // membro ativo da equipe ("Maestro ...", "SIM", "DESFAZER"): roda ANTES do corte
   // do número interno de avisos para que o administrador possa usar o mesmo número
   // pessoal tanto para receber alertas quanto para comandar o Maestro.
-  if (await tentarComandoMaestroDaEquipe(admin, entrada)) {
+  const resultadoMaestro = await tentarComandoMaestroDaEquipe(admin, entrada);
+  if (resultadoMaestro === "handled") {
     return;
   }
 
+  // Áudio sem texto vindo de um membro ativo da equipe: adia criação de lead e
+  // despacho do bot de atendimento enquanto o `media-derive-worker` transcreve o
+  // áudio para verificar se é um comando de voz do Maestro (evita dupla execução
+  // e criação de leads comerciais falsos). Clientes normais não estão em
+  // `user_organizations.whatsapp_e164` e seguem intactos.
+  if (await deveAdiarAudioDeMembroDaEquipe(admin, entrada)) {
+    logger.info(
+      "[pos-entrada] áudio de membro da equipe adiado até transcrição para avaliação do Maestro",
+      {
+        organizationId: entrada.organizationId,
+        conversationId: entrada.conversationId,
+        messageId: entrada.messageId,
+        origem: entrada.origem,
+      },
+    );
+    return;
+  }
+
+  await aplicarEfeitosPosEntradaSemMaestro(admin, entrada);
+}
+
+async function aplicarEfeitosPosEntradaSemMaestro(
+  admin: Admin,
+  entrada: EntradaDeMensagem,
+): Promise<void> {
   if (await ehContatoDoNumeroInterno(admin, entrada.organizationId, entrada.contactId)) {
     logger.info("[pos-entrada] efeitos pulados: mensagem do número interno de avisos", {
       organizationId: entrada.organizationId,
@@ -467,6 +490,159 @@ async function ehContatoPessoal(admin: Admin, entrada: EntradaDeMensagem): Promi
   }
 }
 
+async function contatoEhMembroAtivoDaEquipe(
+  admin: Admin,
+  organizationId: string,
+  phoneNumber: string | null | undefined,
+): Promise<boolean> {
+  if (!phoneNumber) return false;
+  const { buildNormalizedPhoneVariants } = await import("@/lib/maestro/whatsapp-command");
+  const variantesContato = buildNormalizedPhoneVariants(phoneNumber);
+  if (variantesContato.size === 0) return false;
+
+  try {
+    const { data: membrosRaw, error } = await admin
+      .from("user_organizations")
+      .select("whatsapp_e164")
+      .eq("organization_id", organizationId)
+      .is("revoked_at", null)
+      .not("whatsapp_e164", "is", null);
+
+    if (error || !Array.isArray(membrosRaw)) return false;
+
+    return (membrosRaw as Array<{ whatsapp_e164?: string | null }>).some((m) => {
+      if (!m.whatsapp_e164) return false;
+      const varsMembro = buildNormalizedPhoneVariants(m.whatsapp_e164);
+      for (const v of varsMembro) {
+        if (variantesContato.has(v)) return true;
+      }
+      return false;
+    });
+  } catch {
+    return false;
+  }
+}
+
+async function deveAdiarAudioDeMembroDaEquipe(
+  admin: Admin,
+  entrada: EntradaDeMensagem,
+): Promise<boolean> {
+  if (entrada.texto && entrada.texto.trim().length > 0) {
+    return false;
+  }
+  if (entrada.messageType && entrada.messageType !== "audio") {
+    return false;
+  }
+
+  try {
+    const { data: contatoRaw } = await admin
+      .from("contacts")
+      .select("phone_number")
+      .eq("organization_id", entrada.organizationId)
+      .eq("id", entrada.contactId)
+      .maybeSingle();
+
+    const phone = (contatoRaw as { phone_number?: string | null } | null)?.phone_number;
+    if (!phone) return false;
+
+    const ehMembro = await contatoEhMembroAtivoDaEquipe(admin, entrada.organizationId, phone);
+    if (!ehMembro) return false;
+
+    if (entrada.messageType === "audio") {
+      return true;
+    }
+
+    if (!entrada.messageId) {
+      return false;
+    }
+
+    const { data: msgRaw } = await admin
+      .from("messages")
+      .select("type")
+      .eq("organization_id", entrada.organizationId)
+      .eq("id", entrada.messageId)
+      .maybeSingle();
+
+    return (msgRaw as { type?: string | null } | null)?.type === "audio";
+  } catch {
+    return false;
+  }
+}
+
+const MIME_NOTA_DE_VOZ_OPUS = "audio/ogg;codecs=opus";
+
+function ehContainerOggBytes(audio: Buffer): boolean {
+  return audio.length >= 4 && audio.subarray(0, 4).toString("latin1") === "OggS";
+}
+
+function normalizarMimeDeVozParaCanal(
+  audio: Buffer,
+  rawMime: string | null | undefined,
+  voiceNoteCap: "server-convert" | "opus-only",
+): { mime: string; extensao: "ogg" | "mp3" | "wav" } | null {
+  const mimeLower = (rawMime ?? "").trim().toLowerCase();
+  const baseMime = mimeLower.split(";")[0]?.trim() ?? "";
+
+  if (baseMime === "audio/ogg" || baseMime === "audio/opus") {
+    if (voiceNoteCap === "opus-only" && !ehContainerOggBytes(audio)) {
+      return null;
+    }
+    return { mime: MIME_NOTA_DE_VOZ_OPUS, extensao: "ogg" };
+  }
+
+  if (voiceNoteCap === "opus-only") {
+    // Canais oficiais exigem estritamente contêiner OGG/Opus; WAV ou MP3 causam erro 131053.
+    return null;
+  }
+
+  if (baseMime === "audio/mpeg" || baseMime === "audio/mp3") {
+    return { mime: "audio/mpeg", extensao: "mp3" };
+  }
+
+  if (baseMime === "audio/wav" || baseMime === "audio/x-wav" || baseMime === "audio/wave") {
+    return { mime: "audio/wav", extensao: "wav" };
+  }
+
+  return null;
+}
+
+async function persistirVozMaestroNoStorage(params: {
+  admin: Admin;
+  tenantId: string;
+  conversationId: string;
+  missionId: string;
+  audio: Buffer;
+  mime: string;
+  extensao: "ogg" | "mp3" | "wav";
+}): Promise<string> {
+  if (params.extensao === "ogg" || params.extensao === "mp3") {
+    const { uploadDeVoz } = await import("@/lib/agent-engine/agent/inbound-turn");
+    return await uploadDeVoz({
+      tenantId: params.tenantId,
+      conversationId: params.conversationId,
+      jobId: params.missionId,
+      seq: 1,
+      audio: params.audio,
+      mimeType: params.mime,
+    });
+  }
+
+  const path = `${params.tenantId}/${params.conversationId}/voz-agente-${params.missionId}-1.${params.extensao}`;
+  const { error } = await params.admin.storage
+    .from("whatsapp-media")
+    .upload(path, params.audio, { contentType: params.mime, upsert: true });
+  if (error) {
+    throw new Error(`voz_upload_failed: ${error.message}`);
+  }
+  return path;
+}
+
+type ResultadoInterceptacaoMaestro =
+  | "handled"
+  | "not_team_member"
+  | "not_maestro_command"
+  | "error";
+
 /**
  * Intercepta comandos executivos e conversas contínuas do Maestro vindos de membros
  * ativos da equipe (`user_organizations.whatsapp_e164`). Aceita tanto gatilhos
@@ -477,9 +653,9 @@ async function ehContatoPessoal(admin: Admin, entrada: EntradaDeMensagem): Promi
 async function tentarComandoMaestroDaEquipe(
   admin: Admin,
   entrada: EntradaDeMensagem,
-): Promise<boolean> {
+): Promise<ResultadoInterceptacaoMaestro> {
   if (!entrada.texto || !entrada.texto.trim()) {
-    return false;
+    return "not_maestro_command";
   }
 
   try {
@@ -497,41 +673,95 @@ async function tentarComandoMaestroDaEquipe(
     } | null;
 
     if (!contato?.phone_number) {
-      return false;
+      return "not_team_member";
     }
 
     const inputMode: "text" | "audio" = entrada.messageType === "audio" ? "audio" : "text";
-    const resultado = await tryHandleTeamWhatsappMaestroCommand({
-      organizationId: entrada.organizationId,
-      senderPhone: contato.phone_number,
-      text: entrada.texto,
-      inputMode,
-      replyWithVoice: inputMode === "audio",
-    });
+    const { tryHandleTeamWhatsappMaestroCommand } = await import("@/lib/maestro/whatsapp-command");
+
+    let sessaoCache: ChannelSessionRef | null | undefined;
+    const obterSessao = async (): Promise<ChannelSessionRef | null> => {
+      if (sessaoCache !== undefined) return sessaoCache;
+      const { CHANNEL_SESSION_REF_COLUMNS } = await import("@/lib/channels");
+      const { data: sessaoRaw } = await admin
+        .from("channel_sessions")
+        .select(CHANNEL_SESSION_REF_COLUMNS)
+        .eq("organization_id", entrada.organizationId)
+        .eq("id", entrada.channelSessionId)
+        .maybeSingle();
+      sessaoCache = sessaoRaw ? (sessaoRaw as unknown as ChannelSessionRef) : null;
+      return sessaoCache;
+    };
+
+    let voiceUploadedPath: string | null = null;
+    let voiceUploadedMime: string | null = null;
+    let voiceUploadedBytes = 0;
+
+    const uploadVoice =
+      inputMode === "audio"
+        ? async (audio: Buffer, mimeType: string, missionId: string): Promise<string> => {
+            const [{ capabilitiesOf }, sessao] = await Promise.all([
+              import("@/lib/channels/capabilities"),
+              obterSessao(),
+            ]);
+            const cap = sessao ? capabilitiesOf(sessao.provider as never) : null;
+            const voiceCap: "server-convert" | "opus-only" = cap?.voiceNote ?? "opus-only";
+            const formato = normalizarMimeDeVozParaCanal(audio, mimeType, voiceCap);
+            if (!formato) {
+              throw new Error(
+                `voz_mime_incompativel_com_canal: ${mimeType || "vazio"} (${voiceCap})`,
+              );
+            }
+            const path = await persistirVozMaestroNoStorage({
+              admin,
+              tenantId: entrada.organizationId,
+              conversationId: entrada.conversationId,
+              missionId,
+              audio,
+              mime: formato.mime,
+              extensao: formato.extensao,
+            });
+            voiceUploadedPath = path;
+            voiceUploadedMime = formato.mime;
+            voiceUploadedBytes = audio.byteLength;
+            return path;
+          }
+        : undefined;
+
+    const resultado = await tryHandleTeamWhatsappMaestroCommand(
+      {
+        organizationId: entrada.organizationId,
+        senderPhone: contato.phone_number,
+        text: entrada.texto,
+        inputMode,
+        replyWithVoice: inputMode === "audio",
+        uploadVoice,
+      },
+      admin,
+    );
 
     if (!resultado.handled) {
-      return false;
+      if (resultado.reason === "not_team_member") return "not_team_member";
+      if (resultado.reason === "error") return "error";
+      return "not_maestro_command";
     }
 
     if (resultado.replyText) {
       try {
-        const [{ data: sessaoRaw }, { data: convRaw }] = await Promise.all([
-          admin
-            .from("channel_sessions")
-            .select(CHANNEL_SESSION_REF_COLUMNS)
-            .eq("organization_id", entrada.organizationId)
-            .eq("id", entrada.channelSessionId)
-            .maybeSingle(),
-          admin
-            .from("conversations")
-            .select("is_group, group_chat_id, provider_conversation_id")
-            .eq("organization_id", entrada.organizationId)
-            .eq("id", entrada.conversationId)
-            .maybeSingle(),
-        ]);
+        const [{ getAdapter, resolveSessionRef }, { capabilitiesOf }, sessao, { data: convRaw }] =
+          await Promise.all([
+            import("@/lib/channels"),
+            import("@/lib/channels/capabilities"),
+            obterSessao(),
+            admin
+              .from("conversations")
+              .select("is_group, group_chat_id, provider_conversation_id")
+              .eq("organization_id", entrada.organizationId)
+              .eq("id", entrada.conversationId)
+              .maybeSingle(),
+          ]);
 
-        if (sessaoRaw) {
-          const sessao = sessaoRaw as unknown as ChannelSessionRef;
+        if (sessao) {
           const conv = convRaw as {
             is_group?: boolean | null;
             group_chat_id?: string | null;
@@ -576,55 +806,107 @@ async function tentarComandoMaestroDaEquipe(
               },
             });
 
-            if (resultado.voiceAudioBase64) {
+            if (resultado.voiceAudioBase64 || voiceUploadedPath) {
               try {
-                const { uploadDeVoz } = await import("@/lib/agent-engine/agent/inbound-turn");
-                const audioBuffer = Buffer.from(resultado.voiceAudioBase64, "base64");
-                const voiceMime = resultado.voiceMimeType ?? "audio/ogg; codecs=opus";
-                const storagePath = await uploadDeVoz({
-                  tenantId: entrada.organizationId,
-                  conversationId: entrada.conversationId,
-                  jobId: resultado.missionId ?? "maestro",
-                  seq: 1,
-                  audio: audioBuffer,
-                  mimeType: voiceMime,
-                });
+                const cap = capabilitiesOf(sessao.provider as never);
+                const voiceCap: "server-convert" | "opus-only" = cap.voiceNote ?? "opus-only";
+                const audioBuffer = resultado.voiceAudioBase64
+                  ? Buffer.from(resultado.voiceAudioBase64, "base64")
+                  : null;
 
-                const { data: signedData } = await admin.storage
-                  .from("whatsapp-media")
-                  .createSignedUrl(storagePath, 600);
+                let storagePath: string | null = null;
+                let voiceMime: string | null = null;
+                let byteLength = voiceUploadedBytes;
 
-                if (signedData?.signedUrl) {
-                  const envioVoz = await adapter.send({
-                    organizationId: entrada.organizationId,
-                    sessionRef,
-                    to,
-                    kind: "audio",
-                    media: {
-                      url: signedData.signedUrl,
-                      mime: voiceMime,
-                    },
-                    providerConversationId: conv?.provider_conversation_id ?? null,
-                  });
+                const caminhoJaSubido =
+                  voiceUploadedPath ??
+                  (resultado.voicePath && !resultado.voicePath.startsWith("inline:")
+                    ? resultado.voicePath
+                    : null);
 
-                  await admin.from("messages").insert({
-                    organization_id: entrada.organizationId,
-                    conversation_id: entrada.conversationId,
-                    external_id: envioVoz.externalId,
-                    direction: "outbound",
-                    type: "audio",
-                    status: "sent",
-                    media_storage_path: storagePath,
-                    media_mime: voiceMime,
-                    media_size_bytes: audioBuffer.byteLength,
-                    sent_via: "ai",
-                    sent_at: new Date().toISOString(),
-                    metadata: {
-                      maestro_mission_id: resultado.missionId ?? null,
-                      maestro_action: resultado.action ?? null,
-                      maestro_voice: true,
-                    },
-                  });
+                if (caminhoJaSubido) {
+                  const formatoCheck = audioBuffer
+                    ? normalizarMimeDeVozParaCanal(
+                        audioBuffer,
+                        voiceUploadedMime ?? resultado.voiceMimeType,
+                        voiceCap,
+                      )
+                    : voiceUploadedMime
+                      ? { mime: voiceUploadedMime, extensao: "ogg" as const }
+                      : null;
+                  if (formatoCheck) {
+                    storagePath = caminhoJaSubido;
+                    voiceMime = formatoCheck.mime;
+                    byteLength = audioBuffer?.byteLength ?? voiceUploadedBytes;
+                  }
+                } else if (audioBuffer) {
+                  const formato = normalizarMimeDeVozParaCanal(
+                    audioBuffer,
+                    resultado.voiceMimeType,
+                    voiceCap,
+                  );
+                  if (formato) {
+                    storagePath = await persistirVozMaestroNoStorage({
+                      admin,
+                      tenantId: entrada.organizationId,
+                      conversationId: entrada.conversationId,
+                      missionId: resultado.missionId ?? "maestro",
+                      audio: audioBuffer,
+                      mime: formato.mime,
+                      extensao: formato.extensao,
+                    });
+                    voiceMime = formato.mime;
+                    byteLength = audioBuffer.byteLength;
+                  } else {
+                    logger.warn(
+                      "[pos-entrada] áudio de voz do Maestro ignorado: formato incompatível com o canal",
+                      {
+                        organization_id: entrada.organizationId,
+                        conversation_id: entrada.conversationId,
+                        voice_mime: resultado.voiceMimeType ?? null,
+                        voice_cap: voiceCap,
+                      },
+                    );
+                  }
+                }
+
+                if (storagePath && voiceMime && !storagePath.startsWith("inline:")) {
+                  const { data: signedData } = await admin.storage
+                    .from("whatsapp-media")
+                    .createSignedUrl(storagePath, 600);
+
+                  if (signedData?.signedUrl) {
+                    const envioVoz = await adapter.send({
+                      organizationId: entrada.organizationId,
+                      sessionRef,
+                      to,
+                      kind: "audio",
+                      media: {
+                        url: signedData.signedUrl,
+                        mime: voiceMime,
+                      },
+                      providerConversationId: conv?.provider_conversation_id ?? null,
+                    });
+
+                    await admin.from("messages").insert({
+                      organization_id: entrada.organizationId,
+                      conversation_id: entrada.conversationId,
+                      external_id: envioVoz.externalId,
+                      direction: "outbound",
+                      type: "audio",
+                      status: "sent",
+                      media_storage_path: storagePath,
+                      media_mime: voiceMime,
+                      media_size_bytes: byteLength,
+                      sent_via: "ai",
+                      sent_at: new Date().toISOString(),
+                      metadata: {
+                        maestro_mission_id: resultado.missionId ?? null,
+                        maestro_action: resultado.action ?? null,
+                        maestro_voice: true,
+                      },
+                    });
+                  }
                 }
               } catch (voiceErr) {
                 logger.warn("[pos-entrada] falha ao enviar áudio de resposta do Maestro", {
@@ -645,14 +927,14 @@ async function tentarComandoMaestroDaEquipe(
       }
     }
 
-    return true;
+    return "handled";
   } catch (err) {
     logger.warn("[pos-entrada] comando Maestro da equipe falhou (os efeitos normais seguem)", {
       organization_id: entrada.organizationId,
       conversation_id: entrada.conversationId,
       detail: err instanceof Error ? err.message.slice(0, 160) : "desconhecido",
     });
-    return false;
+    return "error";
   }
 }
 
@@ -685,7 +967,7 @@ export async function tentarComandoMaestroPorAudioTranscrito(
     } | null;
     if (!conv?.contact_id || !conv?.channel_session_id) return false;
 
-    return await tentarComandoMaestroDaEquipe(admin, {
+    const entradaAudio: EntradaDeMensagem = {
       organizationId: params.organizationId,
       conversationId: params.conversationId,
       contactId: conv.contact_id,
@@ -695,7 +977,32 @@ export async function tentarComandoMaestroPorAudioTranscrito(
       origem: "media_derive_audio",
       messageType: "audio",
       texto: params.transcricao,
-    });
+    };
+
+    const desfecho = await tentarComandoMaestroDaEquipe(admin, entradaAudio);
+    if (desfecho === "handled") {
+      return true;
+    }
+
+    // Se o remetente ERA um membro ativo da equipe (cujo áudio foi adiado no
+    // `aplicarEfeitosPosEntrada`) mas o conteúdo NÃO era um comando do Maestro
+    // (ex.: membro escrevendo como cliente da própria empresa, #3900), retoma os
+    // efeitos normais agora com a transcrição em mãos — sem duplicar clientes normais
+    // (`not_team_member`) nem vazar falhas do Maestro (`error`).
+    if (desfecho === "not_maestro_command") {
+      const { data: contatoRaw } = await admin
+        .from("contacts")
+        .select("phone_number")
+        .eq("organization_id", params.organizationId)
+        .eq("id", conv.contact_id)
+        .maybeSingle();
+      const phone = (contatoRaw as { phone_number?: string | null } | null)?.phone_number;
+      if (await contatoEhMembroAtivoDaEquipe(admin, params.organizationId, phone)) {
+        await aplicarEfeitosPosEntradaSemMaestro(admin, entradaAudio);
+      }
+    }
+
+    return false;
   } catch (err) {
     logger.warn("[pos-entrada] falha ao avaliar comando de áudio do Maestro pós-transcrição", {
       organization_id: params.organizationId,

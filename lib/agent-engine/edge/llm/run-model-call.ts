@@ -68,6 +68,7 @@ import { custoDoModeloForaDoMotor } from './pricing-do-catalogo';
 import { chaveDeOrcamentoDaInstalacao } from '../../../instalacao/comportamento';
 import { cobrancaLigadaComMemo } from '../../../instalacao/modulos';
 import { createDefaultRegistry, ehOpenRouterOficial, type ProviderRegistry } from './providers';
+import { modelCapabilities } from './capabilities';
 import { buildStablePrefix } from './stable-prefix';
 import { chamadaPeloNomeDoCatalogo } from './chamada-pelo-nome-do-catalogo';
 import { medirComposicao } from './composicao';
@@ -191,11 +192,11 @@ export function corpoDoAvisoDeEnderecoSemChave(d: {
     `não é enviada a um endereço escolhido por uma empresa. ` +
     (d.degrau === 'recusa'
       ? `A chamada foi recusada antes de sair. Enquanto isso não for corrigido, as chamadas desse ponto ` +
-        `continuam recusadas; quando o ponto faz parte do atendimento, o agente deixa de responder aos ` +
-        `clientes desta empresa. `
+      `continuam recusadas; quando o ponto faz parte do atendimento, o agente deixa de responder aos ` +
+      `clientes desta empresa. `
       : `A chamada SEGUIU desta vez, mas isso tem prazo: a partir de ${prazoLegivel()} ela passa a ser ` +
-        `recusada, e quando o ponto faz parte do atendimento o agente deixa de responder aos clientes ` +
-        `desta empresa. Corrija antes dessa data. `) +
+      `recusada, e quando o ponto faz parte do atendimento o agente deixa de responder aos clientes ` +
+      `desta empresa. Corrija antes dessa data. `) +
     `Para resolver: cadastre a chave da empresa em Agente de IA › Provedores, ` +
     `ou tire o endereço próprio para voltar ao provedor padrão da instalação.`
   );
@@ -781,6 +782,131 @@ export function corpoDaOpenRouterNoResultado(
   return provider === 'openrouter' && ehOpenRouterOficial(baseUrl) ? { include: { responseBody: true } } : {};
 }
 
+const ORDEM_CASCATA = ['openai', 'openrouter', 'anthropic', 'google'] as const;
+
+const MODELO_RESERVA_POR_PROVEDOR: Readonly<Record<string, string>> = {
+  openai: 'gpt-4o-mini',
+  openrouter: 'openai/gpt-4o-mini',
+  anthropic: 'claude-sonnet-4-6',
+  google: 'gemini-2.5-flash',
+};
+
+const AGREGADORES_COM_PREFIXO: ReadonlySet<string> = new Set(['openrouter', 'requesty']);
+
+const CODIGOS_DE_REDE_TRANSIENTES: ReadonlySet<string> = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EPIPE',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_SOCKET',
+]);
+
+/**
+ * Normaliza um id de modelo para agregadores (`openrouter`, `requesty`), que
+ * exigem o prefixo `<fabricante>/<modelo>`. Devolve `null` quando o id é bare
+ * e de fabricante desconhecido — nunca deixa sair id bare para OpenRouter.
+ */
+export function normalizarModeloParaAgregador(provider: string, modelId: string): string | null {
+  const limpo = modelId.trim();
+  if (limpo === '') return null;
+  if (!AGREGADORES_COM_PREFIXO.has(provider.toLowerCase())) return limpo;
+  if (limpo.includes('/')) return limpo;
+  const baixo = limpo.toLowerCase();
+  if (/^(gpt-|o1|o3|o4|chatgpt-)/.test(baixo)) return `openai/${limpo}`;
+  if (/^claude[-./]/.test(baixo)) return `anthropic/${limpo}`;
+  if (/^gemini-/.test(baixo)) return `google/${limpo}`;
+  if (/^deepseek-/.test(baixo)) return `deepseek/${limpo}`;
+  return null;
+}
+
+function adaptarModeloAoProvedor(provider: string, modelId: string): string | null {
+  const limpo = modelId.trim();
+  if (limpo === '') return null;
+  const prov = provider.toLowerCase();
+  if (AGREGADORES_COM_PREFIXO.has(prov)) {
+    return normalizarModeloParaAgregador(prov, limpo);
+  }
+  const prefixoProprio = `${prov}/`;
+  if (limpo.toLowerCase().startsWith(prefixoProprio)) {
+    const semPrefixo = limpo.slice(prefixoProprio.length).trim();
+    return semPrefixo === '' ? null : semPrefixo;
+  }
+  return limpo;
+}
+
+/**
+ * Escolhe o modelo da reserva para um candidato de failover respeitando:
+ * (1) prefixo obrigatório de agregadores (`openrouter`/`requesty`),
+ * (2) par provedor+modelo válido e (3) `enabledModels` da organização.
+ */
+export function escolherModeloDaReserva(
+  orgConfig: Pick<OrgLlmConfig, 'provider' | 'defaultModel' | 'enabledModels'>,
+  modeloPreferido: string,
+): string | null {
+  const ehAgregador = AGREGADORES_COM_PREFIXO.has(orgConfig.provider.toLowerCase());
+  const permitido = (candidato: string | null): candidato is string => {
+    if (!candidato) return false;
+    if (ehAgregador && !candidato.includes('/')) return false;
+    if (!validarParProvedorModelo(orgConfig.provider, candidato).valido) return false;
+    if (orgConfig.enabledModels.length > 0 && !orgConfig.enabledModels.includes(candidato)) return false;
+    return true;
+  };
+
+  const tentativas: Array<string | null> = [
+    adaptarModeloAoProvedor(orgConfig.provider, modeloPreferido),
+    orgConfig.defaultModel ? adaptarModeloAoProvedor(orgConfig.provider, orgConfig.defaultModel) : null,
+    MODELO_RESERVA_POR_PROVEDOR[orgConfig.provider] ?? null,
+  ];
+  for (const cand of tentativas) {
+    if (permitido(cand)) return cand;
+  }
+  if (orgConfig.enabledModels.length > 0) {
+    for (const habilitado of orgConfig.enabledModels) {
+      const adaptado = ehAgregador ? habilitado.trim() : adaptarModeloAoProvedor(orgConfig.provider, habilitado);
+      if (permitido(adaptado)) return adaptado;
+    }
+  }
+  return null;
+}
+
+/**
+ * Remove partes nativas (`file` de imagem/PDF) apenas em chamadas de reserva cujo
+ * modelo de destino não suporta aquela modalidade — o derivado textual já está no
+ * texto da mensagem de abertura.
+ */
+function mensagensParaChamada(
+  messages: ModelMessage[],
+  provider: string,
+  modelId: string,
+  ehReserva: boolean,
+): ModelMessage[] {
+  if (!ehReserva) return messages;
+  const caps = modelCapabilities(provider, modelId);
+  if (caps.image && caps.pdf) return messages;
+  return messages.map((msg) => {
+    if (msg.role !== 'user' || !Array.isArray(msg.content)) return msg;
+    const filtradas = msg.content.filter((part) => {
+      if (typeof part !== 'object' || part === null || part.type !== 'file') return true;
+      const mediaType = String((part as { mediaType?: unknown }).mediaType ?? '').toLowerCase();
+      if (mediaType.startsWith('image/')) return caps.image;
+      if (mediaType === 'application/pdf') return caps.pdf;
+      return true;
+    });
+    if (filtradas.length === msg.content.length) return msg;
+    return {
+      ...msg,
+      content: filtradas.length > 0 ? filtradas : [{ type: 'text' as const, text: '' }],
+    } as ModelMessage;
+  });
+}
+
 export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunModelCallInput, deps: RunModelCallDeps = {}) {
   // O knob do raciocínio da DeepSeek entra pela fábrica: `deepseekThinking` só é
   // lido pela fábrica `deepseek`, então os outros provedores não têm como mudar.
@@ -803,10 +929,10 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       input.llmOverride === undefined
         ? null
         : {
-            provider: input.llmOverride.provider ?? padrao.provider,
-            credentialId: input.llmOverride.credentialId ?? null,
-            model: input.model,
-          },
+          provider: input.llmOverride.provider ?? padrao.provider,
+          credentialId: input.llmOverride.credentialId ?? null,
+          model: input.model,
+        },
     padraoDaOrganizacao: { provider: padrao.provider, defaultModel: padrao.defaultModel },
     modelosHabilitados: padrao.enabledModels,
   }, deps.log ? { log: deps.log } : {});
@@ -829,16 +955,16 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
 
   let config = precisaOutraCredencial
     ? await resolveOrgLlmConfig(db, cfg, input.tenantId, {
-        provider: decisao.provider,
-        credentialId: decisao.credentialId,
-      })
+      provider: decisao.provider,
+      credentialId: decisao.credentialId,
+    })
     : padrao;
 
   const modeloDecidido = decisao.modelId;
   if (modeloDecidido === null || modeloDecidido === undefined) {
     throw new Error(
       'modelo LLM não definido — configure o ponto no painel de provedores, ' +
-        'organizations.settings.llm.default_model, ou passe input.model',
+      'organizations.settings.llm.default_model, ou passe input.model',
     );
   }
   // `model`/`origem` podem mudar UMA vez: quando o modelo econômico do
@@ -977,16 +1103,47 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
   // do operador cadastrado como `openrouter` poderia devolver `usage.cost` 0 e
   // furar o teto mensal e a cota do plano.
   let baseUrlDaChamadaEfetiva: string | undefined;
-  const chamarCom = async (cfgUsada: OrgLlmConfig, fabrica: (typeof factory)) => {
+  let ferramentasExecutadas = 0;
+  const toolsProtegidas = guardServiceTools(prefix.tools);
+  const observarFerramentas = (tools: ToolSet | undefined): ToolSet | undefined => {
+    if (!tools || !haLacoDeFerramentas(input.maxSteps)) return tools;
+    const observadas: ToolSet = {};
+    for (const [nome, ferramenta] of Object.entries(tools)) {
+      const f = ferramenta as ToolSet[string] & { execute?: (...args: unknown[]) => unknown };
+      if (f && typeof f === 'object' && typeof f.execute === 'function') {
+        const executarOriginal = f.execute;
+        observadas[nome] = {
+          ...f,
+          execute: (...args: unknown[]) => {
+            ferramentasExecutadas += 1;
+            return executarOriginal.apply(f, args);
+          },
+        } as ToolSet[string];
+      } else {
+        observadas[nome] = ferramenta;
+      }
+    }
+    return observadas;
+  };
+  const toolsDaChamada = observarFerramentas(toolsProtegidas);
+
+  const chamarCom = async (cfgUsada: OrgLlmConfig, fabrica: (typeof factory), ehReserva = false) => {
     // `decisao.baseUrl` só é preenchido quando o painel apontou um endpoint
     // (gateway OpenAI-compatível, ou modelo local). Providers canônicos
     // ignoram o terceiro argumento e vão ao endpoint intrínseco.
     // `config.baseUrl` é o da PRÓPRIA credencial e só o provedor personalizado
     // (#1642) tem um: o endereço nasce junto da chave, então o agente
     // publicado nele alcança o mesmo gateway que a tela testou ao salvar.
+    // Na reserva (failover) ou com chave da instalação após o prazo, NUNCA
+    // enviamos `decisao.baseUrl` do primário para outro provedor / chave do `.env`.
     // A MESMA constante decide o cache na fábrica, o corpo da resposta abaixo e
     // o custo informado: as decisões sobre "é a OpenRouter oficial?" não podem divergir.
-    const baseUrlDaChamada = decisao.baseUrl ?? cfgUsada.baseUrl ?? undefined;
+    const usarBaseUrlDaDecisao =
+      !ehReserva &&
+      (cfgUsada.origemDaChave !== 'chave_da_instalacao' ||
+        degrauDoEnderecoProprio(deps.agora ?? new Date()) === 'avisa');
+    const baseUrlDaChamada =
+      (usarBaseUrlDaDecisao ? decisao.baseUrl : null) ?? cfgUsada.baseUrl ?? undefined;
     baseUrlDaChamadaEfetiva = baseUrlDaChamada;
     const opcoesBase = {
       // O 4º argumento só é lido pela fábrica `openrouter`, com o knob ligado. A
@@ -1001,9 +1158,9 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
           .slice(0, 32),
       }),
       system: prefix.system,
-      messages: input.messages,
+      messages: mensagensParaChamada(input.messages, cfgUsada.provider, model, ehReserva),
       abortSignal: input.abortSignal,
-      tools: guardServiceTools(prefix.tools),
+      tools: toolsDaChamada,
       // Prompt antigo que chama a ferramenta do catálogo coberta pela nativa: vai para a nativa.
       repairToolCall: chamadaPeloNomeDoCatalogo,
       stopWhen:
@@ -1012,6 +1169,11 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
           : input.pararQuando === undefined
             ? stepCountIs(input.maxSteps)
             : [stepCountIs(input.maxSteps), input.pararQuando],
+      onStepFinish: (step: { toolCalls?: readonly unknown[]; toolResults?: readonly unknown[] }) => {
+        if ((step.toolCalls?.length ?? 0) > 0 || (step.toolResults?.length ?? 0) > 0) {
+          ferramentasExecutadas += 1;
+        }
+      },
       ...cacheDaCauda(cfgUsada.provider, input.maxSteps),
     };
 
@@ -1106,12 +1268,8 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
    *
    * Agora, no caminho REAL do provedor de assinatura: um 401 → renova UMA vez pelo
    * mesmo caminho do botão de revalidar (`renovarAssinaturaNoTurno`, com a trava
-   * de banco) → tenta UMA vez. Segundo 401 é devolvido como está e cai na política
-   * de reserva que já existe — nada de laço aqui: o único lugar onde este seam
-   * insiste é o degrau econômico do classificador, que é outro assunto.
-   *
-   * `recusaDaRenovacao` guarda o PORQUÊ da recusa (fatia 3): é ele que vira o
-   * aviso único na Central (fatia 2) quando a conta precisa ser reconectada.
+   * de banco) → aplica o novo `access_token` em `cfgAtual` → tenta UMA vez.
+   * Segundo 401 é devolvido como está e cai na política de reserva que já existe.
    */
   // Objeto e não `let`: o valor é escrito dentro do callback da renovação e lido
   // depois, no catch — e é a leitura DEPOIS que decide o aviso da Central.
@@ -1126,14 +1284,20 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     cfgUsada: OrgLlmConfig,
     fabrica: typeof factory,
   ): Promise<Awaited<ReturnType<typeof generateText>>> => {
+    let cfgAtual: OrgLlmConfig = cfgUsada;
     const { corpo, tentativas } = await chamarComRetryUnicoEm401<TentativaDaAssinatura>({
       tentar: async () => {
         try {
           return {
             status: 200,
-            corpo: { ok: true as const, resultado: await chamarCom(cfgUsada, fabrica) },
+            corpo: { ok: true as const, resultado: await chamarCom(cfgAtual, fabrica, false) },
           };
         } catch (erro) {
+          // Se já houve execução de ferramenta num laço multi-step, não podemos
+          // reiniciar o turno a partir de `openingMessages` após 401.
+          if (haLacoDeFerramentas(input.maxSteps) && ferramentasExecutadas > 0) {
+            return { status: 0, corpo: { ok: false as const, erro } };
+          }
           // O status do provedor, e não uma classe de erro: é o 401 que decide.
           return { status: normalizarErro(erro).http_status ?? 0, corpo: { ok: false as const, erro } };
         }
@@ -1144,10 +1308,13 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
           orgId: input.tenantId,
         });
         if (r.ok) {
+          if (r.tokens?.access_token) {
+            cfgAtual = { ...cfgAtual, apiKey: r.tokens.access_token };
+          }
           deps.log?.warn('llm: a assinatura respondeu 401 — login renovado no meio do turno', {
             organization_id: input.tenantId,
             purpose,
-            provider: cfgUsada.provider,
+            provider: cfgAtual.provider,
             model,
           });
           return;
@@ -1162,7 +1329,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
         deps.log?.error('llm: a assinatura respondeu 401 e a renovação foi RECUSADA', {
           organization_id: input.tenantId,
           purpose,
-          provider: cfgUsada.provider,
+          provider: cfgAtual.provider,
           model,
           motivo,
         });
@@ -1181,104 +1348,79 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     throw corpo.erro;
   };
 
-  /**
-   * A QUEDA DA ASSINATURA (#1639, item 3) — a metade que faltava da política.
-   *
-   * `decidirQuedaDoProvedor` já existe e é pura; o que faltava era respondê-lo:
-   * `temChaveDeReserva` pergunta à MESMA escada de resolução se a chave `openai`
-   * da empresa existe. Devolve a config da reserva quando a política manda cair,
-   * e `null` quando o desfecho é o de sempre — o erro ORIGINAL é relançado, sem
-   * um erro novo inventado no lugar dele.
-   */
-  const reservaParaAFalha = async (falha: unknown): Promise<{
-    orgConfig: OrgLlmConfig;
-    nextModel: string;
-  } | null> => {
-    // Abort ou estouro de orçamento da própria org nunca trocam de provedor.
-    if (input.abortSignal?.aborted || falha instanceof LlmBudgetExceededError) return null;
-    const { http_status: status, error_message: detalhe } = normalizarErro(falha);
+  const provedorPrimario = config.provider;
+  const modeloPrimario = model;
+  let usouReservaDeProvedor = false;
+  let statusDaFalhaPrimaria: number | null = null;
 
-    // 1. Caminho canônico da assinatura (`openai-assinatura` -> `openai`) preservando o mesmo `model`.
-    if (config.provider === PROVEDOR_POR_ASSINATURA) {
+  /**
+   * Lista ordenada de provedores de reserva elegíveis para esta falha.
+   *
+   * Devolve lista vazia quando a falha não é elegível para cascata (abort,
+   * orçamento, erro de pedido 400/404/422, etc.) — o erro ORIGINAL sobe intacto.
+   */
+  const provedoresDeReservaParaAFalha = async (falha: unknown): Promise<readonly string[]> => {
+    // Abort ou estouro de orçamento da própria org nunca trocam de provedor.
+    if (input.abortSignal?.aborted || falha instanceof LlmBudgetExceededError) return [];
+    const { error_code: codigo, http_status: status, error_message: detalhe } = normalizarErro(falha);
+
+    // 1. Caminho canônico da assinatura (`openai-assinatura` -> `openai` -> demais provedores).
+    if (provedorPrimario === PROVEDOR_POR_ASSINATURA) {
       const temReservaOpenai = await temChaveDeReserva(db, cfg, input.tenantId);
       const decisaoDaQueda = decidirQuedaDoProvedor({
-        provider: config.provider,
+        provider: provedorPrimario,
         status,
         detalhe,
         temChaveDeReserva: temReservaOpenai,
       });
-      if (decisaoDaQueda !== null && decisaoDaQueda.acao === 'tentar_reserva') {
-        try {
-          const orgConfig = await resolveOrgLlmConfig(db, cfg, input.tenantId, {
-            provider: decisaoDaQueda.provedorDeReserva,
-            credentialId: null,
-          });
-          if (registry[orgConfig.provider] !== undefined) {
-            return { orgConfig, nextModel: model };
-          }
-        } catch {
-          // Segue para cascata multi-provedor caso a chave OpenAI tenha sumido
-        }
+      // Erro de pedido (400 de payload, 404, 422) nunca cascateia: o mesmo pedido falharia de novo.
+      if (decisaoDaQueda === null || decisaoDaQueda.motivo === 'erro_de_pedido') return [];
+      const ordem: string[] = [];
+      if (decisaoDaQueda.acao === 'tentar_reserva') {
+        ordem.push(decisaoDaQueda.provedorDeReserva);
       }
-      // Se o motivo na assinatura foi `erro_de_pedido` (400 de payload), não cascateia o mesmo erro.
-      if (decisaoDaQueda === null) return null;
-      const msgMinAssin = (detalhe ?? '').toLowerCase();
-      if (
-        status === 400 &&
-        !msgMinAssin.includes('usage limit') &&
-        !msgMinAssin.includes('usage_limit') &&
-        !msgMinAssin.includes('limite de uso')
-      ) {
-        return null;
+      for (const prov of ORDEM_CASCATA) {
+        if (!ordem.includes(prov)) ordem.push(prov);
       }
-    } else {
-      // 2. Cascata multi-provedor para falhas de credencial, cota esgotada (401/402/429) ou queda 5xx.
-      const msgMin = (detalhe ?? '').toLowerCase();
-      const elegivelCascata =
-        status === 401 ||
-        status === 402 ||
-        status === 429 ||
-        (status !== null && status >= 500 && status <= 599) ||
-        msgMin.includes('insufficient_quota') ||
-        msgMin.includes('credit balance') ||
-        msgMin.includes('invalid_api_key') ||
-        msgMin.includes('token expired');
-      if (!elegivelCascata) return null;
+      return ordem;
     }
 
-    const modeloReservaPorProvedor: Readonly<Record<string, string>> = {
-      openai: 'gpt-4o-mini',
-      openrouter: 'openai/gpt-4o-mini',
-      anthropic: 'claude-sonnet-4-6',
-      google: 'gemini-2.5-flash',
-    };
-    const candidatosCascata = ['openai', 'openrouter', 'anthropic', 'google'] as const;
-    for (const provCandidato of candidatosCascata) {
-      if (provCandidato === config.provider) continue;
-      if (registry[provCandidato] === undefined) continue;
-      try {
-        const orgConfig = await resolveOrgLlmConfig(db, cfg, input.tenantId, {
-          provider: provCandidato,
-          credentialId: null,
-        });
-        if (!orgConfig.apiKey) continue;
-        const parMesmoModelo = validarParProvedorModelo(orgConfig.provider, model);
-        const candidatoModeloPadrao =
-          (orgConfig.defaultModel &&
-          validarParProvedorModelo(orgConfig.provider, orgConfig.defaultModel).valido
-            ? orgConfig.defaultModel
-            : null) ??
-          modeloReservaPorProvedor[orgConfig.provider] ??
-          model;
-        const nextModel = parMesmoModelo.valido ? model : candidatoModeloPadrao;
-        if (!validarParProvedorModelo(orgConfig.provider, nextModel).valido) continue;
-        return { orgConfig, nextModel };
-      } catch {
-        continue;
-      }
-    }
+    // 2. Cascata multi-provedor para falhas de credencial (401/403), cota/saldo (402/429),
+    //    queda 5xx ou falhas transientes de rede/timeout.
+    const msgMin = (detalhe ?? '').toLowerCase();
+    const rawErr = falha as { code?: unknown; name?: unknown; cause?: { code?: unknown } } | null;
+    const erroCode =
+      typeof rawErr?.code === 'string'
+        ? rawErr.code
+        : typeof rawErr?.cause?.code === 'string'
+          ? rawErr.cause.code
+          : '';
+    const erroNome = typeof rawErr?.name === 'string' ? rawErr.name : '';
+    const erroDeRedeOuTimeout =
+      status === null &&
+      (codigo === 'provedor_indisponivel' ||
+        CODIGOS_DE_REDE_TRANSIENTES.has(erroCode) ||
+        erroNome === 'TimeoutError' ||
+        /timeout|timed out|econnrefused|econnreset|etimedout|enotfound|eai_again|fetch failed|network|socket hang up/i.test(
+          msgMin,
+        ));
+    const falha5xx = status !== null && status >= 500 && status <= 599;
+    // Classificador no degrau econômico degrada sozinho em 5xx sem trocar modelo/provedor.
+    if (decisao.origem === 'economico_do_provedor' && falha5xx) return [];
+    const elegivelCascata =
+      status === 401 ||
+      status === 402 ||
+      status === 403 ||
+      status === 429 ||
+      falha5xx ||
+      erroDeRedeOuTimeout ||
+      msgMin.includes('insufficient_quota') ||
+      msgMin.includes('credit balance') ||
+      msgMin.includes('invalid_api_key') ||
+      msgMin.includes('token expired');
+    if (!elegivelCascata) return [];
 
-    return null;
+    return ORDEM_CASCATA.filter((prov) => prov !== provedorPrimario);
   };
 
   try {
@@ -1289,24 +1431,93 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       result =
         config.provider === PROVEDOR_POR_ASSINATURA
           ? await chamarComRenovacaoNo401(config, factory)
-          : await chamarCom(config, factory);
+          : await chamarCom(config, factory, false);
     } catch (falhaDaAssinatura) {
-      const reservaPacote = await reservaParaAFalha(falhaDaAssinatura);
-      if (reservaPacote === null) throw falhaDaAssinatura;
-      const { orgConfig: reserva, nextModel } = reservaPacote;
-      const fabricaDaReserva = registry[reserva.provider];
-      if (fabricaDaReserva === undefined) throw falhaDaAssinatura;
-      config = reserva;
-      model = nextModel;
-      await gateDeOrcamento(reserva);
-      deps.log?.warn('llm: assinatura indisponível — chamada caiu na reserva', {
-        organization_id: input.tenantId,
-        purpose,
-        provider: reserva.provider,
-        model,
-        origem_da_escolha: decisao.origem,
-      });
-      result = await chamarCom(reserva, fabricaDaReserva);
+      statusDaFalhaPrimaria = normalizarErro(falhaDaAssinatura).http_status;
+      if (haLacoDeFerramentas(input.maxSteps) && ferramentasExecutadas > 0) {
+        deps.log?.warn('llm: falha no meio do laço de ferramentas — cascata abortada para evitar efeitos duplicados', {
+          organization_id: input.tenantId,
+          purpose,
+          provider: provedorPrimario,
+          model: modeloPrimario,
+          ferramentas_executadas: ferramentasExecutadas,
+        });
+        throw falhaDaAssinatura;
+      }
+      const ordemDeReserva = await provedoresDeReservaParaAFalha(falhaDaAssinatura);
+      if (ordemDeReserva.length === 0) throw falhaDaAssinatura;
+
+      const tentados = new Set<string>([provedorPrimario]);
+      let ultimaFalha: unknown = falhaDaAssinatura;
+      let resultadoDaReserva: Awaited<ReturnType<typeof generateText>> | undefined;
+
+      for (const provCandidato of ordemDeReserva) {
+        if (tentados.has(provCandidato)) continue;
+        tentados.add(provCandidato);
+
+        if (input.abortSignal?.aborted) throw ultimaFalha;
+        if (haLacoDeFerramentas(input.maxSteps) && ferramentasExecutadas > 0) {
+          deps.log?.warn('llm: falha no meio do laço de ferramentas na reserva — interrompendo cascata', {
+            organization_id: input.tenantId,
+            purpose,
+            provider: config.provider,
+            model,
+            ferramentas_executadas: ferramentasExecutadas,
+          });
+          throw ultimaFalha;
+        }
+
+        const fabricaDaReserva = registry[provCandidato];
+        if (fabricaDaReserva === undefined) continue;
+
+        let reserva: OrgLlmConfig;
+        try {
+          reserva = await resolveOrgLlmConfig(db, cfg, input.tenantId, {
+            provider: provCandidato,
+            credentialId: null,
+          });
+        } catch {
+          continue;
+        }
+        if (!reserva.apiKey) continue;
+
+        const nextModel = escolherModeloDaReserva(reserva, modeloPrimario);
+        if (nextModel === null) continue;
+
+        config = reserva;
+        model = nextModel;
+        usouReservaDeProvedor = true;
+        await gateDeOrcamento(reserva);
+        deps.log?.warn('llm: assinatura indisponível — chamada caiu na reserva', {
+          organization_id: input.tenantId,
+          purpose,
+          provedor_primario: provedorPrimario,
+          provider: reserva.provider,
+          model,
+          origem_da_escolha: decisao.origem,
+        });
+        try {
+          resultadoDaReserva = await chamarCom(reserva, fabricaDaReserva, true);
+          break;
+        } catch (falhaDaReserva) {
+          ultimaFalha = falhaDaReserva;
+          if (falhaDaReserva instanceof LlmBudgetExceededError || input.abortSignal?.aborted) {
+            throw falhaDaReserva;
+          }
+          deps.log?.warn('llm: provedor de reserva falhou — tentando próximo candidato da cascata', {
+            organization_id: input.tenantId,
+            purpose,
+            provider: reserva.provider,
+            model,
+            ...normalizarErro(falhaDaReserva),
+          });
+        }
+      }
+
+      if (resultadoDaReserva === undefined) {
+        throw ultimaFalha;
+      }
+      result = resultadoDaReserva;
     }
   } catch (err) {
     err = identificarConteudoBloqueado(err) ?? err;
@@ -1331,6 +1542,8 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     const { error_code: codigoDaFalha, http_status: statusDaFalha } = normalizarErro(err);
     const fabricaAtual = registry[config.provider];
     const vaiParaAReservaDoModelo =
+      !usouReservaDeProvedor &&
+      config.provider === provedorPrimario &&
       reservaDoModelo !== undefined &&
       fabricaAtual !== undefined &&
       (codigoDaFalha === 'modelo_inexistente' || statusDaFalha === 403) &&
@@ -1357,9 +1570,11 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     // regra pura + o índice único da migration 9027), aberto aqui e fechado
     // sozinho pela rota do login novo. Best-effort: o turno já falhou, o aviso
     // não pode virar uma segunda falha.
+    // Usa `provedorPrimario` e `statusDaFalhaPrimaria` para que o aviso ainda
+    // abra quando a assinatura recusou o login e a cascata de reserva também falhou.
     if (
-      config.provider === PROVEDOR_POR_ASSINATURA &&
-      statusDaFalha === 401 &&
+      provedorPrimario === PROVEDOR_POR_ASSINATURA &&
+      (statusDaFalha === 401 || statusDaFalhaPrimaria === 401) &&
       renovacaoDoTurno.recusa !== null
     ) {
       await sincronizarAvisoDaAssinatura(createAdminClient(), {
@@ -1394,7 +1609,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     origem = reservaDoModelo.origem;
     startedAt = Date.now();
     try {
-      result = await chamarCom(config, fabricaAtual);
+      result = await chamarCom(config, fabricaAtual, false);
     } catch (errDaReserva) {
       errDaReserva = identificarConteudoBloqueado(errDaReserva) ?? errDaReserva;
       await registrarFalha(db, {

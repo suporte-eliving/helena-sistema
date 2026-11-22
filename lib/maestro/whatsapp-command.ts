@@ -18,21 +18,11 @@ import {
 } from "@/lib/video-approval/schedule";
 import {
   DEFAULT_PUBLISH_SLOTS,
+  resolverPlacementDoAlvo,
   videoTargetAccountSchema,
   type VideoTargetAccount,
 } from "@/lib/video-approval/types";
 
-import {
-  confirmMaestroStep,
-  executeMaestroMission,
-  loadMaestroMissionWithSteps,
-  undoMaestroStep,
-} from "./executor";
-import {
-  hasRecentWhatsappMaestroSession,
-  resolveOrCreateMaestroSession,
-} from "./memory";
-import { verificarPlatformAdmin } from "./provision-squad";
 import type {
   MaestroSessionRow,
   WhatsappMaestroCommandInput,
@@ -154,6 +144,99 @@ export type IntencaoVideoFastPath =
   | { kind: "status" }
   | { kind: "approve_batch"; count: number | null; characterHint: string | null };
 
+function normalizarCodigoConfirmacao(raw: string): string {
+  return raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[.!?,;:]+$/g, "")
+    .trim()
+    .toUpperCase();
+}
+
+function inicioDoDiaUtcIso(agora: Date, timezone: string): string {
+  try {
+    const fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    });
+    const extrair = (d: Date) => {
+      const map = new Map<string, string>();
+      for (const p of fmt.formatToParts(d)) {
+        if (p.type !== "literal") map.set(p.type, p.value);
+      }
+      const h = Number(map.get("hour") ?? "0");
+      return {
+        year: Number(map.get("year") ?? "1970"),
+        month: Number(map.get("month") ?? "1"),
+        day: Number(map.get("day") ?? "1"),
+        hour: h === 24 ? 0 : h,
+        minute: Number(map.get("minute") ?? "0"),
+        second: Number(map.get("second") ?? "0"),
+      };
+    };
+    const hoje = extrair(agora);
+    const guessMs = Date.UTC(hoje.year, hoje.month - 1, hoje.day, 0, 0, 0, 0);
+    const p1 = extrair(new Date(guessMs));
+    const shown1Ms = Date.UTC(p1.year, p1.month - 1, p1.day, p1.hour, p1.minute, p1.second, 0);
+    const adjusted1Ms = guessMs - (shown1Ms - guessMs);
+    const p2 = extrair(new Date(adjusted1Ms));
+    const shown2Ms = Date.UTC(p2.year, p2.month - 1, p2.day, p2.hour, p2.minute, p2.second, 0);
+    return new Date(guessMs - (shown2Ms - adjusted1Ms)).toISOString();
+  } catch {
+    return new Date(agora.getTime() - 24 * 60 * 60 * 1000).toISOString();
+  }
+}
+
+function formatarResumoFormatosAtivos(contas: readonly VideoTargetAccount[]): string {
+  const rotulos: string[] = [];
+  const vistos = new Set<string>();
+  const adicionar = (rotulo: string) => {
+    if (!vistos.has(rotulo)) {
+      vistos.add(rotulo);
+      rotulos.push(rotulo);
+    }
+  };
+
+  for (const conta of contas) {
+    const placement = resolverPlacementDoAlvo(conta);
+    switch (conta.platform) {
+      case "instagram":
+        if (placement === "story") adicionar("Instagram Story");
+        else if (placement === "feed") adicionar("Instagram Feed");
+        else adicionar("Instagram Reels");
+        break;
+      case "tiktok":
+        adicionar("TikTok");
+        break;
+      case "youtube":
+        adicionar("YouTube");
+        break;
+      case "facebook":
+        if (placement === "story") adicionar("Facebook Story");
+        else if (placement === "reel") adicionar("Facebook Reels");
+        else adicionar("Facebook");
+        break;
+      case "linkedin":
+        adicionar("LinkedIn");
+        break;
+      case "threads":
+        adicionar("Threads");
+        break;
+      case "twitter":
+        adicionar("X/Twitter");
+        break;
+    }
+  }
+
+  return rotulos.length > 0 ? rotulos.join(" + ") : "Conta padrão configurada";
+}
+
 export function parseFastPathVideoQueueCommand(commandBody: string): IntencaoVideoFastPath | null {
   const semAcento = commandBody
     .normalize("NFD")
@@ -172,10 +255,14 @@ export function parseFastPathVideoQueueCommand(commandBody: string): IntencaoVid
     semAcento,
   );
   if (temAprovar && !temNegacaoOuReprovar) {
-    const matchNum = semAcento.match(/\b(\d{1,2})\b/);
+    const semHorarios = semAcento.replace(/\b\d{1,2}(?::\d{2}|h\d{0,2}|\s+horas?)\b/g, " ");
+    const matchNum =
+      semHorarios.match(
+        /\b(?:aprov(?:ar|a|e)|liberar)\s+(?:os?\s+|as?\s+|mais\s+|proximos?\s+){0,2}(\d{1,3})\b/,
+      ) ?? semHorarios.match(/\b(\d{1,3})\s+(?:proximos?\s+)?(?:videos?|itens?|item)\b/);
     const count = matchNum ? Math.max(1, Math.min(50, Number(matchNum[1]))) : null;
     const matchPersonagem = commandBody.match(
-      /\b(?:d[oa]s?|personagem)\s+([A-Za-zÀ-ÿ.\s]{2,30}?)(?:\s+na\s+grade|\s+no\s+instagram|\s+agora|[.!?,]|$)/i,
+      /\b(?:d[oa]s?|personagem)\s+([A-Za-zÀ-ÿ.\s]{2,30}?)(?:\s+na\s+grade|\s+no\s+instagram|\s+agora|\s+para\b|\s+[àa]s\b|[.!?,]|$)/i,
     );
     const rawHint = matchPersonagem?.[1]?.trim() ?? "";
     const characterHint =
@@ -303,26 +390,22 @@ async function tryExecuteFastPathVideoQueueCommand(params: {
   }
 
   // Aprovação rápida em lote na grade automática
-  const [{ data: sourceRow }, { data: agendadosAtuais }] = await Promise.all([
-    admin
-      .from("social_drive_sources")
-      .select(
-        "daily_limit, timezone, publish_slots, interleave_characters, default_targets, character_targets",
-      )
-      .eq("organization_id", organizationId)
-      .maybeSingle(),
-    admin
-      .from("social_video_queue")
-      .select("scheduled_for")
-      .eq("organization_id", organizationId)
-      .in("status", ["scheduled", "approved", "publishing"])
-      .not("scheduled_for", "is", null)
-      .gte("scheduled_for", agoraIso),
-  ]);
+  const { data: sourceRow } = await admin
+    .from("social_drive_sources")
+    .select(
+      "daily_limit, timezone, publish_slots, interleave_characters, default_targets, character_targets",
+    )
+    .eq("organization_id", organizationId)
+    .maybeSingle();
 
   const dailyLimit =
     typeof sourceRow?.daily_limit === "number" ? sourceRow.daily_limit : 4;
   const qtdDesejada = parsed.count ?? dailyLimit;
+  const timezone =
+    typeof sourceRow?.timezone === "string" && sourceRow.timezone.trim()
+      ? sourceRow.timezone
+      : "America/Sao_Paulo";
+  const inicioDoDiaIso = inicioDoDiaUtcIso(agora, timezone);
 
   let pendentesQuery = admin
     .from("social_video_queue")
@@ -339,7 +422,16 @@ async function tryExecuteFastPathVideoQueueCommand(params: {
     }
   }
 
-  const { data: pendentesRows } = await pendentesQuery;
+  const [{ data: agendadosAtuais }, { data: pendentesRows }] = await Promise.all([
+    admin
+      .from("social_video_queue")
+      .select("scheduled_for, published_at, status")
+      .eq("organization_id", organizationId)
+      .in("status", ["scheduled", "approved", "publishing", "published"])
+      .or(`scheduled_for.gte.${inicioDoDiaIso},published_at.gte.${inicioDoDiaIso}`),
+    pendentesQuery,
+  ]);
+
   const candidatos = (pendentesRows ?? []) as Array<{
     id: string;
     title: string;
@@ -382,17 +474,22 @@ async function tryExecuteFastPathVideoQueueCommand(params: {
   const intercalados = interleave ? intercalarPorPersonagem(candidatos) : candidatos;
   const lote = intercalados.slice(0, qtdDesejada);
 
-  const timezone =
-    typeof sourceRow?.timezone === "string" && sourceRow.timezone.trim()
-      ? sourceRow.timezone
-      : "America/Sao_Paulo";
   const publishSlots =
     Array.isArray(sourceRow?.publish_slots) && sourceRow.publish_slots.length > 0
       ? sourceRow.publish_slots.filter((s): s is string => typeof s === "string")
       : [...DEFAULT_PUBLISH_SLOTS];
 
   const jaAgendadosIso = (agendadosAtuais ?? [])
-    .map((r) => (typeof r.scheduled_for === "string" ? r.scheduled_for : null))
+    .map((r) => {
+      const row = r as { scheduled_for?: string | null; published_at?: string | null };
+      if (typeof row.scheduled_for === "string" && row.scheduled_for >= inicioDoDiaIso) {
+        return row.scheduled_for;
+      }
+      if (typeof row.published_at === "string" && row.published_at >= inicioDoDiaIso) {
+        return row.published_at;
+      }
+      return null;
+    })
     .filter((s): s is string => Boolean(s));
 
   const slots = calcularProximosHorariosDaGrade({
@@ -404,10 +501,15 @@ async function tryExecuteFastPathVideoQueueCommand(params: {
     agora,
   });
 
-  const aprovados: Array<{ id: string; character: string; slot: string }> = [];
-  for (let i = 0; i < lote.length; i += 1) {
-    const v = lote[i]!;
-    const slot = slots[i];
+  const aprovados: Array<{
+    id: string;
+    character: string;
+    slot: string;
+    targets: VideoTargetAccount[];
+  }> = [];
+  let slotIdx = 0;
+  for (const v of lote) {
+    const slot = slots[slotIdx];
     if (!slot) break;
     const contas = resolverContasDestino(
       { character_name: v.character_name, target_accounts: parseTargets(v.target_accounts) },
@@ -415,7 +517,7 @@ async function tryExecuteFastPathVideoQueueCommand(params: {
     );
     if (contas.length === 0) continue;
 
-    const { error: upErr } = await admin
+    const { data: atualizado, error: upErr } = await admin
       .from("social_video_queue")
       .update({
         status: "scheduled",
@@ -431,10 +533,14 @@ async function tryExecuteFastPathVideoQueueCommand(params: {
         updated_at: agoraIso,
       })
       .eq("id", v.id)
-      .eq("organization_id", organizationId);
+      .eq("organization_id", organizationId)
+      .eq("status", "pending_approval")
+      .select("id")
+      .maybeSingle();
 
-    if (!upErr) {
-      aprovados.push({ id: v.id, character: v.character_name, slot });
+    if (!upErr && atualizado) {
+      aprovados.push({ id: v.id, character: v.character_name, slot, targets: contas });
+      slotIdx += 1;
     }
   }
 
@@ -466,17 +572,19 @@ async function tryExecuteFastPathVideoQueueCommand(params: {
   const personagensResumo = [...new Set(aprovados.map((a) => a.character))].join(", ");
   const primeiroSlot = fmtSlot(aprovados[0]!.slot);
   const ultimoSlot = fmtSlot(aprovados[aprovados.length - 1]!.slot);
+  const formatosAtivosResumo = formatarResumoFormatosAtivos(aprovados.flatMap((a) => a.targets));
 
   return [
     `✅ *${aprovados.length} vídeo(s) aprovado(s) na grade automática!*`,
     `• Personagens intercalados: ${personagensResumo}`,
     `• Janela agendada: ${primeiroSlot} até ${ultimoSlot} (${dailyLimit}/dia)`,
-    `• Formatos ativos: Reels Fixo + Story 24h + TikTok`,
+    `• Formatos ativos: ${formatosAtivosResumo}`,
   ].join("\n");
 }
 
 export async function tryHandleTeamWhatsappMaestroCommand(
   input: WhatsappMaestroCommandInput,
+  adminOverride?: ReturnType<typeof createAdminClient>,
 ): Promise<WhatsappMaestroCommandResult> {
   try {
     const textoBruto = (input.text ?? "").trim();
@@ -494,7 +602,7 @@ export async function tryHandleTeamWhatsappMaestroCommand(
       };
     }
 
-    const admin = createAdminClient();
+    const admin = adminOverride ?? createAdminClient();
     const { data: membrosRaw, error: erroMembros } = await admin
       .from("user_organizations")
       .select("user_id, role, whatsapp_e164")
@@ -565,11 +673,165 @@ export async function tryHandleTeamWhatsappMaestroCommand(
       };
     }
 
-    // Sem prefixo explícito: só continua se houver sessão WhatsApp ativa nos últimos 20 minutos
+    // Sem prefixo explícito: verifica primeiro código de confirmação customizado ou continuação em sessão ativa (20 min)
     let sessaoPreResolvida: MaestroSessionRow | null = null;
     let corpoDaMissao = "";
 
-    if (intencao.kind === "none") {
+    const limiteDuasHorasIso = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+    const podeGerirMissoesDaEquipe = roleAtLeast(memberRole, "manager");
+    let platformAdminResolvido: boolean | null =
+      input.isPlatformAdmin !== undefined ? input.isPlatformAdmin : null;
+    const resolverIsPlatformAdmin = async (): Promise<boolean> => {
+      if (platformAdminResolvido === null) {
+        const { verificarPlatformAdmin } = await import("./provision-squad");
+        platformAdminResolvido = await verificarPlatformAdmin(admin, memberUserId);
+      }
+      return platformAdminResolvido;
+    };
+
+    const codigoNormalizado = normalizarCodigoConfirmacao(textoBruto);
+    const podeSerCodigoCustomizado =
+      intencao.kind === "none" &&
+      codigoNormalizado.length >= 2 &&
+      codigoNormalizado.length <= 64 &&
+      !textoBruto.includes("\n");
+
+    // 1. Confirmação ("SIM" / "CONFIRMAR" ou código customizado de passo pendente nas últimas 2h)
+    if (intencao.kind === "confirm" || podeSerCodigoCustomizado) {
+      let pendenteQuery = admin
+        .from("maestro_missions")
+        .select("id")
+        .eq("organization_id", input.organizationId)
+        .eq("status", "awaiting_confirmation")
+        .gte("updated_at", limiteDuasHorasIso);
+
+      if (!podeGerirMissoesDaEquipe) {
+        pendenteQuery = pendenteQuery.eq("requested_by_user_id", memberUserId);
+      }
+
+      const { data: pendenteRaw } = await pendenteQuery
+        .order("updated_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (pendenteRaw) {
+        const missionId = (pendenteRaw as { id: string }).id;
+        const { confirmMaestroStep, loadMaestroMissionWithSteps } = await import("./executor");
+        const missaoCompleta = await loadMaestroMissionWithSteps(
+          input.organizationId,
+          missionId,
+          admin,
+        );
+        const passosPendentes =
+          missaoCompleta?.steps.filter((s) => s.status === "awaiting_confirmation") ?? [];
+
+        const passosAlvo =
+          intencao.kind === "confirm"
+            ? passosPendentes
+            : passosPendentes.filter(
+                (s) =>
+                  typeof s.confirmation_code === "string" &&
+                  s.confirmation_code.trim().length > 0 &&
+                  normalizarCodigoConfirmacao(s.confirmation_code) === codigoNormalizado,
+              );
+
+        if (passosAlvo.length > 0) {
+          if (!roleAtLeast(memberRole, "agent")) {
+            return {
+              handled: true,
+              action: "nothing_pending",
+              missionId,
+              memberUserId,
+              memberRole,
+              replyText:
+                "Seu perfil atual não possui permissão de escrita para confirmar ações críticas do Maestro.",
+            };
+          }
+
+          const isPlatformAdmin = await resolverIsPlatformAdmin();
+          if (
+            passosAlvo.some((s) => s.specialist_key === "esp_plataforma_saas") &&
+            !isPlatformAdmin
+          ) {
+            return {
+              handled: true,
+              action: "nothing_pending",
+              missionId,
+              memberUserId,
+              memberRole,
+              replyText:
+                "Apenas administradores globais da plataforma podem confirmar ações globais da instalação.",
+            };
+          }
+
+          // Se houver mais de um passo aguardando confirmação na mesma onda, marca os demais e confirma o último disparando o retomador
+          const agoraIso = new Date().toISOString();
+          if (passosAlvo.length > 1) {
+            for (const extra of passosAlvo.slice(0, -1)) {
+              await admin
+                .from("maestro_mission_steps")
+                .update({
+                  confirmed_by_user_id: memberUserId,
+                  confirmed_at: agoraIso,
+                  status: "pending",
+                  updated_at: agoraIso,
+                })
+                .eq("organization_id", input.organizationId)
+                .eq("mission_id", missionId)
+                .eq("status", "awaiting_confirmation")
+                .eq("id", extra.id);
+            }
+          }
+
+          const ultimoPasso = passosAlvo[passosAlvo.length - 1]!;
+          const codigoConfirmacaoEnviado =
+            intencao.kind === "confirm"
+              ? "SIM"
+              : (ultimoPasso.confirmation_code?.trim() || textoBruto);
+
+          const execResult = await confirmMaestroStep({
+            organizationId: input.organizationId,
+            missionId,
+            stepId: ultimoPasso.id,
+            userId: memberUserId,
+            userRole: memberRole,
+            isPlatformAdmin,
+            confirmationCode: codigoConfirmacaoEnviado,
+            uploadVoice: input.uploadVoice,
+          });
+
+          return {
+            handled: true,
+            action: "confirmed_step",
+            missionId: execResult.mission.id,
+            memberUserId,
+            memberRole,
+            replyText:
+              execResult.mission.final_summary ??
+              "Confirmação recebida e missão concluída pelo Maestro.",
+            voiceAudioBase64: execResult.voiceAudioBase64 ?? null,
+            voiceMimeType: execResult.voiceMimeType ?? null,
+            voicePath: execResult.mission.final_voice_path,
+          };
+        }
+      }
+
+      // Sem missão aguardando confirmação: se houver sessão WhatsApp ativa nos últimos 20 min,
+      // continua o diálogo dentro do Maestro em vez de vazar "SIM" para o bot de atendimento ao cliente.
+      const { hasRecentWhatsappMaestroSession } = await import("./memory");
+      const sessaoRecente = await hasRecentWhatsappMaestroSession(
+        admin,
+        input.organizationId,
+        memberUserId,
+        20,
+      );
+      if (!sessaoRecente) {
+        return { handled: false, reason: "not_maestro_command" };
+      }
+      sessaoPreResolvida = sessaoRecente;
+      corpoDaMissao = textoBruto;
+    } else if (intencao.kind === "none") {
+      const { hasRecentWhatsappMaestroSession } = await import("./memory");
       const sessaoRecente = await hasRecentWhatsappMaestroSession(
         admin,
         input.organizationId,
@@ -585,107 +847,19 @@ export async function tryHandleTeamWhatsappMaestroCommand(
       corpoDaMissao = intencao.commandBody;
     }
 
-    const limiteDuasHorasIso = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
-    const isPlatformAdmin =
-      input.isPlatformAdmin ?? (await verificarPlatformAdmin(admin, memberUserId));
-
-    // 1. Atalho "SIM" / "CONFIRMAR": só intercepta se houver missão aguardando confirmação nas últimas 2h
-    if (intencao.kind === "confirm") {
-      const { data: pendenteRaw } = await admin
-        .from("maestro_missions")
-        .select("id")
-        .eq("organization_id", input.organizationId)
-        .eq("requested_by_user_id", memberUserId)
-        .eq("status", "awaiting_confirmation")
-        .gte("updated_at", limiteDuasHorasIso)
-        .order("updated_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      if (!pendenteRaw) {
-        return { handled: false, reason: "not_maestro_command" };
-      }
-
-      const missionId = (pendenteRaw as { id: string }).id;
-      const missaoCompleta = await loadMaestroMissionWithSteps(
-        input.organizationId,
-        missionId,
-        admin,
-      );
-      const passosPendentes =
-        missaoCompleta?.steps.filter((s) => s.status === "awaiting_confirmation") ?? [];
-
-      if (passosPendentes.length === 0) {
-        return { handled: false, reason: "not_maestro_command" };
-      }
-
-      if (
-        passosPendentes.some((s) => s.specialist_key === "esp_plataforma_saas") &&
-        !isPlatformAdmin
-      ) {
-        return {
-          handled: true,
-          action: "nothing_pending",
-          missionId,
-          memberUserId,
-          memberRole,
-          replyText:
-            "Apenas administradores globais da plataforma podem confirmar ações globais da instalação.",
-        };
-      }
-
-      // Se houver mais de um passo aguardando confirmação na mesma onda, marca os demais e confirma o último disparando o retomador
-      const agoraIso = new Date().toISOString();
-      if (passosPendentes.length > 1) {
-        for (const extra of passosPendentes.slice(0, -1)) {
-          await admin
-            .from("maestro_mission_steps")
-            .update({
-              confirmed_by_user_id: memberUserId,
-              confirmed_at: agoraIso,
-              status: "pending",
-              updated_at: agoraIso,
-            })
-            .eq("organization_id", input.organizationId)
-            .eq("id", extra.id);
-        }
-      }
-
-      const ultimoPasso = passosPendentes[passosPendentes.length - 1]!;
-      const execResult = await confirmMaestroStep({
-        organizationId: input.organizationId,
-        missionId,
-        stepId: ultimoPasso.id,
-        userId: memberUserId,
-        userRole: memberRole,
-        isPlatformAdmin,
-        confirmationCode: "SIM",
-        uploadVoice: input.uploadVoice,
-      });
-
-      return {
-        handled: true,
-        action: "confirmed_step",
-        missionId: execResult.mission.id,
-        memberUserId,
-        memberRole,
-        replyText:
-          execResult.mission.final_summary ??
-          "Confirmação recebida e missão concluída pelo Maestro.",
-        voiceAudioBase64: execResult.voiceAudioBase64 ?? null,
-        voiceMimeType: execResult.voiceMimeType ?? null,
-        voicePath: execResult.mission.final_voice_path,
-      };
-    }
-
     // 2. Atalho "DESFAZER": só intercepta se houver missão recente (últimas 2h) com passo reversível
     if (intencao.kind === "undo") {
-      const { data: recentesRaw } = await admin
+      let recentesQuery = admin
         .from("maestro_missions")
         .select("id")
         .eq("organization_id", input.organizationId)
-        .eq("requested_by_user_id", memberUserId)
-        .gte("updated_at", limiteDuasHorasIso)
+        .gte("updated_at", limiteDuasHorasIso);
+
+      if (!podeGerirMissoesDaEquipe) {
+        recentesQuery = recentesQuery.eq("requested_by_user_id", memberUserId);
+      }
+
+      const { data: recentesRaw } = await recentesQuery
         .order("updated_at", { ascending: false })
         .limit(5);
 
@@ -709,6 +883,20 @@ export async function tryHandleTeamWhatsappMaestroCommand(
       }
 
       const alvo = passoReversivelRaw as { id: string; mission_id: string };
+      if (!roleAtLeast(memberRole, "agent")) {
+        return {
+          handled: true,
+          action: "nothing_pending",
+          missionId: alvo.mission_id,
+          memberUserId,
+          memberRole,
+          replyText:
+            "Seu perfil atual não possui permissão de escrita para desfazer ações do Maestro.",
+        };
+      }
+
+      const isPlatformAdmin = await resolverIsPlatformAdmin();
+      const { undoMaestroStep } = await import("./executor");
       const undoRes = await undoMaestroStep({
         organizationId: input.organizationId,
         missionId: alvo.mission_id,
@@ -738,6 +926,29 @@ export async function tryHandleTeamWhatsappMaestroCommand(
         commandBody: corpoDaMissao,
       });
       if (fastVideoReply) {
+        try {
+          const { resolveOrCreateMaestroSession } = await import("./memory");
+          const fastSession =
+            sessaoPreResolvida ??
+            (await resolveOrCreateMaestroSession(admin, {
+              organizationId: input.organizationId,
+              userId: memberUserId,
+              originChannel: "whatsapp",
+              initialTitleHint: corpoDaMissao,
+            }));
+          const agoraSessaoIso = new Date().toISOString();
+          await admin
+            .from("maestro_sessions")
+            .update({
+              last_mission_at: agoraSessaoIso,
+              updated_at: agoraSessaoIso,
+            })
+            .eq("organization_id", input.organizationId)
+            .eq("id", fastSession.id);
+        } catch {
+          // Atualização de continuidade de sessão é best-effort no fast-path.
+        }
+
         return {
           handled: true,
           action: "executed_mission",
@@ -750,6 +961,8 @@ export async function tryHandleTeamWhatsappMaestroCommand(
     }
 
     // 4. Missão explícita ("Maestro ...") ou continuação natural da conversa ativa
+    const isPlatformAdmin = await resolverIsPlatformAdmin();
+    const { resolveOrCreateMaestroSession } = await import("./memory");
     const session =
       sessaoPreResolvida ??
       (await resolveOrCreateMaestroSession(admin, {
@@ -760,6 +973,7 @@ export async function tryHandleTeamWhatsappMaestroCommand(
       }));
 
     const responderComVoz = Boolean(input.replyWithVoice || input.inputMode === "audio");
+    const agoraLockIso = new Date().toISOString();
 
     const { data: novaMissaoRaw, error: erroCriacao } = await admin
       .from("maestro_missions")
@@ -775,6 +989,8 @@ export async function tryHandleTeamWhatsappMaestroCommand(
         reply_with_voice: responderComVoz,
         active_context: {},
         status: "queued",
+        locked_by: `whatsapp:${memberUserId}`,
+        locked_at: agoraLockIso,
       })
       .select("id")
       .single();
@@ -788,6 +1004,7 @@ export async function tryHandleTeamWhatsappMaestroCommand(
     }
 
     const missionId = (novaMissaoRaw as { id: string }).id;
+    const { executeMaestroMission } = await import("./executor");
     const execResult = await executeMaestroMission({
       organizationId: input.organizationId,
       missionId,

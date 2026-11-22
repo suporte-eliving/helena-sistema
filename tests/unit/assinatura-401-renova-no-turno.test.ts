@@ -19,7 +19,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { streamText } from "ai";
+import { generateText, streamText } from "ai";
 
 import { runModelCall } from "@/lib/agent-engine/edge/llm/run-model-call";
 import {
@@ -159,6 +159,8 @@ async function rodar() {
 
 beforeEach(() => {
   vi.mocked(streamText).mockReset();
+  vi.mocked(generateText).mockReset();
+  vi.mocked(sincronizarAvisoDaAssinatura).mockClear();
   vi.mocked(renovarAssinaturaNoTurno).mockReset();
   vi.mocked(renovarAssinaturaNoTurno).mockResolvedValue({
     ok: true,
@@ -172,16 +174,87 @@ beforeEach(() => {
 });
 
 describe("401 → renova → 200: o turno é entregue", () => {
-  it("⭐ dois POSTs, UMA renovação, e a resposta chega", async () => {
+  it("⭐ dois POSTs, UMA renovação, a 2ª chamada recebe o token NOVO e a resposta chega", async () => {
     roteiroDoProvedor(["401", "ok"]);
+    const tokensRecebidos: string[] = [];
+    const registryEspiao = {
+      "openai-assinatura": (apiKey: string) => {
+        tokensRecebidos.push(apiKey);
+        return {
+          specificationVersion: "v3",
+          provider: "openai-assinatura",
+          modelId: "gpt-5.6-luna",
+          doGenerate: async () => {
+            throw new Error("SENTINELA: o ramo da assinatura usou generateText");
+          },
+          doStream: async () => {
+            throw new Error("SENTINELA: o stream foi consumido fora do dublê");
+          },
+        };
+      },
+    } as never;
 
-    const resultado = await rodar();
+    const resultado = await runModelCall(
+      poolDaAssinatura(),
+      { anthropicApiKey: "chave...te", openaiApiKey: "chave...te", cacheTtl: "1h" },
+      {
+        tenantId: ORG,
+        purpose: "agent_turn",
+        messages: [{ role: "user", content: "que horas abrem?" }],
+      },
+      { registry: registryEspiao, log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as never },
+    );
 
     expect(vi.mocked(renovarAssinaturaNoTurno), "o 401 não renovou nada").toHaveBeenCalledTimes(1);
     expect(vi.mocked(renovarAssinaturaNoTurno).mock.calls[0]?.[0]).toMatchObject({ orgId: ORG });
     expect(vi.mocked(streamText), "não repetiu a chamada depois de renovar").toHaveBeenCalledTimes(2);
+    expect(tokensRecebidos, "a 2ª tentativa precisa usar o access_token renovado, não o expirado").toEqual([
+      "token-de-assinatura-de-teste",
+      "at-renovado",
+    ]);
     expect(resultado.result.text).toBe("Estamos abertos das 9h às 18h.");
     expect(resultado.provider).toBe("openai-assinatura");
+  });
+
+  it("⭐ preserva o aviso na Central quando a assinatura recusa o login E a reserva também falha", async () => {
+    vi.mocked(sincronizarAvisoDaAssinatura).mockClear();
+    vi.mocked(renovarAssinaturaNoTurno).mockResolvedValue({
+      ok: false,
+      motivo: "falha",
+      motivoDetalhe: "refresh_token_revoked",
+    });
+    roteiroDoProvedor(["401", "401"]);
+    vi.mocked(generateText).mockRejectedValueOnce(
+      Object.assign(new Error("503 upstream down"), { statusCode: 503 }),
+    );
+    const registryComReserva = {
+      "openai-assinatura": (registry as Record<string, unknown>)["openai-assinatura"],
+      openai: () => ({
+        specificationVersion: "v3",
+        provider: "openai",
+        modelId: "gpt-5.6-luna",
+      }),
+    } as never;
+
+    await expect(
+      runModelCall(
+        poolDaAssinatura(),
+        { openaiApiKey: "chave-openai-reserva", cacheTtl: "1h" },
+        {
+          tenantId: ORG,
+          purpose: "agent_turn",
+          messages: [{ role: "user", content: "que horas abrem?" }],
+        },
+        { registry: registryComReserva, log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as never },
+      ),
+    ).rejects.toThrow("503 upstream down");
+
+    expect(vi.mocked(sincronizarAvisoDaAssinatura)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(sincronizarAvisoDaAssinatura).mock.calls[0]?.[1]).toMatchObject({
+      organizationId: ORG,
+      conectada: false,
+      recusa: "falha:refresh_token_revoked",
+    });
   });
 });
 

@@ -120,6 +120,33 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
   if (data.trackingLinkId !== undefined) updates.tracking_link_id = data.trackingLinkId;
 
   const admin = createAdminClient();
+  if (data.trackingLinkId !== undefined && data.trackingLinkId !== null) {
+    const { data: linkValido, error: linkError } = await admin
+      .from("ad_tracking_links")
+      .select("id")
+      .eq("organization_id", authz.org.orgId)
+      .eq("id", data.trackingLinkId)
+      .maybeSingle();
+
+    if (linkError) {
+      logger.error("video_approval.item.patch: erro ao validar link rastreavel", {
+        requestId,
+        organizationId: authz.org.orgId,
+        videoId: id,
+        error: linkError.message,
+      });
+      return fail("internal_error", "Não foi possível validar o link rastreável.", 500, {
+        requestId,
+      });
+    }
+
+    if (!linkValido) {
+      return fail("not_found", "Link rastreável não encontrado nesta organização.", 404, {
+        requestId,
+      });
+    }
+  }
+
   const { data: updated, error } = await admin
     .from("social_video_queue")
     .update(updates)

@@ -9,11 +9,13 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   MAX_CARACTERES_DE_NOME,
+  MAX_CARACTERES_DE_UTM,
   MAX_CARACTERES_DOS_FATOS,
   MAX_ETAPAS_POR_FUNIL,
   MAX_ETIQUETAS_NO_CLASSIFICADOR,
   MAX_FUNIS_NO_CLASSIFICADOR,
   carregarFatosDoCrmDoContato,
+  extrairUtmDoMetadata,
   formatarFatosDoCrm,
   montarFatosDoCrm,
   normalizarNome,
@@ -187,5 +189,72 @@ describe('carregarFatosDoCrmDoContato', () => {
     );
     expect(leitura.fatos.etiquetas).toEqual([]);
     expect(leitura.fatos.funis).toEqual([{ funil: 'Vendas', etapas: ['Novo'] }]);
+  });
+
+  it('seleciona c.source_metadata e extrai utm_content/utm_campaign/utm_source (raiz ou aninhado em utm)', async () => {
+    const db = dbFalso([
+      {
+        tags: ['lead-video'],
+        source_metadata: {
+          utm_content: 'personagem_dra_helena_video_03',
+          utm_campaign: 'lancamento_implante',
+          utm_source: 'instagram',
+        },
+        funil: 'Vendas',
+        etapa: 'Novo',
+      },
+    ]);
+    const leitura = await carregarFatosDoCrmDoContato(db as never, 'org-1', 'contato-1');
+    const [sql] = db.query.mock.calls[0]! as [string, unknown[]];
+    expect(sql).toContain('c.source_metadata');
+    expect(leitura.motivo).toBeNull();
+    expect(leitura.fatos.utm).toEqual({
+      utm_content: 'personagem_dra_helena_video_03',
+      utm_campaign: 'lancamento_implante',
+      utm_source: 'instagram',
+    });
+    const texto = formatarFatosDoCrm(leitura.fatos);
+    expect(texto).toContain('utm_content="personagem_dra_helena_video_03"');
+    expect(texto).toContain('utm_campaign="lancamento_implante"');
+    expect(texto).toContain('utm_source="instagram"');
+  });
+
+  it('extrai UTMs aninhadas em source_metadata.utm mesmo sem funil aberto nem etiquetas', async () => {
+    const db = dbFalso([
+      {
+        tags: [],
+        source_metadata: {
+          utm: {
+            utm_content: 'personagem_marcos_video_07',
+            campaign: 'campanha_q4',
+            source: 'tiktok',
+          },
+        },
+        funil: null,
+        etapa: null,
+      },
+    ]);
+    const leitura = await carregarFatosDoCrmDoContato(db as never, 'org-1', 'contato-1');
+    expect(temFatosDoCrm(leitura.fatos)).toBe(true);
+    expect(leitura.fatos.utm).toEqual({
+      utm_content: 'personagem_marcos_video_07',
+      utm_campaign: 'campanha_q4',
+      utm_source: 'tiktok',
+    });
+    expect(formatarFatosDoCrm(leitura.fatos)).toBe(
+      '- Origem (UTM): utm_content="personagem_marcos_video_07", utm_campaign="campanha_q4", utm_source="tiktok"',
+    );
+  });
+
+  it('sanitiza quebras de linha e trunca valores longos de UTM sem quebrar o bloco', () => {
+    const utm = extrairUtmDoMetadata({
+      utm_content: 'video\ncom  quebra',
+      utm_campaign: 'c'.repeat(200),
+      utm_source: '   ',
+    });
+    expect(utm?.utm_content).toBe('video com quebra');
+    expect(utm?.utm_campaign?.length).toBe(MAX_CARACTERES_DE_UTM);
+    expect(utm?.utm_campaign?.endsWith('…')).toBe(true);
+    expect(utm?.utm_source).toBeUndefined();
   });
 });

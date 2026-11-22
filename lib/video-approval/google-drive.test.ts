@@ -1,0 +1,344 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  decryptWebhookSecret: vi.fn(),
+  encryptWebhookSecret: vi.fn(),
+}));
+
+vi.mock("@/lib/webhooks/secrets", () => ({
+  decryptWebhookSecret: mocks.decryptWebhookSecret,
+  encryptWebhookSecret: mocks.encryptWebhookSecret,
+}));
+
+import { MediaTooLargeError } from "@/lib/messaging/media/types";
+
+import {
+  VideoTooLargeError,
+  baixarBufferArquivoDrive,
+  resolverTransporteDriveMaton,
+  sincronizarPastaDrive,
+} from "./google-drive";
+import { MAX_SOCIAL_VIDEO_BYTES } from "./types";
+
+const ORG_A = "11111111-1111-4111-8111-111111111111";
+const ORG_B = "22222222-2222-4222-8222-222222222222";
+
+function criarDbMaton(opts: {
+  connections: Array<Record<string, unknown>>;
+  remoteConnectionId?: string | null;
+}) {
+  return {
+    from: (table: string) => {
+      if (table === "marketing_provider_connections") {
+        return {
+          select: () => ({
+            eq: () => ({
+              eq: () => ({
+                order: async () => ({ data: opts.connections, error: null }),
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "marketing_drive_sources") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data:
+                  opts.remoteConnectionId !== undefined
+                    ? { remote_connection_id: opts.remoteConnectionId }
+                    : null,
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      throw new Error(`Unexpected table ${table}`);
+    },
+  } as never;
+}
+
+describe("google-drive.ts — isolamento Maton multi-tenant, paginação >1000 vídeos e erro de tamanho", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+    mocks.decryptWebhookSecret.mockResolvedValue("maton_api_key_secret");
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("bloqueia auto-descoberta no Maton para conexão compartilhada (scope_mode='all') sem remote_connection_id", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const db = criarDbMaton({
+      connections: [
+        {
+          id: "conn-shared",
+          credential_encrypted: "enc_maton",
+          scope_mode: "all",
+          allowed_organization_ids: null,
+        },
+      ],
+      remoteConnectionId: null,
+    });
+
+    const transporte = await resolverTransporteDriveMaton(db, ORG_B);
+    expect(transporte).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("bloqueia auto-descoberta no Maton para conexão multi-org (2+ allowed_organization_ids) sem remote_connection_id", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const db = criarDbMaton({
+      connections: [
+        {
+          id: "conn-multi",
+          credential_encrypted: "enc_maton",
+          scope_mode: "selected",
+          allowed_organization_ids: [ORG_A, ORG_B],
+        },
+      ],
+      remoteConnectionId: null,
+    });
+
+    const transporte = await resolverTransporteDriveMaton(db, ORG_B);
+    expect(transporte).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("usa remote_connection_id explícito da organização mesmo em conexão Maton compartilhada", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const db = criarDbMaton({
+      connections: [
+        {
+          id: "conn-shared",
+          credential_encrypted: "enc_maton",
+          scope_mode: "all",
+          allowed_organization_ids: null,
+        },
+      ],
+      remoteConnectionId: "maton_conn_org_b",
+    });
+
+    const transporte = await resolverTransporteDriveMaton(db, ORG_B);
+    expect(transporte).toEqual({
+      filesBaseUrl: "https://gateway.maton.ai/google-drive/drive/v3/files",
+      headers: {
+        Authorization: "Bearer maton_api_key_secret",
+        "Maton-Connection": "maton_conn_org_b",
+      },
+      via: "maton_gateway",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("permite auto-descoberta somente quando a conexão Maton é exclusiva de uma única organização", async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          connections: [
+            { app: "google-drive", status: "ACTIVE", connection_id: "maton_exclusive_a" },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const db = criarDbMaton({
+      connections: [
+        {
+          id: "conn-org-a",
+          credential_encrypted: "enc_maton",
+          scope_mode: "selected",
+          allowed_organization_ids: [ORG_A],
+        },
+      ],
+      remoteConnectionId: null,
+    });
+
+    const transporte = await resolverTransporteDriveMaton(db, ORG_A);
+    expect(transporte?.headers["Maton-Connection"]).toBe("maton_exclusive_a");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("pagina social_video_queue além de 1.000 itens durante sincronizarPastaDrive sem duplicar vídeos", async () => {
+    const rangesSolicitados: Array<[number, number]> = [];
+    const insertsRecebidos: Array<Record<string, unknown>> = [];
+    const updatesRecebidos: string[] = [];
+
+    // 1.005 vídeos já existentes no banco
+    const pagina1 = Array.from({ length: 1000 }, (_, i) => ({
+      id: `vid_${i}`,
+      drive_file_id: `drive_${i}`,
+      status: "approved",
+      caption_instagram: "ok",
+      caption_tiktok: "ok",
+      srt_content: null,
+    }));
+    const pagina2 = Array.from({ length: 5 }, (_, i) => ({
+      id: `vid_${1000 + i}`,
+      drive_file_id: `drive_${1000 + i}`,
+      status: "approved",
+      caption_instagram: "ok",
+      caption_tiktok: "ok",
+      srt_content: null,
+    }));
+
+    const db = {
+      from: (table: string) => {
+        if (table === "social_drive_sources") {
+          return {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: {
+                    id: "src_1",
+                    root_folder_id: "root_folder_123456",
+                    status: "connected",
+                    oauth_access_token_encrypted: "enc_tok",
+                    oauth_refresh_token_encrypted: "enc_ref",
+                    token_expires_at: "2099-01-01T00:00:00Z",
+                    default_cover_timestamp_ms: 1800,
+                  },
+                  error: null,
+                }),
+              }),
+            }),
+            update: () => ({
+              eq: async () => ({ error: null }),
+            }),
+          };
+        }
+        if (table === "social_video_queue") {
+          return {
+            select: () => ({
+              eq: () => ({
+                order: () => ({
+                  order: () => ({
+                    range: async (from: number, to: number) => {
+                      rangesSolicitados.push([from, to]);
+                      if (from === 0) return { data: pagina1, error: null };
+                      if (from === 1000) return { data: pagina2, error: null };
+                      return { data: [], error: null };
+                    },
+                  }),
+                }),
+              }),
+            }),
+            update: () => ({
+              eq: (_col: string, val: string) => ({
+                eq: async () => {
+                  updatesRecebidos.push(val);
+                  return { error: null };
+                },
+              }),
+            }),
+            upsert: (rows: Array<Record<string, unknown>>) => {
+              insertsRecebidos.push(...rows);
+              return {
+                select: async () => ({ data: rows.map((_, idx) => ({ id: `new_${idx}` })), error: null }),
+              };
+            },
+          };
+        }
+        if (table === "ad_tracking_links") {
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: async () => ({ data: [], error: null }),
+              }),
+            }),
+          };
+        }
+        throw new Error(`Unexpected table ${table}`);
+      },
+    } as never;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        return new Response(
+          JSON.stringify({
+            files: [
+              // Item na página 2 (>1000) deve ser reconhecido como existente (atualizado, não reinserido)
+              { id: "drive_1004", name: "VID-1004.mp4", mimeType: "video/mp4", size: "1024" },
+              // Item realmente novo
+              { id: "drive_new_1", name: "VID-NEW-1.mp4", mimeType: "video/mp4", size: "2048" },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }),
+    );
+
+    const res = await sincronizarPastaDrive(db, ORG_A);
+
+    expect(rangesSolicitados).toEqual([
+      [0, 999],
+      [1000, 1999],
+    ]);
+    expect(res.encontrados).toBe(2);
+    expect(res.atualizados).toBe(1);
+    expect(res.inseridos).toBe(1);
+    expect(updatesRecebidos).toEqual(["vid_1004"]);
+    expect(insertsRecebidos.map((r) => r.drive_file_id)).toEqual(["drive_new_1"]);
+  });
+
+  it("informa limite real de 150 MB no VideoTooLargeError mantendo compatibilidade instanceof MediaTooLargeError", async () => {
+    const db = {
+      from: (table: string) => {
+        if (table === "social_drive_sources") {
+          return {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: {
+                    id: "src_1",
+                    status: "connected",
+                    oauth_access_token_encrypted: "enc_tok",
+                    oauth_refresh_token_encrypted: null,
+                    token_expires_at: "2099-01-01T00:00:00Z",
+                  },
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        throw new Error(`Unexpected table ${table}`);
+      },
+    } as never;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        return new Response(null, {
+          status: 200,
+          headers: {
+            "content-type": "video/mp4",
+            "content-length": String(MAX_SOCIAL_VIDEO_BYTES + 10),
+          },
+        });
+      }),
+    );
+
+    await expect(
+      baixarBufferArquivoDrive(db, ORG_A, "file_huge", MAX_SOCIAL_VIDEO_BYTES),
+    ).rejects.toSatisfy((err: unknown) => {
+      expect(err).toBeInstanceOf(VideoTooLargeError);
+      expect(err).toBeInstanceOf(MediaTooLargeError);
+      expect((err as Error).message).toContain("150 MB");
+      return true;
+    });
+  });
+});

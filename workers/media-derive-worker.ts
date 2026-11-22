@@ -502,6 +502,29 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
     if (!gravados || gravados.length === 0) {
       return { consumer_key, status: "skipped", detail: "message_redacted" };
     }
+    // Para áudio de entrada, avalia primeiro se a transcrição é um comando de voz do
+    // Maestro vindo da equipe: quando tratado pelo Maestro, NÃO aciona a retomada de
+    // handoff técnico nem a cascata de pedidos do atendimento externo (evita resposta
+    // duplicada do bot de cliente).
+    const ehAudioInboundDeTerceiro =
+      msg.type === "audio" &&
+      msg.direction === "inbound" &&
+      !ENVIADO_POR_PESSOA.has(msg.sent_via ?? "") &&
+      text.trim() !== "";
+
+    if (ehAudioInboundDeTerceiro) {
+      const { tentarComandoMaestroPorAudioTranscrito } = await import("@/lib/channels/pos-entrada");
+      const tratadoPeloMaestro = await tentarComandoMaestroPorAudioTranscrito(admin, {
+        organizationId: msg.organization_id,
+        conversationId: msg.conversation_id,
+        messageId: msg.id,
+        transcricao: text,
+      });
+      if (tratadoPeloMaestro) {
+        return { consumer_key, status: "ok" };
+      }
+    }
+
     // #2210 — o texto chegou. Se o turno já tiver rodado SEM ele e tiver
     // passado a conversa para humano por "não há transcrição de texto", é aqui
     // que a falha transitória deixa de ser permanente: a reação corrige o
@@ -530,28 +553,14 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
     // Nada aqui bloqueia, passa, cala ou responde — só o aviso na Central
     // (ver `./media-derive-worker.pedidos.ts`), e uma falha vira log: o áudio
     // já virou texto, que era o que a derivação existia para conseguir.
-    if (
-      msg.type === "audio" &&
-      msg.direction === "inbound" &&
-      !ENVIADO_POR_PESSOA.has(msg.sent_via ?? "") &&
-      text.trim() !== ""
-    ) {
-      const { tentarComandoMaestroPorAudioTranscrito } = await import("@/lib/channels/pos-entrada");
-      const tratadoPeloMaestro = await tentarComandoMaestroPorAudioTranscrito(admin, {
+    if (ehAudioInboundDeTerceiro) {
+      await avaliarPedidosFalados(admin, {
         organizationId: msg.organization_id,
-        conversationId: msg.conversation_id,
         messageId: msg.id,
+        conversationId: msg.conversation_id,
         transcricao: text,
+        recebidaEm: msg.created_at ?? null,
       });
-      if (!tratadoPeloMaestro) {
-        await avaliarPedidosFalados(admin, {
-          organizationId: msg.organization_id,
-          messageId: msg.id,
-          conversationId: msg.conversation_id,
-          transcricao: text,
-          recebidaEm: msg.created_at ?? null,
-        });
-      }
     }
     return { consumer_key, status: "ok" };
   } catch (err) {

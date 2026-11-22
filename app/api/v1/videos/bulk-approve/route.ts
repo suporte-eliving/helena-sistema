@@ -47,6 +47,9 @@ export async function POST(req: NextRequest) {
   const admin = createAdminClient();
   const now = new Date();
   const nowIso = now.toISOString();
+  // Janela de 26h garante inclusão do início do dia local em qualquer fuso horário (incluindo DST);
+  // `calcularProximosHorariosDaGrade` agrupa estritamente pela data local do fuso da organização.
+  const inicioJanelaDiaIso = new Date(now.getTime() - 26 * 60 * 60_000).toISOString();
 
   const [videosResult, sourceResult, scheduledResult] = await Promise.all([
     admin
@@ -65,11 +68,10 @@ export async function POST(req: NextRequest) {
       .maybeSingle(),
     admin
       .from("social_video_queue")
-      .select("id, scheduled_for")
+      .select("id, status, scheduled_for, published_at")
       .eq("organization_id", authz.org.orgId)
-      .in("status", ["scheduled", "approved", "publishing"])
-      .not("scheduled_for", "is", null)
-      .gte("scheduled_for", nowIso),
+      .in("status", ["scheduled", "approved", "publishing", "published"])
+      .or(`scheduled_for.gte.${inicioJanelaDiaIso},published_at.gte.${inicioJanelaDiaIso}`),
   ]);
 
   if (videosResult.error || sourceResult.error || scheduledResult.error) {
@@ -154,7 +156,18 @@ export async function POST(req: NextRequest) {
   const selectedIdsSet = new Set(orderedVideos.map((v) => v.id));
   const jaAgendadosIso = (scheduledResult.data ?? [])
     .filter((row) => !selectedIdsSet.has(String(row.id)))
-    .map((row) => (typeof row.scheduled_for === "string" ? row.scheduled_for : null))
+    .map((r) => {
+      const row = r as {
+        status?: string | null;
+        scheduled_for?: string | null;
+        published_at?: string | null;
+      };
+      const ref =
+        row.status === "published"
+          ? (row.published_at ?? row.scheduled_for ?? null)
+          : (row.scheduled_for ?? null);
+      return typeof ref === "string" && ref.trim().length > 0 ? ref : null;
+    })
     .filter((s): s is string => Boolean(s));
 
   const dailyLimit =

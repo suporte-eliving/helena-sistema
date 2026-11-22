@@ -62,6 +62,8 @@ export const MAX_ETAPAS_POR_FUNIL = 2;
 export const MAX_ETIQUETAS_NO_CLASSIFICADOR = 8;
 /** Teto de cada nome (funil, etapa, etiqueta) — nome de funil é digitado à mão. */
 export const MAX_CARACTERES_DE_NOME = 40;
+/** Teto de cada valor de UTM (`utm_content`, `utm_campaign`, `utm_source`). */
+export const MAX_CARACTERES_DE_UTM = 80;
 /** Teto do bloco formatado inteiro, contando cabeçalho e marcadores. */
 export const MAX_CARACTERES_DOS_FATOS = 600;
 
@@ -69,6 +71,13 @@ export const MAX_CARACTERES_DOS_FATOS = 600;
 export interface FunilComNegocioAberto {
   funil: string;
   etapas: string[];
+}
+
+/** Atribuição UTM de origem do contato (`contacts.source_metadata`), sem PII. */
+export interface UtmDoContato {
+  utm_content?: string;
+  utm_campaign?: string;
+  utm_source?: string;
 }
 
 /** Os fatos que vão para o prompt. Listas vazias = não há o que informar. */
@@ -79,6 +88,8 @@ export interface FatosDoCrm {
   funisOmitidos: number;
   /** Quantas etiquetas ficaram fora do teto. */
   etiquetasOmitidas: number;
+  /** UTMs de origem do contato (`utm_content`, `utm_campaign`, `utm_source`), quando presentes. */
+  utm?: UtmDoContato;
 }
 
 /**
@@ -111,6 +122,58 @@ export function normalizarNome(bruto: unknown): string {
     : limpo;
 }
 
+function normalizarValorUtm(bruto: unknown): string | undefined {
+  if (typeof bruto !== 'string') return undefined;
+  const limpo = bruto.replace(/\s+/g, ' ').trim();
+  if (limpo === '') return undefined;
+  return limpo.length > MAX_CARACTERES_DE_UTM
+    ? `${limpo.slice(0, MAX_CARACTERES_DE_UTM - 1)}…`
+    : limpo;
+}
+
+/**
+ * Extrai com segurança `utm_content`, `utm_campaign` e `utm_source` de
+ * `contacts.source_metadata` (tanto na raiz quanto aninhado em `source_metadata.utm`).
+ */
+export function extrairUtmDoMetadata(sourceMetadata: unknown): UtmDoContato | undefined {
+  let obj: unknown = sourceMetadata;
+  if (typeof obj === 'string') {
+    const trimmed = obj.trim();
+    if (!trimmed.startsWith('{')) return undefined;
+    try {
+      obj = JSON.parse(trimmed);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return undefined;
+  const meta = obj as Record<string, unknown>;
+  const aninhado =
+    meta.utm && typeof meta.utm === 'object' && !Array.isArray(meta.utm)
+      ? (meta.utm as Record<string, unknown>)
+      : null;
+
+  const utm_content =
+    normalizarValorUtm(meta.utm_content) ??
+    normalizarValorUtm(aninhado?.utm_content) ??
+    normalizarValorUtm(aninhado?.content);
+  const utm_campaign =
+    normalizarValorUtm(meta.utm_campaign) ??
+    normalizarValorUtm(aninhado?.utm_campaign) ??
+    normalizarValorUtm(aninhado?.campaign);
+  const utm_source =
+    normalizarValorUtm(meta.utm_source) ??
+    normalizarValorUtm(aninhado?.utm_source) ??
+    normalizarValorUtm(aninhado?.source);
+
+  const utm: UtmDoContato = {
+    ...(utm_content !== undefined ? { utm_content } : {}),
+    ...(utm_campaign !== undefined ? { utm_campaign } : {}),
+    ...(utm_source !== undefined ? { utm_source } : {}),
+  };
+  return Object.keys(utm).length > 0 ? utm : undefined;
+}
+
 /** Sem caixa e sem espaço: `Cliente ` e `cliente` são a mesma etiqueta. */
 function chaveDeEtiqueta(tag: string): string {
   return tag.trim().toLowerCase();
@@ -127,6 +190,7 @@ function chaveDeEtiqueta(tag: string): string {
 export function montarFatosDoCrm(
   negocios: readonly NegocioAbertoRow[],
   etiquetasBrutas: readonly unknown[] | null | undefined,
+  sourceMetadata?: unknown,
 ): FatosDoCrm {
   const porFunil = new Map<string, { funil: string; etapas: Set<string> }>();
   for (const linha of negocios) {
@@ -154,6 +218,8 @@ export function montarFatosDoCrm(
   }
   etiquetas.sort((a, b) => a.localeCompare(b, 'pt-BR'));
 
+  const utm = extrairUtmDoMetadata(sourceMetadata);
+
   return {
     funis: funis.slice(0, MAX_FUNIS_NO_CLASSIFICADOR).map((f) => ({
       funil: f.funil,
@@ -162,13 +228,15 @@ export function montarFatosDoCrm(
     etiquetas: etiquetas.slice(0, MAX_ETIQUETAS_NO_CLASSIFICADOR),
     funisOmitidos: Math.max(0, funis.length - MAX_FUNIS_NO_CLASSIFICADOR),
     etiquetasOmitidas: Math.max(0, etiquetas.length - MAX_ETIQUETAS_NO_CLASSIFICADOR),
+    ...(utm !== undefined ? { utm } : {}),
   };
 }
 
 /** Há algum fato para informar? Sem isso o bloco não entra no prompt. */
 export function temFatosDoCrm(fatos: FatosDoCrm | null | undefined): fatos is FatosDoCrm {
   if (!fatos) return false;
-  return fatos.funis.length > 0 || fatos.etiquetas.length > 0;
+  const temUtm = Boolean(fatos.utm?.utm_content || fatos.utm?.utm_campaign || fatos.utm?.utm_source);
+  return fatos.funis.length > 0 || fatos.etiquetas.length > 0 || temUtm;
 }
 
 /**
@@ -186,6 +254,15 @@ export function formatarFatosDoCrm(fatos: FatosDoCrm | null | undefined): string
   }
   if (fatos.etiquetas.length > 0) {
     linhas.push(`- Etiquetas do contato: ${fatos.etiquetas.join(', ')}`);
+  }
+  if (fatos.utm) {
+    const partesUtm: string[] = [];
+    if (fatos.utm.utm_content) partesUtm.push(`utm_content="${fatos.utm.utm_content}"`);
+    if (fatos.utm.utm_campaign) partesUtm.push(`utm_campaign="${fatos.utm.utm_campaign}"`);
+    if (fatos.utm.utm_source) partesUtm.push(`utm_source="${fatos.utm.utm_source}"`);
+    if (partesUtm.length > 0) {
+      linhas.push(`- Origem (UTM): ${partesUtm.join(', ')}`);
+    }
   }
 
   const omitidos: string[] = [];
@@ -211,12 +288,13 @@ export function formatarFatosDoCrm(fatos: FatosDoCrm | null | undefined): string
 }
 
 /**
- * Lê os fatos do contato: etiquetas da ficha e funis/etapas dos negócios ABERTOS.
+ * Lê os fatos do contato: etiquetas da ficha, UTMs de origem (`source_metadata`)
+ * e funis/etapas dos negócios ABERTOS.
  *
  * Uma consulta só, com `left join`: contato sem card nenhum devolve UMA linha com
- * os funis nulos (e as etiquetas), que `montarFatosDoCrm` transforma em listas
- * vazias. Contato inexistente (apagado entre o despacho e o turno) devolve
- * `contato_inexistente` — sem PII e sem erro.
+ * os funis nulos (e as etiquetas / source_metadata), que `montarFatosDoCrm`
+ * transforma em listas vazias. Contato inexistente (apagado entre o despacho e o
+ * turno) devolve `contato_inexistente` — sem PII e sem erro.
  *
  * Erro de banco NÃO sobe: vira `falha_na_leitura` com fatos vazios. O chamador
  * registra o motivo e o classificador roda como antes da #3917.
@@ -227,8 +305,14 @@ export async function carregarFatosDoCrmDoContato(
   contactId: string,
 ): Promise<LeituraDosFatosDoCrm> {
   try {
-    const { rows } = await db.query<{ tags: unknown; funil: string | null; etapa: string | null }>(
+    const { rows } = await db.query<{
+      tags: unknown;
+      source_metadata?: unknown;
+      funil: string | null;
+      etapa: string | null;
+    }>(
       `select c.tags,
+              c.source_metadata,
               p.name as funil,
               s.name as etapa
          from contacts c
@@ -250,7 +334,7 @@ export async function carregarFatosDoCrmDoContato(
     const primeira = rows[0];
     if (primeira === undefined) return { fatos: VAZIO, motivo: 'contato_inexistente' };
     const etiquetas = Array.isArray(primeira.tags) ? primeira.tags : [];
-    return { fatos: montarFatosDoCrm(rows, etiquetas), motivo: null };
+    return { fatos: montarFatosDoCrm(rows, etiquetas, primeira.source_metadata), motivo: null };
   } catch {
     // O erro em si não é registrado aqui: quem chama tem o logger do turno e
     // registra o motivo. A função continua pura de log para poder ser testada

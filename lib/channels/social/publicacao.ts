@@ -64,6 +64,7 @@ export interface ResultadoAlvoPublicacaoSocialCrm {
   contentType?: string;
   status: string;
   postId: string | null;
+  platformPostId?: string | null;
   permalink: string | null;
   error: string | null;
 }
@@ -116,10 +117,53 @@ interface MarketingRemoteDestinationRow {
   metadata: Record<string, unknown> | null;
 }
 
+function ehConexaoMarketingExclusivaDaOrg(
+  row: MarketingProviderConnectionRow,
+  orgId: string,
+): boolean {
+  return (
+    row.scope_mode === "selected" &&
+    Array.isArray(row.allowed_organization_ids) &&
+    row.allowed_organization_ids.length === 1 &&
+    row.allowed_organization_ids[0] === orgId
+  );
+}
+
+function extrairProfileIdDeDestinos(
+  destinos: readonly MarketingRemoteDestinationRow[],
+  orgId: string,
+): string | null {
+  for (const destino of destinos) {
+    const metaOrg =
+      destino.metadata &&
+      (typeof destino.metadata.organization_id === "string"
+        ? destino.metadata.organization_id.trim()
+        : typeof destino.metadata.organizationId === "string"
+          ? destino.metadata.organizationId.trim()
+          : "");
+    if (metaOrg && metaOrg !== orgId) continue;
+
+    const metaProfile =
+      destino.metadata && typeof destino.metadata.profileId === "string"
+        ? destino.metadata.profileId.trim()
+        : "";
+    const refProfile = destino.remote_connection_ref?.trim() ?? "";
+    const candidato = metaProfile || refProfile;
+    if (candidato) {
+      return candidato;
+    }
+  }
+  return null;
+}
+
 async function resolverCredencialZernioDoMarketing(
   db: SupabaseClient,
   orgId: string,
-): Promise<{ key: string; profileId: string | null } | null> {
+): Promise<{ key: string; profileId: string } | null> {
+  if (!db || typeof db.from !== "function") {
+    return null;
+  }
+
   const { data: conexoes, error } = await db
     .from("marketing_provider_connections")
     .select("id, credential_encrypted, scope_mode, allowed_organization_ids")
@@ -131,36 +175,55 @@ async function resolverCredencialZernioDoMarketing(
     return null;
   }
 
-  const elegivel = (conexoes as MarketingProviderConnectionRow[]).find((row) => {
+  const elegiveis = (conexoes as MarketingProviderConnectionRow[]).filter((row) => {
     if (!row.credential_encrypted) return false;
     if (row.scope_mode === "all") return true;
     return Array.isArray(row.allowed_organization_ids) && row.allowed_organization_ids.includes(orgId);
   });
 
+  const elegivel =
+    elegiveis.find((row) => ehConexaoMarketingExclusivaDaOrg(row, orgId)) ??
+    elegiveis[0] ??
+    null;
+
   if (!elegivel?.credential_encrypted) return null;
 
-  const key = await decryptWebhookSecret(db, elegivel.credential_encrypted);
-  if (!key?.trim()) return null;
+  const key = (await decryptWebhookSecret(db, elegivel.credential_encrypted))?.trim();
+  if (!key) return null;
 
-  const { data: destinos } = await db
+  const exclusivaDaOrg = ehConexaoMarketingExclusivaDaOrg(elegivel, orgId);
+  let profileId: string | null = null;
+
+  const { data: destinos, error: destinosErr } = await db
     .from("marketing_remote_destinations")
     .select("remote_connection_ref, metadata")
+    .eq("organization_id", orgId)
     .eq("connection_id", elegivel.id)
     .eq("provider", "zernio")
     .eq("remote_status", "ACTIVE")
     .limit(5);
 
-  let profileId: string | null = null;
-  for (const destino of (destinos ?? []) as MarketingRemoteDestinationRow[]) {
-    const metaProfile =
-      destino.metadata && typeof destino.metadata.profileId === "string"
-        ? destino.metadata.profileId.trim()
-        : "";
-    const refProfile = destino.remote_connection_ref?.trim() ?? "";
-    const candidato = metaProfile || refProfile;
-    if (candidato) {
-      profileId = candidato;
-      break;
+  if (!destinosErr && Array.isArray(destinos)) {
+    profileId = extrairProfileIdDeDestinos(destinos as MarketingRemoteDestinationRow[], orgId);
+  } else if (
+    destinosErr &&
+    exclusivaDaOrg &&
+    (destinosErr.code === "42703" ||
+      destinosErr.message?.toLowerCase().includes("organization_id"))
+  ) {
+    // Fallback somente quando a conexão é exclusiva desta única organização e a tabela não possui coluna organization_id.
+    const { data: destinosExclusivos, error: exclusErr } = await db
+      .from("marketing_remote_destinations")
+      .select("remote_connection_ref, metadata")
+      .eq("connection_id", elegivel.id)
+      .eq("provider", "zernio")
+      .eq("remote_status", "ACTIVE")
+      .limit(5);
+    if (!exclusErr && Array.isArray(destinosExclusivos)) {
+      profileId = extrairProfileIdDeDestinos(
+        destinosExclusivos as MarketingRemoteDestinationRow[],
+        orgId,
+      );
     }
   }
 
@@ -169,14 +232,18 @@ async function resolverCredencialZernioDoMarketing(
       const parsed = perfisInstalacaoSchema.safeParse(await socialRequest(key, "profiles"));
       if (parsed.success && parsed.data.profiles.length > 0) {
         const daOrg = parsed.data.profiles.find((p) => p.name.endsWith(` · ${orgId}`));
-        profileId = daOrg?._id ?? parsed.data.profiles[0]?._id ?? null;
+        profileId = daOrg?._id ?? null;
       }
     } catch {
-      // Mantém a chave disponível mesmo se a listagem preliminar de perfis falhar.
+      // Falha fechada abaixo caso o perfil desta organização não possa ser confirmado.
     }
   }
 
-  return { key: key.trim(), profileId };
+  if (!profileId) {
+    return null;
+  }
+
+  return { key, profileId };
 }
 
 async function resolverCredencialPublicacaoDaOrg(
@@ -314,6 +381,26 @@ function extrairStringOuNull(valor: unknown): string | null {
   return typeof valor === "string" && valor.trim().length > 0 ? valor.trim() : null;
 }
 
+function normalizarTipoConteudoOpcional(bruto: string | null | undefined): string | undefined {
+  const limpo = bruto?.trim().toLowerCase() ?? "";
+  if (!limpo) return undefined;
+  if (limpo === "reels") return "reel";
+  if (limpo === "stories") return "story";
+  return limpo;
+}
+
+function extrairTipoConteudoDoRegistro(reg: Record<string, unknown>): string | undefined {
+  const psd =
+    reg.platformSpecificData && typeof reg.platformSpecificData === "object"
+      ? (reg.platformSpecificData as Record<string, unknown>)
+      : null;
+  const raw =
+    extrairStringOuNull(reg.contentType) ??
+    extrairStringOuNull(reg.content_type) ??
+    (psd ? extrairStringOuNull(psd.contentType) : null);
+  return normalizarTipoConteudoOpcional(raw);
+}
+
 function normalizarResultadosDoPost(
   postObj: Record<string, unknown>,
   postIdRaiz: string | null,
@@ -339,15 +426,20 @@ function normalizarResultadosDoPost(
         : null) ??
       "";
     if (!platform && !accountId) continue;
+    const contentType = extrairTipoConteudoDoRegistro(reg);
+    const platformPostId = extrairStringOuNull(reg.platformPostId);
+    const postId =
+      postIdRaiz ??
+      extrairStringOuNull(reg.postId) ??
+      extrairStringOuNull(reg._id) ??
+      platformPostId;
     itensNormalizados.push({
       platform,
       accountId,
+      ...(contentType ? { contentType } : {}),
       status: extrairStringOuNull(reg.status) ?? statusPadrao,
-      postId:
-        extrairStringOuNull(reg.platformPostId) ??
-        extrairStringOuNull(reg.postId) ??
-        extrairStringOuNull(reg._id) ??
-        postIdRaiz,
+      postId,
+      platformPostId,
       permalink:
         extrairStringOuNull(reg.platformPostUrl) ??
         extrairStringOuNull(reg.permalink) ??
@@ -365,11 +457,18 @@ function normalizarResultadosDoPost(
   }
 
   return grupoAlvos.map((alvo) => {
-    const tipoAlvo =
-      alvo.contentType?.trim().toLowerCase() ||
-      alvo.instagramContentType?.trim().toLowerCase() ||
-      undefined;
+    const tipoAlvo = normalizarTipoConteudoOpcional(
+      alvo.contentType ?? alvo.instagramContentType,
+    );
     const casado =
+      (tipoAlvo
+        ? itensNormalizados.find(
+            (r) =>
+              r.accountId === alvo.accountId &&
+              r.platform === alvo.platform &&
+              r.contentType === tipoAlvo,
+          )
+        : undefined) ??
       itensNormalizados.find(
         (r) => r.accountId === alvo.accountId && r.platform === alvo.platform,
       ) ??
@@ -377,12 +476,14 @@ function normalizarResultadosDoPost(
       itensNormalizados.find((r) => r.platform === alvo.platform);
 
     if (casado) {
+      const contentTypeResolvido = tipoAlvo ?? casado.contentType;
       return {
         platform: alvo.platform,
         accountId: alvo.accountId,
-        ...(tipoAlvo ? { contentType: tipoAlvo } : {}),
+        ...(contentTypeResolvido ? { contentType: contentTypeResolvido } : {}),
         status: casado.status,
         postId: casado.postId ?? postIdRaiz,
+        platformPostId: casado.platformPostId ?? null,
         permalink: casado.permalink,
         error: casado.error,
       };
@@ -394,6 +495,7 @@ function normalizarResultadosDoPost(
       ...(tipoAlvo ? { contentType: tipoAlvo } : {}),
       status: statusPadrao,
       postId: postIdRaiz,
+      platformPostId: null,
       permalink: null,
       error: null,
     };
@@ -535,7 +637,7 @@ export async function publicarMidiaCanaisSociaisCrm(
     };
 
     try {
-      const resposta = await socialRequest(credencial.key, "posts", payload, "POST", 60_000);
+      const resposta = await socialRequest(credencial.key, "posts", payload, "POST", 120_000);
       const postObj = extrairObjetoPost(resposta);
       const postId =
         extrairStringOuNull(postObj._id) ?? extrairStringOuNull(postObj.id) ?? null;
@@ -637,8 +739,10 @@ export interface ComentarioPostSocialCrm {
 
 export interface MetricasPostSocialCrm {
   postId: string;
+  platformPostId?: string | null;
   platform: string | null;
   accountId: string | null;
+  contentType?: string | null;
   views: number;
   likes: number;
   comments: number;
@@ -661,88 +765,193 @@ function extrairNumeroInteiroPositivo(valor: unknown): number {
   return 0;
 }
 
+function normalizarHandleComparacao(valor: string | null | undefined): string {
+  return (valor ?? "").trim().replace(/^@+/, "").toLowerCase();
+}
+
+function extrairProximaPaginacaoComentarios(
+  obj: Record<string, unknown>,
+): { cursor: string | null; nextPage: string | null } {
+  const pagination =
+    obj.pagination && typeof obj.pagination === "object"
+      ? (obj.pagination as Record<string, unknown>)
+      : null;
+  const paging =
+    obj.paging && typeof obj.paging === "object"
+      ? (obj.paging as Record<string, unknown>)
+      : null;
+  const pagingCursors =
+    paging?.cursors && typeof paging.cursors === "object"
+      ? (paging.cursors as Record<string, unknown>)
+      : null;
+
+  const cursor =
+    extrairStringOuNull(obj.nextCursor) ??
+    extrairStringOuNull(obj.next_cursor) ??
+    extrairStringOuNull(obj.cursor) ??
+    (pagination
+      ? extrairStringOuNull(pagination.nextCursor) ??
+        extrairStringOuNull(pagination.next_cursor) ??
+        extrairStringOuNull(pagination.cursor)
+      : null) ??
+    (pagingCursors ? extrairStringOuNull(pagingCursors.after) : null);
+
+  const rawNextPage =
+    obj.nextPage ??
+    obj.next_page ??
+    (pagination ? pagination.nextPage ?? pagination.next_page : undefined);
+  const nextPage =
+    typeof rawNextPage === "number" && Number.isFinite(rawNextPage)
+      ? String(rawNextPage)
+      : extrairStringOuNull(rawNextPage);
+
+  return { cursor, nextPage };
+}
+
 export async function listarComentariosPostSocialCrm(
   db: SupabaseClient,
   orgId: string,
-  params: { postId: string; accountId: string },
+  params: {
+    postId: string;
+    accountId: string;
+    accountHandle?: string | null;
+    maxPages?: number;
+  },
 ): Promise<ComentarioPostSocialCrm[]> {
   const postId = params.postId.trim();
   const accountId = params.accountId.trim();
   if (!postId || !accountId) return [];
 
   const credencial = await resolverCredencialPublicacaoDaOrg(db, orgId);
-  if (!credencial) return [];
+  if (!credencial || !credencial.profileId) return [];
 
-  const caminho = `inbox/comments/${encodeURIComponent(postId)}?accountId=${encodeURIComponent(accountId)}`;
-  const bruto = await socialRequest(credencial.key, caminho, undefined, "GET");
-  const obj = bruto && typeof bruto === "object" ? (bruto as Record<string, unknown>) : {};
-  const listaBruta = Array.isArray(bruto)
-    ? bruto
-    : Array.isArray(obj.comments)
-      ? obj.comments
-      : Array.isArray(obj.data)
-        ? obj.data
-        : Array.isArray(obj.items)
-          ? obj.items
-          : [];
-
+  const maxPages = Math.max(1, Math.min(3, Math.floor(params.maxPages ?? 3)));
   const saida: ComentarioPostSocialCrm[] = [];
-  for (const item of listaBruta) {
-    if (!item || typeof item !== "object") continue;
-    const reg = item as Record<string, unknown>;
-    const commentId =
-      extrairStringOuNull(reg.id) ??
-      extrairStringOuNull(reg._id) ??
-      extrairStringOuNull(reg.commentId) ??
-      "";
-    const text =
-      extrairStringOuNull(reg.text) ??
-      extrairStringOuNull(reg.message) ??
-      extrairStringOuNull(reg.body) ??
-      extrairStringOuNull(reg.content) ??
-      "";
-    if (!commentId || !text) continue;
+  const vistos = new Set<string>();
+  const tokensVistos = new Set<string>();
+  let cursorAtual: string | null = null;
+  let pageAtual: string | null = null;
 
-    const autorObj =
-      reg.author && typeof reg.author === "object"
-        ? (reg.author as Record<string, unknown>)
-        : reg.from && typeof reg.from === "object"
-          ? (reg.from as Record<string, unknown>)
-          : reg.user && typeof reg.user === "object"
-            ? (reg.user as Record<string, unknown>)
-            : null;
+  for (let pagina = 0; pagina < maxPages; pagina += 1) {
+    const query = new URLSearchParams({ accountId });
+    if (cursorAtual) {
+      query.set("cursor", cursorAtual);
+    } else if (pageAtual) {
+      query.set("page", pageAtual);
+    }
 
-    const authorId =
-      extrairStringOuNull(reg.authorId) ??
-      (autorObj ? extrairStringOuNull(autorObj.id) ?? extrairStringOuNull(autorObj._id) : null);
-    const authorHandle =
-      extrairStringOuNull(reg.username) ??
-      (autorObj ? extrairStringOuNull(autorObj.username) ?? extrairStringOuNull(autorObj.handle) : null);
-    const authorName =
-      extrairStringOuNull(reg.authorName) ??
-      (autorObj ? extrairStringOuNull(autorObj.name) ?? extrairStringOuNull(autorObj.displayName) : null) ??
-      authorHandle;
+    const caminho = `inbox/comments/${encodeURIComponent(postId)}?${query.toString()}`;
+    const bruto = await socialRequest(credencial.key, caminho, undefined, "GET");
+    const obj = bruto && typeof bruto === "object" ? (bruto as Record<string, unknown>) : {};
+    const listaBruta = Array.isArray(bruto)
+      ? bruto
+      : Array.isArray(obj.comments)
+        ? obj.comments
+        : Array.isArray(obj.data)
+          ? obj.data
+          : Array.isArray(obj.items)
+            ? obj.items
+            : [];
 
-    const isOwnReply =
-      reg.isOwn === true ||
-      reg.fromSelf === true ||
-      reg.isFromPage === true ||
-      authorId === accountId;
+    const handleDaConta = normalizarHandleComparacao(
+      params.accountHandle ??
+        extrairStringOuNull(obj.accountUsername) ??
+        extrairStringOuNull(obj.accountHandle) ??
+        extrairStringOuNull(obj.pageUsername) ??
+        extrairStringOuNull(obj.pageHandle),
+    );
 
-    saida.push({
-      commentId,
-      postId,
-      authorId,
-      authorHandle,
-      authorName,
-      text,
-      createdAt:
-        extrairStringOuNull(reg.createdAt) ??
-        extrairStringOuNull(reg.created_time) ??
-        extrairStringOuNull(reg.timestamp) ??
-        null,
-      isOwnReply,
-    });
+    for (const item of listaBruta) {
+      if (!item || typeof item !== "object") continue;
+      const reg = item as Record<string, unknown>;
+      const commentId =
+        extrairStringOuNull(reg.id) ??
+        extrairStringOuNull(reg._id) ??
+        extrairStringOuNull(reg.commentId) ??
+        "";
+      const text =
+        extrairStringOuNull(reg.text) ??
+        extrairStringOuNull(reg.message) ??
+        extrairStringOuNull(reg.body) ??
+        extrairStringOuNull(reg.content) ??
+        "";
+      if (!commentId || !text || vistos.has(commentId)) continue;
+      vistos.add(commentId);
+
+      const autorObj =
+        reg.author && typeof reg.author === "object"
+          ? (reg.author as Record<string, unknown>)
+          : reg.from && typeof reg.from === "object"
+            ? (reg.from as Record<string, unknown>)
+            : reg.user && typeof reg.user === "object"
+              ? (reg.user as Record<string, unknown>)
+              : null;
+
+      const authorId =
+        extrairStringOuNull(reg.authorId) ??
+        extrairStringOuNull(reg.author_id) ??
+        (autorObj ? extrairStringOuNull(autorObj.id) ?? extrairStringOuNull(autorObj._id) : null);
+      const authorHandle =
+        extrairStringOuNull(reg.username) ??
+        extrairStringOuNull(reg.authorHandle) ??
+        extrairStringOuNull(reg.authorUsername) ??
+        (autorObj
+          ? extrairStringOuNull(autorObj.username) ?? extrairStringOuNull(autorObj.handle)
+          : null);
+      const authorName =
+        extrairStringOuNull(reg.authorName) ??
+        extrairStringOuNull(reg.author_name) ??
+        (autorObj
+          ? extrairStringOuNull(autorObj.name) ?? extrairStringOuNull(autorObj.displayName)
+          : null) ??
+        authorHandle;
+
+      const authorHandleNorm = normalizarHandleComparacao(authorHandle);
+      const authorNameNorm = normalizarHandleComparacao(authorName);
+      const mesmoHandleDaConta = Boolean(
+        handleDaConta &&
+          (authorHandleNorm === handleDaConta || authorNameNorm === handleDaConta),
+      );
+
+      const isOwnReply =
+        reg.isOwn === true ||
+        reg.is_own === true ||
+        reg.fromSelf === true ||
+        reg.from_self === true ||
+        reg.isFromPage === true ||
+        reg.is_from_page === true ||
+        reg.isAuthorPage === true ||
+        reg.isReplyFromPage === true ||
+        (Boolean(authorId) && authorId === accountId) ||
+        mesmoHandleDaConta;
+
+      saida.push({
+        commentId,
+        postId,
+        authorId,
+        authorHandle,
+        authorName,
+        text,
+        createdAt:
+          extrairStringOuNull(reg.createdAt) ??
+          extrairStringOuNull(reg.created_time) ??
+          extrairStringOuNull(reg.timestamp) ??
+          null,
+        isOwnReply,
+      });
+    }
+
+    if (listaBruta.length === 0) break;
+    const prox = extrairProximaPaginacaoComentarios(obj);
+    const chaveToken = prox.cursor
+      ? `c:${prox.cursor}`
+      : prox.nextPage
+        ? `p:${prox.nextPage}`
+        : "";
+    if (!chaveToken || tokensVistos.has(chaveToken)) break;
+    tokensVistos.add(chaveToken);
+    cursorAtual = prox.cursor;
+    pageAtual = prox.cursor ? null : prox.nextPage;
   }
 
   return saida;
@@ -754,7 +963,7 @@ export async function responderComentarioPostSocialCrm(
   params: { postId: string; accountId: string; commentId: string; message: string },
 ): Promise<void> {
   const credencial = await resolverCredencialPublicacaoDaOrg(db, orgId);
-  if (!credencial) {
+  if (!credencial || !credencial.profileId) {
     throw new SocialError("Configure a integração social primeiro.", 422);
   }
   await socialRequest(
@@ -775,7 +984,7 @@ export async function enviarDmPrivadaDeComentarioCrm(
   params: { postId: string; commentId: string; accountId: string; message: string },
 ): Promise<void> {
   const credencial = await resolverCredencialPublicacaoDaOrg(db, orgId);
-  if (!credencial) {
+  if (!credencial || !credencial.profileId) {
     throw new SocialError("Configure a integração social primeiro.", 422);
   }
   await socialRequest(
@@ -787,6 +996,26 @@ export async function enviarDmPrivadaDeComentarioCrm(
     },
     "POST",
   );
+}
+
+function extrairIdsCandidatosMetrica(
+  reg: Record<string, unknown>,
+  postIdPadrao: string,
+): string[] {
+  const brutos = [
+    extrairStringOuNull(reg.postId),
+    extrairStringOuNull(reg._id),
+    extrairStringOuNull(reg.id),
+    extrairStringOuNull(reg.platformPostId),
+    postIdPadrao.trim() || null,
+  ];
+  const unicos: string[] = [];
+  for (const id of brutos) {
+    if (id && !unicos.includes(id)) {
+      unicos.push(id);
+    }
+  }
+  return unicos;
 }
 
 function extrairMetricasDeObjeto(
@@ -830,15 +1059,24 @@ function extrairMetricasDeObjeto(
   const reach = extrairNumeroInteiroPositivo(sub.reach);
   const impressions = extrairNumeroInteiroPositivo(sub.impressions);
 
+  const accountId =
+    extrairStringOuNull(reg.accountId) ??
+    extrairStringOuNull(reg.account_id) ??
+    (reg.account && typeof reg.account === "object"
+      ? extrairStringOuNull((reg.account as Record<string, unknown>)._id)
+      : null);
+
   return {
     postId:
       extrairStringOuNull(reg.postId) ??
-      extrairStringOuNull(reg.platformPostId) ??
       extrairStringOuNull(reg._id) ??
       extrairStringOuNull(reg.id) ??
+      extrairStringOuNull(reg.platformPostId) ??
       postIdPadrao,
+    platformPostId: extrairStringOuNull(reg.platformPostId),
     platform: extrairStringOuNull(reg.platform),
-    accountId: extrairStringOuNull(reg.accountId) ?? extrairStringOuNull(reg.account_id),
+    accountId,
+    contentType: extrairTipoConteudoDoRegistro(reg) ?? null,
     views,
     likes,
     comments,
@@ -847,6 +1085,39 @@ function extrairMetricasDeObjeto(
     reach,
     impressions,
   };
+}
+
+function registrarMetricaNoMapa(
+  resultado: Map<string, MetricasPostSocialCrm>,
+  metrica: MetricasPostSocialCrm,
+  idsCandidatos: readonly string[],
+  postIdSet: ReadonlySet<string>,
+  forcarRaiz = false,
+): void {
+  const idsRelevantes = idsCandidatos.filter((id) => forcarRaiz || postIdSet.has(id));
+  if (idsRelevantes.length === 0) return;
+
+  const plat = metrica.platform?.trim().toLowerCase() ?? "";
+  const acc = metrica.accountId?.trim() ?? "";
+  const ct = metrica.contentType?.trim().toLowerCase() ?? "";
+
+  for (const id of idsRelevantes) {
+    if (plat && acc && ct) {
+      resultado.set(`${id}::${plat}::${acc}::${ct}`, metrica);
+    }
+    if (plat && acc) {
+      resultado.set(`${id}::${plat}::${acc}`, metrica);
+    }
+    if (plat && ct) {
+      resultado.set(`${id}::${plat}::${ct}`, metrica);
+    }
+    if (plat) {
+      resultado.set(`${id}::${plat}`, metrica);
+    }
+    if (!resultado.has(id) || forcarRaiz) {
+      resultado.set(id, metrica);
+    }
+  }
 }
 
 export async function consultarMetricasPostsSociaisCrm(
@@ -858,15 +1129,13 @@ export async function consultarMetricasPostsSociaisCrm(
   if (postIds.length === 0) return resultado;
 
   const credencial = await resolverCredencialPublicacaoDaOrg(db, orgId);
-  if (!credencial) return resultado;
+  if (!credencial || !credencial.profileId) return resultado;
 
   const postIdSet = new Set(postIds.map((id) => id.trim()).filter(Boolean));
 
   // 1. Tenta listagem agregada de analytics quando disponível
   try {
-    const query = credencial.profileId
-      ? `analytics?profileId=${encodeURIComponent(credencial.profileId)}`
-      : "analytics";
+    const query = `analytics?profileId=${encodeURIComponent(credencial.profileId)}`;
     const bruto = await socialRequest(credencial.key, query, undefined, "GET");
     const obj = bruto && typeof bruto === "object" ? (bruto as Record<string, unknown>) : {};
     const lista = Array.isArray(bruto)
@@ -883,10 +1152,23 @@ export async function consultarMetricasPostsSociaisCrm(
       if (!item || typeof item !== "object") continue;
       const reg = item as Record<string, unknown>;
       const m = extrairMetricasDeObjeto(reg, "");
-      if (!m.postId || !postIdSet.has(m.postId)) continue;
-      resultado.set(m.postId, m);
-      if (m.platform) {
-        resultado.set(`${m.postId}::${m.platform.toLowerCase()}`, m);
+      const idsRaiz = extrairIdsCandidatosMetrica(reg, "");
+      registrarMetricaNoMapa(resultado, m, idsRaiz, postIdSet);
+
+      const plataformas = Array.isArray(reg.platforms)
+        ? reg.platforms
+        : Array.isArray(reg.results)
+          ? reg.results
+          : [];
+      for (const platItem of plataformas) {
+        if (!platItem || typeof platItem !== "object") continue;
+        const platReg = platItem as Record<string, unknown>;
+        const mPlat = extrairMetricasDeObjeto(platReg, m.postId);
+        const idsPlat = [
+          ...idsRaiz,
+          ...extrairIdsCandidatosMetrica(platReg, m.postId),
+        ];
+        registrarMetricaNoMapa(resultado, mPlat, idsPlat, postIdSet);
       }
     }
   } catch {
@@ -905,7 +1187,8 @@ export async function consultarMetricasPostsSociaisCrm(
       );
       const postObj = extrairObjetoPost(bruto);
       const mRaiz = extrairMetricasDeObjeto(postObj, postId);
-      resultado.set(postId, mRaiz);
+      const idsRaiz = extrairIdsCandidatosMetrica(postObj, postId);
+      registrarMetricaNoMapa(resultado, mRaiz, idsRaiz, postIdSet, true);
 
       const plataformas = Array.isArray(postObj.platforms)
         ? postObj.platforms
@@ -914,13 +1197,14 @@ export async function consultarMetricasPostsSociaisCrm(
           : [];
       for (const platItem of plataformas) {
         if (!platItem || typeof platItem !== "object") continue;
-        const mPlat = extrairMetricasDeObjeto(platItem as Record<string, unknown>, postId);
-        if (mPlat.platform) {
-          resultado.set(`${postId}::${mPlat.platform.toLowerCase()}`, mPlat);
-        }
-        if (mPlat.postId && mPlat.postId !== postId) {
-          resultado.set(mPlat.postId, mPlat);
-        }
+        const platReg = platItem as Record<string, unknown>;
+        const mPlat = extrairMetricasDeObjeto(platReg, postId);
+        const idsPlat = [
+          postId,
+          ...idsRaiz,
+          ...extrairIdsCandidatosMetrica(platReg, postId),
+        ];
+        registrarMetricaNoMapa(resultado, mPlat, idsPlat, postIdSet, true);
       }
     } catch {
       // Ignora post individual inacessível sem travar a sincronização

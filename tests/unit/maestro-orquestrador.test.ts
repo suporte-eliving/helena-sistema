@@ -942,7 +942,8 @@ describe("Maestro — Orquestrador Geral e Esquadrão de Especialistas", () => {
       "33333333-3333-4333-8333-333333333333",
     );
 
-    // Multi-passos paralelos (Padrão Grok Multi-Agent Council): 2 especialistas concluídos com recibos ok=true -> 0ms!
+    // Multi-passos / pedido composto NÃO pula revisão semântica no Fast-Path (score 100):
+    // exige Camada 2 e, sem credencial LLM no teste unitário, cai no fallback seguro da Camada 1 (score 90).
     const segundoPassoValidado: MaestroMissionStepRow = {
       ...passoUnicoValidado,
       id: "44444444-4444-4444-8444-444444444444",
@@ -973,7 +974,7 @@ describe("Maestro — Orquestrador Geral e Esquadrão de Especialistas", () => {
     });
 
     expect(inspecaoMultiAgentes.verdict.approved).toBe(true);
-    expect(inspecaoMultiAgentes.verdict.score).toBe(100);
+    expect(inspecaoMultiAgentes.verdict.score).toBe(90);
     expect(inspecaoMultiAgentes.tokensIn).toBe(0);
     expect(inspecaoMultiAgentes.verdict.executive_summary).toContain("Despesa de R$ 100,00");
     expect(inspecaoMultiAgentes.verdict.executive_summary).toContain("Tarefa de conferência criada");

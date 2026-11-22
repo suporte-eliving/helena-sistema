@@ -14,7 +14,11 @@ import { logger } from "@/lib/logger";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { audit } from "@/lib/audit";
-import { parseWhatsappMaestroIntent } from "@/lib/maestro/whatsapp-command";
+import { hasRecentWhatsappMaestroSession } from "@/lib/maestro/memory";
+import {
+  buildNormalizedPhoneVariants,
+  parseWhatsappMaestroIntent,
+} from "@/lib/maestro/whatsapp-command";
 
 const RESPOSTA = /^(RESPONDER|PERGUNTAR)\s+([0-9a-f-]{36})\s+([\s\S]+)$/i;
 const CasoId = z.string().uuid();
@@ -45,6 +49,40 @@ export function parseComandoDeRespostaDoSuporte(
   };
 }
 
+async function buscarMembroAtivoDaEquipePorTelefone(
+  admin: SupabaseClient,
+  organizationId: string,
+  phone: string | null,
+): Promise<{ userId: string } | null> {
+  if (!phone) return null;
+  const variantes = buildNormalizedPhoneVariants(phone);
+  if (variantes.size === 0) return null;
+
+  try {
+    const { data, error } = await admin
+      .from("user_organizations")
+      .select("user_id, whatsapp_e164")
+      .eq("organization_id", organizationId)
+      .is("revoked_at", null)
+      .not("whatsapp_e164", "is", null);
+
+    if (error || !Array.isArray(data)) return null;
+
+    for (const row of data as Array<{ user_id?: string | null; whatsapp_e164?: string | null }>) {
+      if (!row.whatsapp_e164) continue;
+      const varsMembro = buildNormalizedPhoneVariants(row.whatsapp_e164);
+      for (const v of varsMembro) {
+        if (variantes.has(v)) {
+          return { userId: typeof row.user_id === "string" ? row.user_id : "" };
+        }
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Intercepta apenas mensagens do telefone que recebeu avisos. Todo o resto
  * segue pelo ingestor normal. O RPC valida canal, destino e entrega do caso na
@@ -59,6 +97,7 @@ export async function consumirRespostaDoSuporteNoWhatsApp(
     direction: "inbound" | "outbound";
     texto: string | null;
     externalId: string;
+    messageType?: string | null;
   },
 ): Promise<boolean> {
   const { consumed } = await consumirComResultado(admin, entrada);
@@ -74,6 +113,7 @@ export async function consumirComResultado(
     direction: "inbound" | "outbound";
     texto: string | null;
     externalId: string;
+    messageType?: string | null;
   },
 ): Promise<{ consumed: boolean; result: ResultadoDeRespostaWhatsApp }> {
   const interno = await ehNumeroInternoDeAviso(
@@ -113,15 +153,48 @@ export async function consumirComResultado(
   //   · só quando o destino é o WhatsApp de um membro ATIVO — cliente comum
   //     segue cortado, e é o caso de todo mundo em modo `fixo`.
   //
-  // A mensagem que passa não é "quase perdida": ela segue o caminho normal do
-  // ingestor, vira contato e conversa como a de qualquer cliente.
-  if (
-    entrada.direction === "inbound" &&
-    !comando &&
-    (destinoDoAvisoEhDeMembroDaEquipe(config) ||
-      parseWhatsappMaestroIntent(entrada.texto ?? "").kind !== "none")
-  ) {
-    return { consumed: false, result: null };
+  // Em modo `fixo`, comandos do Maestro (explícitos, áudios sem texto de membro
+  // ativo da equipe para transcrição e continuações dentro de sessão ativa de
+  // 20 min do Maestro) também passam para que o operador possa comandar o
+  // Maestro mesmo usando o mesmo número configurado para avisos.
+  if (entrada.direction === "inbound" && !comando) {
+    if (
+      destinoDoAvisoEhDeMembroDaEquipe(config) ||
+      parseWhatsappMaestroIntent(entrada.texto ?? "").kind !== "none"
+    ) {
+      return { consumed: false, result: null };
+    }
+
+    const membroAtivo = await buscarMembroAtivoDaEquipePorTelefone(
+      admin,
+      entrada.organizationId,
+      phone,
+    );
+    if (membroAtivo) {
+      const ehAudioSemTexto =
+        entrada.messageType === "audio" ||
+        !entrada.texto ||
+        entrada.texto.trim().length === 0;
+      if (ehAudioSemTexto) {
+        return { consumed: false, result: null };
+      }
+
+      if (membroAtivo.userId) {
+        try {
+          const sessaoAtiva = await hasRecentWhatsappMaestroSession(
+            admin,
+            entrada.organizationId,
+            membroAtivo.userId,
+            20,
+          );
+          if (sessaoAtiva) {
+            return { consumed: false, result: null };
+          }
+        } catch {
+          // Falha auxiliar de leitura mantém o corte conservador do número interno.
+        }
+      }
+    }
   }
 
   // Comando só vale na conexão que ENVIA os avisos. Fora dela (o número de

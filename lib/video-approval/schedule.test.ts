@@ -126,7 +126,14 @@ describe("resolverContasDestino", () => {
       { character_name: "Dr_Vital", target_accounts: [contaOverrideItem] },
       config,
     );
-    expect(contas).toEqual([contaOverrideItem]);
+    expect(contas).toEqual([
+      {
+        ...contaOverrideItem,
+        contentType: "reel",
+        instagramContentType: "reel",
+        shareToFeed: true,
+      },
+    ]);
   });
 
   it("usa characterTargets com match case-insensitive quando o item não sobrescreve", () => {
@@ -134,12 +141,24 @@ describe("resolverContasDestino", () => {
       { character_name: "dr_vital", target_accounts: [] },
       config,
     );
-    expect(contas).toEqual([contaPersonagemTk]);
+    expect(contas).toEqual([
+      {
+        ...contaPersonagemTk,
+        contentType: "video",
+      },
+    ]);
   });
 
   it("cai para defaultTargets quando o personagem não tem contas dedicadas", () => {
     const contas = resolverContasDestino({ character_name: "Sirlene" }, config);
-    expect(contas).toEqual([contaPadraoIg]);
+    expect(contas).toEqual([
+      {
+        ...contaPadraoIg,
+        contentType: "reel",
+        instagramContentType: "reel",
+        shareToFeed: true,
+      },
+    ]);
   });
 
   it("retorna lista vazia quando não há nenhuma conta configurada", () => {

@@ -26,6 +26,48 @@ export const dynamic = "force-dynamic";
 
 const uuidSchema = z.string().uuid();
 
+function inicioDoDiaNoFusoIso(agora: Date, timezone: string): string {
+  try {
+    const formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone || "America/Sao_Paulo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    });
+    const extrair = (d: Date) => {
+      const m = new Map<string, string>();
+      for (const p of formatter.formatToParts(d)) {
+        if (p.type !== "literal") m.set(p.type, p.value);
+      }
+      const rawH = Number(m.get("hour") ?? "0");
+      return {
+        year: Number(m.get("year") ?? "1970"),
+        month: Number(m.get("month") ?? "1"),
+        day: Number(m.get("day") ?? "1"),
+        hour: rawH === 24 ? 0 : rawH,
+        minute: Number(m.get("minute") ?? "0"),
+        second: Number(m.get("second") ?? "0"),
+      };
+    };
+    const hoje = extrair(agora);
+    const guessUtcMs = Date.UTC(hoje.year, hoje.month - 1, hoje.day, 0, 0, 0, 0);
+    const p1 = extrair(new Date(guessUtcMs));
+    const offset1Ms =
+      Date.UTC(p1.year, p1.month - 1, p1.day, p1.hour, p1.minute, p1.second, 0) - guessUtcMs;
+    const adj1Ms = guessUtcMs - offset1Ms;
+    const p2 = extrair(new Date(adj1Ms));
+    const offset2Ms =
+      Date.UTC(p2.year, p2.month - 1, p2.day, p2.hour, p2.minute, p2.second, 0) - adj1Ms;
+    return new Date(guessUtcMs - offset2Ms).toISOString();
+  } catch {
+    return new Date(agora.getTime() - 26 * 60 * 60_000).toISOString();
+  }
+}
+
 type RouteContext = {
   params: Promise<{ id: string }>;
 };
@@ -163,6 +205,32 @@ export async function POST(req: NextRequest, context: RouteContext) {
     baseUpdates.cover_timestamp_ms = input.coverTimestampMs;
   }
   if (input.trackingLinkId !== undefined) {
+    if (input.trackingLinkId !== null) {
+      const { data: linkValido, error: linkError } = await admin
+        .from("ad_tracking_links")
+        .select("id")
+        .eq("organization_id", authz.org.orgId)
+        .eq("id", input.trackingLinkId)
+        .maybeSingle();
+
+      if (linkError) {
+        logger.error("video_approval.approve: erro ao validar link rastreavel", {
+          requestId,
+          organizationId: authz.org.orgId,
+          videoId: id,
+          error: linkError.message,
+        });
+        return fail("internal_error", "Não foi possível validar o link rastreável.", 500, {
+          requestId,
+        });
+      }
+
+      if (!linkValido) {
+        return fail("not_found", "Link rastreável não encontrado nesta organização.", 404, {
+          requestId,
+        });
+      }
+    }
     baseUpdates.tracking_link_id = input.trackingLinkId;
   }
 
@@ -228,13 +296,14 @@ export async function POST(req: NextRequest, context: RouteContext) {
         ? sourceRow.publish_slots.filter((s): s is string => typeof s === "string")
         : [...DEFAULT_PUBLISH_SLOTS];
 
+    const inicioHojeIso = inicioDoDiaNoFusoIso(now, timezone);
+
     const { data: scheduledRows, error: schedError } = await admin
       .from("social_video_queue")
-      .select("scheduled_for")
+      .select("status, scheduled_for, published_at")
       .eq("organization_id", authz.org.orgId)
-      .in("status", ["scheduled", "approved", "publishing"])
-      .not("scheduled_for", "is", null)
-      .gte("scheduled_for", nowIso)
+      .in("status", ["scheduled", "approved", "publishing", "published"])
+      .or(`scheduled_for.gte.${inicioHojeIso},published_at.gte.${inicioHojeIso}`)
       .neq("id", id);
 
     if (schedError) {
@@ -249,7 +318,18 @@ export async function POST(req: NextRequest, context: RouteContext) {
     }
 
     const jaAgendadosIso = (scheduledRows ?? [])
-      .map((r) => (typeof r.scheduled_for === "string" ? r.scheduled_for : null))
+      .map((r) => {
+        const row = r as {
+          status?: string | null;
+          scheduled_for?: string | null;
+          published_at?: string | null;
+        };
+        const ref =
+          row.status === "published"
+            ? (row.published_at ?? row.scheduled_for ?? null)
+            : (row.scheduled_for ?? null);
+        return typeof ref === "string" && ref.trim().length > 0 ? ref : null;
+      })
       .filter((s): s is string => Boolean(s));
 
     const slots = calcularProximosHorariosDaGrade({

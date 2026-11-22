@@ -860,8 +860,14 @@ export async function uploadDeVoz(input: {
   mimeType: string;
 }): Promise<string> {
   // A extensão acompanha o formato: `.ogg` é a nota de voz em opus do canal
-  // oficial, e é ela que diz o formato a um retry (`mimeDoCaminhoDeVoz`).
-  const extensao = input.mimeType.toLowerCase().startsWith('audio/ogg') ? 'ogg' : 'mp3';
+  // oficial, `.wav` evita gravar bytes RIFF WAV em arquivo `.mp3`, e é ela que
+  // diz o formato a um retry (`mimeDoCaminhoDeVoz`).
+  const mime = input.mimeType.toLowerCase();
+  const extensao = mime.startsWith('audio/ogg')
+    ? 'ogg'
+    : mime.startsWith('audio/wav') || mime.startsWith('audio/x-wav') || mime.startsWith('audio/wave')
+      ? 'wav'
+      : 'mp3';
   const path = `${input.tenantId}/${input.conversationId}/voz-agente-${input.jobId}-${input.seq}.${extensao}`;
   const admin = createAdminClient();
   // `upsert: true`, e não `false`: este caminho só é chamado quando

@@ -17,10 +17,11 @@ import {
   normalizarModoDeOrcamento,
   type ModoDeOrcamento,
 } from "@/lib/agent-engine/edge/llm/orcamento";
+import { versionPayloadFrom } from "@/lib/ai/agents/duplicate";
 import { codigoDoEscopo, mensagemDoEscopo, validarEscopoDaVersao } from "@/lib/ai/agents/escopo";
 import { publishAgentVersion } from "@/lib/ai/agents/publish";
 import { replaceRouterMembersHttp } from "@/lib/ai/agents/router-members-http";
-import { PROVIDERS, PUBLISH_ERROR_CODES } from "@/lib/ai/agents/validation";
+import { PROVIDERS, PUBLISH_ERROR_CODES, type Provider } from "@/lib/ai/agents/validation";
 import { getBudgetStatus } from "@/lib/ai/budget/check";
 import { avisoVisivelPara } from "@/lib/ai/inbox-destino";
 import { MAX_CLASSIFIER_CONTEXT_MESSAGES } from "@/lib/ai/classifier-context";
@@ -52,7 +53,7 @@ const AGENT_SELECT_COLS =
   "id, organization_id, name, description, model, system_prompt, is_active, is_default, kind, priority, published_version_id, paused_at, operation_mode, operation_revision, archived_at, active_kb_version_id, created_at, updated_at";
 
 const VERSION_SELECT_COLS =
-  "id, organization_id, agent_id, version_number, status, provider, model, credential_id, system_prompt, tool_ids, operator_enabled, operator_model, operator_tool_ids, pipeline_ids, knowledge_source_ids, skill_names, channel_session_id, handoff_keywords, handoff_tool_enabled, handoff_legal_enabled, followup, trigger_config, max_steps, token_budget, cost_budget_cents, history_message_window, history_token_window, split_messages, split_max_chars, image_vision_enabled, inbound_debounce_ms, reply_min_interval_ms, published_at, superseded_at, created_by, created_at";
+  "id, organization_id, agent_id, version_number, status, provider, model, credential_id, system_prompt, tool_ids, operator_enabled, operator_model, operator_tool_ids, pipeline_ids, knowledge_source_ids, skill_names, channel_session_id, handoff_keywords, handoff_tool_enabled, handoff_legal_enabled, proposal_ai_draft_enabled, cases_enabled, followup, trigger_config, voz_enabled, voz_quando, max_steps, token_budget, cost_budget_cents, history_message_window, history_token_window, split_messages, split_max_chars, image_vision_enabled, multimodal_input, video_frames_enabled, inbound_debounce_ms, reply_min_interval_ms, provisioning_origin, published_at, superseded_at, created_by, created_at";
 
 const CREDENTIAL_SAFE_COLS =
   "id, label, provider, api_key_last4, base_url, is_active, models_available, validated_at, validation_error, created_at, updated_at";
@@ -498,6 +499,81 @@ export const crmGetAiUsageAndBudget: McpToolDefinition<typeof getAiUsageAndBudge
 // 4. crm_create_or_update_ai_agent_draft (write, role admin)
 // ---------------------------------------------------------------------------
 
+const DEFAULT_HANDOFF_KEYWORDS = ["falar com humano", "atendente", "pessoa real"] as const;
+
+const DEFAULT_TRIGGER_CONFIG = {
+  events: ["message"],
+  filters: {
+    ignore_groups: true,
+    ignore_self: true,
+    keyword_regex: null,
+    business_hours: null,
+    include_tags: [],
+    exclude_tags: [],
+    include_pipeline_ids: [],
+    exclude_pipeline_ids: [],
+    include_sources: [],
+    exclude_sources: [],
+  },
+  concurrency: "one_per_conversation",
+};
+
+const DEFAULT_FOLLOWUP_CONFIG = {
+  enabled: false,
+  flow_pointer_ids: [],
+  send_window: null,
+};
+
+function ehProviderValido(valor: unknown): valor is Provider {
+  return typeof valor === "string" && (PROVIDERS as readonly string[]).includes(valor);
+}
+
+function clonarJson<T>(valor: T): T {
+  return structuredClone(valor);
+}
+
+async function lerVersaoBaseParaClone(
+  supabase: McpContext["supabase"],
+  organizationId: string,
+  agentId: string,
+  publishedVersionId: string | null,
+): Promise<Record<string, unknown> | null> {
+  if (publishedVersionId) {
+    const { data: publicadaPorId, error: pubIdErr } = await supabase
+      .from("ai_agent_versions")
+      .select("*")
+      .eq("id", publishedVersionId)
+      .eq("agent_id", agentId)
+      .eq("organization_id", organizationId)
+      .maybeSingle();
+    if (pubIdErr) throw pubIdErr;
+    if (publicadaPorId) return publicadaPorId as Record<string, unknown>;
+  }
+
+  const { data: publicadaStatus, error: pubStatusErr } = await supabase
+    .from("ai_agent_versions")
+    .select("*")
+    .eq("agent_id", agentId)
+    .eq("organization_id", organizationId)
+    .eq("status", "published")
+    .order("version_number", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (pubStatusErr) throw pubStatusErr;
+  if (publicadaStatus) return publicadaStatus as Record<string, unknown>;
+
+  const { data: maisRecente, error: recErr } = await supabase
+    .from("ai_agent_versions")
+    .select("*")
+    .eq("agent_id", agentId)
+    .eq("organization_id", organizationId)
+    .order("version_number", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (recErr) throw recErr;
+  return (maisRecente as Record<string, unknown> | null) ?? null;
+}
+
 const createOrUpdateAiAgentDraftShape = {
   agent_id: z
     .string()
@@ -509,34 +585,30 @@ const createOrUpdateAiAgentDraftShape = {
     .uuid()
     .optional()
     .describe(
-      "ID de uma versão em status 'draft' para atualizar no lugar. Se omitido, cria uma nova versão rascunho.",
+      "ID de uma versão em status 'draft' para atualizar no lugar. Se omitido, cria nova versão clonando a atual.",
     ),
   name: z.string().trim().min(2).max(120).optional(),
   description: z.string().trim().max(500).nullable().optional(),
-  provider: z.enum(PROVIDERS),
-  model: z.string().trim().min(1).max(120),
-  credential_id: z.string().uuid().nullable().optional().default(null),
-  system_prompt: z.string().trim().min(10).max(20000),
-  tool_ids: z.array(z.string().trim().min(1).max(120)).optional().default([]),
-  pipeline_ids: z.array(z.string().uuid()).optional().default([]),
-  knowledge_source_ids: z.array(z.string().uuid()).optional().default([]),
-  skill_names: z.array(z.string().trim().min(1).max(120)).nullable().optional().default(null),
-  channel_session_id: z.string().uuid().nullable().optional().default(null),
-  handoff_keywords: z
-    .array(z.string().trim().min(1).max(60))
-    .max(20)
-    .optional()
-    .default(["falar com humano", "atendente", "pessoa real"]),
-  handoff_tool_enabled: z.boolean().optional().default(true),
-  handoff_legal_enabled: z.boolean().optional().default(true),
-  max_steps: z.number().int().min(1).max(25).optional().default(10),
-  token_budget: z.number().int().min(1000).max(500000).optional().default(50000),
-  cost_budget_cents: z.number().int().min(1).max(10000).optional().default(50),
-  split_messages: z.boolean().optional().default(false),
-  split_max_chars: z.number().int().min(80).max(4000).optional().default(600),
-  operator_enabled: z.boolean().optional().default(false),
-  operator_model: z.string().trim().min(1).max(120).nullable().optional().default(null),
-  operator_tool_ids: z.array(z.string().trim().min(1).max(120)).optional().default([]),
+  provider: z.enum(PROVIDERS).optional(),
+  model: z.string().trim().min(1).max(120).optional(),
+  credential_id: z.string().uuid().nullable().optional(),
+  system_prompt: z.string().trim().min(10).max(20000).optional(),
+  tool_ids: z.array(z.string().trim().min(1).max(120)).optional(),
+  pipeline_ids: z.array(z.string().uuid()).optional(),
+  knowledge_source_ids: z.array(z.string().uuid()).optional(),
+  skill_names: z.array(z.string().trim().min(1).max(120)).nullable().optional(),
+  channel_session_id: z.string().uuid().nullable().optional(),
+  handoff_keywords: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
+  handoff_tool_enabled: z.boolean().optional(),
+  handoff_legal_enabled: z.boolean().optional(),
+  max_steps: z.number().int().min(1).max(25).optional(),
+  token_budget: z.number().int().min(1000).max(500000).optional(),
+  cost_budget_cents: z.number().int().min(1).max(10000).optional(),
+  split_messages: z.boolean().optional(),
+  split_max_chars: z.number().int().min(80).max(4000).optional(),
+  operator_enabled: z.boolean().optional(),
+  operator_model: z.string().trim().min(1).max(120).nullable().optional(),
+  operator_tool_ids: z.array(z.string().trim().min(1).max(120)).optional(),
 };
 
 export const crmCreateOrUpdateAiAgentDraft: McpToolDefinition<
@@ -544,13 +616,152 @@ export const crmCreateOrUpdateAiAgentDraft: McpToolDefinition<
 > = {
   name: "crm_create_or_update_ai_agent_draft",
   description:
-    "Cria um novo assistente de IA (`ai_agents` + v1 `draft` em `ai_agent_versions`) ou salva/atualiza um rascunho de versão existente, validando o teto de 27 capacidades (`tool_ids`), provedor, modelo, `credential_id`, `system_prompt` e `pipeline_ids` da organização.",
+    "Cria um novo assistente de IA (`ai_agents` + v1 `draft` em `ai_agent_versions`) ou salva/atualiza um rascunho de versão existente, validando o teto de 27 capacidades (`tool_ids`), provedor, modelo, `credential_id`, `system_prompt` e `pipeline_ids` da organização. Ao editar assistente existente, clona a versão publicada (ou mais recente) e preserva os campos omitidos.",
   inputSchema: createOrUpdateAiAgentDraftShape,
   category: "write",
   requiresRole: "admin",
   requiresScope: "mcp:write",
   handler: async (input, ctx) => {
-    const toolIdsUnicos = [...new Set(input.tool_ids)];
+    if (input.draft_version_id && !input.agent_id) {
+      throw new ApiError(
+        422,
+        "validation_failed",
+        { field: "agent_id" },
+        ctx.requestId,
+        "Informe 'agent_id' ao atualizar um 'draft_version_id' existente.",
+      );
+    }
+
+    let versaoBase: Record<string, unknown> | null = null;
+    let rascunhoAtualNumber: number | null = null;
+
+    if (input.agent_id) {
+      const { data: existente, error: exErr } = await ctx.supabase
+        .from("ai_agents")
+        .select("id, archived_at, published_version_id")
+        .eq("id", input.agent_id)
+        .eq("organization_id", ctx.organizationId)
+        .maybeSingle();
+
+      if (exErr) {
+        throw new ApiError(500, "internal_error", undefined, ctx.requestId, exErr.message);
+      }
+      if (!existente || existente.archived_at) {
+        throw new ApiError(
+          404,
+          "not_found",
+          undefined,
+          ctx.requestId,
+          "Assistente não encontrado ou arquivado nesta organização.",
+        );
+      }
+
+      if (input.draft_version_id) {
+        const { data: rascunhoAtual, error: rErr } = await ctx.supabase
+          .from("ai_agent_versions")
+          .select("*")
+          .eq("id", input.draft_version_id)
+          .eq("agent_id", input.agent_id)
+          .eq("organization_id", ctx.organizationId)
+          .maybeSingle();
+
+        if (rErr) {
+          throw new ApiError(500, "internal_error", undefined, ctx.requestId, rErr.message);
+        }
+        if (!rascunhoAtual) {
+          throw new ApiError(
+            404,
+            "not_found",
+            undefined,
+            ctx.requestId,
+            "Versão de rascunho não encontrada para este assistente.",
+          );
+        }
+        if (rascunhoAtual.status !== "draft") {
+          throw new ApiError(
+            409,
+            "state_conflict",
+            { status: rascunhoAtual.status },
+            ctx.requestId,
+            "Apenas versões em status 'draft' podem ser editadas diretamente; omita draft_version_id para gerar nova versão.",
+          );
+        }
+        versaoBase = rascunhoAtual as Record<string, unknown>;
+        rascunhoAtualNumber = Number(rascunhoAtual.version_number ?? 0);
+      } else {
+        try {
+          versaoBase = await lerVersaoBaseParaClone(
+            ctx.supabase,
+            ctx.organizationId,
+            input.agent_id,
+            (existente.published_version_id as string | null) ?? null,
+          );
+        } catch (baseErr) {
+          const msg = baseErr instanceof Error ? baseErr.message : String(baseErr);
+          throw new ApiError(500, "internal_error", undefined, ctx.requestId, msg);
+        }
+      }
+    } else if (!input.name) {
+      throw new ApiError(
+        422,
+        "validation_failed",
+        { field: "name" },
+        ctx.requestId,
+        "O campo 'name' é obrigatório ao criar um novo assistente.",
+      );
+    }
+
+    const providerBruto = input.provider !== undefined ? input.provider : versaoBase?.provider;
+    if (!ehProviderValido(providerBruto)) {
+      throw new ApiError(
+        422,
+        "validation_failed",
+        { field: "provider" },
+        ctx.requestId,
+        "O campo 'provider' é obrigatório quando não há versão base válida.",
+      );
+    }
+    const provider: Provider = providerBruto;
+
+    const model =
+      input.model !== undefined
+        ? input.model
+        : typeof versaoBase?.model === "string" && versaoBase.model.trim().length > 0
+          ? versaoBase.model.trim()
+          : undefined;
+    if (!model) {
+      throw new ApiError(
+        422,
+        "validation_failed",
+        { field: "model" },
+        ctx.requestId,
+        "O campo 'model' é obrigatório quando não há versão base válida.",
+      );
+    }
+
+    const systemPrompt =
+      input.system_prompt !== undefined
+        ? input.system_prompt
+        : typeof versaoBase?.system_prompt === "string" && versaoBase.system_prompt.trim().length > 0
+          ? versaoBase.system_prompt
+          : undefined;
+    if (!systemPrompt) {
+      throw new ApiError(
+        422,
+        "validation_failed",
+        { field: "system_prompt" },
+        ctx.requestId,
+        "O campo 'system_prompt' é obrigatório quando não há versão base válida.",
+      );
+    }
+
+    const toolIdsResolvidos =
+      input.tool_ids !== undefined
+        ? input.tool_ids
+        : Array.isArray(versaoBase?.tool_ids)
+          ? (versaoBase.tool_ids as string[])
+          : [];
+    const toolIdsUnicos = [...new Set(toolIdsResolvidos)];
     if (toolIdsUnicos.length > TETO_TOOLS_POR_AGENTE) {
       throw new ApiError(
         422,
@@ -574,7 +785,13 @@ export const crmCreateOrUpdateAiAgentDraft: McpToolDefinition<
       );
     }
 
-    const opToolsUnicos = [...new Set(input.operator_tool_ids)];
+    const opToolsResolvidos =
+      input.operator_tool_ids !== undefined
+        ? input.operator_tool_ids
+        : Array.isArray(versaoBase?.operator_tool_ids)
+          ? (versaoBase.operator_tool_ids as string[])
+          : [];
+    const opToolsUnicos = [...new Set(opToolsResolvidos)];
     if (opToolsUnicos.length > TETO_TOOLS_POR_AGENTE) {
       throw new ApiError(
         422,
@@ -597,23 +814,54 @@ export const crmCreateOrUpdateAiAgentDraft: McpToolDefinition<
       );
     }
 
-    if (input.credential_id === null && lerAmbiente().chavesDeProvedor[input.provider] !== true) {
+    const credentialId =
+      input.credential_id !== undefined
+        ? input.credential_id
+        : ((versaoBase?.credential_id as string | null | undefined) ?? null);
+    const channelSessionId =
+      input.channel_session_id !== undefined
+        ? input.channel_session_id
+        : ((versaoBase?.channel_session_id as string | null | undefined) ?? null);
+    const pipelineIds =
+      input.pipeline_ids !== undefined
+        ? [...new Set(input.pipeline_ids)]
+        : Array.isArray(versaoBase?.pipeline_ids)
+          ? [...(versaoBase.pipeline_ids as string[])]
+          : [];
+    const knowledgeSourceIds =
+      input.knowledge_source_ids !== undefined
+        ? [...new Set(input.knowledge_source_ids)]
+        : Array.isArray(versaoBase?.knowledge_source_ids)
+          ? [...(versaoBase.knowledge_source_ids as string[])]
+          : [];
+    const skillNames =
+      input.skill_names !== undefined
+        ? input.skill_names === null
+          ? null
+          : [...new Set(input.skill_names)]
+        : versaoBase?.skill_names === null
+          ? null
+          : Array.isArray(versaoBase?.skill_names)
+            ? [...(versaoBase.skill_names as string[])]
+            : null;
+
+    if (credentialId === null && lerAmbiente().chavesDeProvedor[provider] !== true) {
       throw new ApiError(
         422,
         "credential_required",
-        { provider: input.provider },
+        { provider },
         ctx.requestId,
-        `Esta instalação não possui chave de ambiente para ${input.provider}. Informe um credential_id válido da organização.`,
+        `Esta instalação não possui chave de ambiente para ${provider}. Informe um credential_id válido da organização.`,
       );
     }
 
     const escopo = await validarEscopoDaVersao(ctx.supabase, ctx.organizationId, {
-      provider: input.provider,
-      pipeline_ids: input.pipeline_ids,
-      knowledge_source_ids: input.knowledge_source_ids,
-      skill_names: input.skill_names,
-      credential_id: input.credential_id,
-      channel_session_id: input.channel_session_id,
+      provider,
+      pipeline_ids: pipelineIds,
+      knowledge_source_ids: knowledgeSourceIds,
+      skill_names: skillNames,
+      credential_id: credentialId,
+      channel_session_id: channelSessionId,
     });
     if (!escopo.ok) {
       throw new ApiError(
@@ -625,41 +873,44 @@ export const crmCreateOrUpdateAiAgentDraft: McpToolDefinition<
       );
     }
 
-    // Se o provedor tem catálogo sincronizado em `ai_models`, valida que o modelo não está depreciado/inexistente.
-    const { count: totalModelosProvedor } = await ctx.supabase
-      .from("ai_models")
-      .select("id", { count: "exact", head: true })
-      .eq("provider", input.provider);
-
-    if ((totalModelosProvedor ?? 0) > 0) {
-      const modeloNormalizado = input.model.startsWith(`${input.provider}/`)
-        ? input.model.slice(input.provider.length + 1)
-        : input.model;
-      const { data: modeloCatalogo } = await ctx.supabase
+    // Se o provedor/modelo foi informado (ou é criação sem base) e o provedor tem catálogo sincronizado
+    // em `ai_models`, valida que o modelo não está depreciado/inexistente.
+    if (!versaoBase || input.provider !== undefined || input.model !== undefined) {
+      const { count: totalModelosProvedor } = await ctx.supabase
         .from("ai_models")
-        .select("id, model_id, deprecated_at")
-        .eq("provider", input.provider)
-        .in("model_id", [input.model, modeloNormalizado, `${input.provider}/${modeloNormalizado}`])
-        .limit(1)
-        .maybeSingle();
+        .select("id", { count: "exact", head: true })
+        .eq("provider", provider);
 
-      if (!modeloCatalogo) {
-        throw new ApiError(
-          422,
-          "model_invalid",
-          { provider: input.provider, model: input.model },
-          ctx.requestId,
-          `Modelo "${input.model}" não encontrado no catálogo ativo do provedor ${input.provider}.`,
-        );
-      }
-      if (modeloCatalogo.deprecated_at) {
-        throw new ApiError(
-          422,
-          "model_deprecated",
-          { provider: input.provider, model: input.model },
-          ctx.requestId,
-          `Modelo "${input.model}" está descontinuado para o provedor ${input.provider}.`,
-        );
+      if ((totalModelosProvedor ?? 0) > 0) {
+        const modeloNormalizado = model.startsWith(`${provider}/`)
+          ? model.slice(provider.length + 1)
+          : model;
+        const { data: modeloCatalogo } = await ctx.supabase
+          .from("ai_models")
+          .select("id, model_id, deprecated_at")
+          .eq("provider", provider)
+          .in("model_id", [model, modeloNormalizado, `${provider}/${modeloNormalizado}`])
+          .limit(1)
+          .maybeSingle();
+
+        if (!modeloCatalogo) {
+          throw new ApiError(
+            422,
+            "model_invalid",
+            { provider, model },
+            ctx.requestId,
+            `Modelo "${model}" não encontrado no catálogo ativo do provedor ${provider}.`,
+          );
+        }
+        if (modeloCatalogo.deprecated_at) {
+          throw new ApiError(
+            422,
+            "model_deprecated",
+            { provider, model },
+            ctx.requestId,
+            `Modelo "${model}" está descontinuado para o provedor ${provider}.`,
+          );
+        }
       }
     }
 
@@ -671,24 +922,14 @@ export const crmCreateOrUpdateAiAgentDraft: McpToolDefinition<
     let agenteCriadoAgora = false;
 
     if (!agentId) {
-      if (!input.name) {
-        throw new ApiError(
-          422,
-          "validation_failed",
-          { field: "name" },
-          ctx.requestId,
-          "O campo 'name' é obrigatório ao criar um novo assistente.",
-        );
-      }
-
       const { data: novoAgente, error: agErr } = await ctx.supabase
         .from("ai_agents")
         .insert({
           organization_id: ctx.organizationId,
-          name: input.name,
+          name: input.name!,
           description: input.description ?? null,
-          model: input.model,
-          system_prompt: input.system_prompt,
+          model,
+          system_prompt: systemPrompt,
           kind: "mcp_agent",
           is_active: true,
           created_by: userId,
@@ -726,138 +967,217 @@ export const crmCreateOrUpdateAiAgentDraft: McpToolDefinition<
         resourceType: "ai_agent",
         resourceId: agentId,
         requestId: ctx.requestId,
-        metadata: { name: input.name, provider: input.provider, model: input.model },
+        metadata: { name: input.name, provider, model },
       });
-    } else {
-      const { data: existente, error: exErr } = await ctx.supabase
+    } else if (input.name !== undefined || input.description !== undefined) {
+      const patchAgente: Record<string, unknown> = { updated_at: agoraIso };
+      if (input.name !== undefined) patchAgente.name = input.name;
+      if (input.description !== undefined) patchAgente.description = input.description;
+
+      const { error: updAgErr } = await ctx.supabase
         .from("ai_agents")
-        .select("id, archived_at")
+        .update(patchAgente)
         .eq("id", agentId)
-        .eq("organization_id", ctx.organizationId)
-        .maybeSingle();
+        .eq("organization_id", ctx.organizationId);
 
-      if (exErr) {
-        throw new ApiError(500, "internal_error", undefined, ctx.requestId, exErr.message);
-      }
-      if (!existente || existente.archived_at) {
-        throw new ApiError(
-          404,
-          "not_found",
-          undefined,
-          ctx.requestId,
-          "Assistente não encontrado ou arquivado nesta organização.",
-        );
-      }
-
-      if (input.name !== undefined || input.description !== undefined) {
-        const patchAgente: Record<string, unknown> = { updated_at: agoraIso };
-        if (input.name !== undefined) patchAgente.name = input.name;
-        if (input.description !== undefined) patchAgente.description = input.description;
-
-        const { error: updAgErr } = await ctx.supabase
-          .from("ai_agents")
-          .update(patchAgente)
-          .eq("id", agentId)
-          .eq("organization_id", ctx.organizationId);
-
-        if (updAgErr) {
-          if (updAgErr.code === "23505") {
-            throw new ApiError(
-              409,
-              "conflict",
-              undefined,
-              ctx.requestId,
-              "Já existe outro assistente com este nome nesta organização.",
-            );
-          }
-          throw new ApiError(500, "internal_error", undefined, ctx.requestId, updAgErr.message);
+      if (updAgErr) {
+        if (updAgErr.code === "23505") {
+          throw new ApiError(
+            409,
+            "conflict",
+            undefined,
+            ctx.requestId,
+            "Já existe outro assistente com este nome nesta organização.",
+          );
         }
-
-        void audit({
-          action: "ai_agent.updated",
-          actorUserId: userId,
-          actorApiTokenId: tokenId,
-          organizationId: ctx.organizationId,
-          resourceType: "ai_agent",
-          resourceId: agentId,
-          requestId: ctx.requestId,
-          metadata: { campos: Object.keys(patchAgente) },
-        });
+        throw new ApiError(500, "internal_error", undefined, ctx.requestId, updAgErr.message);
       }
+
+      void audit({
+        action: "ai_agent.updated",
+        actorUserId: userId,
+        actorApiTokenId: tokenId,
+        organizationId: ctx.organizationId,
+        resourceType: "ai_agent",
+        resourceId: agentId,
+        requestId: ctx.requestId,
+        metadata: { campos: Object.keys(patchAgente) },
+      });
     }
 
     const dadosVersao = {
-      system_prompt: input.system_prompt,
-      provider: input.provider,
-      model: input.model,
-      credential_id: input.credential_id,
+      system_prompt: systemPrompt,
+      provider,
+      model,
+      credential_id: credentialId,
       tool_ids: toolIdsUnicos,
-      pipeline_ids: input.pipeline_ids,
-      knowledge_source_ids: input.knowledge_source_ids,
-      skill_names: input.skill_names,
-      channel_session_id: input.channel_session_id,
-      handoff_keywords: input.handoff_keywords,
-      handoff_tool_enabled: input.handoff_tool_enabled,
-      handoff_legal_enabled: input.handoff_legal_enabled,
-      max_steps: input.max_steps,
-      token_budget: input.token_budget,
-      cost_budget_cents: input.cost_budget_cents,
-      split_messages: input.split_messages,
-      split_max_chars: input.split_max_chars,
-      operator_enabled: input.operator_enabled,
-      operator_model: input.operator_model,
+      trigger_config:
+        versaoBase?.trigger_config && typeof versaoBase.trigger_config === "object"
+          ? clonarJson(versaoBase.trigger_config)
+          : clonarJson(DEFAULT_TRIGGER_CONFIG),
+      channel_session_id: channelSessionId,
+      max_steps:
+        input.max_steps !== undefined
+          ? input.max_steps
+          : typeof versaoBase?.max_steps === "number"
+            ? versaoBase.max_steps
+            : 10,
+      token_budget:
+        input.token_budget !== undefined
+          ? input.token_budget
+          : typeof versaoBase?.token_budget === "number"
+            ? versaoBase.token_budget
+            : 50000,
+      cost_budget_cents:
+        input.cost_budget_cents !== undefined
+          ? input.cost_budget_cents
+          : typeof versaoBase?.cost_budget_cents === "number"
+            ? versaoBase.cost_budget_cents
+            : 50,
+      history_message_window:
+        typeof versaoBase?.history_message_window === "number"
+          ? versaoBase.history_message_window
+          : 20,
+      history_token_window:
+        typeof versaoBase?.history_token_window === "number"
+          ? versaoBase.history_token_window
+          : 8000,
+      handoff_keywords:
+        input.handoff_keywords !== undefined
+          ? input.handoff_keywords
+          : Array.isArray(versaoBase?.handoff_keywords)
+            ? [...(versaoBase.handoff_keywords as string[])]
+            : [...DEFAULT_HANDOFF_KEYWORDS],
+      handoff_tool_enabled:
+        input.handoff_tool_enabled !== undefined
+          ? input.handoff_tool_enabled
+          : typeof versaoBase?.handoff_tool_enabled === "boolean"
+            ? versaoBase.handoff_tool_enabled
+            : true,
+      handoff_legal_enabled:
+        input.handoff_legal_enabled !== undefined
+          ? input.handoff_legal_enabled
+          : typeof versaoBase?.handoff_legal_enabled === "boolean"
+            ? versaoBase.handoff_legal_enabled
+            : true,
+      image_vision_enabled:
+        typeof versaoBase?.image_vision_enabled === "boolean"
+          ? versaoBase.image_vision_enabled
+          : true,
+      proposal_ai_draft_enabled:
+        typeof versaoBase?.proposal_ai_draft_enabled === "boolean"
+          ? versaoBase.proposal_ai_draft_enabled
+          : true,
+      cases_enabled:
+        typeof versaoBase?.cases_enabled === "boolean" ? versaoBase.cases_enabled : false,
+      split_messages:
+        input.split_messages !== undefined
+          ? input.split_messages
+          : typeof versaoBase?.split_messages === "boolean"
+            ? versaoBase.split_messages
+            : false,
+      split_max_chars:
+        input.split_max_chars !== undefined
+          ? input.split_max_chars
+          : typeof versaoBase?.split_max_chars === "number"
+            ? versaoBase.split_max_chars
+            : 600,
+      inbound_debounce_ms: (versaoBase?.inbound_debounce_ms as number | null | undefined) ?? null,
+      reply_min_interval_ms:
+        (versaoBase?.reply_min_interval_ms as number | null | undefined) ?? null,
+      followup:
+        versaoBase?.followup && typeof versaoBase.followup === "object"
+          ? clonarJson(versaoBase.followup)
+          : clonarJson(DEFAULT_FOLLOWUP_CONFIG),
+      voz_enabled: typeof versaoBase?.voz_enabled === "boolean" ? versaoBase.voz_enabled : false,
+      voz_quando: typeof versaoBase?.voz_quando === "string" ? versaoBase.voz_quando : "espelhar",
+      operator_enabled:
+        input.operator_enabled !== undefined
+          ? input.operator_enabled
+          : typeof versaoBase?.operator_enabled === "boolean"
+            ? versaoBase.operator_enabled
+            : false,
+      operator_model:
+        input.operator_model !== undefined
+          ? input.operator_model
+          : ((versaoBase?.operator_model as string | null | undefined) ?? null),
       operator_tool_ids: opToolsUnicos,
+      pipeline_ids: pipelineIds,
+      knowledge_source_ids: knowledgeSourceIds,
+      skill_names: skillNames,
+      multimodal_input:
+        typeof versaoBase?.multimodal_input === "boolean" ? versaoBase.multimodal_input : true,
+      video_frames_enabled:
+        typeof versaoBase?.video_frames_enabled === "boolean"
+          ? versaoBase.video_frames_enabled
+          : false,
     };
 
     if (input.draft_version_id && !agenteCriadoAgora) {
-      const { data: rascunhoAtual, error: rErr } = await ctx.supabase
-        .from("ai_agent_versions")
-        .select("id, status, version_number")
-        .eq("id", input.draft_version_id)
-        .eq("agent_id", agentId)
-        .eq("organization_id", ctx.organizationId)
-        .maybeSingle();
-
-      if (rErr) {
-        throw new ApiError(500, "internal_error", undefined, ctx.requestId, rErr.message);
+      const patchVersao: Record<string, unknown> = {};
+      if (input.system_prompt !== undefined) patchVersao.system_prompt = dadosVersao.system_prompt;
+      if (input.provider !== undefined) patchVersao.provider = dadosVersao.provider;
+      if (input.model !== undefined) patchVersao.model = dadosVersao.model;
+      if (input.credential_id !== undefined) patchVersao.credential_id = dadosVersao.credential_id;
+      if (input.tool_ids !== undefined) patchVersao.tool_ids = dadosVersao.tool_ids;
+      if (input.pipeline_ids !== undefined) patchVersao.pipeline_ids = dadosVersao.pipeline_ids;
+      if (input.knowledge_source_ids !== undefined) {
+        patchVersao.knowledge_source_ids = dadosVersao.knowledge_source_ids;
       }
-      if (!rascunhoAtual) {
-        throw new ApiError(
-          404,
-          "not_found",
-          undefined,
-          ctx.requestId,
-          "Versão de rascunho não encontrada para este assistente.",
-        );
+      if (input.skill_names !== undefined) patchVersao.skill_names = dadosVersao.skill_names;
+      if (input.channel_session_id !== undefined) {
+        patchVersao.channel_session_id = dadosVersao.channel_session_id;
       }
-      if (rascunhoAtual.status !== "draft") {
-        throw new ApiError(
-          409,
-          "state_conflict",
-          { status: rascunhoAtual.status },
-          ctx.requestId,
-          "Apenas versões em status 'draft' podem ser editadas diretamente; omita draft_version_id para gerar nova versão.",
-        );
+      if (input.handoff_keywords !== undefined) {
+        patchVersao.handoff_keywords = dadosVersao.handoff_keywords;
+      }
+      if (input.handoff_tool_enabled !== undefined) {
+        patchVersao.handoff_tool_enabled = dadosVersao.handoff_tool_enabled;
+      }
+      if (input.handoff_legal_enabled !== undefined) {
+        patchVersao.handoff_legal_enabled = dadosVersao.handoff_legal_enabled;
+      }
+      if (input.max_steps !== undefined) patchVersao.max_steps = dadosVersao.max_steps;
+      if (input.token_budget !== undefined) patchVersao.token_budget = dadosVersao.token_budget;
+      if (input.cost_budget_cents !== undefined) {
+        patchVersao.cost_budget_cents = dadosVersao.cost_budget_cents;
+      }
+      if (input.split_messages !== undefined) patchVersao.split_messages = dadosVersao.split_messages;
+      if (input.split_max_chars !== undefined) {
+        patchVersao.split_max_chars = dadosVersao.split_max_chars;
+      }
+      if (input.operator_enabled !== undefined) {
+        patchVersao.operator_enabled = dadosVersao.operator_enabled;
+      }
+      if (input.operator_model !== undefined) {
+        patchVersao.operator_model = dadosVersao.operator_model;
+      }
+      if (input.operator_tool_ids !== undefined) {
+        patchVersao.operator_tool_ids = dadosVersao.operator_tool_ids;
       }
 
-      const { data: atualizada, error: uVerErr } = await ctx.supabase
-        .from("ai_agent_versions")
-        .update(dadosVersao)
-        .eq("id", input.draft_version_id)
-        .eq("agent_id", agentId)
-        .eq("organization_id", ctx.organizationId)
-        .eq("status", "draft")
-        .select(VERSION_SELECT_COLS)
-        .single();
+      let atualizada: unknown = versaoBase;
+      if (Object.keys(patchVersao).length > 0) {
+        const { data: atualizadaDb, error: uVerErr } = await ctx.supabase
+          .from("ai_agent_versions")
+          .update(patchVersao)
+          .eq("id", input.draft_version_id)
+          .eq("agent_id", agentId)
+          .eq("organization_id", ctx.organizationId)
+          .eq("status", "draft")
+          .select(VERSION_SELECT_COLS)
+          .single();
 
-      if (uVerErr || !atualizada) {
-        throw new ApiError(
-          500,
-          "internal_error",
-          undefined,
-          ctx.requestId,
-          `Falha ao atualizar rascunho: ${uVerErr?.message ?? "erro desconhecido"}`,
-        );
+        if (uVerErr || !atualizadaDb) {
+          throw new ApiError(
+            500,
+            "internal_error",
+            undefined,
+            ctx.requestId,
+            `Falha ao atualizar rascunho: ${uVerErr?.message ?? "erro desconhecido"}`,
+          );
+        }
+        atualizada = atualizadaDb;
       }
 
       void audit({
@@ -868,7 +1188,11 @@ export const crmCreateOrUpdateAiAgentDraft: McpToolDefinition<
         resourceType: "ai_agent_version",
         resourceId: input.draft_version_id,
         requestId: ctx.requestId,
-        metadata: { agent_id: agentId, version_number: rascunhoAtual.version_number },
+        metadata: {
+          agent_id: agentId,
+          version_number: rascunhoAtualNumber,
+          campos: Object.keys(patchVersao),
+        },
       });
 
       return {
@@ -893,6 +1217,7 @@ export const crmCreateOrUpdateAiAgentDraft: McpToolDefinition<
       const { data: criada, error: insVerErr } = await ctx.supabase
         .from("ai_agent_versions")
         .insert({
+          ...(versaoBase ? versionPayloadFrom(versaoBase) : {}),
           organization_id: ctx.organizationId,
           agent_id: agentId,
           version_number: proximoNumero,
@@ -901,51 +1226,34 @@ export const crmCreateOrUpdateAiAgentDraft: McpToolDefinition<
           model: dadosVersao.model,
           credential_id: dadosVersao.credential_id,
           tool_ids: dadosVersao.tool_ids,
-          trigger_config: {
-            events: ["message"],
-            filters: {
-              ignore_groups: true,
-              ignore_self: true,
-              keyword_regex: null,
-              business_hours: null,
-              include_tags: [],
-              exclude_tags: [],
-              include_pipeline_ids: [],
-              exclude_pipeline_ids: [],
-              include_sources: [],
-              exclude_sources: [],
-            },
-            concurrency: "one_per_conversation",
-          },
+          trigger_config: dadosVersao.trigger_config,
           channel_session_id: dadosVersao.channel_session_id,
           max_steps: dadosVersao.max_steps,
           token_budget: dadosVersao.token_budget,
           cost_budget_cents: dadosVersao.cost_budget_cents,
-          history_message_window: 20,
-          history_token_window: 8000,
+          history_message_window: dadosVersao.history_message_window,
+          history_token_window: dadosVersao.history_token_window,
           handoff_keywords: dadosVersao.handoff_keywords,
           handoff_tool_enabled: dadosVersao.handoff_tool_enabled,
           handoff_legal_enabled: dadosVersao.handoff_legal_enabled,
-          image_vision_enabled: true,
-          proposal_ai_draft_enabled: true,
-          cases_enabled: false,
+          image_vision_enabled: dadosVersao.image_vision_enabled,
+          proposal_ai_draft_enabled: dadosVersao.proposal_ai_draft_enabled,
+          cases_enabled: dadosVersao.cases_enabled,
           split_messages: dadosVersao.split_messages,
           split_max_chars: dadosVersao.split_max_chars,
-          inbound_debounce_ms: null,
-          reply_min_interval_ms: null,
-          followup: {
-            enabled: false,
-            flow_pointer_ids: [],
-            send_window: null,
-          },
-          voz_enabled: false,
-          voz_quando: "espelhar",
+          inbound_debounce_ms: dadosVersao.inbound_debounce_ms,
+          reply_min_interval_ms: dadosVersao.reply_min_interval_ms,
+          followup: dadosVersao.followup,
+          voz_enabled: dadosVersao.voz_enabled,
+          voz_quando: dadosVersao.voz_quando,
           operator_enabled: dadosVersao.operator_enabled,
           operator_model: dadosVersao.operator_model,
           operator_tool_ids: dadosVersao.operator_tool_ids,
           pipeline_ids: dadosVersao.pipeline_ids,
           knowledge_source_ids: dadosVersao.knowledge_source_ids,
           skill_names: dadosVersao.skill_names,
+          multimodal_input: dadosVersao.multimodal_input,
+          video_frames_enabled: dadosVersao.video_frames_enabled,
           status: "draft",
           created_by: userId,
         })
@@ -961,7 +1269,11 @@ export const crmCreateOrUpdateAiAgentDraft: McpToolDefinition<
           resourceType: "ai_agent_version",
           resourceId: (criada as { id: string }).id,
           requestId: ctx.requestId,
-          metadata: { agent_id: agentId, version_number: proximoNumero },
+          metadata: {
+            agent_id: agentId,
+            version_number: proximoNumero,
+            cloned_from_version_id: (versaoBase?.id as string | undefined) ?? null,
+          },
         });
 
         return {

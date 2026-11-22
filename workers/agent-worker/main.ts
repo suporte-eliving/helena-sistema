@@ -1,11 +1,3 @@
-import { disporJobAposFalha } from "./dispor-job-apos-falha";
-import { createApprovedReplyHandler } from "@/lib/agent-engine/agent/approved-reply";
-import { turnKnobsFromEnv } from "@/lib/agent-engine/agent/turn-knobs";
-import { createMeetDeliveryHandler } from "@/lib/agent-engine/agent/meet-delivery";
-import { claimOfJob } from "@/lib/agent-engine/queue/claim";
-import { AgendaDeferredError } from "@/lib/agenda/protecao-followup";
-import { withServiceJob } from "@/lib/atendimento/fronteira-server";
-import { StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
 /**
  * Worker 24/7 do agent-engine (fusão Vendaval → DeskcommCRM) — o processo
  * long-running que o CRM não tinha: fila durável, cron/follow-up, drain do
@@ -21,21 +13,14 @@ import { StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
  * devolve o lease). Morte súbita — SIGKILL do Docker no `stop_grace_period` — é
  * o caso do reaper: lease expira e o job volta.
  *
- * Rodar: `pnpm worker` (tsx) — dev com --env-file=.env.local; container via
+ * Rodar: `pnpm worker` (tsx) — dev com --env-file-if-exists=.env.local; container via
  * Dockerfile.worker (serviço `worker` do docker-compose).
  */
 
-// Sentry precisa iniciar antes de qualquer import de lógica de negócio: os
-// imports abaixo são avaliados em ordem textual, e cada `import` só avança
-// para o próximo depois de o módulo importado terminar de rodar — então
-// colocar o `Sentry.init` aqui (antes dos imports do agent-engine) garante
-// que ele está de pé antes de qualquer código do worker executar.
-//
-// Mesma lógica de `sentry.server.config.ts`/`sentry.edge.config.ts`
-// (reaproveitada, não duplicada): DSN resolvido por `resolveSentryDsn`,
-// amostragem de trace condicionada ao Sentry da comunidade via
-// `isCommunityDsn` (issue #100), e a coleta restrita + scrub de
-// `lib/sentry/privacidade.ts`.
+// Sentry inicializado no topo do entrypoint (antes da execução de `main()` e
+// dos laços do worker), reaproveitando a mesma política de DSN e privacidade de
+// `sentry.server.config.ts`/`sentry.edge.config.ts` (`resolveSentryDsn`,
+// `isCommunityDsn` — issue #100 — e `opcoesDePrivacidade`).
 // O `@sentry/nextjs` funciona fora do Next — aqui é só `Sentry.init` puro,
 // sem `instrumentation.ts` porque o worker não é um processo Next.
 import * as Sentry from "@sentry/nextjs";
@@ -74,6 +59,14 @@ import { hostname } from "node:os";
 
 import type pg from "pg";
 
+import { disporJobAposFalha } from "./dispor-job-apos-falha";
+import { createApprovedReplyHandler } from "@/lib/agent-engine/agent/approved-reply";
+import { turnKnobsFromEnv } from "@/lib/agent-engine/agent/turn-knobs";
+import { createMeetDeliveryHandler } from "@/lib/agent-engine/agent/meet-delivery";
+import { claimOfJob } from "@/lib/agent-engine/queue/claim";
+import { AgendaDeferredError } from "@/lib/agenda/protecao-followup";
+import { withServiceJob } from "@/lib/atendimento/fronteira-server";
+import { StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
 import { createInboundTurnHandler } from "@/lib/agent-engine/agent/inbound-turn";
 import {
   createFollowupTurnHandler,
@@ -111,7 +104,6 @@ import { rodarLoopDaFila } from "@/lib/agent-engine/queue/loop";
 import { criarSonecaDaFila } from "@/lib/agent-engine/queue/soneca";
 import { createHealthzServer } from "./healthz";
 import { desligarNoPrazo } from "./desligamento-no-prazo";
-import { claimAndRunPendingMaestroMissions } from "@/lib/maestro/executor";
 import {
   adiarAteORecarregar,
   avisarFaltaDeSaldo,
@@ -251,45 +243,83 @@ export async function startWorker(
 
   let shuttingDown = false;
   const inFlight = new Set<Promise<void>>();
+  let reaperRunning = false;
+  let activeReaperPromise: Promise<void> | null = null;
+  let holdsRunning = false;
+  let activeHoldsPromise: Promise<void> | null = null;
 
-  const reaperTimer = setInterval(() => {
+  const runReaperTick = async (): Promise<void> => {
     // Recarrega o comportamento da INSTALAÇÃO no ritmo do reaper: é o que faz
     // uma escolha feita na tela de admin alcançar ESTE processo sem restart
     // (issue #1034). O memo de 30 s evita ir ao banco a cada tique, e o
     // carregador nunca lança — o `.catch` cobre o caso impossível sem deixar
     // rejeição solta (o worker morre com promise rejeitada não tratada).
-    carregarComportamentoPorPool(pool, pisoDoComportamentoDoMotor(env)).catch((err: unknown) =>
-      log.error("comportamento da instalação: releitura falhou", { error: errMsg(err) }),
-    );
-    reapExpiredJobs(pool, { visibilityTimeoutMs: env.QUEUE_VISIBILITY_TIMEOUT_MS })
-      .then((reaped) => {
-        if (reaped.revived + reaped.dead > 0) log.warn("reaper devolveu jobs órfãos", reaped);
-      })
-      .catch((err: unknown) => log.error("reaper falhou", { error: errMsg(err) }));
-    claimAndRunPendingMaestroMissions({ limit: 3, workerId })
-      .then((mRes) => {
-        if (mRes.claimed > 0) log.info("missões pendentes do Maestro processadas", mRes);
-      })
-      .catch((err: unknown) => log.error("drenagem de missões do Maestro falhou", { error: errMsg(err) }));
+    //
     // O AVISO DE LAÇO PARADO (#2505) sai do relógio do reaper, e não do laço:
     // um laço travado não pode ser quem avisa de si mesmo. No caso saudável o
     // custo é um UPDATE que casa zero linhas, e `sincronizarAvisoDoDrain` nunca
     // lança — falha da Central vira `warn`.
-    void sincronizarAvisoDoDrain(
-      pool,
-      prontidaoDoDrainDaIa().parado ? "parado" : "saudavel",
-      log,
-    );
+    await Promise.allSettled([
+      carregarComportamentoPorPool(pool, pisoDoComportamentoDoMotor(env)).catch((err: unknown) =>
+        log.error("comportamento da instalação: releitura falhou", { error: errMsg(err) }),
+      ),
+      reapExpiredJobs(pool, { visibilityTimeoutMs: env.QUEUE_VISIBILITY_TIMEOUT_MS })
+        .then((reaped) => {
+          if (reaped.revived + reaped.dead > 0) log.warn("reaper devolveu jobs órfãos", reaped);
+        })
+        .catch((err: unknown) => log.error("reaper falhou", { error: errMsg(err) })),
+      import("@/lib/maestro/executor")
+        .then(({ claimAndRunPendingMaestroMissions }) =>
+          claimAndRunPendingMaestroMissions({ limit: 3, workerId }),
+        )
+        .then((mRes) => {
+          if (mRes.claimed > 0) log.info("missões pendentes do Maestro processadas", mRes);
+        })
+        .catch((err: unknown) =>
+          log.error("drenagem de missões do Maestro falhou", { error: errMsg(err) }),
+        ),
+      sincronizarAvisoDoDrain(
+        pool,
+        prontidaoDoDrainDaIa().parado ? "parado" : "saudavel",
+        log,
+      ).catch((err: unknown) => log.error("sincronizarAvisoDoDrain falhou", { error: errMsg(err) })),
+    ]);
+  };
+
+  const reaperTimer = setInterval(() => {
+    if (shuttingDown || reaperRunning) {
+      if (reaperRunning && !shuttingDown) {
+        log.warn("reaper anterior ainda em execução — pulando tique");
+      }
+      return;
+    }
+    reaperRunning = true;
+    const tickPromise = runReaperTick().finally(() => {
+      reaperRunning = false;
+      if (activeReaperPromise === tickPromise) {
+        activeReaperPromise = null;
+      }
+    });
+    activeReaperPromise = tickPromise;
   }, env.QUEUE_REAPER_INTERVAL_MS);
 
   // Holds de sessão/saúde: retém jobs de envio de número fora do ar (WORKING é a
   // fonte channel_sessions, mantida pelo webhook do WAHA) — ritmo do reaper serve.
   const holdsTimer = setInterval(() => {
-    enforceHolds(pool)
+    if (shuttingDown || holdsRunning) return;
+    holdsRunning = true;
+    const tickPromise = enforceHolds(pool)
       .then(({ held, released }) => {
         if (held + released > 0) log.info("holds de sessão aplicados", { held, released });
       })
-      .catch((err: unknown) => log.error("enforceHolds falhou", { error: errMsg(err) }));
+      .catch((err: unknown) => log.error("enforceHolds falhou", { error: errMsg(err) }))
+      .finally(() => {
+        holdsRunning = false;
+        if (activeHoldsPromise === tickPromise) {
+          activeHoldsPromise = null;
+        }
+      });
+    activeHoldsPromise = tickPromise;
   }, env.QUEUE_REAPER_INTERVAL_MS);
 
   const loopsAbort = new AbortController();
@@ -586,7 +616,7 @@ export async function startWorker(
     const fim = await desligarNoPrazo({
       prazoMs: env.SHUTDOWN_GRACE_MS,
       sinal: signal,
-      emVoo: () => inFlight.size,
+      emVoo: () => inFlight.size + (reaperRunning ? 1 : 0) + (holdsRunning ? 1 : 0),
       aoSinal: () => {
         clearInterval(reaperTimer);
         clearInterval(holdsTimer);
@@ -608,7 +638,11 @@ export async function startWorker(
           voiceCallsBridgeLoop,
         ]);
         await workerLoop;
-        await Promise.all([...inFlight]);
+        await Promise.all([
+          Promise.all([...inFlight]),
+          activeReaperPromise ?? Promise.resolve(),
+          activeHoldsPromise ?? Promise.resolve(),
+        ]);
         await pool.end();
       },
       log,

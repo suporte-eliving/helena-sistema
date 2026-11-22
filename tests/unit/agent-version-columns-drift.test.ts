@@ -166,7 +166,10 @@ function fontesDeCodigo(): Fonte[] {
       // fixture, não código que grava linha nenhuma.
       if (!/\.tsx?$/.test(entrada.name)) continue;
       if (/\.test\.tsx?$/.test(entrada.name) || entrada.name.endsWith(".d.ts")) continue;
-      fontes.push({ rel: relative(ROOT, absoluto), source: readFileSync(absoluto, "utf8") });
+      fontes.push({
+        rel: relative(ROOT, absoluto).replace(/\\/g, "/"),
+        source: readFileSync(absoluto, "utf8"),
+      });
     }
   };
   for (const raiz of RAIZES_DE_CODIGO) andar(join(ROOT, raiz));

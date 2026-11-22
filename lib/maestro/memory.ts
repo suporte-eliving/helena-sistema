@@ -11,7 +11,6 @@
  * (`working_context`) e sintetiza o resumo evolutivo da conversa (`rolling_summary`),
  * aprendendo preferências duráveis do operador e políticas institucionais ensinadas por gestores.
  */
-import { generateObject } from "ai";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
@@ -21,9 +20,8 @@ import { roleAtLeast, type Role } from "@/lib/auth/types";
 import { logger } from "@/lib/logger";
 
 import {
-  buildMaestroFastProviderOptions,
   resolveMaestroModelForOrg,
-  temperaturaCompativelMaestro,
+  runMaestroGenerateObject,
 } from "./provision-squad";
 import type {
   BlueprintOrgMemory,
@@ -1347,8 +1345,10 @@ export async function consolidateMissionIntoContinuousMemory(
 
     const inicioLlmMs = Date.now();
     try {
-      const extracao = await generateObject({
+      const extracao = await runMaestroGenerateObject({
         model: runtimeModel.model,
+        provider: runtimeModel.provider,
+        modelId: runtimeModel.modelId,
         schema: continuousConsolidationSchema,
         system: [
           "Você é o consolidador de memória contínua do Maestro.",
@@ -1368,11 +1368,6 @@ export async function consolidateMissionIntoContinuousMemory(
             ? `TÍTULOS DE REGRAS DA EMPRESA JÁ SALVOS (reutilize o mesmo título se for atualização): ${JSON.stringify(titulosOrgExistentes)}`
             : "",
         ].filter(Boolean).join("\n\n"),
-        temperature: temperaturaCompativelMaestro(runtimeModel.modelId),
-        providerOptions: buildMaestroFastProviderOptions(
-          runtimeModel.provider,
-          runtimeModel.modelId,
-        ),
         maxRetries: 1,
       });
 
@@ -1475,32 +1470,53 @@ export async function consolidateMissionIntoContinuousMemory(
       if (podeGravarMemoriaInstitucional && obj.learned_org_memories.length > 0) {
         const { data: existentesOrgRaw } = await admin
           .from("org_memory_entries")
-          .select("id, title")
+          .select("id, title, source")
           .eq("organization_id", organizationId)
           .eq("status", "active");
 
-        const mapaOrgPorTitulo = new Map<string, string>();
-        for (const row of (existentesOrgRaw ?? []) as Array<{ id: string; title: string }>) {
-          mapaOrgPorTitulo.set(normalizarTituloParaUpsert(row.title), row.id);
+        const mapaOrgPorTitulo = new Map<string, { id: string; source: string | null }>();
+        for (const row of (existentesOrgRaw ?? []) as Array<{
+          id: string;
+          title: string;
+          source?: string | null;
+        }>) {
+          mapaOrgPorTitulo.set(normalizarTituloParaUpsert(row.title), {
+            id: row.id,
+            source: typeof row.source === "string" ? row.source : null,
+          });
         }
+
+        const temUsuarioHumanoValido = ehUuidValido(mission.requested_by_user_id);
+        const sourceNovoRegistro = temUsuarioHumanoValido ? "manual" : "agent";
 
         for (const item of obj.learned_org_memories) {
           const chave = normalizarTituloParaUpsert(item.title);
           if (!chave) continue;
-          const idExistente = mapaOrgPorTitulo.get(chave);
+          const existenteOrg = mapaOrgPorTitulo.get(chave);
           const carimbo = new Date().toISOString();
 
-          if (idExistente) {
+          if (existenteOrg) {
+            // Nunca rebaixa `manual` ou `flywheel` para `agent` — garante que
+            // `concessaoSemLastroGate` continue confiando em regras institucionais.
+            const sourcePreservado =
+              existenteOrg.source === "manual" || existenteOrg.source === "flywheel"
+                ? existenteOrg.source
+                : sourceNovoRegistro;
+
             await admin
               .from("org_memory_entries")
               .update({
                 title: item.title.trim(),
                 body: item.body.trim(),
-                source: "agent",
+                source: sourcePreservado,
                 updated_at: carimbo,
               })
               .eq("organization_id", organizationId)
-              .eq("id", idExistente);
+              .eq("id", existenteOrg.id);
+            mapaOrgPorTitulo.set(chave, {
+              id: existenteOrg.id,
+              source: sourcePreservado,
+            });
           } else {
             const { data: inseridaOrg } = await admin
               .from("org_memory_entries")
@@ -1508,18 +1524,21 @@ export async function consolidateMissionIntoContinuousMemory(
                 organization_id: organizationId,
                 title: item.title.trim(),
                 body: item.body.trim(),
-                source: "agent",
+                source: sourceNovoRegistro,
                 status: "active",
-                created_by: ehUuidValido(mission.requested_by_user_id)
-                  ? mission.requested_by_user_id
-                  : null,
+                created_by: temUsuarioHumanoValido ? mission.requested_by_user_id : null,
                 updated_at: carimbo,
               })
               .select("id")
               .maybeSingle();
 
             const novoId = (inseridaOrg as { id?: string } | null)?.id;
-            if (novoId) mapaOrgPorTitulo.set(chave, novoId);
+            if (novoId) {
+              mapaOrgPorTitulo.set(chave, {
+                id: novoId,
+                source: sourceNovoRegistro,
+              });
+            }
           }
         }
       }

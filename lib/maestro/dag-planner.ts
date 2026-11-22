@@ -5,7 +5,6 @@
  * resolvidas, invoca o modelo do ponto `maestro_planejador` com schema Zod estrito
  * e calcula o `wave_index` topológico para execução paralela por ondas.
  */
-import { generateObject } from "ai";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
@@ -17,10 +16,9 @@ import { loadTenantOperationalBlueprint } from "./blueprint";
 import { resolveEntitiesForCommand } from "./entity-resolver";
 import { formatUnifiedMemoryForPrompt } from "./memory";
 import {
-  buildMaestroFastProviderOptions,
   ehErroDeCredencialOuIndisponibilidadeLlm,
   resolveMaestroModelCandidatesForOrg,
-  temperaturaCompativelMaestro,
+  runMaestroGenerateObject,
 } from "./provision-squad";
 import {
   MAESTRO_COMPANION_SPECIALISTS,
@@ -511,19 +509,22 @@ export async function planMissionDag(input: PlanMissionDagInput): Promise<Maestr
 
   const inicioMs = Date.now();
   try {
-    let resultado: Awaited<ReturnType<typeof generateObject<typeof dagPlanSchema>>> | null = null;
+    let resultado: {
+      object: z.infer<typeof dagPlanSchema>;
+      usage?: { inputTokens?: number; outputTokens?: number };
+    } | null = null;
     let ultimoErro: unknown = null;
     for (let idx = 0; idx < candidatosModelo.length; idx += 1) {
       const cand = candidatosModelo[idx]!;
       runtimeModel = cand;
       try {
-        resultado = await generateObject({
+        resultado = await runMaestroGenerateObject({
           model: cand.model,
+          provider: cand.provider,
+          modelId: cand.modelId,
           schema: dagPlanSchema,
           system: systemPrompt,
           prompt: promptUsuario,
-          temperature: temperaturaCompativelMaestro(cand.modelId),
-          providerOptions: buildMaestroFastProviderOptions(cand.provider, cand.modelId),
           maxRetries: 1,
         });
         ultimoErro = null;

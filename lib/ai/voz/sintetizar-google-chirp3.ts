@@ -301,6 +301,14 @@ export async function sintetizarVozDoMaestro(
   );
 
   // ── Caminho 1: Google Chirp 3: HD (Cloud TTS v1 → Gemini Audio TTS) ────────
+  // Quando `ogg_opus` é solicitado (WhatsApp), o Gemini Audio TTS só entrega PCM/WAV;
+  // guardamos como último recurso para preferir OpenAI/ElevenLabs em OGG/Opus nativo.
+  let fallbackGeminiWav: {
+    result: SintetizarVozMaestroResult;
+    model: string;
+    latencyMs: number;
+  } | null = null;
+
   const credenciaisGoogle = credenciais.filter((c) => c.provider === "google");
   for (const credGoogle of credenciaisGoogle) {
     const googleApiKey = decifrarCredencial(credGoogle);
@@ -435,22 +443,36 @@ export async function sintetizarVozDoMaestro(
               mimeType = "audio/wav";
             }
 
-            await registrarTelemetriaDeVoz({
-              admin,
-              organizationId,
-              provider: "google",
-              model: ttsModel,
-              caracteres: limpo.length,
-              latencyMs: Math.max(0, Date.now() - inicio1B),
-            });
-
-            return {
+            const latencyMs = Math.max(0, Date.now() - inicio1B);
+            const resultadoGemini: SintetizarVozMaestroResult = {
               audio,
               mimeType,
               voiceName: voiceOption.id,
               engineUsed: "google_gemini_chirp3_hd",
               characters: limpo.length,
             };
+
+            if (formatoPreferido === "ogg_opus" && !mimeType.startsWith("audio/ogg")) {
+              if (!fallbackGeminiWav) {
+                fallbackGeminiWav = {
+                  result: resultadoGemini,
+                  model: ttsModel,
+                  latencyMs,
+                };
+              }
+              continue;
+            }
+
+            await registrarTelemetriaDeVoz({
+              admin,
+              organizationId,
+              provider: "google",
+              model: ttsModel,
+              caracteres: limpo.length,
+              latencyMs,
+            });
+
+            return resultadoGemini;
           }
         }
       }
@@ -569,6 +591,18 @@ export async function sintetizarVozDoMaestro(
     } catch {
       continue;
     }
+  }
+
+  if (fallbackGeminiWav) {
+    await registrarTelemetriaDeVoz({
+      admin,
+      organizationId,
+      provider: "google",
+      model: fallbackGeminiWav.model,
+      caracteres: limpo.length,
+      latencyMs: fallbackGeminiWav.latencyMs,
+    });
+    return fallbackGeminiWav.result;
   }
 
   return null;

@@ -8,8 +8,17 @@
  * consolidado do esquadrão.
  */
 import { createOpenAI } from "@ai-sdk/openai";
-import type { LanguageModel } from "ai";
+import {
+  generateObject,
+  generateText,
+  streamObject,
+  streamText,
+  type LanguageModel,
+  type StopCondition,
+  type ToolSet,
+} from "ai";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { z } from "zod";
 
 import {
   OPENAI_CODEX_ENDPOINT,
@@ -25,13 +34,13 @@ import { PONTOS_DO_AGENTE_PUBLICADO } from "@/lib/ai/pontos/resolver";
 import { PROVEDOR_DE_RESERVA_DA_ASSINATURA } from "@/lib/ai/pontos/reserva-da-assinatura";
 import { buildModel, chaveDePlataforma } from "@/lib/ai/runtime/agent";
 import { logger } from "@/lib/logger";
+import { VALID_TOOL_IDS } from "@/lib/mcp/tools/catalog";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import {
   MAESTRO_COMPANION_SPECIALISTS,
   MAESTRO_ORCHESTRATOR_META,
   MAESTRO_SPECIALISTS,
-  ehSelecionavelPeloAgente,
   getCompanionSpecialistByMemberKey,
   getSpecialistMeta,
   selectCompanionSpecialistForStep,
@@ -520,7 +529,7 @@ async function provisionarAgenteIndividual(params: {
       agent_id: agentId,
       version_number: proximoNumero,
       system_prompt: spec.systemPrompt,
-      provider,
+      provider: provider,
       model: bareModel,
       credential_id: credentialId,
       tool_ids: spec.toolIds,
@@ -1025,6 +1034,7 @@ export interface ResolvedMaestroRuntimeModel {
   agentId: string | null;
   systemPromptOverride: string | null;
   publishedToolIds: string[] | null;
+  operatorToolIds?: string[] | null;
   skillNames: string[] | null;
   pipelineIds: string[] | null;
   maxSteps: number;
@@ -1147,11 +1157,157 @@ export function buildMaestroFastProviderOptions(
 }
 
 /**
- * Omite `temperature` em modelos de raciocínio da OpenAI (famílias `o1`/`o3`/`o4`,
- * `gpt-5` e `gpt-6`), que recusam temperatura customizada quando `reasoningEffort` está ativo.
+ * Opções de provedor para execução real no runtime do Maestro:
+ * - Para `openai-assinatura` (SIWC / `/v1/responses`), exige estritamente `store: false`
+ *   e omite `reasoningEffort` para evitar HTTP 400.
+ * - Para demais provedores, reaproveita `buildMaestroFastProviderOptions`.
  */
-export function temperaturaCompativelMaestro(modelId: string): number | undefined {
+export function buildMaestroCallProviderOptions(
+  provider: string,
+  modelId: string,
+): { openai: { store: false } } | { openai: { reasoningEffort: "low" } } | undefined {
+  if (provider === PROVEDOR_POR_ASSINATURA) {
+    return { openai: { store: false as const } };
+  }
+  return buildMaestroFastProviderOptions(provider, modelId);
+}
+
+/**
+ * Omite `temperature` em modelos de raciocínio da OpenAI (famílias `o1`/`o3`/`o4`,
+ * `gpt-5` e `gpt-6`) e no provedor `openai-assinatura` (SIWC), que recusam temperatura
+ * customizada com HTTP 400.
+ */
+export function temperaturaCompativelMaestro(
+  modelId: string,
+  provider?: string,
+): number | undefined {
+  if (provider === PROVEDOR_POR_ASSINATURA) return undefined;
   return modeloOpenAIRaciocina(modelId.trim()) ? undefined : 0.1;
+}
+
+export interface MaestroGenerateObjectResult<T> {
+  object: T;
+  usage?: { inputTokens?: number; outputTokens?: number };
+}
+
+/**
+ * Executa geração de objeto estruturado (Zod) com compatibilidade integral para SIWC
+ * (`openai-assinatura` via `streamObject` com `store: false` e sem `temperature`),
+ * preservando o erro original do provedor caso o stream falhe antes de emitir saída.
+ */
+export async function runMaestroGenerateObject<
+  TSchema extends z.ZodType<Record<string, unknown>>,
+>(params: {
+  model: LanguageModel;
+  provider: string;
+  modelId: string;
+  schema: TSchema;
+  system: string;
+  prompt: string;
+  maxRetries?: number;
+}): Promise<MaestroGenerateObjectResult<z.infer<TSchema>>> {
+  const { model, provider, modelId, schema, system, prompt, maxRetries = 1 } = params;
+  const schemaObjeto: z.ZodType<Record<string, unknown>> = schema;
+
+  if (provider === PROVEDOR_POR_ASSINATURA) {
+    let erroOriginalDoStream: unknown = null;
+    const streamed = streamObject({
+      model,
+      output: "object",
+      schema: schemaObjeto,
+      system,
+      prompt,
+      providerOptions: { openai: { store: false } },
+      maxRetries,
+      onError: ({ error }) => {
+        erroOriginalDoStream = error;
+      },
+    });
+    try {
+      const [object, usage] = await Promise.all([streamed.object, streamed.usage]);
+      return { object: object as z.infer<TSchema>, usage };
+    } catch (erroDoSdk) {
+      throw erroOriginalDoStream ?? erroDoSdk;
+    }
+  }
+
+  const res = await generateObject({
+    model,
+    output: "object",
+    schema: schemaObjeto,
+    system,
+    prompt,
+    temperature: temperaturaCompativelMaestro(modelId, provider),
+    providerOptions: buildMaestroFastProviderOptions(provider, modelId),
+    maxRetries,
+  });
+  return { object: res.object as z.infer<TSchema>, usage: res.usage };
+}
+
+export interface MaestroGenerateTextResult {
+  text: string;
+  totalUsage?: { inputTokens?: number; outputTokens?: number };
+  steps: ReadonlyArray<{ usage?: { inputTokens?: number; outputTokens?: number } }>;
+}
+
+/**
+ * Executa geração de texto/tools com compatibilidade integral para SIWC
+ * (`openai-assinatura` via `streamText` com `store: false` e sem `temperature`),
+ * preservando o erro original do provedor caso o stream falhe antes de emitir saída.
+ */
+export async function runMaestroGenerateText(params: {
+  model: LanguageModel;
+  provider: string;
+  modelId: string;
+  system: string;
+  prompt: string;
+  tools?: ToolSet;
+  stopWhen?: StopCondition<ToolSet> | StopCondition<ToolSet>[];
+  maxRetries?: number;
+}): Promise<MaestroGenerateTextResult> {
+  const { model, provider, modelId, system, prompt, tools, stopWhen, maxRetries = 1 } = params;
+
+  if (provider === PROVEDOR_POR_ASSINATURA) {
+    let erroOriginalDoStream: unknown = null;
+    const streamed = streamText({
+      model,
+      system,
+      prompt,
+      tools,
+      stopWhen,
+      providerOptions: { openai: { store: false } },
+      maxRetries,
+      onError: ({ error }) => {
+        erroOriginalDoStream = error;
+      },
+    });
+    try {
+      const [text, totalUsage, steps] = await Promise.all([
+        streamed.text,
+        streamed.totalUsage,
+        streamed.steps,
+      ]);
+      return { text, totalUsage, steps };
+    } catch (erroDoSdk) {
+      throw erroOriginalDoStream ?? erroDoSdk;
+    }
+  }
+
+  const res = await generateText({
+    model,
+    system,
+    prompt,
+    tools,
+    stopWhen,
+    temperature: temperaturaCompativelMaestro(modelId, provider),
+    providerOptions: buildMaestroFastProviderOptions(provider, modelId),
+    maxRetries,
+  });
+  return {
+    text: res.text,
+    totalUsage: res.totalUsage,
+    steps: res.steps,
+  };
 }
 
 function resolverLinguagemDoMaestro(
@@ -1273,7 +1429,7 @@ export async function resolveMaestroModelForOrg(params: {
       const { data: verRaw } = await admin
         .from("ai_agent_versions")
         .select(
-          "id, provider, model, credential_id, system_prompt, tool_ids, skill_names, pipeline_ids, max_steps",
+          "id, provider, model, credential_id, system_prompt, tool_ids, operator_tool_ids, skill_names, pipeline_ids, max_steps",
         )
         .eq("organization_id", organizationId)
         .eq("id", agenteEscolhido.published_version_id)
@@ -1287,6 +1443,7 @@ export async function resolveMaestroModelForOrg(params: {
           credential_id: string | null;
           system_prompt: string;
           tool_ids: string[] | null;
+          operator_tool_ids?: string[] | null;
           skill_names: string[] | null;
           pipeline_ids: string[] | null;
           max_steps: number | null;
@@ -1318,7 +1475,12 @@ export async function resolveMaestroModelForOrg(params: {
             modelId: modeloFinal,
             agentId: agenteEscolhido.id,
             systemPromptOverride: ver.system_prompt?.trim() ? ver.system_prompt : null,
-            publishedToolIds: ver.tool_ids?.filter((t) => ehSelecionavelPeloAgente(t)) ?? null,
+            publishedToolIds: Array.isArray(ver.tool_ids)
+              ? ver.tool_ids.filter((t) => VALID_TOOL_IDS.includes(t))
+              : null,
+            operatorToolIds: Array.isArray(ver.operator_tool_ids)
+              ? ver.operator_tool_ids.filter((t) => VALID_TOOL_IDS.includes(t))
+              : null,
             skillNames: ver.skill_names ?? null,
             pipelineIds: ver.pipeline_ids ?? null,
             maxSteps: ver.max_steps && ver.max_steps > 0 ? Math.min(ver.max_steps, 15) : 12,
@@ -1509,6 +1671,7 @@ export async function resolveMaestroModelCandidatesForOrg(params: {
       agentId: primario.agentId,
       systemPromptOverride: primario.systemPromptOverride,
       publishedToolIds: primario.publishedToolIds,
+      operatorToolIds: primario.operatorToolIds ?? null,
       skillNames: primario.skillNames,
       pipelineIds: primario.pipelineIds,
       maxSteps: primario.maxSteps,

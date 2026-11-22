@@ -16,6 +16,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
+import { versionPayloadFrom } from "@/lib/ai/agents/duplicate";
 import { pontosConfiguraveis } from "@/lib/ai/pontos/registro";
 import { PONTOS_DO_AGENTE_PUBLICADO } from "@/lib/ai/pontos/resolver";
 import { ApiError } from "@/lib/api/types";
@@ -2701,7 +2702,10 @@ export const crmToggleSystemFunction: McpToolDefinition<typeof toggleSystemFunct
         .from("ai_agent_versions")
         .insert({
           ...base,
+          ...versionPayloadFrom(base),
           ...patch,
+          organization_id: ctx.organizationId,
+          agent_id: agentId,
           version_number: versionNumberAtual + 1,
           status: "published",
           published_at: agoraIso,

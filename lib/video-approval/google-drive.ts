@@ -44,6 +44,21 @@ const FOLGA_RENOVACAO_DRIVE_MS = 5 * 60_000;
 const MAX_CAPTION_BYTES = 32 * 1024;
 const MAX_SRT_BYTES = 64 * 1024;
 const MAX_PAGINAS_DRIVE = 20;
+const PAGE_SIZE_FILA_EXISTENTE = 1000;
+const MAX_PAGINAS_FILA_EXISTENTE = 50;
+const BATCH_UPSERT_FILA = 200;
+
+export class VideoTooLargeError extends MediaTooLargeError {
+  readonly maxBytes: number;
+
+  constructor(maxBytes: number) {
+    super();
+    this.name = "VideoTooLargeError";
+    this.maxBytes = maxBytes;
+    const limiteMb = Math.round(maxBytes / (1024 * 1024));
+    this.message = `Vídeo excede o limite máximo permitido de ${limiteMb} MB (${maxBytes} bytes).`;
+  }
+}
 
 const VIDEO_EXT_RE = /\.(mp4|mov|webm|m4v)$/i;
 const SRT_EXT_RE = /\.srt$/i;
@@ -303,11 +318,23 @@ interface MarketingMatonConnectionRow {
   allowed_organization_ids: string[] | null;
 }
 
+function ehConexaoMatonExclusivaDaOrg(
+  row: MarketingMatonConnectionRow,
+  orgId: string,
+): boolean {
+  return (
+    row.scope_mode === "selected" &&
+    Array.isArray(row.allowed_organization_ids) &&
+    row.allowed_organization_ids.length === 1 &&
+    row.allowed_organization_ids[0] === orgId
+  );
+}
+
 /**
  * Resolve o transporte Google Drive via conexão Maton já configurada em
  * `marketing_provider_connections` + `marketing_drive_sources`.
  */
-async function resolverTransporteDriveMaton(
+export async function resolverTransporteDriveMaton(
   admin: SupabaseClient,
   orgId: string,
 ): Promise<DriveAuthTransport | null> {
@@ -322,11 +349,16 @@ async function resolverTransporteDriveMaton(
     return null;
   }
 
-  const elegivel = (conexoes as MarketingMatonConnectionRow[]).find((row) => {
+  const elegiveis = (conexoes as MarketingMatonConnectionRow[]).filter((row) => {
     if (!row.credential_encrypted) return false;
     if (row.scope_mode === "all") return true;
     return Array.isArray(row.allowed_organization_ids) && row.allowed_organization_ids.includes(orgId);
   });
+
+  const elegivel =
+    elegiveis.find((row) => ehConexaoMatonExclusivaDaOrg(row, orgId)) ??
+    elegiveis[0] ??
+    null;
 
   if (!elegivel?.credential_encrypted) return null;
 
@@ -344,7 +376,9 @@ async function resolverTransporteDriveMaton(
       ? driveSource.remote_connection_id.trim()
       : "";
 
-  if (!connectionId) {
+  const podeAutoDescobrir = ehConexaoMatonExclusivaDaOrg(elegivel, orgId);
+
+  if (!connectionId && podeAutoDescobrir) {
     try {
       const resp = await fetch(MATON_CTRL_CONNECTIONS_URL, {
         headers: { Authorization: `Bearer ${matonKey.trim()}` },
@@ -376,7 +410,19 @@ async function resolverTransporteDriveMaton(
     }
   }
 
-  if (!connectionId) return null;
+  if (!connectionId) {
+    if (!podeAutoDescobrir) {
+      logger.warn(
+        "[video-approval-drive] conexao Maton compartilhada requer remote_connection_id explicito por organizacao",
+        {
+          orgId,
+          providerConnectionId: elegivel.id,
+          scopeMode: elegivel.scope_mode,
+        },
+      );
+    }
+    return null;
+  }
 
   return {
     filesBaseUrl: MATON_DRIVE_FILES_URL,
@@ -584,14 +630,14 @@ async function lerStreamLimitado(
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
     if (lancarSeExceder) {
       await resposta.body?.cancel().catch(() => undefined);
-      throw new MediaTooLargeError();
+      throw new VideoTooLargeError(maxBytes);
     }
   }
 
   if (!resposta.body) {
     const arr = await resposta.arrayBuffer();
     if (arr.byteLength > maxBytes) {
-      if (lancarSeExceder) throw new MediaTooLargeError();
+      if (lancarSeExceder) throw new VideoTooLargeError(maxBytes);
       return Buffer.from(arr.slice(0, maxBytes));
     }
     return Buffer.from(arr);
@@ -610,7 +656,7 @@ async function lerStreamLimitado(
       if (total + value.byteLength > maxBytes) {
         if (lancarSeExceder) {
           await reader.cancel().catch(() => undefined);
-          throw new MediaTooLargeError();
+          throw new VideoTooLargeError(maxBytes);
         }
         const restante = maxBytes - total;
         if (restante > 0) {
@@ -681,6 +727,35 @@ function parseSizeBytes(size?: string): number | null {
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
 }
 
+async function carregarFilaExistentePaginada(
+  admin: SupabaseClient,
+  orgId: string,
+): Promise<ExistingQueueRow[]> {
+  const todas: ExistingQueueRow[] = [];
+  for (let pagina = 0; pagina < MAX_PAGINAS_FILA_EXISTENTE; pagina += 1) {
+    const from = pagina * PAGE_SIZE_FILA_EXISTENTE;
+    const to = from + PAGE_SIZE_FILA_EXISTENTE - 1;
+    const { data, error } = await admin
+      .from("social_video_queue")
+      .select("id, drive_file_id, status, caption_instagram, caption_tiktok, srt_content")
+      .eq("organization_id", orgId)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to);
+
+    if (error) {
+      throw new Error(`Falha ao consultar fila atual de vídeos: ${error.message}`);
+    }
+
+    const lote = (data ?? []) as ExistingQueueRow[];
+    todas.push(...lote);
+    if (lote.length < PAGE_SIZE_FILA_EXISTENTE) {
+      break;
+    }
+  }
+  return todas;
+}
+
 /**
  * Sincroniza a pasta configurada do Google Drive com `social_video_queue`.
  * Pareia vídeos com `.srt` e `.txt` de legenda pelo código base, baixa apenas os
@@ -745,22 +820,14 @@ export async function sincronizarPastaDrive(
       }
     }
 
-    const [{ data: existentesData, error: existentesErr }, { data: trackingLinksData }] =
-      await Promise.all([
-        admin
-          .from("social_video_queue")
-          .select("id, drive_file_id, status, caption_instagram, caption_tiktok, srt_content")
-          .eq("organization_id", orgId),
-        admin
-          .from("ad_tracking_links")
-          .select("id, name")
-          .eq("organization_id", orgId)
-          .eq("enabled", true),
-      ]);
-
-    if (existentesErr) {
-      throw new Error(`Falha ao consultar fila atual de vídeos: ${existentesErr.message}`);
-    }
+    const [existentesData, { data: trackingLinksData }] = await Promise.all([
+      carregarFilaExistentePaginada(admin, orgId),
+      admin
+        .from("ad_tracking_links")
+        .select("id, name")
+        .eq("organization_id", orgId)
+        .eq("enabled", true),
+    ]);
 
     const linksAtivos = (trackingLinksData ?? []) as Array<{ id: string; name: string }>;
     const escolherTrackingLinkParaPersonagem = (charName: string): string | null => {
@@ -895,18 +962,21 @@ export async function sincronizarPastaDrive(
     }
 
     if (novosRegistros.length > 0) {
-      const { data: insertedRows, error: upsertErr } = await admin
-        .from("social_video_queue")
-        .upsert(novosRegistros, {
-          onConflict: "organization_id,drive_file_id",
-          ignoreDuplicates: true,
-        })
-        .select("id");
+      for (let i = 0; i < novosRegistros.length; i += BATCH_UPSERT_FILA) {
+        const lote = novosRegistros.slice(i, i + BATCH_UPSERT_FILA);
+        const { data: insertedRows, error: upsertErr } = await admin
+          .from("social_video_queue")
+          .upsert(lote, {
+            onConflict: "organization_id,drive_file_id",
+            ignoreDuplicates: true,
+          })
+          .select("id");
 
-      if (upsertErr) {
-        throw new Error(`Falha ao gravar novos vídeos na fila: ${upsertErr.message}`);
+        if (upsertErr) {
+          throw new Error(`Falha ao gravar novos vídeos na fila: ${upsertErr.message}`);
+        }
+        inseridos += insertedRows?.length ?? lote.length;
       }
-      inseridos = insertedRows?.length ?? novosRegistros.length;
     }
 
     await admin

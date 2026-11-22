@@ -22,7 +22,7 @@ import {
 } from "./types";
 
 const MAX_PUBLISHABLE_TOOLS = TETO_TOOLS_POR_AGENTE;
-const DEFAULT_STEP_MAX_TOOLS = 24;
+export const DEFAULT_STEP_MAX_TOOLS = 24;
 
 /**
  * Leituras transversais de apoio disponíveis em tempo de execução para todos os
@@ -1795,7 +1795,7 @@ export function selectPublishableToolIdsForOrchestrator(
   return validas.slice(0, tetoSeguro);
 }
 
-const FORA_DO_OPERADOR_CLIENT_SAFE = new Set([
+export const FORA_DO_OPERADOR_CLIENT_SAFE = new Set([
   "crm_draft_proposal",
   "crm_preparar_proposta",
 ]);
@@ -1968,12 +1968,13 @@ const SAUDACAO_DIRETA_RE =
   /^(?:oi+|ol[aá]+|opa+|e\s*a[ií]+|bom\s*dia|boa\s*tarde|boa\s*noite|tudo\s+bem|tudo\s+certo|como\s+vai|obrigad[oa]+|valeu+)(?:[\s,!?.]+(?:maestro|tudo\s+bem|tudo\s+certo|como\s+vai|por\s+a[ií]|com\s+voc[eê]|bom\s*dia|boa\s*tarde|boa\s*noite))*[\s!?.]*$/i;
 
 /**
- * Verbos conjugados no imperativo (ou presente com valor imperativo) que expressam
- * ordem direta de escrita, mutação, disparo ou criação. Não inclui infinitivos nem
- * particípios para não confundir filtros nominais ("contas para pagar", "cancelados").
+ * Verbos conjugados no imperativo (ou presente/passado declarativo de lançamento) que
+ * expressam ordem direta de escrita, mutação, disparo ou criação. Protege substantivos
+ * homógrafos precedidos de artigo/preposição ("a agenda", "da marca", "em pausa", "a troca")
+ * para não desviar consultas legítimas do `direct_read`.
  */
 const COMANDO_IMPERATIVO_ESCRITA_RE =
-  /\b(?:crie|cria|cadastre|cadastra|adicione|adiciona|inclua|inclui|lance|lanca|registre|registra|mova|move|altere|altera|atualize|atualiza|edite|edita|mude|muda|agende|remarque|remarca|reagende|reagenda|cancele|cancela|confirme|confirma|exclua|exclui|apague|apaga|delete|deleta|remova|remove|arquive|arquiva|desative|desativa|inative|inativa|ative|ativa|ligue|liga|desligue|desliga|habilite|habilita|desabilite|desabilita|envie|envia|mande|manda|dispare|dispara|responda|responde|atribua|transfira|pause|retome|retoma|feche|fecha|encerre|encerra|liquide|liquida|pague|cobre|cobra|de\s+baixa|da\s+baixa|estorne|estorna|convide|convida|revogue|revoga|aplique|aplica|programe|programa|configure|configura|desbloqueie|desbloqueia|bloqueie|bloqueia|salve|salva|grave|grava|lembre|guarde|rascunhe|rascunha|faca|faz|monte|monta|elabore|elabora|emita|emite|publique|publica|produza|produz|gere\s+uma?\s+proposta|prepare\s+uma?\s+proposta|abra\s+uma?\s+comanda|inicie\s+(?:uma\s+)?conversa|marque\s+(?:como|consulta|reuniao|compromisso|retorno|horario))\b/i;
+  /(?:(?<!\b(?:a|da|na|pela|de|minha|nossa|sua|essa|esta|aquela|uma)\s+)\b(?:agenda|marca)\b|(?<!\b(?:a|da|na|em|de|uma|essa|esta)\s+)\b(?:pausa|troca)\b|\b(?:crie|cria|cadastre|cadastra|adicione|adiciona|inclua|inclui|lance|lanca|registre|registra|mova|move|altere|altera|atualize|atualiza|edite|edita|mude|muda|troque|agende|remarque|remarca|reagende|reagenda|marque|cancele|cancela|confirme|confirma|exclua|exclui|apague|apaga|delete|deleta|remova|remove|arquive|arquiva|desative|desativa|inative|inativa|ative|ativa|ligue|liga|desligue|desliga|habilite|habilita|desabilite|desabilita|envie|envia|mande|manda|dispare|dispara|responda|responde|atribua|atribui|transfira|transfere|pause|retome|retoma|feche|fecha|abre|abra|conclui|conclua|vincula|vincule|encerre|encerra|liquide|liquida|pague|cobre|cobra|de\s+baixa|da\s+baixa|estorne|estorna|convide|convida|revogue|revoga|aplique|aplica|programe|programa|configure|configura|desbloqueie|desbloqueia|bloqueie|bloqueia|salve|salva|anote|anota|grave|grava|lembre|guarde|rascunhe|rascunha|faca|faz|monte|monta|elabore|elabora|emita|emite|publique|publica|produza|produz|gere|gera|aprova|aprove|aprovar|rejeita|rejeite|rejeitar|reprova|reprove|reprovar|libera|libere|liberar|coloca|coloque|poe|ponha|passa|passe|gastei|paguei|recebi|vendi|comprei|faturei|prepare\s+uma?\s+proposta|inicie\s+(?:uma\s+)?conversa)\b)/i;
 
 /**
  * Infinitivos de ação de escrita quando usados como comando (no início do pedido,
@@ -1982,7 +1983,7 @@ const COMANDO_IMPERATIVO_ESCRITA_RE =
  * preposicionados/nominais de filtro ("para pagar", "a pagar", "esperando responder").
  */
 const INFINITIVO_ACAO_ESCRITA =
-  "(?:criar|cadastrar|adicionar|incluir|lancar|registrar|mover|alterar|atualizar|editar|mudar|agendar|remarcar|reagendar|cancelar|confirmar|excluir|apagar|deletar|remover|arquivar|desativar|inativar|ativar|ligar|desligar|habilitar|desabilitar|enviar|mandar|disparar|responder|atribuir|transferir|pausar|retomar|fechar|encerrar|liquidar|pagar|cobrar|dar\\s+baixa|estornar|convidar|revogar|aplicar|programar|configurar|desbloqueier|desbloquear|bloquear|salvar|gravar|lembrar|guardar|rascunhar|fazer|montar|elaborar|emitir|publicar|produzir|gerar|preparar|abrir\\s+comanda|iniciar\\s+conversa)";
+  "(?:criar|cadastrar|adicionar|incluir|lancar|registrar|mover|alterar|atualizar|editar|mudar|trocar|agendar|remarcar|reagendar|marcar|cancelar|confirmar|excluir|apagar|deletar|remover|arquivar|desativar|inativar|ativar|ligar|desligar|habilitar|desabilitar|enviar|mandar|disparar|responder|atribuir|transferir|pausar|retomar|fechar|abrir|concluir|vincular|encerrar|liquidar|pagar|cobrar|dar\\s+baixa|estornar|convidar|revogar|aplicar|programar|configurar|desbloquear|bloquear|salvar|anotar|gravar|lembrar|guardar|rascunhar|fazer|montar|elaborar|emitir|publicar|produzir|gerar|preparar|aprovar|rejeitar|reprovar|liberar|colocar|por|passar|iniciar\\s+conversa)";
 
 const COMANDO_INFINITIVO_NO_INICIO_RE = new RegExp(
   `^(?:por\\s+favor[,\\s]+|favor\\s+|maestro[,:\\s]+)*${INFINITIVO_ACAO_ESCRITA}\\b`,

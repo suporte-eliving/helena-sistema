@@ -10,7 +10,7 @@ import { logger } from "@/lib/logger";
 import { MAX_MEDIA_BYTES } from "@/lib/messaging/media/types";
 import { idsDeOrgsParadas } from "@/lib/organizacao/operante";
 
-import { construirUrlLinkRastreavel } from "./comment-automation";
+import { construirUrlLinkRastreavel, ehUrlPublicaSegura } from "./comment-automation";
 import { baixarBufferArquivoDrive } from "./google-drive";
 import { resolverContasDestino } from "./schedule";
 import {
@@ -32,6 +32,7 @@ const BACKOFF_MINUTOS = [15, 30, 60] as const;
 const LIMITE_PADRAO_CRON = 2;
 const LIMITE_POLLING_JOBS = 25;
 const STALE_PUBLISHING_MS = 10 * 60_000;
+const MAX_SUBMITTED_AGE_MS = 2 * 60 * 60_000;
 
 let bucketSocialGarantido = false;
 
@@ -485,13 +486,44 @@ export async function publicarVideoDaFila(
 
   const deveAnexarLink = fonte?.auto_append_tracking_link !== false;
   const appBaseUrl = (process.env.NEXT_PUBLIC_APP_URL || "").trim();
-  const urlRastreio =
-    deveAnexarLink && appBaseUrl && video.tracking_link_id
-      ? construirUrlLinkRastreavel(appBaseUrl, video.tracking_link_id, {
+  let urlRastreio: string | null = null;
+  if (deveAnexarLink && video.tracking_link_id) {
+    if (!ehUrlPublicaSegura(appBaseUrl)) {
+      logger.warn(
+        "[video-approval-publisher] NEXT_PUBLIC_APP_URL ausente ou insegura; link rastreavel omitido da legenda",
+        { orgId, videoId, appBaseUrl: appBaseUrl || null },
+      );
+    } else {
+      const { data: trackingLinkRow, error: trackingLinkErr } = await admin
+        .from("ad_tracking_links")
+        .select("id, enabled")
+        .eq("organization_id", orgId)
+        .eq("id", video.tracking_link_id)
+        .maybeSingle();
+
+      if (trackingLinkErr) {
+        logger.warn("[video-approval-publisher] falha ao verificar status do link rastreavel", {
+          orgId,
+          videoId,
+          trackingLinkId: video.tracking_link_id,
+          error: trackingLinkErr.message,
+        });
+      } else if (
+        trackingLinkRow &&
+        (trackingLinkRow as { enabled?: unknown }).enabled === true
+      ) {
+        urlRastreio = construirUrlLinkRastreavel(appBaseUrl, video.tracking_link_id, {
           videoId: video.id,
           characterName: video.character_name,
-        })
-      : null;
+        });
+      } else {
+        logger.warn(
+          "[video-approval-publisher] link rastreavel desativado ou inexistente; omitido da legenda",
+          { orgId, videoId, trackingLinkId: video.tracking_link_id },
+        );
+      }
+    }
+  }
 
   const anexarSeAusente = (texto: string, url: string | null): string => {
     if (!url || texto.includes("/api/v1/rastreio/")) return texto;
@@ -684,12 +716,32 @@ export async function processarPublicacoesPendentes(
   const agora = new Date();
   const agoraIso = agora.toISOString();
   const limiteTravadoIso = new Date(agora.getTime() - STALE_PUBLISHING_MS).toISOString();
+  const limiteSubmittedIso = new Date(agora.getTime() - MAX_SUBMITTED_AGE_MS).toISOString();
   const orgsParadas = new Set(await idsDeOrgsParadas(admin));
 
-  // Recupera vídeos presos em `publishing` há mais de 10 min sem job `submitted` externo ativo.
+  const expirouSubmitted = (
+    timestamps: readonly (string | null | undefined)[],
+  ): boolean => {
+    for (const ts of timestamps) {
+      if (!ts) continue;
+      const ms = Date.parse(ts);
+      if (Number.isFinite(ms)) {
+        return agora.getTime() - ms >= MAX_SUBMITTED_AGE_MS;
+      }
+    }
+    return false;
+  };
+
+  let processados = 0;
+  let publicados = 0;
+  let falhas = 0;
+  let statusAtualizados = 0;
+
+  // Recupera vídeos presos em `publishing` há mais de 10 min sem job `submitted` ativo
+  // (e expira jobs `submitted` travados há >= 2h, com ou sem `external_post_id`).
   let queryTravados = admin
     .from("social_video_queue")
-    .select("id, organization_id, retry_count")
+    .select("id, organization_id, retry_count, updated_at")
     .eq("status", "publishing")
     .lte("updated_at", limiteTravadoIso)
     .limit(20);
@@ -704,23 +756,80 @@ export async function processarPublicacoesPendentes(
       id: string;
       organization_id: string;
       retry_count: number;
+      updated_at?: string | null;
     }>) {
       const { data: jobsTravados } = await admin
         .from("social_publish_jobs")
-        .select("status")
+        .select("id, status, external_post_id, submitted_at, created_at, updated_at")
         .eq("organization_id", travado.organization_id)
         .eq("video_id", travado.id);
 
-      const listaJobs = (jobsTravados ?? []) as Array<{ status: string }>;
-      const temSubmittedExterno = listaJobs.some((j) => j.status === "submitted");
-      if (temSubmittedExterno) continue;
+      const listaJobs = (jobsTravados ?? []) as Array<{
+        id: string;
+        status: string;
+        external_post_id: string | null;
+        submitted_at?: string | null;
+        created_at?: string | null;
+        updated_at?: string | null;
+      }>;
+
+      const idsExpirados = new Set<string>();
+      let motivoFalha =
+        "Tempo limite excedido durante o envio. Reagendado para nova tentativa.";
+
+      for (const job of listaJobs) {
+        if (job.status !== "submitted") continue;
+        const jobExpirou = expirouSubmitted([
+          job.submitted_at,
+          job.created_at,
+          job.updated_at,
+          travado.updated_at,
+        ]);
+        if (!jobExpirou) continue;
+
+        idsExpirados.add(job.id);
+        const msgJob = !job.external_post_id
+          ? "Publicação sem identificador externo excedeu o tempo limite máximo de confirmação (2h)."
+          : "Publicação no provedor social excedeu o tempo limite máximo de confirmação (2h).";
+        motivoFalha = msgJob;
+
+        await admin
+          .from("social_publish_jobs")
+          .update({
+            status: "failed",
+            error_message: msgJob,
+            updated_at: agoraIso,
+          })
+          .eq("id", job.id)
+          .eq("organization_id", travado.organization_id);
+        statusAtualizados += 1;
+      }
+
+      const temSubmittedAtivo = listaJobs.some(
+        (j) => j.status === "submitted" && !idsExpirados.has(j.id),
+      );
+      if (temSubmittedAtivo) continue;
+
+      for (const job of listaJobs) {
+        if (job.status === "submitting" || job.status === "queued") {
+          await admin
+            .from("social_publish_jobs")
+            .update({
+              status: "failed",
+              error_message: motivoFalha,
+              updated_at: agoraIso,
+            })
+            .eq("id", job.id)
+            .eq("organization_id", travado.organization_id);
+        }
+      }
 
       const { retryCount, nextRetryAt } = calcularProximoRetry(travado.retry_count ?? 0, agora);
       await admin
         .from("social_video_queue")
         .update({
           status: "failed",
-          last_error: "Tempo limite excedido durante o envio. Reagendado para nova tentativa.",
+          last_error: motivoFalha,
           retry_count: retryCount,
           next_retry_at: nextRetryAt,
           updated_at: agoraIso,
@@ -728,6 +837,9 @@ export async function processarPublicacoesPendentes(
         .eq("id", travado.id)
         .eq("organization_id", travado.organization_id)
         .eq("status", "publishing");
+
+      await limparArquivoTemporario(admin, travado.organization_id, travado.id);
+      falhas += 1;
     }
   }
 
@@ -786,11 +898,6 @@ export async function processarPublicacoesPendentes(
     }
   }
 
-  let processados = 0;
-  let publicados = 0;
-  let falhas = 0;
-  let statusAtualizados = 0;
-
   for (const item of fila) {
     if (orgsParadas.has(item.organization_id)) continue;
     const res = await publicarVideoDaFila(admin, item.organization_id, item.id);
@@ -800,11 +907,57 @@ export async function processarPublicacoesPendentes(
     if (res.status === "failed") falhas += 1;
   }
 
+  const videosAfetados = new Map<string, { orgId: string; videoId: string }>();
+
+  // Expira jobs `submitted` órfãos (sem `external_post_id`) que já passaram do limite máximo de 2h.
+  let queryJobsSemPostId = admin
+    .from("social_publish_jobs")
+    .select("id, organization_id, video_id, submitted_at, created_at, updated_at")
+    .eq("status", "submitted")
+    .is("external_post_id", null)
+    .lte("updated_at", limiteSubmittedIso)
+    .limit(LIMITE_POLLING_JOBS);
+
+  if (opcoes?.orgId) {
+    queryJobsSemPostId = queryJobsSemPostId.eq("organization_id", opcoes.orgId);
+  }
+
+  const { data: jobsSemPostIdData } = await queryJobsSemPostId;
+  for (const jobOrfao of (jobsSemPostIdData ?? []) as Array<{
+    id: string;
+    organization_id: string;
+    video_id: string;
+    submitted_at?: string | null;
+    created_at?: string | null;
+    updated_at?: string | null;
+  }>) {
+    if (orgsParadas.has(jobOrfao.organization_id)) continue;
+    if (!expirouSubmitted([jobOrfao.submitted_at, jobOrfao.created_at, jobOrfao.updated_at])) {
+      continue;
+    }
+    await admin
+      .from("social_publish_jobs")
+      .update({
+        status: "failed",
+        error_message:
+          "Publicação sem identificador externo excedeu o tempo limite máximo de confirmação (2h).",
+        updated_at: agoraIso,
+      })
+      .eq("id", jobOrfao.id)
+      .eq("organization_id", jobOrfao.organization_id);
+
+    statusAtualizados += 1;
+    videosAfetados.set(`${jobOrfao.organization_id}::${jobOrfao.video_id}`, {
+      orgId: jobOrfao.organization_id,
+      videoId: jobOrfao.video_id,
+    });
+  }
+
   // Polling de jobs em andamento (`submitted`) com `external_post_id`.
   let queryJobs = admin
     .from("social_publish_jobs")
     .select(
-      "id, organization_id, video_id, platform, account_id, content_type, external_post_id, permalink, status",
+      "id, organization_id, video_id, platform, account_id, content_type, external_post_id, permalink, status, submitted_at, created_at, updated_at",
     )
     .eq("status", "submitted")
     .not("external_post_id", "is", null)
@@ -833,11 +986,14 @@ export async function processarPublicacoesPendentes(
     external_post_id: string | null;
     permalink: string | null;
     status: string;
+    submitted_at?: string | null;
+    created_at?: string | null;
+    updated_at?: string | null;
   }>;
 
   const gruposPorPost = new Map<string, typeof jobsSubmitted>();
   for (const job of jobsSubmitted) {
-    if (!job.external_post_id) continue;
+    if (!job.external_post_id || orgsParadas.has(job.organization_id)) continue;
     const chave = `${job.organization_id}::${job.external_post_id}`;
     const lista = gruposPorPost.get(chave);
     if (lista) {
@@ -847,7 +1003,13 @@ export async function processarPublicacoesPendentes(
     }
   }
 
-  const videosAfetados = new Map<string, { orgId: string; videoId: string }>();
+  const normalizarPlacementJob = (platform: string, contentType?: string | null): string => {
+    const limpo = contentType?.trim().toLowerCase() ?? "";
+    if (limpo === "reels") return "reel";
+    if (limpo === "stories") return "story";
+    if (limpo) return limpo;
+    return platform === "instagram" || platform === "facebook" ? "reel" : "video";
+  };
 
   for (const grupo of gruposPorPost.values()) {
     const primeiro = grupo[0];
@@ -862,7 +1024,14 @@ export async function processarPublicacoesPendentes(
       const agoraPoll = new Date().toISOString();
 
       for (const job of grupo) {
+        const placementJob = normalizarPlacementJob(job.platform, job.content_type);
         const resAlvo =
+          consulta.results.find(
+            (r) =>
+              r.accountId === job.account_id &&
+              r.platform === job.platform &&
+              r.contentType?.toLowerCase() === placementJob,
+          ) ??
           consulta.results.find(
             (r) => r.accountId === job.account_id && r.platform === job.platform,
           ) ??
@@ -870,10 +1039,21 @@ export async function processarPublicacoesPendentes(
           consulta.results.find((r) => r.platform === job.platform) ??
           null;
 
-        const statusResolvido = normalizarStatusJob(
+        let statusResolvido = normalizarStatusJob(
           resAlvo?.status ?? consulta.status,
           resAlvo?.error ?? null,
         );
+        let erroResolvido = resAlvo?.error ?? null;
+
+        if (
+          statusResolvido === "submitted" &&
+          expirouSubmitted([job.submitted_at, job.created_at, job.updated_at])
+        ) {
+          statusResolvido = "failed";
+          erroResolvido =
+            "Publicação no provedor social excedeu o tempo limite máximo de confirmação (2h).";
+        }
+
         const novoPermalink = resAlvo?.permalink ?? job.permalink ?? null;
         const mudouStatus = statusResolvido !== job.status;
         const ganhouPermalink = Boolean(novoPermalink && novoPermalink !== job.permalink);
@@ -884,7 +1064,7 @@ export async function processarPublicacoesPendentes(
             .update({
               status: statusResolvido,
               permalink: novoPermalink,
-              error_message: resAlvo?.error ? resAlvo.error.slice(0, 500) : null,
+              error_message: erroResolvido ? erroResolvido.slice(0, 500) : null,
               published_at:
                 statusResolvido === "published" ? (consulta.publishedAt ?? agoraPoll) : null,
               updated_at: agoraPoll,
@@ -900,11 +1080,38 @@ export async function processarPublicacoesPendentes(
         }
       }
     } catch (erro) {
+      const erroTexto = erro instanceof Error ? erro.message : String(erro);
       logger.warn("[video-approval-publisher] falha ao consultar status externo do post", {
         orgId: primeiro.organization_id,
         postId: primeiro.external_post_id,
-        error: erro instanceof Error ? erro.message : String(erro),
+        error: erroTexto,
       });
+
+      const agoraErroPoll = new Date().toISOString();
+      for (const job of grupo) {
+        if (!expirouSubmitted([job.submitted_at, job.created_at, job.updated_at])) {
+          continue;
+        }
+        const msgTimeout = `Falha persistente ao consultar status da publicação após 2h: ${erroTexto}`.slice(
+          0,
+          500,
+        );
+        await admin
+          .from("social_publish_jobs")
+          .update({
+            status: "failed",
+            error_message: msgTimeout,
+            updated_at: agoraErroPoll,
+          })
+          .eq("id", job.id)
+          .eq("organization_id", job.organization_id);
+
+        statusAtualizados += 1;
+        videosAfetados.set(`${job.organization_id}::${job.video_id}`, {
+          orgId: job.organization_id,
+          videoId: job.video_id,
+        });
+      }
     }
   }
 

@@ -9,7 +9,7 @@
  * submete o resultado ao Inspetor de Duas Camadas.
  */
 import { randomUUID } from "node:crypto";
-import { generateText, jsonSchema, stepCountIs, tool, type Tool, type ToolSet } from "ai";
+import { jsonSchema, stepCountIs, tool, type Tool, type ToolSet } from "ai";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
@@ -31,7 +31,9 @@ import { logger } from "@/lib/logger";
 import { auditMcpToolCall } from "@/lib/mcp/audit";
 import { allTools } from "@/lib/mcp/tools";
 import { catalogEntry, deCapacidadeDesligada, deModuloDesligado } from "@/lib/mcp/tools/catalog";
+import { IDS_DO_HARNESS } from "@/lib/mcp/tools/ferramentas-do-harness";
 import { autoAtivarModuloECapacidadeDaTool } from "@/lib/mcp/tools/maestro-governanca-modulos";
+import { TETO_TOOLS_POR_AGENTE } from "@/lib/mcp/tools/selecao-por-pacote";
 import type { McpContext, McpToolDefinition } from "@/lib/mcp/types";
 import { higienizarUuidsDeAterro } from "@/lib/mcp/uuid-de-aterro";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -46,20 +48,24 @@ import {
   loadMaestroUnifiedMemory,
 } from "./memory";
 import {
-  buildMaestroFastProviderOptions,
   ehErroDeCredencialOuIndisponibilidadeLlm,
   resolveMaestroModelCandidatesForOrg,
   resolveMaestroModelForOrg,
-  temperaturaCompativelMaestro,
+  runMaestroGenerateText,
   verificarPlatformAdmin,
+  type MaestroGenerateTextResult,
 } from "./provision-squad";
 import {
+  DEFAULT_STEP_MAX_TOOLS,
+  FORA_DO_OPERADOR_CLIENT_SAFE,
   MAESTRO_ORCHESTRATOR_META,
   MAESTRO_SPECIALISTS,
+  UNIVERSAL_SUPPORT_READ_TOOLS,
   buildMaestroTemporalContextBlock,
   buildPlatformCapabilitiesGuideForPrompt,
   classifyMaestroExecutionMode,
   getSpecialistMeta,
+  selectPublishableToolIdsForSpecialist,
   selectReadToolsForMaestroDirectQuery,
   selectSkillNamesForSpecialist,
   selectToolsForSpecialistStep,
@@ -93,10 +99,6 @@ import {
   type UndoMaestroStepResult,
   type UndoSupportedTable,
 } from "./types";
-
-function temperaturaCompativel(modelId: string): number | undefined {
-  return temperaturaCompativelMaestro(modelId);
-}
 
 /**
  * Carrega as skills ativas da organização e da plataforma atribuídas ao especialista
@@ -590,34 +592,25 @@ export interface ExtractedStepEntityId {
 }
 
 /**
- * Extrai todos os pares de UUIDs retornados nos `tool_calls` bem-sucedidos de um passo
- * concluído (ou de `evidence_json.tool_calls` quando presente), viabilizando propagação
- * determinística entre passos encadeados por `depends_on`.
+ * Extrai UUIDs propagáveis diretamente de um resultado bruto de ferramenta
+ * (ANTES do truncamento de 2400B para recibo), garantindo que passos dependentes
+ * na Onda 1+ sempre recebam os IDs mesmo em retornos grandes.
  */
-export function extractStepOutputIds(
-  step: Pick<MaestroMissionStepRow, "tool_calls"> & {
-    evidence_json?: unknown;
-  },
+export function extractIdsFromToolResult(
+  resultado: unknown,
+  sourceTool: string,
+  maxIds = 40,
 ): ExtractedStepEntityId[] {
   const encontrados: ExtractedStepEntityId[] = [];
   const jaVistos = new Set<string>();
 
-  const chamadasDiretas = Array.isArray(step.tool_calls) ? step.tool_calls : [];
-  const chamadasEvidence =
-    step.evidence_json &&
-    typeof step.evidence_json === "object" &&
-    !Array.isArray(step.evidence_json) &&
-    Array.isArray((step.evidence_json as { tool_calls?: unknown }).tool_calls)
-      ? ((step.evidence_json as { tool_calls: MaestroToolCallReceipt[] }).tool_calls ?? [])
-      : [];
-
-  const todasChamadas = [...chamadasDiretas, ...chamadasEvidence];
-
-  const varrerResultado = (nodo: unknown, sourceTool: string, profundidade: number) => {
-    if (!nodo || typeof nodo !== "object" || profundidade > 4 || encontrados.length >= 40) return;
+  const varrerResultado = (nodo: unknown, profundidade: number) => {
+    if (!nodo || typeof nodo !== "object" || profundidade > 4 || encontrados.length >= maxIds) {
+      return;
+    }
     if (Array.isArray(nodo)) {
       for (const item of nodo.slice(0, 15)) {
-        varrerResultado(item, sourceTool, profundidade + 1);
+        varrerResultado(item, profundidade + 1);
       }
       return;
     }
@@ -650,17 +643,77 @@ export function extractStepOutputIds(
 
     for (const valorSub of Object.values(obj)) {
       if (valorSub && typeof valorSub === "object") {
-        varrerResultado(valorSub, sourceTool, profundidade + 1);
+        varrerResultado(valorSub, profundidade + 1);
       }
     }
   };
 
+  varrerResultado(resultado, 0);
+  return encontrados;
+}
+
+function mesclarExtractedIds(
+  ...listas: ReadonlyArray<ReadonlyArray<ExtractedStepEntityId>>
+): ExtractedStepEntityId[] {
+  const resultado: ExtractedStepEntityId[] = [];
+  const jaVistos = new Set<string>();
+  for (const lista of listas) {
+    for (const item of lista) {
+      if (resultado.length >= 40) return resultado;
+      if (!item || typeof item.key !== "string" || typeof item.id !== "string") continue;
+      const uuid = item.id.trim();
+      if (!UUID_CHECK.test(uuid)) continue;
+      const dedup = `${item.key}:${uuid}`;
+      if (jaVistos.has(dedup)) continue;
+      jaVistos.add(dedup);
+      resultado.push({
+        key: item.key,
+        id: uuid,
+        ...(typeof item.label === "string" && item.label.trim() ? { label: item.label.trim() } : {}),
+        sourceTool: typeof item.sourceTool === "string" ? item.sourceTool : "unknown",
+      });
+    }
+  }
+  return resultado;
+}
+
+/**
+ * Extrai todos os pares de UUIDs retornados nos `tool_calls` bem-sucedidos de um passo
+ * concluído (preservando primeiro `output_data.extracted_ids` extraídos antes do
+ * truncamento de 2400B, e complementando com `tool_calls` / `evidence_json.tool_calls`),
+ * viabilizando propagação determinística entre passos encadeados por `depends_on`.
+ */
+export function extractStepOutputIds(
+  step: Pick<MaestroMissionStepRow, "tool_calls"> & {
+    output_data?: Record<string, unknown> | null;
+    evidence_json?: unknown;
+  },
+): ExtractedStepEntityId[] {
+  const preExtraidosRaw =
+    step.output_data &&
+    typeof step.output_data === "object" &&
+    !Array.isArray(step.output_data) &&
+    Array.isArray(step.output_data.extracted_ids)
+      ? (step.output_data.extracted_ids as ExtractedStepEntityId[])
+      : [];
+
+  const chamadasDiretas = Array.isArray(step.tool_calls) ? step.tool_calls : [];
+  const chamadasEvidence =
+    step.evidence_json &&
+    typeof step.evidence_json === "object" &&
+    !Array.isArray(step.evidence_json) &&
+    Array.isArray((step.evidence_json as { tool_calls?: unknown }).tool_calls)
+      ? ((step.evidence_json as { tool_calls: MaestroToolCallReceipt[] }).tool_calls ?? [])
+      : [];
+
+  const todasChamadas = [...chamadasDiretas, ...chamadasEvidence];
+  const dosRecibos: ExtractedStepEntityId[] = [];
   for (const tc of todasChamadas) {
     if (!tc || tc.ok !== true) continue;
-    varrerResultado(tc.result_preview, tc.tool_name, 0);
+    dosRecibos.push(...extractIdsFromToolResult(tc.result_preview, tc.tool_name));
   }
 
-  return encontrados;
+  return mesclarExtractedIds(preExtraidosRaw, dosRecibos);
 }
 
 /**
@@ -671,6 +724,7 @@ export function extractStepOutputIds(
 export function formatCompletedParentsContext(
   completedParents: ReadonlyArray<
     Pick<MaestroMissionStepRow, "step_key" | "title" | "summary" | "tool_calls"> & {
+      output_data?: Record<string, unknown> | null;
       evidence_json?: unknown;
     }
   >,
@@ -1064,6 +1118,74 @@ function montarPreviaDeConfirmacao(
   return `Confirmação necessária (${especialista.agentName}): ${step.title}.${motivo} Responda ou confirme com "${step.confirmation_code ?? "SIM"}" para autorizar.`;
 }
 
+/**
+ * Trava rígida de confirmação para ferramentas catalogadas com `risco === "critico"`:
+ * quando `step.confirmed_at === null`, nenhuma ferramenta crítica pode ser oferecida
+ * nem executada, mesmo que o planejador tenha classificado o passo como `seguro`/`atencao`.
+ */
+export function toolBloqueadaSemConfirmacaoCritica(
+  toolName: string,
+  confirmedAt: string | null | undefined,
+): boolean {
+  if (confirmedAt !== null && confirmedAt !== undefined) return false;
+  return catalogEntry(toolName)?.risco === "critico";
+}
+
+/**
+ * Respeita desativações explícitas feitas pelo admin na versão publicada do especialista
+ * (`operator_tool_ids` / `tool_ids`), preservando:
+ * - `IDS_DO_HARNESS` (nunca graváveis em `tool_ids`, mas necessários no runtime do Maestro);
+ * - `UNIVERSAL_SUPPORT_READ_TOOLS` para especialistas operacionais (exceto `esp_plataforma_saas`);
+ * - ferramentas de domínio além do teto de publicação (27) quando a versão está no teto padrão.
+ */
+export function filtrarToolsElegiveisPorVersaoPublicada(params: {
+  specialistKey: SpecialistKey;
+  toolsElegiveis: ReadonlyArray<McpToolDefinition>;
+  publishedToolIds?: readonly string[] | null;
+  operatorToolIds?: readonly string[] | null;
+}): McpToolDefinition[] {
+  const { specialistKey, toolsElegiveis, publishedToolIds, operatorToolIds } = params;
+  const hasPublished = Array.isArray(publishedToolIds) && publishedToolIds.length > 0;
+  const hasOperator = Array.isArray(operatorToolIds) && operatorToolIds.length > 0;
+  if (!hasPublished && !hasOperator) {
+    return [...toolsElegiveis];
+  }
+
+  const publishedSet = new Set(publishedToolIds ?? []);
+  const operatorSet = new Set(operatorToolIds ?? []);
+  const universalSupportSet = new Set<string>(UNIVERSAL_SUPPORT_READ_TOOLS);
+  const defaultPublishableSet = new Set(
+    selectPublishableToolIdsForSpecialist(specialistKey, TETO_TOOLS_POR_AGENTE),
+  );
+  const versaoNoTetoPadrao =
+    (hasPublished && (publishedToolIds?.length ?? 0) >= TETO_TOOLS_POR_AGENTE) ||
+    (hasOperator && (operatorToolIds?.length ?? 0) >= TETO_TOOLS_POR_AGENTE);
+
+  return toolsElegiveis.filter((def) => {
+    if (IDS_DO_HARNESS.has(def.name)) return true;
+    if (specialistKey !== "esp_plataforma_saas" && universalSupportSet.has(def.name)) {
+      return true;
+    }
+    if (versaoNoTetoPadrao && !defaultPublishableSet.has(def.name)) {
+      return true;
+    }
+
+    if (hasPublished && hasOperator) {
+      if (FORA_DO_OPERADOR_CLIENT_SAFE.has(def.name)) {
+        return publishedSet.has(def.name);
+      }
+      return publishedSet.has(def.name) && operatorSet.has(def.name);
+    }
+
+    if (hasOperator) {
+      if (FORA_DO_OPERADOR_CLIENT_SAFE.has(def.name)) return true;
+      return operatorSet.has(def.name);
+    }
+
+    return publishedSet.has(def.name);
+  });
+}
+
 interface ExecutarPassoOutput {
   stepAtualizado: MaestroMissionStepRow;
   tokensIn: number;
@@ -1133,9 +1255,11 @@ async function executarPassoDoEspecialista(params: {
   // Filtra ferramentas reais autorizadas para o papel do solicitante.
   // Para gestores/admins (`roleAtLeast(missionRole, "manager")`), ferramentas de módulos
   // ou capacidades desligadas permanecem visíveis e são auto-ativadas em tempo real ao executar.
+  // Também bloqueia ferramentas `risco === "critico"` enquanto `step.confirmed_at === null`.
   const podeAutoAtivarFuncoes = roleAtLeast(missionRole, "manager");
-  const toolsElegiveis = availableToolsSource.filter((def) => {
+  const toolsElegiveisBase = availableToolsSource.filter((def) => {
     if (!operadorAtendePapelDaTool(missionRole, def.requiresRole, def.name)) return false;
+    if (toolBloqueadaSemConfirmacaoCritica(def.name, step.confirmed_at)) return false;
     if (
       (def.name.startsWith("platform_") || step.specialist_key === "esp_plataforma_saas") &&
       !isPlatformAdmin
@@ -1151,22 +1275,31 @@ async function executarPassoDoEspecialista(params: {
     return true;
   });
 
+  const toolsElegiveis = filtrarToolsElegiveisPorVersaoPublicada({
+    specialistKey: step.specialist_key,
+    toolsElegiveis: toolsElegiveisBase,
+    publishedToolIds: runtimeModel.publishedToolIds,
+    operatorToolIds: runtimeModel.operatorToolIds,
+  });
+
   const textoParaSelecaoTools = `${step.title} ${step.instruction} ${mission.raw_text}`;
   const toolsDoEspecialista = selectToolsForSpecialistStep(
     step.specialist_key,
     textoParaSelecaoTools,
     toolsElegiveis,
-    18,
+    DEFAULT_STEP_MAX_TOOLS,
   );
 
-  // União enxuta: preserva as 18 tools mais relevantes do especialista para o passo +
+  // União enxuta: preserva as até 24 tools mais relevantes do especialista para o passo +
   // eventuais tools customizadas fora do domínio padrão habilitadas pelo usuário em `publishedToolIds`
   const toolsSelecionadas = [...toolsDoEspecialista];
   if (runtimeModel.publishedToolIds && runtimeModel.publishedToolIds.length > 0) {
     const jaIncluidas = new Set(toolsSelecionadas.map((t) => t.name));
     const metaDominio = getSpecialistMeta(step.specialist_key);
     for (const extraId of runtimeModel.publishedToolIds) {
-      if (jaIncluidas.has(extraId) || toolsSelecionadas.length >= 22) continue;
+      if (jaIncluidas.has(extraId) || toolsSelecionadas.length >= DEFAULT_STEP_MAX_TOOLS + 4) {
+        continue;
+      }
       if (metaDominio.matchTool(extraId)) continue;
       const extraDef = toolsElegiveis.find((t) => t.name === extraId);
       if (extraDef) {
@@ -1186,6 +1319,7 @@ async function executarPassoDoEspecialista(params: {
   });
 
   const recibos: MaestroToolCallReceipt[] = [];
+  const idsExtraidosBrutos: ExtractedStepEntityId[] = [];
   const snapshotsCapturados: Record<string, unknown> = {};
   const operacoesUndo: MaestroUndoOperation[] = [];
   const agentDialogue: MaestroPeerDialogueExchange[] = [
@@ -1225,6 +1359,7 @@ async function executarPassoDoEspecialista(params: {
     def: McpToolDefinition,
     executadoPor: SpecialistKey,
     listaRecibosLocal?: MaestroToolCallReceipt[],
+    listaIdsLocal?: ExtractedStepEntityId[],
   ): Tool => {
     const inputSchema = buildMaestroToolInputSchema(
       def.inputSchema as Record<string, z.ZodTypeAny>,
@@ -1242,6 +1377,29 @@ async function executarPassoDoEspecialista(params: {
         const argsAudit = def.redigirParaAuditoria
           ? def.redigirParaAuditoria(argsRecord)
           : argsRecord;
+
+        if (toolBloqueadaSemConfirmacaoCritica(def.name, step.confirmed_at)) {
+          const msgBloqueio = `Ação crítica "${def.name}" bloqueada: exige confirmação explícita do usuário antes da execução.`;
+          const reciboBloqueado: MaestroToolCallReceipt = {
+            tool_name: def.name,
+            category: def.category,
+            args: argsAudit,
+            ok: false,
+            result_preview: null,
+            error_message: msgBloqueio,
+            duration_ms: Date.now() - t0,
+            executed_at: new Date().toISOString(),
+            executed_by_specialist: executadoPor,
+          };
+          recibos.push(reciboBloqueado);
+          listaRecibosLocal?.push(reciboBloqueado);
+          return {
+            ok: false,
+            permitido: false,
+            motivo: "confirmacao_obrigatoria",
+            error: msgBloqueio,
+          };
+        }
 
         const snapshotPre =
           def.category !== "read"
@@ -1275,6 +1433,15 @@ async function executarPassoDoEspecialista(params: {
           const recusa = detectarRecusaLogicaDoHandler(resultado);
           const sucesso = recusa === null;
           const duracaoMs = Date.now() - t0;
+
+          if (sucesso) {
+            // Extrai UUIDs do resultado bruto ANTES do truncamento de 2400B para recibo.
+            const idsDaChamada = extractIdsFromToolResult(resultado, def.name);
+            if (idsDaChamada.length > 0) {
+              idsExtraidosBrutos.push(...idsDaChamada);
+              listaIdsLocal?.push(...idsDaChamada);
+            }
+          }
 
           void auditMcpToolCall({
             ctx: mcpCtx,
@@ -1430,36 +1597,46 @@ async function executarPassoDoEspecialista(params: {
           tags?: unknown[];
         };
 
-        const runtimeColega = await resolveMaestroModelForOrg({
+        const candidatosColega = await resolveMaestroModelCandidatesForOrg({
           admin,
           organizationId: mission.organization_id,
           pointId: "maestro_especialista",
           specialistKey: targetKey,
           stepInstruction: message,
         });
+        const runtimeColega = candidatosColega[0]!;
 
         // Colega nunca recebe ações críticas/destrutivas sem confirmação humana nem recursão lateral
-        const toolsSegurasParaColega = toolsElegiveis.filter((def) => {
+        const toolsSegurasBase = toolsElegiveisBase.filter((def) => {
           if (!permiteEscritaSegura && def.category !== "read") return false;
           const metaCat = catalogEntry(def.name);
           if (!metaCat || metaCat.risco === "critico") return false;
           return true;
         });
 
+        const toolsSegurasParaColega = filtrarToolsElegiveisPorVersaoPublicada({
+          specialistKey: targetKey,
+          toolsElegiveis: toolsSegurasBase,
+          publishedToolIds: runtimeColega.publishedToolIds,
+          operatorToolIds: runtimeColega.operatorToolIds,
+        });
+
         const toolsColega = selectToolsForSpecialistStep(
           targetKey,
           message,
           toolsSegurasParaColega,
-          18,
+          DEFAULT_STEP_MAX_TOOLS,
         );
 
         const recibosDesteColega: MaestroToolCallReceipt[] = [];
+        const idsExtraidosColega: ExtractedStepEntityId[] = [];
         const toolSetColega: ToolSet = {};
         for (const defCol of toolsColega) {
           toolSetColega[defCol.name] = criarToolEnvelopada(
             defCol,
             targetKey,
             recibosDesteColega,
+            idsExtraidosColega,
           );
         }
 
@@ -1475,8 +1652,11 @@ async function executarPassoDoEspecialista(params: {
           .join("\n\n");
 
         const idsDosPais = completedParents.flatMap((pai) => extractStepOutputIds(pai));
-        const idsDestePasso = extractStepOutputIds({ tool_calls: recibos });
-        const idsAteAgora = [...idsDosPais, ...idsDestePasso];
+        const idsDestePasso = mesclarExtractedIds(
+          idsExtraidosBrutos,
+          extractStepOutputIds({ tool_calls: recibos }),
+        );
+        const idsAteAgora = mesclarExtractedIds(idsDosPais, idsDestePasso);
         const blocoSkillsColega = await carregarBlocoDeSkillsDoEspecialistaParaPasso({
           admin,
           organizationId: mission.organization_id,
@@ -1515,19 +1695,66 @@ async function executarPassoDoEspecialista(params: {
           .join("\n\n");
 
         const tPeer0 = Date.now();
-        const respColega = await generateText({
-          model: runtimeColega.model,
-          system: systemColega,
-          prompt: promptColega,
-          tools: Object.keys(toolSetColega).length > 0 ? toolSetColega : undefined,
-          stopWhen: stepCountIs(6),
-          temperature: temperaturaCompativel(runtimeColega.modelId),
-          providerOptions: buildMaestroFastProviderOptions(
-            runtimeColega.provider,
-            runtimeColega.modelId,
-          ),
-          maxRetries: 1,
-        });
+        let modeloEfetivoColega = runtimeColega;
+        let respColega: MaestroGenerateTextResult | null = null;
+        let ultimoErroColega: unknown = null;
+        try {
+          for (let idxCol = 0; idxCol < candidatosColega.length; idxCol += 1) {
+            const candCol = candidatosColega[idxCol]!;
+            modeloEfetivoColega = candCol;
+            try {
+              respColega = await runMaestroGenerateText({
+                model: candCol.model,
+                provider: candCol.provider,
+                modelId: candCol.modelId,
+                system: systemColega,
+                prompt: promptColega,
+                tools: Object.keys(toolSetColega).length > 0 ? toolSetColega : undefined,
+                stopWhen: stepCountIs(6),
+                maxRetries: 1,
+              });
+              ultimoErroColega = null;
+              break;
+            } catch (errCol) {
+              ultimoErroColega = errCol;
+              const colegaJaGravou = recibosDesteColega.some(
+                (r) => r.category !== "read" && r.ok === true,
+              );
+              if (
+                colegaJaGravou ||
+                idxCol + 1 >= candidatosColega.length ||
+                !ehErroDeCredencialOuIndisponibilidadeLlm(errCol)
+              ) {
+                throw errCol;
+              }
+            }
+          }
+          if (!respColega) {
+            throw ultimoErroColega ?? new Error("Falha ao consultar colega especialista.");
+          }
+        } catch (errPeerFinal) {
+          const msgPeer =
+            errPeerFinal instanceof Error ? errPeerFinal.message : String(errPeerFinal);
+          await registrarChamadaDeIa(admin, {
+            organization_id: mission.organization_id,
+            agent_id: modeloEfetivoColega.agentId,
+            purpose: "maestro_especialista",
+            provider: modeloEfetivoColega.provider,
+            model: modeloEfetivoColega.modelId,
+            input_tokens: 0,
+            output_tokens: 0,
+            cost_cents: 0,
+            latency_ms: Date.now() - tPeer0,
+            erro: { message: msgPeer },
+          }).catch(() => undefined);
+          return {
+            ok: false,
+            peer_specialist: targetKey,
+            peer_agent_name: metaColega.agentName,
+            error: msgPeer,
+            tool_calls_executed: recibosDesteColega.length,
+          };
+        }
 
         let tInCol = respColega.totalUsage?.inputTokens ?? 0;
         let tOutCol = respColega.totalUsage?.outputTokens ?? 0;
@@ -1540,8 +1767,8 @@ async function executarPassoDoEspecialista(params: {
 
         const custoCol =
           (await computeCostCents({
-            provider: runtimeColega.provider,
-            model: runtimeColega.modelId,
+            provider: modeloEfetivoColega.provider,
+            model: modeloEfetivoColega.modelId,
             inputTokens: tInCol,
             outputTokens: tOutCol,
           })) ?? 0;
@@ -1552,17 +1779,20 @@ async function executarPassoDoEspecialista(params: {
 
         await registrarChamadaDeIa(admin, {
           organization_id: mission.organization_id,
-          agent_id: runtimeColega.agentId,
+          agent_id: modeloEfetivoColega.agentId,
           purpose: "maestro_especialista",
-          provider: runtimeColega.provider,
-          model: runtimeColega.modelId,
+          provider: modeloEfetivoColega.provider,
+          model: modeloEfetivoColega.modelId,
           input_tokens: tInCol,
           output_tokens: tOutCol,
           cost_cents: custoCol,
           latency_ms: Date.now() - tPeer0,
         });
 
-        const idsDoColega = extractStepOutputIds({ tool_calls: recibosDesteColega });
+        const idsDoColega = mesclarExtractedIds(
+          idsExtraidosColega,
+          extractStepOutputIds({ tool_calls: recibosDesteColega }),
+        );
         const resumoColega =
           respColega.text.trim() ||
           `Colega ${metaColega.agentName} executou ${recibosDesteColega.filter((r) => r.ok).length} ferramenta(s).`;
@@ -1659,25 +1889,26 @@ async function executarPassoDoEspecialista(params: {
     .join("\n\n");
 
   const inicioLlmMs = Date.now();
+  let modeloEfetivo = runtimeModel;
   try {
-    let modeloEfetivo = runtimeModel;
-    let resposta: Awaited<ReturnType<typeof generateText>>;
+    let resposta: MaestroGenerateTextResult;
     try {
-      resposta = await generateText({
+      resposta = await runMaestroGenerateText({
         model: modeloEfetivo.model,
+        provider: modeloEfetivo.provider,
+        modelId: modeloEfetivo.modelId,
         system: systemPrompt,
         prompt: promptPasso,
         tools: Object.keys(toolSet).length > 0 ? toolSet : undefined,
         stopWhen: stepCountIs(Math.min(modeloEfetivo.maxSteps, 12)),
-        temperature: temperaturaCompativel(modeloEfetivo.modelId),
-        providerOptions: buildMaestroFastProviderOptions(
-          modeloEfetivo.provider,
-          modeloEfetivo.modelId,
-        ),
         maxRetries: 1,
       });
     } catch (errPrimario) {
       if (!ehErroDeCredencialOuIndisponibilidadeLlm(errPrimario)) {
+        throw errPrimario;
+      }
+      // Nunca reexecuta `promptPasso` do zero em modelo reserva se já houve escrita com sucesso!
+      if (recibos.some((r) => r.category !== "read" && r.ok === true)) {
         throw errPrimario;
       }
       const reservas = await resolveMaestroModelCandidatesForOrg({
@@ -1693,25 +1924,31 @@ async function executarPassoDoEspecialista(params: {
       if (alternativas.length === 0) {
         throw errPrimario;
       }
-      let recuperado: Awaited<ReturnType<typeof generateText>> | null = null;
+      let recuperado: MaestroGenerateTextResult | null = null;
       let ultimoErro = errPrimario;
       for (const alt of alternativas) {
+        if (recibos.some((r) => r.category !== "read" && r.ok === true)) {
+          throw ultimoErro;
+        }
+        modeloEfetivo = alt;
         try {
-          recuperado = await generateText({
+          recuperado = await runMaestroGenerateText({
             model: alt.model,
+            provider: alt.provider,
+            modelId: alt.modelId,
             system: systemPrompt,
             prompt: promptPasso,
             tools: Object.keys(toolSet).length > 0 ? toolSet : undefined,
             stopWhen: stepCountIs(Math.min(alt.maxSteps, 12)),
-            temperature: temperaturaCompativel(alt.modelId),
-            providerOptions: buildMaestroFastProviderOptions(alt.provider, alt.modelId),
             maxRetries: 1,
           });
-          modeloEfetivo = alt;
           break;
         } catch (errAlt) {
           ultimoErro = errAlt;
-          if (!ehErroDeCredencialOuIndisponibilidadeLlm(errAlt)) {
+          if (
+            recibos.some((r) => r.category !== "read" && r.ok === true) ||
+            !ehErroDeCredencialOuIndisponibilidadeLlm(errAlt)
+          ) {
             throw errAlt;
           }
         }
@@ -1772,7 +2009,10 @@ async function executarPassoDoEspecialista(params: {
     }
 
     const agoraFim = new Date().toISOString();
-    const idsExtraidosDoPasso = extractStepOutputIds({ tool_calls: recibos });
+    const idsExtraidosDoPasso = mesclarExtractedIds(
+      idsExtraidosBrutos,
+      extractStepOutputIds({ tool_calls: recibos }),
+    );
     const outputData: Record<string, unknown> = {
       text: resumoPasso,
       tool_calls_count: recibos.length,
@@ -1784,7 +2024,7 @@ async function executarPassoDoEspecialista(params: {
     await admin
       .from("maestro_mission_steps")
       .update({
-        agent_id: runtimeModel.agentId,
+        agent_id: modeloEfetivo.agentId,
         status: "completed",
         tool_calls: recibos,
         output_data: outputData,
@@ -1801,7 +2041,7 @@ async function executarPassoDoEspecialista(params: {
     return {
       stepAtualizado: {
         ...step,
-        agent_id: runtimeModel.agentId,
+        agent_id: modeloEfetivo.agentId,
         status: "completed",
         tool_calls: recibos,
         output_data: outputData,
@@ -1820,10 +2060,10 @@ async function executarPassoDoEspecialista(params: {
     const msg = err instanceof Error ? err.message : String(err);
     await registrarChamadaDeIa(admin, {
       organization_id: mission.organization_id,
-      agent_id: runtimeModel.agentId,
+      agent_id: modeloEfetivo.agentId,
       purpose: "maestro_especialista",
-      provider: runtimeModel.provider,
-      model: runtimeModel.modelId,
+      provider: modeloEfetivo.provider,
+      model: modeloEfetivo.modelId,
       input_tokens: 0,
       output_tokens: 0,
       cost_cents: 0,
@@ -1838,13 +2078,25 @@ async function executarPassoDoEspecialista(params: {
       operacoesUndo.length > 0 ? { operations: operacoesUndo } : null;
     const undoStatusParcial: MaestroUndoStatus =
       operacoesUndo.length > 0 ? "available" : "not_applicable";
+    const idsParciais = mesclarExtractedIds(
+      idsExtraidosBrutos,
+      extractStepOutputIds({ tool_calls: recibos }),
+    );
+    const outputDataParcial: Record<string, unknown> = {
+      ...(step.output_data ?? {}),
+      tool_calls_count: recibos.length,
+      successful_writes: recibos.filter((r) => r.category !== "read" && r.ok).length,
+      extracted_ids: idsParciais,
+      agent_dialogue: agentDialogue,
+    };
 
     await admin
       .from("maestro_mission_steps")
       .update({
-        agent_id: runtimeModel.agentId,
+        agent_id: modeloEfetivo.agentId,
         status: "failed",
         tool_calls: recibos,
+        output_data: outputDataParcial,
         before_snapshot: beforeSnapshotParcial,
         undo_action: undoActionParcial,
         undo_status: undoStatusParcial,
@@ -1857,9 +2109,10 @@ async function executarPassoDoEspecialista(params: {
     return {
       stepAtualizado: {
         ...step,
-        agent_id: runtimeModel.agentId,
+        agent_id: modeloEfetivo.agentId,
         status: "failed",
         tool_calls: recibos,
+        output_data: outputDataParcial,
         before_snapshot: beforeSnapshotParcial,
         undo_action: undoActionParcial,
         undo_status: undoStatusParcial,
@@ -1980,12 +2233,13 @@ async function executarConsultaDiretaPeloMaestro(params: {
     uploadVoice,
   } = params;
 
-  const runtimeModel = await resolveMaestroModelForOrg({
+  const candidatosModelo = await resolveMaestroModelCandidatesForOrg({
     admin,
     organizationId: mission.organization_id,
     pointId: "maestro_planejador",
     preferOrchestratorAgent: true,
   });
+  let runtimeModel = candidatosModelo[0]!;
 
   const podeAutoAtivarLeitura = roleAtLeast(missionRole, "manager");
   const toolsLeituraElegiveis = availableToolsSource.filter((def) => {
@@ -2143,19 +2397,54 @@ async function executarConsultaDiretaPeloMaestro(params: {
     .join("\n\n");
 
   const inicioLlmMs = Date.now();
-  const resposta = await generateText({
-    model: runtimeModel.model,
-    system: systemDirect,
-    prompt: promptDirect,
-    tools: Object.keys(toolSet).length > 0 ? toolSet : undefined,
-    stopWhen: stepCountIs(6),
-    temperature: temperaturaCompativel(runtimeModel.modelId),
-    providerOptions: buildMaestroFastProviderOptions(
-      runtimeModel.provider,
-      runtimeModel.modelId,
-    ),
-    maxRetries: 1,
-  });
+  let resposta: MaestroGenerateTextResult | null = null;
+  let ultimoErroDirect: unknown = null;
+  try {
+    for (let idx = 0; idx < candidatosModelo.length; idx += 1) {
+      const cand = candidatosModelo[idx]!;
+      runtimeModel = cand;
+      try {
+        resposta = await runMaestroGenerateText({
+          model: cand.model,
+          provider: cand.provider,
+          modelId: cand.modelId,
+          system: systemDirect,
+          prompt: promptDirect,
+          tools: Object.keys(toolSet).length > 0 ? toolSet : undefined,
+          stopWhen: stepCountIs(6),
+          maxRetries: 1,
+        });
+        ultimoErroDirect = null;
+        break;
+      } catch (errCand) {
+        ultimoErroDirect = errCand;
+        if (
+          idx + 1 >= candidatosModelo.length ||
+          !ehErroDeCredencialOuIndisponibilidadeLlm(errCand)
+        ) {
+          throw errCand;
+        }
+      }
+    }
+    if (!resposta) {
+      throw ultimoErroDirect ?? new Error("Falha ao executar consulta direta do Maestro.");
+    }
+  } catch (errDirect) {
+    const msgErr = errDirect instanceof Error ? errDirect.message : String(errDirect);
+    await registrarChamadaDeIa(admin, {
+      organization_id: mission.organization_id,
+      agent_id: runtimeModel.agentId,
+      purpose: "maestro_planejador",
+      provider: runtimeModel.provider,
+      model: runtimeModel.modelId,
+      input_tokens: 0,
+      output_tokens: 0,
+      cost_cents: 0,
+      latency_ms: Date.now() - inicioLlmMs,
+      erro: { message: msgErr },
+    }).catch(() => undefined);
+    throw errDirect;
+  }
 
   let tokensIn = resposta.totalUsage?.inputTokens ?? 0;
   let tokensOut = resposta.totalUsage?.outputTokens ?? 0;
@@ -2361,6 +2650,7 @@ export async function executeMaestroMission(
     let dagPlan = [...carregada.dag_plan];
     let resolvedEntitiesObj = carregada.resolved_entities;
     let goalSummary: string | null = null;
+    let attemptRegistrado = false;
 
     // 1. Planejamento inicial (ou Via Expressa de Consulta Direta) quando a missão ainda não possui passos materializados
     if (steps.length === 0) {
@@ -2395,6 +2685,7 @@ export async function executeMaestroMission(
         })
         .eq("organization_id", options.organizationId)
         .eq("id", carregada.id);
+      attemptRegistrado = true;
 
       const resolved: ResolvedEntities = await resolveEntitiesForCommand({
         organizationId: options.organizationId,
@@ -2586,12 +2877,14 @@ export async function executeMaestroMission(
       .from("maestro_missions")
       .update({
         status: "running",
+        ...(!attemptRegistrado ? { attempts: carregada.attempts + 1 } : {}),
         locked_by: carregada.locked_by ?? "inline-executor",
         locked_at: agoraOndasIso,
         updated_at: agoraOndasIso,
       })
       .eq("organization_id", options.organizationId)
       .eq("id", carregada.id);
+    attemptRegistrado = true;
 
     const missaoEmMemoria: MaestroMissionRow = {
       ...carregada,
@@ -2620,6 +2913,41 @@ export async function executeMaestroMission(
             passo.status === "undone"
           ) {
             return { stepAtualizado: passo, tokensIn: 0, tokensOut: 0, costCents: 0 };
+          }
+
+          // Proteção anti-duplicidade na retomada: se o passo já possui escrita bem-sucedida
+          // gravada nos recibos (ex.: travou após executar a mutação), jamais re-executa.
+          const jaTemEscritaComSucesso = (passo.tool_calls ?? []).some(
+            (tc) => tc.category !== "read" && tc.ok === true,
+          );
+          if (jaTemEscritaComSucesso && passo.status !== "awaiting_confirmation") {
+            if (passo.status === "failed") {
+              return { stepAtualizado: passo, tokensIn: 0, tokensOut: 0, costCents: 0 };
+            }
+            const agoraRecuperado = new Date().toISOString();
+            const resumoRecuperado =
+              passo.summary?.trim() ||
+              "Etapa já havia concluído escrita com sucesso antes da retomada; reexecução ignorada para evitar duplicidade.";
+            await admin
+              .from("maestro_mission_steps")
+              .update({
+                status: "completed",
+                summary: resumoRecuperado,
+                updated_at: agoraRecuperado,
+              })
+              .eq("organization_id", options.organizationId)
+              .eq("id", passo.id);
+            return {
+              stepAtualizado: {
+                ...passo,
+                status: "completed",
+                summary: resumoRecuperado,
+                updated_at: agoraRecuperado,
+              },
+              tokensIn: 0,
+              tokensOut: 0,
+              costCents: 0,
+            };
           }
 
           // Inspeciona o estado das dependências deste passo
@@ -3022,7 +3350,7 @@ export async function confirmMaestroStep(
   }
 
   const agoraIso = new Date().toISOString();
-  const { error: erroUpdate } = await admin
+  const { data: confirmadoRow, error: erroUpdate } = await admin
     .from("maestro_mission_steps")
     .update({
       confirmed_by_user_id: input.userId,
@@ -3032,10 +3360,18 @@ export async function confirmMaestroStep(
     })
     .eq("organization_id", input.organizationId)
     .eq("mission_id", input.missionId)
-    .eq("id", input.stepId);
+    .eq("id", input.stepId)
+    .eq("status", "awaiting_confirmation")
+    .select("id")
+    .maybeSingle();
 
   if (erroUpdate) {
     throw new Error(`Não foi possível registrar a confirmação: ${erroUpdate.message}`);
+  }
+  if (!confirmadoRow) {
+    throw new Error(
+      "Este passo já foi confirmado ou não aguarda mais confirmação (operação concorrente detectada).",
+    );
   }
 
   await admin
@@ -3101,6 +3437,34 @@ export async function undoMaestroStep(
   const operacoes = passo.undo_action?.operations ?? [];
   if (passo.undo_status !== "available" || operacoes.length === 0) {
     throw new Error("Este passo não possui operação automática reversível disponível.");
+  }
+
+  // Reivindicação atômica condicional (usa apenas valores válidos do CHECK de `undo_status`:
+  // 'not_applicable' | 'available' | 'undone' | 'failed') para impedir reversão dupla concorrente.
+  const agoraClaimUndoIso = new Date().toISOString();
+  const { data: claimUndoRow, error: erroClaimUndo } = await admin
+    .from("maestro_mission_steps")
+    .update({
+      undo_status: "undone",
+      updated_at: agoraClaimUndoIso,
+    })
+    .eq("organization_id", input.organizationId)
+    .eq("mission_id", input.missionId)
+    .eq("id", passo.id)
+    .eq("undo_status", "available")
+    .select("id")
+    .maybeSingle();
+
+  if (erroClaimUndo) {
+    throw new Error(`Não foi possível iniciar a reversão do passo: ${erroClaimUndo.message}`);
+  }
+  if (!claimUndoRow) {
+    return {
+      step: { ...passo, undo_status: "undone" },
+      missionStatus: carregada.status,
+      revertedOperations: 0,
+      message: "Este passo já foi desfeito ou está sendo desfeito por outra solicitação.",
+    };
   }
 
   const emOrdemReversa = [...operacoes].reverse();
@@ -3193,8 +3557,12 @@ export async function undoMaestroStep(
         (s.risk_level !== "seguro" || s.undo_status === "available"),
     );
 
+    const haPassoAguardandoConfirmacao = carregada.steps.some(
+      (s) => s.id !== passo.id && s.status === "awaiting_confirmation",
+    );
+
     let novoStatusMissao = carregada.status;
-    if (demaisPassosComEscritaAtiva.length === 0) {
+    if (demaisPassosComEscritaAtiva.length === 0 && !haPassoAguardandoConfirmacao) {
       novoStatusMissao = "undone";
       await admin
         .from("maestro_missions")
@@ -3240,6 +3608,204 @@ export async function undoMaestroStep(
   }
 }
 
+function normalizarVariantesTelefoneLocal(rawPhone: string): Set<string> {
+  const digitos = rawPhone.replace(/@.*$/, "").replace(/\D/g, "");
+  const vars = new Set<string>();
+  if (digitos.length < 8) return vars;
+  vars.add(digitos);
+  if (digitos.startsWith("55") && digitos.length === 13 && digitos[4] === "9") {
+    const sem9 = `${digitos.slice(0, 4)}${digitos.slice(5)}`;
+    vars.add(sem9);
+    vars.add(digitos.slice(2));
+    vars.add(sem9.slice(2));
+  } else if (digitos.startsWith("55") && digitos.length === 12) {
+    const com9 = `${digitos.slice(0, 4)}9${digitos.slice(4)}`;
+    vars.add(com9);
+    vars.add(digitos.slice(2));
+    vars.add(com9.slice(2));
+  }
+  return vars;
+}
+
+/**
+ * Entrega com segurança a resposta final de uma missão `origin_channel === "whatsapp"`
+ * recuperada pelo worker em background, com idempotência por `metadata.maestro_mission_id`
+ * e import dinâmico de `@/lib/channels` (zero import circular).
+ */
+async function entregarRespostaWhatsappMissaoRecuperada(
+  admin: SupabaseClient,
+  mission: MaestroMissionWithSteps,
+): Promise<void> {
+  const resumo = mission.final_summary?.trim();
+  if (mission.origin_channel !== "whatsapp" || !resumo) return;
+
+  try {
+    // Idempotência: evita duplicar resposta se a entrega original ou outra tentativa já enviou.
+    const { data: jaEnviada } = await admin
+      .from("messages")
+      .select("id")
+      .eq("organization_id", mission.organization_id)
+      .eq("direction", "outbound")
+      .contains("metadata", { maestro_mission_id: mission.id })
+      .limit(1)
+      .maybeSingle();
+
+    if (jaEnviada) return;
+
+    const { data: membroRaw } = await admin
+      .from("user_organizations")
+      .select("whatsapp_e164")
+      .eq("organization_id", mission.organization_id)
+      .eq("user_id", mission.requested_by_user_id)
+      .is("revoked_at", null)
+      .maybeSingle();
+
+    const telefoneMembro = (membroRaw as { whatsapp_e164?: string | null } | null)?.whatsapp_e164;
+    if (!telefoneMembro) {
+      logger.info(
+        "[maestro:worker] missão WhatsApp recuperada sem whatsapp_e164 no membro; entrega ignorada",
+        { organization_id: mission.organization_id, mission_id: mission.id },
+      );
+      return;
+    }
+
+    const varsMembro = normalizarVariantesTelefoneLocal(telefoneMembro);
+    const { data: contatosRaw } = await admin
+      .from("contacts")
+      .select("id, phone_number, wa_identity, wa_lid")
+      .eq("organization_id", mission.organization_id)
+      .not("phone_number", "is", null)
+      .limit(200);
+
+    const contato = (
+      (contatosRaw ?? []) as Array<{
+        id: string;
+        phone_number: string | null;
+        wa_identity: string | null;
+        wa_lid: string | null;
+      }>
+    ).find((c) => {
+      if (!c.phone_number) return false;
+      for (const v of normalizarVariantesTelefoneLocal(c.phone_number)) {
+        if (varsMembro.has(v)) return true;
+      }
+      return false;
+    });
+
+    const { CHANNEL_SESSION_REF_COLUMNS, getAdapter, resolveSessionRef } = await import(
+      "@/lib/channels"
+    );
+
+    let conversationId: string | null = null;
+    let channelSessionId: string | null = null;
+    let convMeta: {
+      is_group?: boolean | null;
+      group_chat_id?: string | null;
+      provider_conversation_id?: string | null;
+    } | null = null;
+
+    if (contato) {
+      const { data: convRaw } = await admin
+        .from("conversations")
+        .select("id, channel_session_id, is_group, group_chat_id, provider_conversation_id")
+        .eq("organization_id", mission.organization_id)
+        .eq("contact_id", contato.id)
+        .order("last_message_at", { ascending: false, nullsFirst: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (convRaw) {
+        const c = convRaw as {
+          id: string;
+          channel_session_id: string | null;
+          is_group?: boolean | null;
+          group_chat_id?: string | null;
+          provider_conversation_id?: string | null;
+        };
+        conversationId = c.id;
+        channelSessionId = c.channel_session_id;
+        convMeta = c;
+      }
+    }
+
+    const sessaoQuery = admin
+      .from("channel_sessions")
+      .select(CHANNEL_SESSION_REF_COLUMNS)
+      .eq("organization_id", mission.organization_id);
+
+    const { data: sessaoRaw } = channelSessionId
+      ? await sessaoQuery.eq("id", channelSessionId).maybeSingle()
+      : await sessaoQuery
+          .in("status", ["connected", "WORKING", "online"])
+          .order("updated_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+    if (!sessaoRaw) {
+      logger.warn(
+        "[maestro:worker] sessão de canal indisponível para entregar resposta WhatsApp recuperada",
+        { organization_id: mission.organization_id, mission_id: mission.id },
+      );
+      return;
+    }
+
+    const sessao = sessaoRaw as unknown as Parameters<typeof resolveSessionRef>[0];
+    const adapter = getAdapter(sessao.provider);
+    if (!adapter.isConfigured()) {
+      logger.warn("[maestro:worker] adapter de canal não configurado para entrega recuperada", {
+        organization_id: mission.organization_id,
+        mission_id: mission.id,
+        provider: sessao.provider,
+      });
+      return;
+    }
+
+    const sessionRef = resolveSessionRef(sessao);
+    const to = adapter.resolveRecipient({
+      isGroup: Boolean(convMeta?.is_group),
+      groupChatId: convMeta?.group_chat_id ?? null,
+      phoneNumber: contato?.phone_number ?? telefoneMembro,
+      waIdentity: contato?.wa_identity ?? null,
+      waLid: contato?.wa_lid ?? null,
+    });
+    if (!to) return;
+
+    const envio = await adapter.send({
+      organizationId: mission.organization_id,
+      sessionRef,
+      to,
+      kind: "text",
+      body: resumo,
+      providerConversationId: convMeta?.provider_conversation_id ?? null,
+    });
+
+    if (conversationId) {
+      await admin.from("messages").insert({
+        organization_id: mission.organization_id,
+        conversation_id: conversationId,
+        external_id: envio.externalId,
+        direction: "outbound",
+        type: "text",
+        status: "sent",
+        body: resumo,
+        sent_via: "ai",
+        sent_by_user_id: mission.requested_by_user_id,
+        sent_at: new Date().toISOString(),
+        metadata: {
+          maestro_mission_id: mission.id,
+          maestro_action: "worker_recovered",
+        },
+      });
+    }
+  } catch (err) {
+    logger.warn("[maestro:worker] falha ao entregar resposta WhatsApp de missão recuperada", {
+      organization_id: mission.organization_id,
+      mission_id: mission.id,
+      erro: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
 /**
  * Reivindica e executa missões pendentes (`queued` ou travadas há mais de 10 minutos
  * com menos de 3 tentativas) em lote controlado por worker/cron.
@@ -3247,6 +3813,10 @@ export async function undoMaestroStep(
 export async function claimAndRunPendingMaestroMissions(options?: {
   limit?: number;
   workerId?: string;
+  onWhatsappMissionRecovered?: (params: {
+    admin: SupabaseClient;
+    mission: MaestroMissionWithSteps;
+  }) => Promise<void>;
 }): Promise<{
   claimed: number;
   completed: number;
@@ -3290,7 +3860,9 @@ export async function claimAndRunPendingMaestroMissions(options?: {
         updated_at: agoraIso,
       })
       .eq("organization_id", cand.organization_id)
-      .eq("id", cand.id);
+      .eq("id", cand.id)
+      .in("status", ["queued", "planning", "running"])
+      .lt("attempts", 3);
 
     if (cand.locked_at === null) {
       lockQuery = lockQuery.is("locked_at", null);
@@ -3313,6 +3885,26 @@ export async function claimAndRunPendingMaestroMissions(options?: {
         failed += 1;
       } else {
         completed += 1;
+      }
+
+      if (res.mission.origin_channel === "whatsapp" && res.mission.final_summary?.trim()) {
+        if (options?.onWhatsappMissionRecovered) {
+          await options
+            .onWhatsappMissionRecovered({ admin, mission: res.mission })
+            .catch((deliveryErr) => {
+              logger.warn(
+                "[maestro:worker] callback onWhatsappMissionRecovered falhou",
+                {
+                  organization_id: cand.organization_id,
+                  mission_id: cand.id,
+                  erro:
+                    deliveryErr instanceof Error ? deliveryErr.message : String(deliveryErr),
+                },
+              );
+            });
+        } else {
+          await entregarRespostaWhatsappMissaoRecuperada(admin, res.mission);
+        }
       }
     } catch (err) {
       failed += 1;

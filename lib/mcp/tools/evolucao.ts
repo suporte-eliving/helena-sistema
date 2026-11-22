@@ -18,6 +18,7 @@ import {
   buscarConhecimento,
   resolverAcervoDoAgente,
 } from "@/lib/ai/knowledge/busca";
+import { roleAtLeast } from "@/lib/auth/types";
 import { dataIsoNoFuso, fusoDaOrganizacao } from "@/lib/propostas/data-no-fuso";
 import type { McpToolDefinition } from "../types";
 
@@ -230,10 +231,9 @@ const gravarMemoriaInputShape = {
 export const crmSaveOrgMemory: McpToolDefinition<typeof gravarMemoriaInputShape> = {
   name: "crm_save_org_memory",
   description:
-    "Registra um aprendizado que vale para toda a operação, não para um cliente só. Nasce com " +
-    "origem 'agent' para o humano distinguir o que a IA anotou do que ele mesmo escreveu. " +
-    "Quando o conteúdo tem prazo (programação da semana, promoção do mês), mande `valido_ate`; " +
-    "depois dessa data ele deixa de ser lido sozinho.",
+    "Registra um aprendizado global da operação. Agentes gravam origem 'agent' (sem lastro " +
+    "comercial); gestores humanos fora de atendimento gravam 'manual' (para editar ou arquivar " +
+    "políticas oficiais, use crm_manage_org_memory_entries). Com prazo, mande `valido_ate`.",
   inputSchema: gravarMemoriaInputShape,
   category: "write",
   // `ai_operator`: a rota equivalente (`ai/memory/entries` POST) exige `manager`
@@ -242,17 +242,38 @@ export const crmSaveOrgMemory: McpToolDefinition<typeof gravarMemoriaInputShape>
   requiresRole: "ai_operator",
   requiresScope: "mcp:write",
   handler: async (input, ctx) => {
-    const { data, error } = await ctx.supabase
-      .from("org_memory_entries")
-      .insert({
-        organization_id: ctx.organizationId,
-        title: input.titulo,
-        body: input.corpo,
-        source: "agent",
-        status: "active",
-        valid_until: input.valido_ate ?? null,
-      })
-      .select("id, title, status, created_at, valid_until")
+    // Somente um gestor/admin HUMANO fora de turno de atendimento (ex.: Maestro)
+    // grava origem `'manual'` (que lastreia promessas comerciais em `memoriaEscritaPorPessoas`).
+    // Agentes autônomos, tokens externos e atendentes seguem gravando `'agent'`.
+    const actorUserId =
+      ctx.actor?.type === "user" &&
+      ctx.actor.id &&
+      roleAtLeast(ctx.role, "manager") &&
+      !ctx.contatoDoTurno
+        ? ctx.actor.id
+        : null;
+
+    const query = actorUserId
+      ? ctx.supabase.from("org_memory_entries").insert({
+          organization_id: ctx.organizationId,
+          title: input.titulo,
+          body: input.corpo,
+          source: "manual",
+          status: "active",
+          valid_until: input.valido_ate ?? null,
+          created_by: actorUserId,
+        })
+      : ctx.supabase.from("org_memory_entries").insert({
+          organization_id: ctx.organizationId,
+          title: input.titulo,
+          body: input.corpo,
+          source: "agent",
+          status: "active",
+          valid_until: input.valido_ate ?? null,
+        });
+
+    const { data, error } = await query
+      .select("id, title, source, status, created_at, valid_until")
       .single();
 
     if (error) throw new Error(`gravar_memoria_falhou: ${error.message}`);

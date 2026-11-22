@@ -62,7 +62,7 @@ function getRedis(): Redis | null {
     return null;
   }
 
-  _redis = new Redis({ url, token });
+  _redis = new Redis({ url, token, retry: false });
   return _redis;
 }
 
@@ -86,6 +86,20 @@ function memRelease(key: string): void {
   if (timer) {
     clearTimeout(timer);
     _memKeys.delete(key);
+  }
+}
+
+async function comTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("debounce_timeout")), ms);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
 
@@ -113,12 +127,7 @@ export async function acquireDebounce(key: string, ttlSec: number): Promise<bool
     // backoff e, sem corrida contra um relógio, a promise não volta. Ver o
     // cabeçalho — handler que não retorna deixa o evento preso em `processing`
     // para sempre.
-    const result = await Promise.race([
-      redis.set(key, "1", { nx: true, ex: ttlSec }),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("debounce_timeout")), TIMEOUT_MS),
-      ),
-    ]);
+    const result = await comTimeout(redis.set(key, "1", { nx: true, ex: ttlSec }), TIMEOUT_MS);
     return result === "OK";
   } catch (err) {
     console.warn(
@@ -141,12 +150,7 @@ export async function releaseDebounce(key: string): Promise<void> {
   }
 
   try {
-    await Promise.race([
-      redis.del(key),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("debounce_timeout")), TIMEOUT_MS),
-      ),
-    ]);
+    await comTimeout(redis.del(key), TIMEOUT_MS);
   } catch {
     // Soltar a trava cedo é otimização: o TTL a solta sozinho. Falhar aqui não
     // pode derrubar quem chamou.

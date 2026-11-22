@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { SocialError } from "@/lib/channels/social/client";
 import {
   enviarDmPrivadaDeComentarioCrm,
   listarComentariosPostSocialCrm,
@@ -12,6 +13,85 @@ import type { SocialCommentRuleRecord } from "./types";
 
 const MAX_JOBS_POR_RODADA = 20;
 const MAX_COMENTARIOS_POR_POST = 40;
+const MAX_COMENTARIOS_PROCESSADOS_POR_RODADA = 60;
+const MAX_PAGINAS_COMENTARIOS = 3;
+
+export function ehUrlPublicaSegura(url: string): boolean {
+  const limpa = url.trim();
+  if (!limpa) return false;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(limpa);
+  } catch {
+    return false;
+  }
+
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return false;
+  }
+  if (parsed.username || parsed.password) {
+    return false;
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (
+    !host ||
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "127.0.0.1" ||
+    host.startsWith("127.") ||
+    host === "0.0.0.0" ||
+    host === "::1" ||
+    host === "[::1]" ||
+    host.endsWith(".local")
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+export function ehErroRateLimit429(erro: unknown): boolean {
+  if (erro instanceof SocialError) {
+    if (erro.status === 429 || erro.upstreamStatus === 429) return true;
+  }
+  const msg = erro instanceof Error ? erro.message : String(erro ?? "");
+  return /\b429\b|too many requests|rate.?limit/i.test(msg);
+}
+
+export function ehErroTransitorioComentario(erro: unknown): boolean {
+  if (ehErroRateLimit429(erro)) return true;
+
+  if (erro instanceof SocialError) {
+    if (typeof erro.upstreamStatus === "number") {
+      return (
+        erro.upstreamStatus === 429 ||
+        erro.upstreamStatus === 408 ||
+        erro.upstreamStatus >= 500
+      );
+    }
+    return erro.status === 429 || erro.status >= 500;
+  }
+
+  if (erro instanceof Error) {
+    if (erro.name === "TimeoutError" || erro.name === "AbortError") {
+      return true;
+    }
+    return /timeout|timed out|aborted|econnreset|econnrefused|etimedout|enotfound|fetch failed|network|http 5\d\d|http 429|http 408/i.test(
+      erro.message,
+    );
+  }
+
+  return false;
+}
+
+function ehConflitoUnico(erro: { code?: string | null; message?: string | null } | null): boolean {
+  if (!erro) return false;
+  if (erro.code === "23505") return true;
+  const msg = (erro.message ?? "").toLowerCase();
+  return msg.includes("duplicate key") || msg.includes("unique constraint");
+}
 
 function normalizarTextoComparacao(valor: string): string {
   return valor
@@ -53,7 +133,7 @@ export function construirUrlLinkRastreavel(
 ): string | null {
   if (!trackingLinkId) return null;
   const baseLimpa = appBaseUrl.trim().replace(/\/+$/, "");
-  if (!baseLimpa) return null;
+  if (!baseLimpa || !ehUrlPublicaSegura(baseLimpa)) return null;
 
   const params = new URLSearchParams();
   if (opcoes?.videoId) {
@@ -141,13 +221,28 @@ export interface ResultadoAutomacaoComentarios {
 
 export async function processarAutomacaoComentariosSociais(
   admin: SupabaseClient,
-  opcoes?: { orgId?: string; baseUrl?: string },
+  opcoes?: { orgId?: string; baseUrl?: string; maxCommentsPerRun?: number },
 ): Promise<ResultadoAutomacaoComentarios> {
-  const baseUrl = (
-    opcoes?.baseUrl ||
-    process.env.NEXT_PUBLIC_APP_URL ||
-    "http://localhost:3000"
-  ).replace(/\/+$/, "");
+  const baseUrlBruta = (opcoes?.baseUrl || process.env.NEXT_PUBLIC_APP_URL || "")
+    .trim()
+    .replace(/\/+$/, "");
+  const baseUrlSegura = ehUrlPublicaSegura(baseUrlBruta) ? baseUrlBruta : "";
+  let avisouUrlBaseInsegura = false;
+  if (!baseUrlSegura && baseUrlBruta) {
+    avisouUrlBaseInsegura = true;
+    logger.warn(
+      "[social-comment-automation] URL base insegura ou local detectada; links rastreaveis serao omitidos",
+      { baseUrl: baseUrlBruta },
+    );
+  }
+
+  const maxComentariosRodada = Math.max(
+    1,
+    Math.min(
+      MAX_COMENTARIOS_PROCESSADOS_POR_RODADA,
+      Math.floor(opcoes?.maxCommentsPerRun ?? MAX_COMENTARIOS_PROCESSADOS_POR_RODADA),
+    ),
+  );
 
   const orgsParadas = new Set(await idsDeOrgsParadas(admin));
 
@@ -187,14 +282,17 @@ export async function processarAutomacaoComentariosSociais(
   let respostasPublicasEnviadas = 0;
   let dmsEnviadas = 0;
   let erros = 0;
+  let comentariosProcessadosRodada = 0;
+  let rateLimited = false;
 
   for (const [orgId, regrasDaOrg] of regrasPorOrg.entries()) {
+    if (rateLimited || comentariosProcessadosRodada >= maxComentariosRodada) break;
     orgsVerificadas += 1;
 
     const { data: jobsData } = await admin
       .from("social_publish_jobs")
       .select(
-        "id, video_id, platform, account_id, content_type, external_post_id, last_comment_sync_at",
+        "id, video_id, platform, account_id, account_label, content_type, external_post_id, last_comment_sync_at",
       )
       .eq("organization_id", orgId)
       .eq("status", "published")
@@ -209,6 +307,7 @@ export async function processarAutomacaoComentariosSociais(
       video_id: string;
       platform: string;
       account_id: string;
+      account_label?: string | null;
       content_type: string | null;
       external_post_id: string | null;
     }>;
@@ -225,6 +324,7 @@ export async function processarAutomacaoComentariosSociais(
       string,
       { id: string; title: string; character_name: string; tracking_link_id: string | null }
     >();
+    const candidateTrackingIds = new Set<string>();
     for (const v of (videosData ?? []) as Array<{
       id: string;
       title: string;
@@ -232,9 +332,28 @@ export async function processarAutomacaoComentariosSociais(
       tracking_link_id: string | null;
     }>) {
       videosMap.set(v.id, v);
+      if (v.tracking_link_id) candidateTrackingIds.add(v.tracking_link_id);
+    }
+    for (const r of regrasDaOrg) {
+      if (r.tracking_link_id) candidateTrackingIds.add(r.tracking_link_id);
+    }
+
+    const enabledTrackingLinks = new Set<string>();
+    if (candidateTrackingIds.size > 0) {
+      const { data: linksData } = await admin
+        .from("ad_tracking_links")
+        .select("id, enabled")
+        .eq("organization_id", orgId)
+        .in("id", [...candidateTrackingIds]);
+      for (const link of (linksData ?? []) as Array<{ id: string; enabled: boolean }>) {
+        if (link.enabled === true) {
+          enabledTrackingLinks.add(link.id);
+        }
+      }
     }
 
     for (const job of jobs) {
+      if (rateLimited || comentariosProcessadosRodada >= maxComentariosRodada) break;
       if (!job.external_post_id) continue;
       postsInspecionados += 1;
       const agoraIso = new Date().toISOString();
@@ -243,6 +362,8 @@ export async function processarAutomacaoComentariosSociais(
         const comentarios = await listarComentariosPostSocialCrm(admin, orgId, {
           postId: job.external_post_id,
           accountId: job.account_id,
+          accountHandle: job.account_label ?? null,
+          maxPages: MAX_PAGINAS_COMENTARIOS,
         });
 
         await admin
@@ -275,6 +396,7 @@ export async function processarAutomacaoComentariosSociais(
         const videoMeta = videosMap.get(job.video_id) ?? null;
 
         for (const comentario of candidatos) {
+          if (rateLimited || comentariosProcessadosRodada >= maxComentariosRodada) break;
           if (jaProcessados.has(comentario.commentId)) continue;
 
           const regra = escolherRegraParaComentario(
@@ -286,10 +408,29 @@ export async function processarAutomacaoComentariosSociais(
 
           const trackingLinkIdEfetivo =
             videoMeta?.tracking_link_id ?? regra.tracking_link_id ?? null;
-          const trackingUrl = construirUrlLinkRastreavel(baseUrl, trackingLinkIdEfetivo, {
-            videoId: job.video_id,
-            characterName: videoMeta?.character_name ?? null,
-          });
+
+          let trackingUrl: string | null = null;
+          if (trackingLinkIdEfetivo) {
+            if (!baseUrlSegura) {
+              if (!avisouUrlBaseInsegura) {
+                avisouUrlBaseInsegura = true;
+                logger.warn(
+                  "[social-comment-automation] URL base publica ausente ou insegura; link rastreavel omitido da DM",
+                  { orgId, videoId: job.video_id, trackingLinkId: trackingLinkIdEfetivo },
+                );
+              }
+            } else if (!enabledTrackingLinks.has(trackingLinkIdEfetivo)) {
+              logger.warn(
+                "[social-comment-automation] link rastreavel desativado ou inexistente; omitido da DM",
+                { orgId, videoId: job.video_id, trackingLinkId: trackingLinkIdEfetivo },
+              );
+            } else {
+              trackingUrl = construirUrlLinkRastreavel(baseUrlSegura, trackingLinkIdEfetivo, {
+                videoId: job.video_id,
+                characterName: videoMeta?.character_name ?? null,
+              });
+            }
+          }
 
           const textoDm = renderizarMensagemAutomacaoComentario(regra.dm_reply_template, {
             trackingUrl,
@@ -308,11 +449,56 @@ export async function processarAutomacaoComentariosSociais(
             },
           );
 
+          // Claim atômico ANTES do envio para impedir spam duplicado (TOCTOU entre crons concorrentes).
+          const { data: claimData, error: claimErr } = await admin
+            .from("social_comment_dispatches")
+            .insert({
+              organization_id: orgId,
+              rule_id: regra.id,
+              video_id: job.video_id,
+              platform: job.platform,
+              account_id: job.account_id,
+              external_post_id: job.external_post_id,
+              external_comment_id: comentario.commentId,
+              commenter_handle: comentario.authorHandle ?? comentario.authorName ?? null,
+              comment_text: comentario.text.slice(0, 500),
+              public_replied: false,
+              dm_sent: false,
+              error_message: null,
+            })
+            .select("id")
+            .single();
+
+          if (claimErr) {
+            if (ehConflitoUnico(claimErr)) {
+              jaProcessados.add(comentario.commentId);
+              continue;
+            }
+            erros += 1;
+            logger.warn("[social-comment-automation] falha ao reservar dispatch do comentario", {
+              orgId,
+              jobId: job.id,
+              commentId: comentario.commentId,
+              error: claimErr.message,
+            });
+            continue;
+          }
+
+          const claimId =
+            claimData && typeof (claimData as { id?: unknown }).id === "string"
+              ? (claimData as { id: string }).id
+              : null;
+
+          jaProcessados.add(comentario.commentId);
+          comentariosProcessadosRodada += 1;
+
           let dmSent = false;
           let publicReplied = false;
           let errorMessage: string | null = null;
+          let dmErro: unknown = null;
+          let pubErro: unknown = null;
 
-          if (textoDm) {
+          if (textoDm && !rateLimited) {
             try {
               await enviarDmPrivadaDeComentarioCrm(admin, orgId, {
                 postId: job.external_post_id,
@@ -323,13 +509,17 @@ export async function processarAutomacaoComentariosSociais(
               dmSent = true;
               dmsEnviadas += 1;
             } catch (dmErr) {
+              dmErro = dmErr;
               errorMessage =
                 dmErr instanceof Error ? dmErr.message : "Falha ao enviar mensagem privada.";
               erros += 1;
+              if (ehErroRateLimit429(dmErr)) {
+                rateLimited = true;
+              }
             }
           }
 
-          if (textoPublico) {
+          if (textoPublico && !rateLimited) {
             try {
               await responderComentarioPostSocialCrm(admin, orgId, {
                 postId: job.external_post_id,
@@ -340,33 +530,60 @@ export async function processarAutomacaoComentariosSociais(
               publicReplied = true;
               respostasPublicasEnviadas += 1;
             } catch (pubErr) {
+              pubErro = pubErr;
               const msgPub =
                 pubErr instanceof Error ? pubErr.message : "Falha ao responder comentário.";
               errorMessage = errorMessage ? `${errorMessage} | ${msgPub}` : msgPub;
               erros += 1;
+              if (ehErroRateLimit429(pubErr)) {
+                rateLimited = true;
+              }
             }
           }
 
-          await admin.from("social_comment_dispatches").upsert(
-            {
-              organization_id: orgId,
-              rule_id: regra.id,
-              video_id: job.video_id,
-              platform: job.platform,
-              account_id: job.account_id,
-              external_post_id: job.external_post_id,
-              external_comment_id: comentario.commentId,
-              commenter_handle: comentario.authorHandle ?? comentario.authorName ?? null,
-              comment_text: comentario.text.slice(0, 500),
+          const falhaTransitoriaTotal =
+            !dmSent &&
+            !publicReplied &&
+            ((dmErro !== null && ehErroTransitorioComentario(dmErro)) ||
+              (pubErro !== null && ehErroTransitorioComentario(pubErro)));
+
+          if (falhaTransitoriaTotal) {
+            // Libera o claim em falha transitória (429/5xx/timeout) para o próximo cron retentar sem perder o lead.
+            if (claimId) {
+              await admin
+                .from("social_comment_dispatches")
+                .delete()
+                .eq("organization_id", orgId)
+                .eq("id", claimId);
+            } else {
+              await admin
+                .from("social_comment_dispatches")
+                .delete()
+                .eq("organization_id", orgId)
+                .eq("platform", job.platform)
+                .eq("external_comment_id", comentario.commentId);
+            }
+          } else {
+            const payloadFinal = {
               public_replied: publicReplied,
               dm_sent: dmSent,
               error_message: errorMessage ? errorMessage.slice(0, 500) : null,
-            },
-            {
-              onConflict: "organization_id,platform,external_comment_id",
-              ignoreDuplicates: true,
-            },
-          );
+            };
+            if (claimId) {
+              await admin
+                .from("social_comment_dispatches")
+                .update(payloadFinal)
+                .eq("organization_id", orgId)
+                .eq("id", claimId);
+            } else {
+              await admin
+                .from("social_comment_dispatches")
+                .update(payloadFinal)
+                .eq("organization_id", orgId)
+                .eq("platform", job.platform)
+                .eq("external_comment_id", comentario.commentId);
+            }
+          }
 
           if (dmSent || publicReplied) {
             await admin
@@ -380,9 +597,25 @@ export async function processarAutomacaoComentariosSociais(
               .eq("id", regra.id);
             regra.triggers_count = (regra.triggers_count ?? 0) + 1;
           }
+
+          if (rateLimited) {
+            logger.warn(
+              "[social-comment-automation] circuit breaker 429 acionado; encerrando rodada imediatamente",
+              { orgId, jobId: job.id, commentId: comentario.commentId },
+            );
+            break;
+          }
         }
       } catch (err) {
         erros += 1;
+        if (ehErroRateLimit429(err)) {
+          rateLimited = true;
+          logger.warn(
+            "[social-comment-automation] circuit breaker 429 acionado na listagem de comentarios; encerrando rodada",
+            { orgId, jobId: job.id },
+          );
+          break;
+        }
         logger.warn("[social-comment-automation] falha ao sincronizar comentarios do post", {
           orgId,
           jobId: job.id,

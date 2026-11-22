@@ -13,6 +13,8 @@ export interface InputAlertaOperacionalEquipe {
   refKind?: "ai_provider_credential" | "channel_session" | null;
   refId?: string | null;
   whatsappText?: string | null;
+  /** Quando `true`, força o disparo no WhatsApp mesmo se o aviso já estiver aberto na Central. */
+  forceWhatsapp?: boolean;
 }
 
 export interface ResultadoAlertaOperacionalEquipe {
@@ -56,8 +58,8 @@ export async function dispararAlertaOperacionalParaEquipe(
         ref_id: input.refId ?? null,
         status: "open",
       });
-      if (!insErr || insErr.code !== "23505") {
-        inboxCreated = !insErr;
+      if (!insErr) {
+        inboxCreated = true;
       }
     }
   } catch (err) {
@@ -67,9 +69,11 @@ export async function dispararAlertaOperacionalParaEquipe(
     });
   }
 
-  // 2. Disparo opcional no WhatsApp da equipe (transporte direto fora de `messages`, respeitando pacing e anti-loop)
+  // 2. Disparo opcional no WhatsApp da equipe (transporte direto fora de `messages`, respeitando pacing e anti-loop).
+  // Deduplicação anti-spam: só envia no WhatsApp quando o alerta é NOVO (`inboxCreated === true`)
+  // ou quando explicitamente solicitado com `forceWhatsapp: true`.
   const textoWa = input.whatsappText?.trim() || "";
-  if (!textoWa) {
+  if (!textoWa || (!inboxCreated && !input.forceWhatsapp)) {
     return { inboxCreated, whatsappSentCount };
   }
 

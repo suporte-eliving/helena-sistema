@@ -11,7 +11,6 @@
  *   contra os passos executados e seus recibos reais, devolvendo nota (0..100),
  *   discrepâncias e um `executive_summary` cristalino em português do Brasil.
  */
-import { generateObject } from "ai";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
@@ -22,10 +21,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 import { formatUnifiedMemoryForPrompt } from "./memory";
 import {
-  buildMaestroFastProviderOptions,
   ehErroDeCredencialOuIndisponibilidadeLlm,
   resolveMaestroModelCandidatesForOrg,
-  temperaturaCompativelMaestro,
+  runMaestroGenerateObject,
 } from "./provision-squad";
 import type {
   InspectorVerdict,
@@ -75,15 +73,55 @@ export interface InspectMissionOutput {
 }
 
 const IMPEDIMENTO_LEGITIMO_PRE_CHECADO_RE =
-  /\b(?:ja\s+(?:existe|existem|esta|estao|estava|estavam|se\s+encontra|consta|cadastrad[oa]s?|possui|foi\s+(?:pag[oa]|quitad[oa]|baixad[oa]|cancelad[oa]|concluid[oa]|fechad[oa]|encerrad[oa]|arquivad[oa]|confirmad[oa]|movid[oa]|atualizad[oa]|enviad[oa]))|duplicidade|registro\s+duplicado|sem\s+necessidade\s+de\s+alterar|nenhuma\s+alteracao\s+(?:foi\s+feita|adicional\s+necessaria|necessaria)|homonim[oa]s?|ambigu[oa]s?|ambiguidade|mais\s+de\s+um[a]?|multiplos?\s+(?:contatos?|registros?|candidatos?|clientes?|negocios?|leads?)|foram\s+encontrad[oa]s?\s+\d+|qual\s+deles|desambiguacao|especifique\s+qual|nao\s+(?:foi\s+|foram\s+)?(?:encontrad[oa]s?|localizad[oa]s?)|inexistentes?|nenhum[a]?\s+(?:registro|contato|cliente|negocio|lead|compromisso|lancamento|chamado|conversa|item|produto|proposta|tarefa|candidato|fornecedor|conta)|nao\s+ha\s+(?:registro|contato|negocio|lead|compromisso|lancamento|pendencia|vaga|horario)|sem\s+registros?\s+para|conflito\s+de\s+horario|horario\s+(?:ocupado|indisponivel)|indisponibilidade|sem\s+(?:vagas?|horarios?\s+livres?|disponibilidade)|agenda\s+(?:cheia|ocupada|bloqueada)|bloqueio\s+de\s+agenda|(?:modulo|canal|whatsapp|sessao|integracao)(?:\s+de\s+\w+)?\s+(?:(?:esta|estao|encontra-se|segue|permanece)\s+)?(?:desligad[oa]s?|desativad[oa]s?|inativ[oa]s?|desconectad[oa]s?|pausad[oa]s?|indisponive(?:l|is))|opt[- ]?out|nao\s+perturbe|contato\s+bloqueado|impedimento|nao\s+pode\s+ser\s+(?:realizad[oa]|enviad[oa]|executad[oa]|concluid[oa]|gravad[oa]|agendad[oa])|nao\s+pude\s+(?:executar|gravar|alterar|criar|enviar|agendar))\b/i;
+  /\b(?:ja\s+(?:existe|existem|esta|estao|estava|estavam|se\s+encontra|consta|cadastrad[oa]s?|possui|foi\s+(?:pag[oa]|quitad[oa]|baixad[oa]|cancelad[oa]|concluid[oa]|fechad[oa]|encerrad[oa]|arquivad[oa]|confirmad[oa]))|duplicidade|registro\s+duplicado|sem\s+necessidade\s+de\s+alterar|nenhuma\s+alteracao\s+(?:foi\s+feita|adicional\s+necessaria|necessaria)|homonim[oa]s?|ambigu[oa]s?|ambiguidade|mais\s+de\s+um[a]?|multiplos?\s+(?:contatos?|registros?|candidatos?|clientes?|negocios?|leads?)|qual\s+deles|desambiguacao|especifique\s+qual|nao\s+(?:foi\s+|foram\s+)?(?:encontrad[oa]s?|localizad[oa]s?)|inexistentes?|nenhum[a]?\s+(?:registro|contato|cliente|negocio|lead|compromisso|lancamento|chamado|conversa|item|produto|proposta|tarefa|candidato|fornecedor|conta)|nao\s+ha\s+(?:registro|contato|negocio|lead|compromisso|lancamento|pendencia|vaga|horario)|sem\s+registros?\s+para|conflito\s+de\s+horario|horario\s+(?:ocupado|indisponivel)|indisponibilidade|sem\s+(?:vagas?|horarios?\s+livres?|disponibilidade)|agenda\s+(?:cheia|ocupada|bloqueada)|bloqueio\s+de\s+agenda|(?:modulo|canal|whatsapp|sessao|integracao)(?:\s+de\s+\w+)?\s+(?:(?:esta|estao|encontra-se|segue|permanece)\s+)?(?:desligad[oa]s?|desativad[oa]s?|inativ[oa]s?|desconectad[oa]s?|pausad[oa]s?|indisponive(?:l|is))|opt[- ]?out|nao\s+perturbe|contato\s+bloqueado|impedimento|nao\s+pode\s+ser\s+(?:realizad[oa]|enviad[oa]|executad[oa]|concluid[oa]|gravad[oa]|agendad[oa])|nao\s+pude\s+(?:executar|gravar|alterar|criar|enviar|agendar))\b/i;
 
-function resumoIndicaImpedimentoLegitimoPreChecado(summary: string | null | undefined): boolean {
-  if (!summary || !summary.trim()) return false;
-  const semAcento = summary
+const TITULO_MUTACAO_DIRETA_RE =
+  /(?:^|[:\-—]\s*|\be\s+)(?<!\b(?:nao|sem)\s+)(?:criar|crie|cria|cadastrar|cadastre|cadastra|adicionar|adicione|adiciona|incluir|inclua|lancar|lance|lanca|registrar|registre|registra|mover|mova|move|alterar|altere|altera|atualizar|atualize|atualiza|editar|edite|edita|mudar|mude|muda|trocar|troque|agendar|agende|remarcar|remarque|reagendar|reagende|marcar|marque|cancelar|cancele|cancela|confirmar|confirme|excluir|exclua|exclui|apagar|apague|apaga|deletar|delete|deleta|remover|remova|remove|arquivar|arquive|desativar|desative|inativar|inative|ativar|ative|ligar|ligue|desligar|desligue|habilitar|habilite|desabilitar|desabilite|enviar|envie|envia|mandar|mande|manda|disparar|dispare|dispara|responder|responda|atribuir|atribua|transferir|transfira|pausar|pause|retomar|retome|fechar|feche|encerrar|encerre|liquidar|liquide|quitar|quite|dar\s+baixa|de\s+baixa|estornar|estorne|aprovar|aprove|aprova|rejeitar|rejeite|reprovar|reprove|liberar|libere|colocar|coloque|ponha|concluir|conclua|vincular|vincule|salvar|salve|gravar|grave|anotar|anote|bloquear|bloqueie|desbloquear|desbloqueie|configurar|configure|programar|programe|publicar|publique|aplicar|aplique|convidar|convide|revogar|revogue|abrir\s+(?:uma?\s+)?comanda|iniciar\s+(?:uma?\s+)?conversa)\b/i;
+
+const INSTRUCAO_IMPERATIVO_MUTACAO_RE =
+  /(?<!\b(?:nao|sem)\s+)\b(?:crie|cadastre|adicione|inclua|lance|registre|mova|altere|atualize|edite|mude|troque|agende|remarque|reagende|marque|cancele|exclua|apague|delete|remova|arquive|desative|inative|ative|ligue|desligue|habilite|desabilite|envie|mande|dispare|atribua|transfira|pause|retome|feche|encerre|liquide|quite|de\s+baixa|estorne|aprove|rejeite|reprove|libere|coloque|ponha|conclua|vincule|salve|grave|anote|bloqueie|desbloqueie|configure|programe|publique|aplique|convide|revogue)\b/i;
+
+const TOOL_ESCRITA_CITADA_RE =
+  /\b(?:crm_(?:create|update|move|delete|archive|send|start_conversation|book|find_and_book|reschedule|confirm|cancel|set_|add_|close|snooze|pause|resume|mark_|assign|win_or_lose|bulk_|manage_|toggle_|decide_|save_|schedule_|enroll_|publish_|draft_|preparar_|retry_|reply_|unblock_|apply_|operate_|estudio_create|propose_|retomar_|request_human_handoff)|platform_(?:suspend|manage|create))[a-z0-9_]*\b/i;
+
+const INSTRUCAO_COMPOSTA_FAST_PATH_RE = /(?:;|\be\s+|\bdepois\b|\btambem\b)/i;
+
+function normalizarSemAcento(texto: string): string {
+  return texto
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
-  return IMPEDIMENTO_LEGITIMO_PRE_CHECADO_RE.test(semAcento);
+}
+
+function resumoIndicaImpedimentoLegitimoPreChecado(summary: string | null | undefined): boolean {
+  if (!summary || !summary.trim()) return false;
+  return IMPEDIMENTO_LEGITIMO_PRE_CHECADO_RE.test(normalizarSemAcento(summary));
+}
+
+function passoIndicaIntencaoDeMutacao(
+  step: Pick<MaestroMissionStepRow, "title" | "instruction">,
+): boolean {
+  const tituloNorm = normalizarSemAcento(step.title ?? "").trim();
+  const instrucaoNorm = normalizarSemAcento(step.instruction ?? "").trim();
+  if (TITULO_MUTACAO_DIRETA_RE.test(tituloNorm)) return true;
+  if (INSTRUCAO_IMPERATIVO_MUTACAO_RE.test(instrucaoNorm)) return true;
+  if (TOOL_ESCRITA_CITADA_RE.test(instrucaoNorm)) return true;
+  return false;
+}
+
+function pedidoSimplesParaFastPath(rawText: string): boolean {
+  return !INSTRUCAO_COMPOSTA_FAST_PATH_RE.test(normalizarSemAcento(rawText));
+}
+
+function limparUuidsDoResumo(texto: string): string {
+  return texto
+    .replace(
+      /\s*\((?:id|uuid|account_id|account_plan_id|entry_id|lead_id|contact_id|task_id)?[:=\s`]*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[`)]*/gi,
+      "",
+    )
+    .replace(/`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
 }
 
 /**
@@ -98,8 +136,13 @@ export function runDeterministicReceiptAudit(steps: ReadonlyArray<MaestroMission
   const deterministicDiscrepancies: string[] = [];
 
   for (const step of steps) {
-    if (step.status === "completed" && step.risk_level !== "seguro") {
-      const chamadas = step.tool_calls ?? [];
+    const chamadas = step.tool_calls ?? [];
+    const exigeMutacao =
+      step.risk_level !== "seguro" ||
+      passoIndicaIntencaoDeMutacao(step) ||
+      chamadas.some((tc) => tc.category !== "read");
+
+    if (step.status === "completed" && exigeMutacao) {
       const recibosEscritaSucesso = chamadas.filter(
         (tc) => tc.category !== "read" && tc.ok === true,
       );
@@ -146,7 +189,7 @@ function construirResumoFallbackEmPortugues(
 
   if (concluidos.length > 0) {
     const linhas = concluidos.map(
-      (s) => `- ${s.title}: ${s.summary?.trim() || "concluído com sucesso."}`,
+      (s) => `- ${s.title}: ${limparUuidsDoResumo(s.summary ?? "") || "concluído com sucesso."}`,
     );
     partes.push(`Ações concluídas (${concluidos.length}/${steps.length}):\n${linhas.join("\n")}`);
   }
@@ -202,10 +245,10 @@ export async function inspectMissionExecution(
     };
   }
 
-  // Fast-Path Determinístico (0ms / 0 tokens extras — Padrão Multi-Agent Council):
-  // Quando todos os passos da missão (1 ou mais) concluíram com recibos reais validados (`ok: true`,
-  // incluindo passos onde o especialista se auto-corrigiu na 2ª tentativa e a última chamada/escrita teve `ok: true`),
-  // sem nenhuma discrepância determinística e com resumos claros, sintetiza imediatamente sem gastar chamada LLM extra.
+  // Fast-Path Determinístico (0ms / 0 tokens extras):
+  // Restrito a missões simples de 1 único passo SEM instruções compostas multi-ação
+  // (`e `, `;`, `depois`, `também`) para que pedidos compostos ou multi-passos sempre
+  // passem pela verificação semântica da Camada 2.
   const recibosValidosParaFastPath = (s: MaestroMissionStepRow): boolean => {
     if (!Array.isArray(s.tool_calls) || s.tool_calls.length === 0) return false;
     if (!s.tool_calls.some((tc) => tc.ok === true)) return false;
@@ -220,7 +263,8 @@ export async function inspectMissionExecution(
   };
 
   const todosPassosValidados =
-    input.steps.length >= 1 &&
+    input.steps.length === 1 &&
+    pedidoSimplesParaFastPath(input.rawText) &&
     input.steps.every(
       (s) =>
         s.status === "completed" &&
@@ -235,16 +279,7 @@ export async function inspectMissionExecution(
     deterministicDiscrepancies.length === 0 &&
     todosPassosValidados
   ) {
-    const resumosLimpos = input.steps.map((s) =>
-      (s.summary ?? "")
-        .replace(
-          /\s*\((?:id|uuid|account_id|account_plan_id|entry_id|lead_id|contact_id|task_id)?[:=\s`]*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[`)]*/gi,
-          "",
-        )
-        .replace(/`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`/gi, "")
-        .replace(/\s{2,}/g, " ")
-        .trim(),
-    );
+    const resumosLimpos = input.steps.map((s) => limparUuidsDoResumo(s.summary ?? ""));
     const funcoesAutoAtivadas = [
       ...new Set(
         input.steps.flatMap((s) =>
@@ -337,15 +372,19 @@ export async function inspectMissionExecution(
 
   const inicioMs = Date.now();
   try {
-    let revisao: Awaited<ReturnType<typeof generateObject<typeof semanticVerdictSchema>>> | null =
-      null;
+    let revisao: {
+      object: z.infer<typeof semanticVerdictSchema>;
+      usage?: { inputTokens?: number; outputTokens?: number };
+    } | null = null;
     let ultimoErroInspetor: unknown = null;
     for (let idx = 0; idx < candidatosModelo.length; idx += 1) {
       const cand = candidatosModelo[idx]!;
       runtimeModel = cand;
       try {
-        revisao = await generateObject({
+        revisao = await runMaestroGenerateObject({
           model: cand.model,
+          provider: cand.provider,
+          modelId: cand.modelId,
           schema: semanticVerdictSchema,
           system: [
             "Você é o Inspetor Revisor do Maestro.",
@@ -366,8 +405,6 @@ export async function inspectMissionExecution(
           ]
             .filter(Boolean)
             .join("\n\n"),
-          temperature: temperaturaCompativelMaestro(cand.modelId),
-          providerOptions: buildMaestroFastProviderOptions(cand.provider, cand.modelId),
           maxRetries: 1,
         });
         ultimoErroInspetor = null;
