@@ -227,10 +227,12 @@ que trate `gov:verify` verde como "pronto" vai declarar concluída uma mudança 
 sem nunca ter testado RLS. O CI pega o `test:db` depois do push, mas o loop local mente —
 e o nome do script sugere cobertura total que o conteúdo não entrega.
 
-### 4.3 Rate limit HTTP praticamente inexistente 🔴
+### 4.3 Rate limit HTTP praticamente inexistente 🔴 — parcialmente resolvido em `lib/auth/rate-limit.ts`
+
+> **Atualização:** os quatro fluxos de autenticação (`/login`, `/signup`, recuperação de senha e `/team/accept-invite/:token`) passaram a usar `lib/auth/rate-limit.ts` (incluindo contagem de falhas por conta em `auth:login_fail:id:<hash>`), conforme detalhado na nota de atualização de T1 em [`threat-model.md`](threat-model.md).
 
 `checkRateLimit` (`lib/ai/dispatcher/rate-limit.ts`) tem mais de um chamador —
-reconte, não cite: `grep -rln 'checkRateLimit(' app lib --include='*.ts' | grep -v '\.test\.'`. Sem proteção: `/login`, `/signup`,
+reconte, não cite: `grep -rln 'checkRateLimit(' app lib --include='*.ts' | grep -v '\.test\.'`. No retrato original de 2026-07-29 estavam descobertos: `/login`, `/signup`,
 `/team/accept-invite/:token`, os crons, `/api/mcp`, webhooks WAHA
 e Nuvemshop. Detalhe e impacto em [`threat-model.md`](threat-model.md).
 
@@ -240,14 +242,14 @@ e Nuvemshop. Detalhe e impacto em [`threat-model.md`](threat-model.md).
 `pnpm install` (não executado: a auditoria é read-only). Consequência para esta auditoria:
 nenhuma afirmação sobre "os testes passam" pôde ser verificada por execução.
 
-### 4.5 `.env.example` incompleto 🟠
+### 4.5 ✅ `.env.example` incompleto — resolvido
 
-6 variáveis declaradas em `lib/env.ts` e ausentes do template — incluindo **três secrets**:
+> **Resolvido:** todas as variáveis declaradas em `lib/env.ts` (incluindo `IMPERSONATE_COOKIE_SECRET`, `INTERNAL_CRON_SECRET` e `LGPD_SIGNING_KEY`) estão reconciliadas em `.env.example` e protegidas continuamente pelo teste automatizado `tests/unit/env-example-sync.test.ts`.
+
+No retrato original de 2026-07-29, 6 variáveis declaradas em `lib/env.ts` estavam ausentes do template — incluindo **três secrets**:
 `IMPERSONATE_COOKIE_SECRET`, `INTERNAL_CRON_SECRET`, `LGPD_SIGNING_KEY`
 (mais `LGPD_DPO_EMAIL`, `LGPD_EXPORT_EXPIRES_HOURS`, `NUVEMSHOP_ENABLED`).
-Quem instala numa VPS não descobre que precisa delas até algo falhar. Viola o item 9 do DoD.
-O template ganhou vars de white-label (`APP_NAME`, `APP_LOGO_URL`) recentemente, então o
-arquivo está sendo mantido — só não reconciliado contra `lib/env.ts`.
+Quem instalava numa VPS não descobria que precisava delas até algo falhar.
 
 Inverso, e menos grave: `FLYWHEEL_*` e `WATCHDOG_*` estão no template (comentados) e não em
 `lib/env.ts` — lidos direto de `process.env`, portanto sem validação Zod.
@@ -381,3 +383,12 @@ Duas lições que valem para quem mantiver este documento:
 ### Conversões de anúncios: confirmação e reprocessamento
 
 A integração de vendas oferece Data Manager nas novas autorizações do Google, preserva conexões anteriores e acompanha protocolos assíncronos. Configurações → Conversões mostra falhas temporárias, teste Meta e pendências com ação de reprocessamento. Contratos, limites e roteiro de piloto: [conversões de anúncios](runbooks/conversoes-de-anuncios.md). A captura web oferece links nomeados e script por número; regras Google por etapa, histórico e diagnóstico ficam em Configurações → Conversões. Os testes e limites de validação desta continuação estão no mapa de jornadas. Entrega real às plataformas exige um piloto com credenciais e recibos da conta.
+
+### Atualizações operacionais vigentes (Maestro, Marketing Drive-first, LLM failover e Pagamentos)
+
+Quatro frentes consolidadas depois do retrato inicial de `789dfa6` possuem guias operacionais dedicados:
+
+- **Maestro Orquestrador (`/app/ai/maestro` e WhatsApp de equipe):** classificação de modo (`instant_greeting` / `direct_read` / `delegated_dag`), Inspetor em 2 camadas, propagação pré-truncamento de `extracted_ids`, gate rígido `critico`, confirmação/undo/retomada atômicos, memória contínua preservando `source: "manual"`, anti-dupla-execução em áudio de equipe e alertas operacionais anti-spam — ver [`features/maestro-orquestrador.md`](features/maestro-orquestrador.md).
+- **Aprovação de Vídeos Drive-first (`/app/aprovacao-videos`):** a operação ativa de Marketing utiliza exclusivamente **Google Drive → `/app/aprovacao-videos`** (Reels, Story, Facebook e TikTok, automação Comment-to-DM, métricas e atribuição de leads no CRM, com isolamento cross-tenant estrito em Maton e Zernio). O Estúdio interno (`/app/estudio`) é opcional/legado e fora da operação ativa de Marketing — ver [`features/aprovacao-videos-drive.md`](features/aprovacao-videos-drive.md).
+- **Failover multi-provedor de LLM e saúde proativa:** `runModelCall` (Vercel AI SDK v7) com retry único em 401 para `openai-assinatura`, cascata `openai → openrouter → anthropic → google`, normalização de prefixo para OpenRouter/Requesty, isolamento de `baseUrl`, trava contra duplicação de efeitos no loop de ferramentas e cron `/api/v1/cron/ai-credentials-health` a cada 4 h — ver [`runbooks/llm-failover-e-saude.md`](runbooks/llm-failover-e-saude.md).
+- **Webhooks de pagamento e conciliação (`/app/faturamento`):** endpoints públicos `/api/v1/webhooks/payment/[token]` para `pagseguro`, `asaas`, `stripe`, `mercadopago` e `generic`, validação timing-safe, recibos idempotentes (`payment_webhook_receipts`), lançamento financeiro automático, fechamento de negócio e boas-vindas com gate `pre_go_live` — ver [`integracao/webhooks-pagamento.md`](integracao/webhooks-pagamento.md).

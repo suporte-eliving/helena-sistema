@@ -11,7 +11,8 @@ Este documento descreve a arquitetura **100% nativa no Easypanel** em produção
 | **Domínio público principal (HTTPS)** | `https://helena.d9v63q.easypanel.host` |
 | **Domínio automático do card** | `https://helena-automation-painel-helena.d9v63q.easypanel.host` |
 | **Conexões WhatsApp (QR Code)** | `https://helena.d9v63q.easypanel.host/app/connections` |
-| **Estúdio de Conteúdo** | `https://helena.d9v63q.easypanel.host/app/estudio` |
+| **Aprovação de Vídeos (Marketing ativo · Drive-first)** | `https://helena.d9v63q.easypanel.host/app/aprovacao-videos` |
+| **Estúdio de Conteúdo (opcional/legado)** | `https://helena.d9v63q.easypanel.host/app/estudio` |
 | **Healthcheck público** | `https://helena.d9v63q.easypanel.host/api/v1/health` |
 | **Painel Easypanel** | `http://72.60.159.48:3000` → Projeto **`helena-automation`** |
 | **Servidor VPS / SSH** | `root@72.60.159.48` (chave local `C:\Users\plata\.ssh\id_claude_helena`) |
@@ -25,7 +26,7 @@ Todos os serviços abaixo são serviços `App` reais gerenciados diretamente pel
 1. **`painel-helena`** — Painel Next.js principal e API REST/MCP (`Dockerfile`, porta `3000`).
    - Gatilho de Implantação: `http://72.60.159.48:3000/api/deploy/e2c982aa5b2a193ce6788c28680878be252e2d48947172f6`
 2. **`helena-worker`** — Motor 24/7 dos agentes de IA e drenagem de eventos (`Dockerfile.worker`).
-3. **`helena-estudio`** — Estúdio de Conteúdo (`Dockerfile.estudio`, porta interna `3030`, volume `/data` em `/etc/easypanel/projects/helena-automation/helena-estudio/volumes/data`).
+3. **`helena-estudio`** *(opcional/legado)* — Estúdio de Conteúdo (`Dockerfile.estudio`, porta interna `3030`, volume `/data` em `/etc/easypanel/projects/helena-automation/helena-estudio/volumes/data`). Não faz parte do fluxo ativo de Marketing, que opera **Drive-first** em `/app/aprovacao-videos` diretamente pelo `painel-helena` + `helena-scheduler`.
 4. **`helena-scheduler`** — Agendador de crons (`Dockerfile.scheduler`, chama `http://painel-helena:3000/api/v1/cron/*` via `SCHEDULER_APP_ORIGIN`).
 5. **`helena-waha`** — Servidor WhatsApp WAHA (`devlikeapro/waha:latest-2026.7.2`, volumes `/app/.sessions` e `/app/.media` em `/etc/easypanel/projects/helena-automation/helena-waha/volumes/`).
 6. **`helena-redis`** — Redis em memória (`redis:7-alpine`).
@@ -56,5 +57,5 @@ Entre em `http://72.60.159.48:3000` → projeto **`helena-automation`** → cliq
 
 - **Zero burla / zero pilha paralela:** nunca crie pastas `/opt/helena-eliving` com `docker compose` por fora nem substitua `painel-helena` por proxy/ponte leve.
 - **Proteção de segredos:** nunca imprima nem leia valores de `.env*` ou do campo `Ambiente` no chat/logs.
-- **Proteção do WhatsApp pareado:** nunca remova `/etc/easypanel/projects/helena-automation/helena-waha/volumes/sessions`.
+- **Proteção dos volumes nativos (WhatsApp e Estúdio):** nunca remova `/etc/easypanel/projects/helena-automation/helena-waha/volumes/sessions` nem `/etc/easypanel/projects/helena-automation/helena-estudio/volumes/data` (mesmo sendo o Estúdio opcional/legado).
 - **Verificação pós-deploy:** confirme sempre `curl -fsS https://helena.d9v63q.easypanel.host/api/v1/health` → `200 OK` (`"status":"healthy"`).

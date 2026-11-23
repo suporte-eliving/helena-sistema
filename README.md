@@ -280,7 +280,7 @@ O projeto nasceu como CRM de e-commerce e a comunidade o levou muito além: hoje
 - 🧠 **Agentes que se auto-aprimoram** — conversas resolvidas viram conhecimento novo; a tela de **Evolução da IA** mostra se o agente está melhorando, onde erra e o que falta ensinar; **Propostas** são melhorias que a IA sugere pra si mesma, aplicáveis como versão nova — sempre com gate humano.
 - 🧩 **Multi-nicho por design** — vocabulário configurável por pipeline: lead vira *Cliente*, *Paciente* ou *Comprador*; won vira *Pago*, *Agendado* ou *Fechado*. O mesmo core serve e-commerce (nosso berço, com integração Nuvemshop), clínica, imobiliária ou infoproduto.
 - 💬 **WhatsApp de duas formas** — por **QR code** (WAHA, multi-número, com anti-banimento: throttle + jitter + janela de horário) ou pelo **canal oficial da Meta** (Cloud API, com templates aprovados e sincronizados). Mídia via Storage, STOP detection.
-- 🔀 **Escolha sua IA** — OpenRouter, Anthropic ou OpenAI, decidido na instalação e trocável depois pela tela, **por parte do sistema** (o que conversa não precisa ser o que indexa).
+- 🔀 **Escolha sua IA** — Anthropic, OpenAI (chave de API ou assinatura/SIWC), Google, OpenRouter e Requesty, decidido na instalação e trocável depois pela tela, **por parte do sistema** (o que conversa não precisa ser o que indexa), com cascata automática de failover multi-provedor.
 - 👥 **Governança de atendimento** — RBAC server-side de verdade, atribuição/transferência auditada, fila com rodízio, roteamento automático por intenção e escopo de visualização por papel.
 - 🏢 **Multi-tenant + LGPD by-design** — RLS em toda tabela tenant-aware com teste de isolamento como gate de CI; anonimização preferida sobre delete; audit append-only com retenção 5 anos.
 - 🖥️ **Self-hosted de verdade** — seus dados na sua VPS; instalação e atualização com 1 comando (ou 1 clique); sem versão paga, sem feature travada.
@@ -299,12 +299,14 @@ Por baixo, cada evento vira uma linha em `event_log` — nenhum trigger de banco
 
 | Grupo | Telas |
 |---|---|
-| **Atendimento** | **Inbox** (conversas de WhatsApp, você e a IA lado a lado) · **Radar** (quem esfriou e ainda está aberto) · **Respostas rápidas** |
-| **CRM** | **Kanban** (onde cada negócio está no funil) · **Contatos** · **Funis** (etapas, vocabulário do negócio e motivos de perda) |
-| **Agente de IA** | **Agentes** · **Follow-ups** · **Roteadores** · **Provedores** e **Credenciais** · **Conhecimento** (RAG) · **Memória** · **Skills** · **Casos** · **Alertas** · **Propostas** · **Execuções** · **Uso e orçamento** |
+| **Atendimento** | **Inbox** (conversas de WhatsApp, você e a IA lado a lado) · **Casos** · **Radar** (quem esfriou e ainda está aberto) · **Agenda** |
+| **CRM** | **Funis** (Kanban de negócios) · **Contatos** · **Tarefas** · **Prospecção** · **Produtos** · **Respostas rápidas** · **Etapas do funil** |
+| **Marketing** | **Aprovação de Vídeos** (fluxo ativo Drive-first: Google Drive → fila de aprovação → publicação em Instagram Reels/Story, Facebook e TikTok, Comment-to-DM e métricas) · **Campanhas** · **Meta Ads** · **Estúdio** *(opcional/legado)* |
+| **Financeiro** | **Faturamento** (visão geral, DRE gerencial, orçamento, fluxo projetado e **Gateways de Pagamento** com conciliação via webhooks) · **Holding** · **ERP** *(opcional)* · **Contas e categorias** |
+| **Agente de IA** | **Maestro** (orquestrador operacional + Esquadrão de Especialistas por texto ou voz) · **Agentes** · **Follow-ups** · **Roteadores** · **Provedores** e **Credenciais** · **Conhecimento** (RAG) · **Memória** · **Skills** · **Alertas** · **Propostas** · **Execuções** · **Uso e orçamento** |
 | **Canais** | **Conexões** (QR ou canal oficial da Meta, com saúde, reconexão e templates) · **Nuvemshop** · **Webhooks** |
-| **Análise** | **Desempenho** (funil e performance por atendente) · **Evolução da IA** · **Audit Log** |
-| **Organização** | **Equipe** · **Distribuição de atendimento** · **Organização** · **LGPD** · **API Tokens** · **Segurança** (MFA, códigos de recuperação, sessões) · Perfil, Notificações, Billing |
+| **Análise** | **Desempenho** (funil e performance por atendente) · **Atividades** · **Evolução da IA** · **Audit Log** |
+| **Organização** | **Equipe** · **Distribuição de atendimento** · **Organização** · **LGPD** · **API Tokens** · **Segurança** (MFA, códigos de recuperação, sessões) · Perfil, Notificações, Plano e cobrança |
 
 Toda tela tem porta na navegação — o CI reprova tela que existe mas em que só se chega digitando a URL.
 
@@ -323,7 +325,7 @@ Toda tela tem porta na navegação — o CI reprova tela que existe mas em que s
 | **WhatsApp** | WAHA Plus (engine NOWEB) + Meta Cloud API | QR pra começar rápido; canal oficial pra escala |
 | **Filas** | `event_log` table + workers (cron) | Trigger de banco nunca faz HTTP |
 | **Rate limit** | Upstash Redis (sliding window) | Serverless, free tier suficiente |
-| **AI** | Vercel AI SDK v7 — OpenRouter, Requesty, Anthropic, OpenAI e Google | Instalador pergunta qual; troca depois pela tela |
+| **AI** | Vercel AI SDK v7 — Anthropic, OpenAI (API e assinatura/SIWC), Google, OpenRouter e Requesty com cascata automática de failover | Instalador pergunta qual; troca depois pela tela com fallback multi-provedor e retry em 401 |
 | **Validação** | Zod | Input externo, env, payloads |
 | **Observability** | Sentry (scrub em erro, transação, span e breadcrumb) | Telemetria opt-in no install |
 | **Hospedagem** | VPS com Docker (HostGator/SP na parceria) | App + WhatsApp + workers na sua máquina |
@@ -811,7 +813,7 @@ Este é um projeto **self-host**: cada pessoa roda o CRM na **própria infraestr
 - **WAHA** ([devlikeapro](https://waha.devlikeapro.com/)) — engine WhatsApp.
 - **Supabase** — Postgres + Auth + Storage + Realtime numa stack só.
 - **HostGator** — parceria de infraestrutura que tornou o self-host de 1 comando possível.
-- **Anthropic**, **OpenAI** e **OpenRouter** — os provedores de IA que o CRM sabe usar.
+- **Anthropic**, **OpenAI** (API e assinatura/SIWC), **Google**, **OpenRouter** e **Requesty** — os provedores de IA suportados, com failover automático entre provedores.
 - **shadcn/ui** — base de componentes.
 - A comunidade que nos levou do e-commerce pra clínicas, imobiliárias, infoprodutos e além — vocês definiram o que este projeto é.
 

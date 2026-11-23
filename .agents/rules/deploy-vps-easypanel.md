@@ -11,7 +11,7 @@ Sempre que o usuário pedir para **subir, atualizar, corrigir ou verificar o sis
 - **Serviços App nativos de `Helena - eLiving` dentro do projeto `helena-automation`:**
   1. `painel-helena` — Painel Next.js principal (`Dockerfile`, porta `3000`, Gatilho `http://72.60.159.48:3000/api/deploy/e2c982aa5b2a193ce6788c28680878be252e2d48947172f6`)
   2. `helena-worker` — Motor de IA e filas (`Dockerfile.worker`)
-  3. `helena-estudio` — Estúdio de Conteúdo (`Dockerfile.estudio`, porta interna `3030`, volume nativo `data` → `/data`)
+  3. `helena-estudio` *(opcional/legado)* — Estúdio de Conteúdo (`Dockerfile.estudio`, porta interna `3030`, volume nativo `data` → `/data`); não faz parte do fluxo ativo de Marketing, que opera **Drive-first** em `/app/aprovacao-videos` via `painel-helena` + `helena-scheduler`
   4. `helena-scheduler` — Agendador de crons (`Dockerfile.scheduler`, `SCHEDULER_APP_ORIGIN=http://painel-helena:3000`)
   5. `helena-waha` — WhatsApp WAHA (`devlikeapro/waha:latest-2026.7.2`, volumes nativos `sessions` → `/app/.sessions` e `media` → `/app/.media`)
   6. `helena-redis` — Redis (`redis:7-alpine`)
@@ -21,7 +21,7 @@ Sempre que o usuário pedir para **subir, atualizar, corrigir ou verificar o sis
 
 1. **Proibido "burlar" o Easypanel:** nunca suba contêineres avulsos com `docker compose` em `/opt/...` por fora do Easypanel nem coloque servidores proxy/ponte falsos em `painel-helena`. Todo build, variável de ambiente, domínio, métrica de CPU/RAM e log pertence aos serviços reais do Easypanel em `helena-automation`.
 2. **Nunca abra, leia no contexto da IA ou logue valores de `.env*`** ou da aba **Ambiente** do Easypanel.
-3. **Preserve os volumes nativos do WhatsApp e do Estúdio:** nunca apague `/etc/easypanel/projects/helena-automation/helena-waha/volumes/` (guarda a sessão pareada do WhatsApp) nem `/etc/easypanel/projects/helena-automation/helena-estudio/volumes/data`.
+3. **Preserve os volumes nativos do WhatsApp e do Estúdio:** nunca apague `/etc/easypanel/projects/helena-automation/helena-waha/volumes/` (guarda a sessão pareada do WhatsApp) nem `/etc/easypanel/projects/helena-automation/helena-estudio/volumes/data` (mesmo sendo o Estúdio opcional/legado).
 4. **Não toque nos demais serviços/projetos da VPS:** `helena-gateway`, `meowcaller-service`, `igreen-portal2` (no mesmo projeto `helena-automation`) e todo o projeto `ids-app` são sistemas irmãos em produção.
 5. **Se substituir `data.mdb` do Easypanel em manutenção avançada:** nunca troque o arquivo com o serviço `easypanel` rodando (isso deixa o processo Node segurando um inode deletado). Sempre escale `easypanel=0`, atualize e escale `easypanel=1`.
 

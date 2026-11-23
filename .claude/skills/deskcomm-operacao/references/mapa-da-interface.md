@@ -1,10 +1,10 @@
 # Mapa da interface
 
-Esta lista foi extraída do catálogo de navegação (`lib/navigation/catalogo.ts`) em 2026-11-06.
+Esta lista foi extraída do catálogo de navegação (`lib/navigation/catalogo.ts`) em 2026-11-23.
 O catálogo manda sobre este arquivo: se a tela disser diferente, a tela tem razão.
 Para consultar na hora, veja a seção 'Como consultar na hora' do SKILL.md.
 
-O menu lateral reúne apenas os 4 grupos de operação diária (**Atendimento**, **CRM**, **Financeiro** e **Análise**) e, no rodapé fixo, **Configurações** (`/app/settings`, que concentra **Canais e integrações**, **Agentes de IA** e **Organização**) e **Ajuda**.
+O menu lateral reúne os 5 grupos de operação diária (**Atendimento**, **CRM**, **Marketing**, **Financeiro** e **Análise**) e, no rodapé fixo, **Configurações** (`/app/settings`, que concentra **Canais e integrações**, **Agentes de IA** e **Organização**) e **Ajuda**.
 
 ## Atendimento
 
@@ -24,7 +24,6 @@ Hub: "Ver tudo em CRM" → `/app/crm`
 | Tela | Caminho | Serve para | Quem vê | Observação |
 |---|---|---|---|---|
 | Funis | CRM → Funis `/app/kanban` | Seus funis de venda — clique em um para abrir o quadro de clientes. | todos |  |
-| Campanhas | CRM → Hub "Ver tudo em CRM" → Campanhas `/app/campaigns` | Fale com uma lista de contatos que você escolhe, no ritmo do número. | todos |  |
 | Contatos | CRM → Contatos `/app/contacts` | As pessoas do outro lado da conversa e seu histórico. | todos |  |
 | Empresas | CRM → Hub "Ver tudo em CRM" → Empresas `/app/companies` | Cadastro B2B — razão social, CNPJ e decisores. | todos | Só aparece se o módulo `crm_b2b` estiver ligado. |
 | Pessoas | CRM → Hub "Ver tudo em CRM" → Pessoas `/app/people` | Decisores e contatos ligados a empresas, com vários telefones. | todos | Só aparece se o módulo `crm_b2b` estiver ligado. |
@@ -41,7 +40,6 @@ Hub: "Ver tudo em CRM" → `/app/crm`
 | Produtos | CRM → Produtos `/app/products` | O catálogo da loja, com o preço que o atendente de IA responde. | todos |  |
 | Respostas rápidas | CRM → Hub "Ver tudo em CRM" → Respostas rápidas `/app/templates` | Scripts salvos para responder mais rápido, seus ou da equipe. | todos |  |
 | Importações | CRM → Hub "Ver tudo em CRM" → Importações `/app/imports` | Lotes CSV/XLSX de empresas, pessoas e telefones. | gerente ou acima | Só aparece se o módulo `crm_b2b` estiver ligado. |
-| Estúdio | CRM → Estúdio `/app/estudio` | Edite vídeos e Reels com IA (Estúdio ou Hermes + Picsart), agende no Instagram e envie no WhatsApp. | atendente ou acima | Só aparece se o módulo `estudio_conteudo` estiver ligado. |
 | Etapas do funil | CRM → Hub "Ver tudo em CRM" → Etapas do funil `/app/settings/tenant/pipelines` | As colunas de cada funil, o vocabulário do negócio e os motivos de perda. | gerente ou acima |  |
 
 ### Fechar a venda
@@ -49,6 +47,24 @@ Hub: "Ver tudo em CRM" → `/app/crm`
 | Tela | Caminho | Serve para | Quem vê | Observação |
 |---|---|---|---|---|
 | Propostas | CRM → Hub "Ver tudo em CRM" → Propostas `/app/proposals` | Rascunhe, revise e envie propostas comerciais — do orçamento ao aceite. | todos | Só aparece se o recurso `propostas` estiver ligado. |
+
+## Marketing
+
+Hub: "Ver tudo em Marketing" → `/app/marketing`
+
+### Conteúdo e redes sociais
+
+| Tela | Caminho | Serve para | Quem vê | Observação |
+|---|---|---|---|---|
+| Aprovação de Vídeos | Marketing → Aprovação de Vídeos `/app/aprovacao-videos` | Revise vídeos sincronizados do Google Drive por personagem, aprove em 1 clique e publique automaticamente no Instagram e TikTok. | atendente ou acima | Fluxo ativo **Drive-first** (Google Drive → `social_video_queue` → Instagram Reels/Story, Facebook, TikTok, Comment-to-DM e métricas). |
+| Estúdio | Marketing → Estúdio `/app/estudio` | Edite vídeos e Reels com IA (Estúdio ou Hermes + Picsart), agende no Instagram e envie no WhatsApp. | atendente ou acima | **Opcional/legado** (fora do fluxo ativo Drive-first). Só aparece se o módulo `estudio_conteudo` estiver ligado. |
+
+### Campanhas e tráfego
+
+| Tela | Caminho | Serve para | Quem vê | Observação |
+|---|---|---|---|---|
+| Campanhas | Marketing → Campanhas `/app/campaigns` | Fale com uma lista de contatos que você escolhe, no ritmo do número. | todos |  |
+| Meta Ads | Marketing → Meta Ads `/app/ads/meta` | Quanto custou cada resultado das campanhas que trazem gente para cá. | gerente ou acima |  |
 
 ## Financeiro
 
@@ -58,7 +74,7 @@ Hub: "Ver tudo em Financeiro" → `/app/financeiro`
 
 | Tela | Caminho | Serve para | Quem vê | Observação |
 |---|---|---|---|---|
-| Faturamento | Financeiro → Faturamento `/app/faturamento` | Quanto entrou, de que forma, e quanto cada pessoa tem a receber. | todos | Atalho "Contas e categorias" no topo das visões do financeiro. |
+| Faturamento | Financeiro → Faturamento `/app/faturamento` | Quanto entrou, de que forma, e quanto cada pessoa tem a receber. | todos | Abas Visão Geral, DRE Gerencial, Orçamento, Fluxo de Caixa Projetado e **Gateways de pagamento** (conciliação automática via webhooks), além do atalho "Contas e categorias". |
 | Comandas | Financeiro → Hub "Ver tudo em Financeiro" → Comandas `/app/comandas` | O que foi feito, por quem, e quanto o cliente paga. | todos | Só aparece se o módulo `financeiro` estiver ligado. |
 | Honorários | Financeiro → Hub "Ver tudo em Financeiro" → Honorários `/app/honorarios` | O modelo de cobrança de cada caso e o calendário de parcelas. | todos | Só aparece se o módulo `honorarios` estiver ligado. |
 | Holding | Financeiro → Holding `/app/holding` | Consolidação executiva multi-empresa por moeda, com ranking de unidades e consumo de IA. | gerente ou acima |  |
@@ -79,7 +95,6 @@ Hub: "Ver tudo em Análise" → `/app/analise`
 | Tela | Caminho | Serve para | Quem vê | Observação |
 |---|---|---|---|---|
 | Desempenho | Análise → Desempenho `/app/metrics` | Funil e performance por atendente nos últimos 30 dias. | todos |  |
-| Meta Ads | Análise → Meta Ads `/app/ads/meta` | Quanto custou cada resultado das campanhas que trazem gente para cá. | gerente ou acima |  |
 | Atividades | Análise → Atividades `/app/activities` | Relatório do que a equipe e os agentes fizeram no período: quanto, quem e de que tipo. | todos |  |
 
 ### O histórico que se consulta
@@ -105,6 +120,7 @@ Central no rodapé fixo do menu lateral: "Configurações" → `/app/settings` (
 
 | Tela | Caminho | Serve para | Quem vê | Observação |
 |---|---|---|---|---|
+| Maestro | Configurações → Montar o agente → Maestro `/app/ai/maestro` | Comande operações completas por texto ou voz com o Maestro e o Esquadrão de Especialistas. | atendente ou acima | Também acessível pelo hub `/app/ai`. |
 | Agentes | Configurações → Montar o agente → Agentes `/app/ai/agents` | Quem atende por você: instruções, modelo, ferramentas e publicação. | gerente ou acima |  |
 | Follow-ups | Configurações → Montar o agente → Follow-ups `/app/ai/followups` | Como o agente retoma uma conversa que esfriou, para nenhuma morrer no silêncio. | gerente ou acima |  |
 | Fluxos de atendimento | Configurações → Montar o agente → Fluxos de atendimento `/app/ai/atendimento` | Perguntas que a IA conduz durante a conversa, com as respostas guardadas na ficha do cliente. | gerente ou acima | Só aparece se o módulo `fluxos_atendimento` estiver ligado. |

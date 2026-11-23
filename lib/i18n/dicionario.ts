@@ -20321,6 +20321,13 @@ export const DICIONARIO: Traducoes = {
     {
       es: "leer en modo de solo lectura la carpeta configurada por el operador e identificar el correo de la cuenta conectada para importar videos, subtítulos y textos aprobados a la cola interna de publicación.",
     },
+  "9. Dados do Google (Agenda, Meet, Google Ads e Google Drive)": {
+    es: "9. Datos de Google (Agenda, Meet, Google Ads y Google Drive)",
+  },
+  "A conexão com a Agenda pode ser desfeita a qualquer momento em Agenda → Desconectar, e as do Google Ads e do Google Drive são retiradas pelo operador, a pedido. Em qualquer caso, a pessoa também pode revogar o acesso diretamente em":
+    {
+      es: "La conexión con la Agenda puede deshacerse en cualquier momento en Agenda → Desconectar, y las de Google Ads y Google Drive las retira el operador, a pedido. En cualquier caso, la persona también puede revocar el acceso directamente en",
+    },
 };
 
 /**

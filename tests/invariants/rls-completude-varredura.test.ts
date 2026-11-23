@@ -411,6 +411,24 @@ const PROVA_PROPRIA: readonly Excecao[] = [
       "`app/api/v1/avisos`, com admin client) lê e grava. Migration 9059, " +
       "issue #1418.",
   },
+  {
+    tabela: "payment_webhook_endpoints",
+    razao:
+      "tests/invariants/rls-isolation.test.ts — isolamento cross-tenant A↔B com " +
+      "`countAs` real (manager A lê 1 de A e 0 de B; manager B o espelho) + gate " +
+      "de papel (agent A lê 0). Fica fora de TABLES de propósito: o usuário " +
+      "semeado em TABLES é `agent`, e a policy desta tabela exige `manager` " +
+      "(migrations 9228/9229) — o controle positivo falharia por ACERTO ali.",
+  },
+  {
+    tabela: "payment_webhook_receipts",
+    razao:
+      "tests/invariants/rls-isolation.test.ts — isolamento cross-tenant A↔B com " +
+      "`countAs` real (manager A lê 1 de A e 0 de B; manager B o espelho) + gate " +
+      "de papel (agent A lê 0). Fica fora de TABLES de propósito: o usuário " +
+      "semeado em TABLES é `agent`, e a policy desta tabela exige `manager` " +
+      "(migrations 9228/9229) — o controle positivo falharia por ACERTO ali.",
+  },
 ];
 
 /**

@@ -1,5 +1,7 @@
 # Redes sociais nativas
 
+> **Atualização operacional:** esta spec registra a entrega inicial focada em conexão de contas e DMs na caixa de entrada (por isso a frase abaixo diz que publicação e comentários ficaram fora daquela fatia). A operação ativa de publicação multi-formato **Drive-first** (Reels, Story, Facebook e TikTok), automação **Comment-to-DM** e **Métricas com atribuição de leads** está documentada em [`../features/aprovacao-videos-drive.md`](../features/aprovacao-videos-drive.md).
+
 ## Escopo
 
 `Conexões → Redes sociais` conecta um perfil Zernio à organização. Contas e

@@ -48,6 +48,32 @@ ser fonte sem ninguém decidir isso.
 | `suspensao-de-organizacao.architecture.json` | suspensão que suspende (PR 1 da cobrança do revendedor): 17 peças, 24 arestas; a régua única de "opera", a escrita do estado só por duas funções definer (e o gatilho que fecha o PostgREST), o hub `/account-suspended` e o laço de retorno pela Central até a Fila; as **não-ligações declaradas** (entrada de mensagens, landings, escrita pela RLS) estão no card do próprio mapa |
 | `cobranca-do-revendedor.architecture.json` | cobrança do revendedor, PR 2 (planos e limites): a chave da instalação acima de uma régua única de limite (`fn_limite_do_plano`), as travas no banco para pessoas e números, o teto de IA numa consulta separada do orçamento da org, o teste grátis na criação e a liberação ao desligar a chave. Cada nó que espelha outro mapa declara `espelho`, e o teste reprova quando a peça espelhada some; a PR 3a acrescenta o caminho do dinheiro (conexão, adaptador, aviso assinado, releitura, régua, cron, hub do suspenso) e o card lista o que ainda não liga; a PR 3b liga o Asaas (Pix e boleto recorrentes) no mesmo encaixe, com o dialeto /v3 no mesmo dublê |
 | `molde-de-ia.architecture.json` | molde de IA das empresas novas (migration 9096) — 17 peças, 23 arestas; a escolha em Recursos opcionais, a cópia por gatilho de `organizations` (o único ponto comum aos quatro caminhos de criação), o padrão decidido num lugar só (`fn_seed_org_llm_defaults`) e o laço de retorno: a auditoria da empresa nova aparece na página dela |
+| `acervo-de-conhecimento.architecture.json` | acervo de conhecimento da organização — do material enviado até o trecho citado pelo agente e comportamento quando falta chave |
+| `atendimento-comercial.architecture.json` | valores e negociação em atendimento comercial exclusivamente humano — entrada, veto, briefing e configuração sem modelo na triagem detectada |
+| `atendimento-conjunto.architecture.json` | atendimento conjunto — convite concede leitura e resposta sem transferir o responsável |
+| `campanhas.architecture.json` | campanhas — da lista escolhida até a resposta que volta, ritmo governado pelo número (`channel_knobs` + `pacing_ledger`) |
+| `carteiras-transferencia.architecture.json` | transferência entre carteiras — atribuição respeita o escopo da carteira sob lock antes de atualizar ou devolver |
+| `console-de-agencia.architecture.json` | console de agência — acompanhamento do agente de cada organização cliente (custo, saúde e atendimento) |
+| `crm-b2b-companies-people.architecture.json` | CRM B2B (`companies` → `people` → `contacts`) — módulo opcional `MODULO_CRM_B2B`, desligado por padrão |
+| `curso-visual.architecture.json` | curso visual (infraestrutura de documentação fora do runtime da VPS) — revisão por diff, bancada fictícia e publicação condicionada à prova |
+| `dispositivo-confiavel.architecture.json` | dispositivo confiável da MFA — 30 dias sem o código, decidido pelo banco |
+| `estudio-conteudo.architecture.json` | Estúdio de Conteúdo (opcional/legado; operação ativa de Marketing usa Drive → `/app/aprovacao-videos`) — linha do tempo local + Hermes/Picsart com isolamento HMAC |
+| `followup-lead-criado.architecture.json` | follow-up no evento de lead criado — o mesmo evento do cadastro e da conversa |
+| `followup-modelos.architecture.json` | modelos prontos de follow-up (clínica) — galeria grava rascunho com gatilho armado e cron `followup-sem-agente` avisa vínculo ausente |
+| `fotos-do-catalogo.architecture.json` | fotos no catálogo — upload de foto de produto e envio pela IA (migration 0390) |
+| `grupos-na-inbox.architecture.json` | grupos na inbox — apenas o grupo ligado vira conversa, sem IA e sem funil |
+| `inbox-filtros-lembrados.architecture.json` | preferências lembradas no Inbox — número e Não lidos por organização após hidratação |
+| `inbox-scroll.architecture.json` | acompanhamento do final da conversa no Inbox — intenção de leitura e geometria da viewport |
+| `interface-por-vinculo.architecture.json` | interface por vínculo — apresentação por membro sem criar nova camada de autorização |
+| `mcp-por-agente-oauth.architecture.json` | servidores MCP por agente e OAuth por contato — até 5 servidores por agente com token cifrado por servidor × contato (migration 9095) |
+| `mensagens-rapidas.architecture.json` | mensagens rápidas reutilizadas em qualquer tela sobre a superfície do Inbox existente |
+| `organizacoes-e-acesso.architecture.json` | organizações com acesso e convite — criar, entrar e trocar com contexto único |
+| `propostas-de-campos.architecture.json` | propostas de campos — documento propõe valor e pessoa confirma no card |
+| `recursos-opcionais.architecture.json` | área única de recursos opcionais — inventário somente leitura vigiado por teste no CI |
+| `roteamento-por-canal.architecture.json` | roteamento por canal — responsáveis por canal, capacidade global, origem preservada e conexão recuperável |
+| `roteamento-remetente.architecture.json` | roteamento por remetente — identidade resolvida antes da classificação |
+| `roteiros-de-atendimento.architecture.json` | roteiros de atendimento — editor na superfície `atendimento`, captura conferida em `contacts.custom_fields` e expiração automática |
+| `teto-de-orcamento.architecture.json` | teto de gasto com IA — vínculo entre edição, gate de bloqueio, parada que não se desfaz sozinha e laço de retorno |
 
 > **Esta tabela já apodreceu uma vez:** ela listava 8 mapas quando o disco tinha 9 — faltava
 > `indice-de-atrito`. Nenhum teste lê este README (o gate lê os `.json`), então mapa novo que
@@ -110,6 +136,3 @@ superfície do CRM atravessa essa aresta, e precisa responder três perguntas
 
 As três vezes o custo foi o mesmo: descobrir a aresta **durante** a
 implementação, com a peça já meio pronta.
-
-- `carteiras-transferencia.architecture.json`: atribuição respeita o escopo da carteira sob lock.
-- `atendimento-comercial.architecture.json`: entrada, veto, briefing e configuração de atendimento comercial exclusivamente humano.

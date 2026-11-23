@@ -81,9 +81,10 @@ fica em `http://127.0.0.1:54323` e o WAHA em `http://127.0.0.1:3030`.
 9. [E-mail transacional — SMTP ou Resend](#7-e-mail-transacional--smtp-ou-resend)
 10. [Nuvemshop — integração e-commerce](#8-nuvemshop--integração-e-commerce)
 11. [Chaves geradas localmente](#9-chaves-geradas-localmente--encryption--secrets)
-12. [Verificação final](#verificação-final)
-13. [Troubleshooting](#troubleshooting)
-14. [Próximos passos](#próximos-passos)
+12. [Operação local — crons, worker e Google Drive OAuth](#10-operação-local--crons-worker-e-google-drive-oauth)
+13. [Verificação final](#verificação-final)
+14. [Troubleshooting](#troubleshooting)
+15. [Próximos passos](#próximos-passos)
 
 ---
 
@@ -549,6 +550,44 @@ EVENT_LOG_DRAIN_IDLE_MAX_INTERVAL_MS=30000
 EVENT_LOG_DRAIN_STALE_SWEEP_MS=60000
 EVENT_LOG_DRAIN_BATCH_SIZE=50
 ```
+
+---
+
+## 10. Operação local — crons, worker e Google Drive OAuth
+
+### 10a. Crons locais (`pnpm dev:crons`)
+
+Em desenvolvimento local (sem o container `scheduler`), execute em um terminal separado:
+
+```bash
+pnpm dev:crons
+```
+
+O runner (`scripts/dev-crons.ts`) dispara os **15 `CRON_ROUTES`** locais em cadência individual (entre 15 s e 15 min): `event-log-drain`, `routing-worker`, `followup-flow-worker`, `campaign-worker`, `recover-stuck-messages`, `agenda-reminder`, `task-reminder`, `snooze-watcher`, `prospecting`, `social-publish`, `social-comments-automation`, `social-drive-sync`, `social-metrics-sync`, `ai-credentials-health` e `channel-health`.
+
+- **`DEV_CRONS_BASE_URL`:** padrão `http://127.0.0.1:3000`. O script **nunca** herda `NEXT_PUBLIC_APP_URL` para evitar disparar crons locais contra staging ou produção por engano.
+- **`DEV_CRON_INTERVAL_MS`:** intervalo-base do tick de filas críticas (padrão `15000` ms).
+- **Autenticação:** envia `Bearer` usando `INTERNAL_CRON_SECRET` (fallback `INTERNAL_SECRET`).
+- **Atenção:** se o seu `.env.local` apontar para o mesmo banco Supabase de uma VPS ativa, **não** rode `pnpm dev:crons` em paralelo para evitar disputar `event_log` e `job_queue` com o scheduler da VPS.
+
+### 10b. Worker local e `EVENT_LOG_WORKER_DRAINS=true`
+
+Quando você roda `pnpm worker` localmente em paralelo ao `pnpm dev`, defina no `.env.local`:
+
+```env
+EVENT_LOG_WORKER_DRAINS=true
+```
+
+Conforme implementado em `lib/dev/kick-local-pipeline.ts`, com `EVENT_LOG_WORKER_DRAINS=true` o dreno inline disparado no webhook (`drenarEventosDoInbound`) fica restrito à organização atual e apenas aos handlers leves de inscrição de follow-up do request, delegando os handlers pesados (mídia, push, RAG e automações) ao laço dedicado do processo `pnpm worker` (`workers/agent-worker/main.ts`). Sem essa flag (ou `false`), o webhook faz dreno inline global.
+
+### 10c. Google Drive OAuth para Aprovação de Vídeos (`/api/v1/videos/drive/callback`)
+
+O módulo Drive-first de aprovação de vídeos (`app/api/v1/videos/drive/callback/route.ts` e `lib/video-approval/google-drive.ts`, detalhado em [`features/aprovacao-videos-drive.md`](features/aprovacao-videos-drive.md)) **reutiliza** as mesmas credenciais OAuth do Google Calendar (`GOOGLE_CALENDAR_CLIENT_ID` e `GOOGLE_CALENDAR_CLIENT_SECRET`), sobrescrevendo apenas a URI de retorno:
+
+1. No Google Cloud Console (mesmo OAuth Client ID usado pela Agenda), adicione em **Authorized redirect URIs**:
+   - Local: `http://localhost:3000/api/v1/videos/drive/callback`
+   - Produção/staging: `<NEXT_PUBLIC_APP_URL>/api/v1/videos/drive/callback`
+2. Certifique-se de que a **Google Drive API** esteja habilitada no mesmo projeto (o fluxo solicita apenas `drive.readonly` e `userinfo.email`).
 
 ---
 

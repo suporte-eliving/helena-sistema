@@ -121,6 +121,12 @@ beforeAll(() => {
       v_pessoa uuid;
       v_lote uuid;
       v_regra uuid;
+      v_owner uuid;
+      v_maestro_session uuid;
+      v_maestro_mission uuid;
+      v_social_source uuid;
+      v_social_video uuid;
+      v_social_rule uuid;
     begin
       foreach v_org in array array['${ORG_A}'::uuid, '${ORG_B}'::uuid] loop
         select id into v_sess from public.channel_sessions where organization_id = v_org limit 1;
@@ -696,6 +702,87 @@ beforeAll(() => {
             (organization_id, preview_run_id, conversation_id, contact_id, is_dry_run, status, messages_sent)
           values (v_org, 'rls-invariant-' || v_org::text, v_conv, v_contact, true, 'completed', 0);
         end if;
+
+        -- migrations 9225/9226: Maestro Orquestrador e memoria continua.
+        -- O dono explicito e o usuario agent da propria org (USER_A / USER_B)
+        -- para casar com requested_by_user_id = auth.uid() / user_id = auth.uid().
+        v_owner := case when v_org = '${ORG_A}'::uuid then '${USER_A}'::uuid else '${USER_B}'::uuid end;
+
+        select id into v_maestro_session from public.maestro_sessions
+          where organization_id = v_org and user_id = v_owner limit 1;
+        if v_maestro_session is null then
+          insert into public.maestro_sessions (organization_id, user_id, title)
+            values (v_org, v_owner, 'RLS invariant session')
+            returning id into v_maestro_session;
+        end if;
+
+        select id into v_maestro_mission from public.maestro_missions
+          where organization_id = v_org and requested_by_user_id = v_owner limit 1;
+        if v_maestro_mission is null then
+          insert into public.maestro_missions
+            (organization_id, requested_by_user_id, requested_by_role, raw_text, session_id)
+            values (v_org, v_owner, 'agent', 'RLS invariant mission', v_maestro_session)
+            returning id into v_maestro_mission;
+        end if;
+
+        if not exists (select 1 from public.maestro_mission_steps where organization_id = v_org) then
+          insert into public.maestro_mission_steps
+            (mission_id, organization_id, step_key, specialist_key, title, instruction)
+            values (v_maestro_mission, v_org, 'step_rls_inv', 'crm', 'RLS invariant step', 'RLS invariant instruction');
+        end if;
+
+        if not exists (select 1 from public.maestro_operator_memories where organization_id = v_org) then
+          insert into public.maestro_operator_memories
+            (organization_id, user_id, title, content, source_mission_id)
+            values (v_org, v_owner, 'RLS invariant memory', 'RLS invariant preference', v_maestro_mission);
+        end if;
+
+        -- migrations 9227/9228/9229: fila social de videos, publicacoes e Comment-to-DM.
+        -- Leitura exige fn_role_at_least(organization_id, 'agent'), papel semeado em USER_A/USER_B.
+        select id into v_social_source from public.social_drive_sources
+          where organization_id = v_org limit 1;
+        if v_social_source is null then
+          insert into public.social_drive_sources (organization_id)
+            values (v_org)
+            returning id into v_social_source;
+        end if;
+
+        select id into v_social_video from public.social_video_queue
+          where organization_id = v_org limit 1;
+        if v_social_video is null then
+          insert into public.social_video_queue
+            (organization_id, source_id, drive_file_id, drive_file_name, title)
+            values (v_org, v_social_source, 'rls-drive-' || v_org::text, 'rls-invariant.mp4', 'RLS invariant video')
+            returning id into v_social_video;
+        end if;
+
+        if not exists (select 1 from public.social_publish_jobs where organization_id = v_org) then
+          insert into public.social_publish_jobs
+            (organization_id, video_id, platform, account_id)
+            values (v_org, v_social_video, 'instagram', 'rls-account-' || v_org::text);
+        end if;
+
+        select id into v_social_rule from public.social_comment_rules
+          where organization_id = v_org limit 1;
+        if v_social_rule is null then
+          insert into public.social_comment_rules (organization_id, name)
+            values (v_org, 'RLS invariant rule')
+            returning id into v_social_rule;
+        end if;
+
+        if not exists (select 1 from public.social_comment_dispatches where organization_id = v_org) then
+          insert into public.social_comment_dispatches
+            (organization_id, rule_id, video_id, platform, account_id, external_post_id, external_comment_id)
+            values (
+              v_org,
+              v_social_rule,
+              v_social_video,
+              'instagram',
+              'rls-account-' || v_org::text,
+              'rls-post-' || v_org::text,
+              'rls-comment-' || v_org::text
+            );
+        end if;
       end loop;
     end
     $seed$;
@@ -915,6 +1002,22 @@ export const TABLES = [
   "holding_group_organizations",
   "organization_brand_identities",
   "brand_characters",
+  // migrations 9225/9226 — Maestro Orquestrador e memória contínua (dono = USER_A/USER_B).
+  "maestro_missions",
+  "maestro_mission_steps",
+  "maestro_sessions",
+  "maestro_operator_memories",
+  // migrations 9227/9228/9229 — Fila social de vídeos, publicações e Comment-to-DM (piso agent).
+  "social_drive_sources",
+  "social_video_queue",
+  "social_publish_jobs",
+  "social_comment_rules",
+  "social_comment_dispatches",
+  // ⚠️ `payment_webhook_endpoints` e `payment_webhook_receipts` (9228/9229) ficam
+  // fora de TABLES pelo mesmo motivo de `webhook_lead_captures`: exigem `manager`,
+  // enquanto USER_A aqui é `agent`. A prova cross-tenant A↔B + gate `manager`
+  // roda no bloco dedicado logo abaixo (e ambas estão declaradas em PROVA_PROPRIA
+  // em tests/invariants/rls-completude-varredura.test.ts).
   // ⚠️ `cobranca_assinaturas` (migration 0583) NÃO entra nesta lista, pelo mesmo
   // motivo de `webhook_lead_captures`: a leitura é só do `admin` e o usuário
   // semeado aqui é `agent`, então o controle positivo falharia por ACERTO. A
@@ -1006,4 +1109,80 @@ describe("RLS tenant isolation (fn_user_org_ids pattern)", () => {
     );
     expect(total).toBe(2);
   });
+});
+
+const MANAGER_A = "aaaaaaaa-3333-4000-8000-000000000001";
+const MANAGER_B = "bbbbbbbb-3333-4000-8000-000000000002";
+const PAYMENT_WEBHOOK_TABLES = [
+  "payment_webhook_endpoints",
+  "payment_webhook_receipts",
+] as const;
+
+describe("payment_webhook_endpoints e payment_webhook_receipts — isolamento cross-tenant + gate manager", () => {
+  beforeAll(() => {
+    sql(`
+      insert into auth.users (id, email) values
+        ('${MANAGER_A}', 'rls-manager-a@invariant.test'),
+        ('${MANAGER_B}', 'rls-manager-b@invariant.test')
+        on conflict (id) do nothing;
+      insert into public.user_organizations (user_id, organization_id, role, accepted_at) values
+        ('${MANAGER_A}', '${ORG_A}', 'manager', now()),
+        ('${MANAGER_B}', '${ORG_B}', 'manager', now())
+        on conflict do nothing;
+
+      do $seed_pay$
+      declare
+        v_org uuid;
+        v_account uuid;
+        v_endpoint uuid;
+      begin
+        foreach v_org in array array['${ORG_A}'::uuid, '${ORG_B}'::uuid] loop
+          select id into v_account from public.financial_accounts
+            where organization_id = v_org limit 1;
+
+          select id into v_endpoint from public.payment_webhook_endpoints
+            where organization_id = v_org limit 1;
+          if v_endpoint is null then
+            insert into public.payment_webhook_endpoints
+              (organization_id, name, gateway_provider, path_token, account_id)
+              values (v_org, 'RLS invariant gateway', 'pagseguro', 'rls-pay-token-' || v_org::text, v_account)
+              returning id into v_endpoint;
+          end if;
+
+          if not exists (select 1 from public.payment_webhook_receipts where organization_id = v_org) then
+            insert into public.payment_webhook_receipts
+              (organization_id, endpoint_id, gateway_provider, external_charge_id, amount_cents)
+              values (v_org, v_endpoint, 'pagseguro', 'rls-charge-' || v_org::text, 10000);
+          end if;
+        end loop;
+      end
+      $seed_pay$;
+    `);
+  });
+
+  for (const table of PAYMENT_WEBHOOK_TABLES) {
+    it(`manager of org A reads own org rows and 0 rows of org B in ${table}`, () => {
+      expect(
+        countAs(MANAGER_A, `select count(*) from public.${table} where organization_id = '${ORG_A}';`),
+      ).toBeGreaterThanOrEqual(1);
+      expect(
+        countAs(MANAGER_A, `select count(*) from public.${table} where organization_id = '${ORG_B}';`),
+      ).toBe(0);
+    });
+
+    it(`manager of org B reads own org rows and 0 rows of org A in ${table}`, () => {
+      expect(
+        countAs(MANAGER_B, `select count(*) from public.${table} where organization_id = '${ORG_B}';`),
+      ).toBeGreaterThanOrEqual(1);
+      expect(
+        countAs(MANAGER_B, `select count(*) from public.${table} where organization_id = '${ORG_A}';`),
+      ).toBe(0);
+    });
+
+    it(`agent of org A reads 0 rows in ${table} (manager role gate)`, () => {
+      expect(
+        countAs(USER_A, `select count(*) from public.${table} where organization_id = '${ORG_A}';`),
+      ).toBe(0);
+    });
+  }
 });

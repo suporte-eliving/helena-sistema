@@ -102,6 +102,17 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "fn_role_at_least(p_org, 'manager'), mesmo papel da RLS de honorarios_parcelas.",
   },
   {
+    fn: "fn_erp_obrigacao_provisionar_ou_pagar(uuid,uuid,uuid,boolean)",
+    razao:
+      "POST app/api/v1/operacoes/obrigacoes/[id]/lancar/route.ts usa createClient da " +
+      "sessão (migration 9224, módulo erp_operacoes). Definer porque trava a obrigação " +
+      "sob FOR UPDATE, insere ou liquida o lançamento correspondente em financial_entries " +
+      "e atualiza erp_tax_obligations na mesma transação — mesmo desenho de " +
+      "fn_honorarios_parcela_pagar acima, evitando lançamento duplo no caixa. Exige " +
+      "auth.uid() não nulo e fn_role_at_least(p_org, 'manager') antes de qualquer " +
+      "leitura ou escrita, fechando todas as consultas por organization_id = p_org.",
+  },
+  {
     fn: "fn_finalizar_comanda(uuid,uuid,uuid,integer)",
     razao:
       "POST app/api/v1/financeiro/comandas/[id]/finalizar/route.ts e " +

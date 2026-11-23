@@ -5,7 +5,7 @@
 **Este arquivo é a doutrina — a autoridade final sobre convenção e anti-pattern.** Complementos, na ordem em que ajudam:
 
 - [`AGENTS.md`](AGENTS.md) — mesmo contrato em forma portável (para Codex/Cursor/Copilot e afins). É derivado deste arquivo, não o substitui. **Ao mudar doutrina aqui, verifique se `AGENTS.md` desatualizou.**
-- [`docs/index.md`](docs/index.md) — índice dos 149 docs, com regra de precedência quando dois docs discordam. Use antes de sair varrendo `docs/`.
+- [`docs/index.md`](docs/index.md) — índice da documentação em `docs/` (reconte com `git ls-files 'docs/**/*.md' | wc -l`), com regra de precedência quando dois docs discordam. Use antes de sair varrendo `docs/`.
 - [`docs/current-state.md`](docs/current-state.md) — o que está pronto, incompleto e quebrado. **Leia antes de estimar ou prometer qualquer coisa.**
 - [`docs/harness-audit.md`](docs/harness-audit.md) — onde a verificação tem buraco. Importante: `pnpm gov:verify` **não** cobre `test:db` nem `test:e2e` — verde ali não é prova para mudança de schema ou de UI.
 - [`docs/threat-model.md`](docs/threat-model.md) — superfície de ataque real do self-host.
@@ -232,6 +232,10 @@ DeskcommCRM é um sistema operacional de vendas open source com agentes de IA na
 | `lib/env.ts` | Validação Zod das env vars (lança no startup se faltar crítica) |
 | `lib/supabase/{browser,server,admin}.ts` | Clients canônicos |
 | `app/api/v1/health/route.ts` | Health check (Supabase + Redis + WAHA) |
+| `lib/maestro/` | Orquestrador Maestro (DAG, Esquadrão de Especialistas, memória unificada e comandos WhatsApp/voz) |
+| `lib/video-approval/` | Fluxo ativo de Marketing Drive-first (Google Drive → `/app/aprovacao-videos` → Reels/Story, Facebook, TikTok, Comment-to-DM e métricas) |
+| `lib/agent-engine/edge/llm/run-model-call.ts` | Seam único de LLM com retry em 401 e cascata automática de failover multi-provedor |
+| `lib/financeiro/payment-webhooks.ts` | Conciliação automática de gateways de pagamento (PagSeguro, Asaas, Stripe, Mercado Pago, genérico) |
 | `supabase/migrations/` | Schema versionado |
 | `docs/runbooks/deploy.md` | **Deploy em produção — leia ANTES de mexer na VPS** |
 
@@ -353,7 +357,7 @@ cp .env.example .env.local  # preencher
 docker compose up -d        # WAHA local
 pnpm dev                    # http://localhost:3000
 pnpm worker                 # agent-worker (processo separado do Next)
-pnpm dev:crons              # chama localmente só os crons de PATHS em scripts/dev-crons.ts (não todos)
+pnpm dev:crons              # chama localmente as 15 rotas de CRON_ROUTES em scripts/dev-crons.ts (default http://127.0.0.1:3000; sobrescreva via DEV_CRONS_BASE_URL)
 ```
 
 Schema: aplique `supabase/baseline.sql`, **não** as migrations (a cadeia não sobe do zero).
@@ -791,6 +795,7 @@ Um staff engineer aprovaria? Se não, itera.
 Quando a tarefa pedir para subir, atualizar ou diagnosticar a instalação online já publicada desta instância:
 
 - **Guia completo e fluxo oficial:** [`EASYPANEL.md`](EASYPANEL.md) e [`.agents/rules/deploy-vps-easypanel.md`](.agents/rules/deploy-vps-easypanel.md).
-- **Onde roda (100% nativo no Easypanel):** `https://helena.d9v63q.easypanel.host` na VPS `root@72.60.159.48` (chave SSH `~/.ssh/id_claude_helena`), dentro do projeto **`helena-automation`** do Easypanel como 7 serviços `App` reais (`painel-helena`, `helena-worker`, `helena-estudio`, `helena-scheduler`, `helena-waha`, `helena-redis`, `helena-srh`).
+- **Onde roda (100% nativo no Easypanel):** `https://helena.d9v63q.easypanel.host` na VPS `root@72.60.159.48` (chave SSH `~/.ssh/id_claude_helena`), dentro do projeto **`helena-automation`** do Easypanel como 7 serviços `App` reais (`painel-helena`, `helena-worker`, `helena-scheduler`, `helena-waha`, `helena-redis`, `helena-srh` e o opcional/legado `helena-estudio`).
+- **Fluxo ativo de Marketing:** opera **Drive-first** em `/app/aprovacao-videos` (Google Drive → `social_video_queue` → Instagram Reels/Story, Facebook, TikTok, Comment-to-DM e métricas); o Estúdio interno (`/app/estudio` / `helena-estudio`) é opcional/legado e não faz parte do fluxo ativo de Marketing.
 - **Proibido burlar com pilha externa:** nunca crie `docker compose` avulso em `/opt/...` nem pontes falsas; publique fazendo commit e `git push easypanel HEAD:main` (que aciona automaticamente os Gatilhos Oficiais de Implantação `/api/deploy/<token>` do Easypanel) ou clicando em **Implantar** no próprio Easypanel.
-- **Proteções obrigatórias:** nunca apague os volumes nativos em `/etc/easypanel/projects/helena-automation/helena-waha/volumes/` e `helena-estudio/volumes/`, nunca exponha valores de ambiente em logs/chat e não toque nos serviços irmãos (`helena-gateway`, `meowcaller-service`, `ids-app`).
+- **Proteções obrigatórias:** nunca apague os volumes nativos em `/etc/easypanel/projects/helena-automation/helena-waha/volumes/` e `helena-estudio/volumes/` (mesmo com o Estúdio opcional/legado), nunca exponha valores de ambiente em logs/chat e não toque nos serviços irmãos (`helena-gateway`, `meowcaller-service`, `ids-app`).

@@ -14,7 +14,7 @@
 - **WhatsApp (WAHA Plus / engine NOWEB)**: HMAC-SHA512 webhooks; throttle anti-banimento; STOP detection.
 - **Filas (event sourcing leve)**: `event_log` table + workers via cron. Trigger Postgres NUNCA faz HTTP.
 - **Rate limit (Upstash Redis)**: contador de **janela fixa** (`INCR` + `EXPIRE`) em `lib/ai/dispatcher/rate-limit.ts`, com fallback in-memory quando Redis falta. Quem o chama hoje — reconte, não cite: `grep -rln 'checkRateLimit(' app lib --include='*.ts' | grep -v '\.test\.'`. Ver [`docs/threat-model.md`](docs/threat-model.md) §T1.
-- **AI (Vercel AI Gateway)**: Anthropic primário, OpenAI backup pra embeddings.
+- **AI & Failover multi-provedor**: seam único em `lib/agent-engine/edge/llm/run-model-call.ts` (Vercel AI SDK v7) suportando Anthropic, OpenAI (API e assinatura/SIWC), Google, OpenRouter e Requesty, com retry em 401 (renovação de assinatura) e cascata automática de failover entre provedores disponíveis.
 - **Observability (Sentry)**: `beforeSend` scrubs PII (CPF/email/phone) e headers sensíveis.
 
 ## Multi-tenancy
@@ -27,14 +27,14 @@ Detalhes: [`docs/specs/01-spec-platform-base.md`](docs/specs/01-spec-platform-ba
 
 - JSON snake_case. UUID v4. ISO-8601 UTC. Dinheiro `_cents` + `currency`.
 - Wrappers `ok()` / `fail()` em `lib/api/wrappers.ts`.
-- Auth dual: cookie session (frontend) ou `Authorization: Bearer tok_...` (server-to-server).
+- Auth dual: cookie session (frontend) ou `Authorization: Bearer dsk_...` (server-to-server).
 - `X-Request-Id` em toda response, injetado em `proxy.ts` e correlacionado com o audit log.
 - `Idempotency-Key` é o contrato para POSTs de criação; duas rotas gravam recibo próprio (`lgpd/requests/[id]/approve` e `admin/tenants`), e o helper `lib/api/idempotency.ts` (reserva a chave antes do efeito, com janela de 60s; recibo de 24h em `idempotency_keys`) serve as demais que já o adotaram, inclusive a criação de agendamentos, onde REST e MCP chegam ao mesmo handler e o runtime do agente deriva a chave de `sourceJobId` + hash do input validado. Se o processo morrer entre o efeito e o recibo, uma nova execução após a reserva vencer ainda pode repetir o efeito. Ainda **não** cobre as demais rotas de criação. Meça em vez de citar: `grep -rln 'comIdempotencia' app --include='*.ts' | grep -v '\.test\.'`.
 - Detalhes: [`docs/specs/01-spec-platform-base.md`](docs/specs/01-spec-platform-base.md) §API.
 
 ## Fluxo de uma requisição
 
-**Rota autenticada de tenant** (`/api/v1/*`, 166 handlers):
+**Rota autenticada de tenant** (`/api/v1/*`, 577+ handlers — reconte com `git ls-files 'app/api/v1/**/route.ts' | wc -l`):
 
 ```
 request → proxy.ts (X-Request-Id, x-pathname; isPublicPath? → bypass;
@@ -49,13 +49,19 @@ request → proxy.ts (X-Request-Id, x-pathname; isPublicPath? → bypass;
 ```
 
 **Superfícies não-cookie:** `/api/v1/cron/*` (Bearer `INTERNAL_CRON_SECRET`, fail-closed),
-`/api/mcp` (Bearer `tok_...` contra `api_tokens`),
+`/api/mcp` (Bearer `dsk_...` contra `api_tokens`),
 `/api/v1/webhooks/*` (HMAC + path token). Inventário completo em
 [`docs/threat-model.md`](docs/threat-model.md) §1.
 
 **Turno do agente de IA:** inbound WhatsApp → HMAC + idempotência → `event_log` →
-worker → `runAgentTurn` (RAG + tools MCP) → guardrails before-send → adapter WAHA →
+worker → `runAgentTurn` (RAG + tools MCP) → `runModelCall` (`lib/agent-engine/edge/llm/run-model-call.ts`, failover multi-provedor) → guardrails before-send → adapter WAHA →
 handoff humano se gatilho. Diagrama: [`docs/architecture/agent-turn.html`](docs/architecture/agent-turn.html).
+
+## Domínios operacionais recentes
+
+- **Orquestrador Maestro (`lib/maestro/`)**: planejamento em DAG (`lib/maestro/dag-planner.ts`), execução com Esquadrão de Especialistas (`lib/maestro/executor.ts`), memória unificada (`lib/maestro/memory.ts`) e comandos por texto/voz no painel (`/app/ai/maestro`) ou via WhatsApp (`lib/maestro/whatsapp-command.ts`).
+- **Aprovação de Vídeos Drive-first (`lib/video-approval/`)**: fluxo ativo de Marketing — sincronização somente leitura do Google Drive (`lib/video-approval/google-drive.ts`), fila multi-tenant isolada (`social_video_queue`) em `/app/aprovacao-videos`, publicação automática em Instagram Reels/Story, Facebook e TikTok (`lib/video-approval/publisher.ts`), Comment-to-DM (`lib/video-approval/comment-automation.ts`) e métricas (`lib/video-approval/metrics.ts`). O Estúdio interno (`/app/estudio`) é opcional/legado fora do fluxo ativo.
+- **Financeiro — Webhooks de Pagamento (`lib/financeiro/payment-webhooks.ts`)**: normalização e conciliação automática de pagamentos confirmados (PagSeguro/PagBank, Asaas, Stripe, Mercado Pago e genérico), atualizando caixa/funil com boas-vindas opcionais no WhatsApp; configurado na aba **Gateways de Pagamento** em `/app/faturamento`.
 
 ## Event log + workers
 
@@ -63,7 +69,7 @@ Triggers Postgres emitem linhas em `event_log`. Workers (cron / Realtime listene
 
 Workers vivem em `workers/` (`ai-response`, `ai-sentiment`, `rag-indexer`, `media-persist`,
 `media-derive`, `lgpd-export`, `lgpd-redact`, `storage-cleanup`, `agent-worker`), drenados
-pelos 10 endpoints em `app/api/v1/cron/`. Contrato: [`docs/specs/07-spec-events-workers.md`](docs/specs/07-spec-events-workers.md).
+pelas rotas em `app/api/v1/cron/` (53 endpoints agendados em `docker/scheduler/entrypoint.sh`; em desenvolvimento local, `scripts/dev-crons.ts` executa as 15 rotas de `CRON_ROUTES`). Contrato: [`docs/specs/07-spec-events-workers.md`](docs/specs/07-spec-events-workers.md).
 
 ## Integrações externas
 
@@ -72,7 +78,9 @@ pelos 10 endpoints em `app/api/v1/cron/`. Contrato: [`docs/specs/07-spec-events-
 | **Supabase** | Postgres + Auth + Realtime + Storage | `lib/supabase/{browser,server,admin}.ts` | app não sobe (obrigatório sempre) |
 | **WAHA Plus** (NOWEB) | WhatsApp: envio, recebimento, sessões multi-número | `lib/waha/` | canal indisponível; obrigatório em produção |
 | **Upstash Redis** | rate limit + debounce de RAG | `lib/ai/dispatcher/rate-limit.ts`, `lib/ai/rag/debounce.ts` | degrada para memória com `warn` |
-| **Vercel AI Gateway** | LLM + embeddings (`@ai-sdk/anthropic\|openai\|google`) | `lib/ai/` | agente não responde |
+| **Provedores de IA** | Anthropic, OpenAI (API + assinatura/SIWC), Google, OpenRouter e Requesty com failover automático | `lib/agent-engine/edge/llm/run-model-call.ts`, `lib/ai/` | agente não responde |
+| **Google Drive / Calendar / Ads** | Aprovação de Vídeos Drive-first, Agenda e conversões | `lib/video-approval/google-drive.ts`, `lib/agenda/google/`, `lib/plataformas-de-anuncio/google/` | opcional |
+| **Gateways de Pagamento** | Webhooks PagSeguro, Asaas, Stripe, Mercado Pago e genérico | `lib/financeiro/payment-webhooks.ts` | opcional |
 | **Nuvemshop** | e-commerce: pedidos, produtos, webhooks LGPD | `lib/nuvemshop/` | opcional (`NUVEMSHOP_ENABLED`) |
 | **Sentry** | erros + performance, `beforeSend` higieniza PII | `sentry.*.config.ts`, `instrumentation*.ts` | opcional |
 | **Resend** | e-mail transacional (convite de time) | `lib/email/` | opcional — o convite cai em copy-to-clipboard |

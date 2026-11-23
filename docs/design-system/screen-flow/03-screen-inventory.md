@@ -8,7 +8,7 @@ date: 2026-04-28
 
 # 03 — Screen Inventory
 
-> Tabela exaustiva de todas as telas mapeadas. Cada linha = uma tela única. Estados explícitos por tela. Total 95 telas. Componentes-chave referenciados pelos Sub-PRDs.
+> Tabela exaustiva de todas as telas mapeadas. Cada linha = uma tela única. Estados explícitos por tela. Total 99 telas. Componentes-chave referenciados pelos Sub-PRDs.
 
 > **Este doc é um PLANO, não um mapa do que existe.** Foi escrito em 2026-04-28 e a
 > construção divergiu dele nos dois sentidos. O que o plano previu e ainda não existe, e o
@@ -86,7 +86,7 @@ date: 2026-04-28
 | 30 | `/app/orders` | P1, P3, P4 | default, empty, sync-pending | `<OrdersTable>`, `<NuvemshopBadge>` | — | P1 |
 | 31 | `/app/orders/[id]` | idem | default, loading, payload-stale | `<OrderDetail>`, `<OrderTimeline>` | — | P1 |
 
-## G. App tenant — IA (11 telas)
+## G. App tenant — IA (12 telas)
 
 | # | Path | Persona | Estados | Componentes | RT | Prio |
 |---|---|---|---|---|---|---|
@@ -101,6 +101,7 @@ date: 2026-04-28
 | 40 | `/app/ai/knowledge/sources/conversations` | manager+ | default, opt-in-required, anonymization-pending | `<ConversationsRAGSelector>` | — | P1 |
 | 41 | `/app/ai/usage` | P3 admin | default, near-budget (80%), over-budget | `<UsageDashboard>`, `<CostChart>` | sim | P1 |
 | 42 | `/app/ai/budget` | P3 admin | default, edit, save-error | `<BudgetForm>` | — | P1 |
+| 96 | `/app/ai/maestro` | manager+ | default, streaming, awaiting-confirmation, undo-available | `app/app/ai/maestro/page.tsx` | — | **entregue** |
 
 ## H. App tenant — Integrações (10 telas)
 
@@ -201,17 +202,25 @@ date: 2026-04-28
 | 94 | `/503` | default + status page link | `<ServiceDown>` | P1 |
 | 95 | `/maintenance` | default | `<Maintenance>` | P2 |
 
+## O. App tenant — Marketing (3 telas)
+
+| # | Path | Persona | Estados | Componentes | RT | Prio |
+|---|---|---|---|---|---|---|
+| 97 | `/app/marketing` | manager+ | default, loading | `app/app/marketing/page.tsx` | — | **entregue** |
+| 98 | `/app/aprovacao-videos` | manager+ | default, drive-disconnected, queue-empty, publishing, comment-rules, metrics | `app/app/aprovacao-videos/page.tsx` | — | **entregue** |
+| 99 | `/app/estudio` | agent+ | default, module-disabled (404), opcional/legado | `app/app/estudio/page.tsx` | — | **entregue** |
+
 ## Resumo
 
 Contados, não estimados. Os `~` saíram: os números abaixo são derivados das tabelas acima
 por `scripts/inventario-de-telas.ts` e vigiados por `tests/unit/inventario-de-telas.test.ts`
 — mexer numa tabela sem mexer aqui reprova o `verify`.
 
-- **Total de telas únicas**: 95 (algumas têm sub-states relevantes mas mesma rota)
+- **Total de telas únicas**: 99 (algumas têm sub-states relevantes mas mesma rota)
 - **P0** (semana 1–4): 41 telas
 - **P1** (semana 5–8): 46 telas
 - **P2** (Fase 1.5+): 6 telas
-- **Entregues** fora da escala de prioridade (marcadas `**entregue**`): 2 telas
+- **Entregues** fora da escala de prioridade (marcadas `**entregue**`): 6 telas
 - **Realtime obrigatório**: 27 telas
 - **Cross-tenant (super-admin)**: 18 telas
 

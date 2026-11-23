@@ -39,8 +39,13 @@ São conclusões de leitura de código.
 | `/api/v1/webhooks/in/:token` | path token + assinatura opcional | ✅ 60/min por token |
 | `/api/v1/webhooks/nuvemshop/*` | HMAC | ❌ |
 | `/api/v1/webhooks/cobranca/:provedor` | Stripe: `Stripe-Signature` (HMAC com horário). Asaas: token estático em `asaas-access-token` (sha256 + `timingSafeEqual`); o corpo é só ponteiro e a decisão vem da releitura. Token vazado: o dono gera outro em Admin › Cobrança › Conexão, "Testar e conectar" de novo | ✅ recusas 120/min por IP; Asaas, avisos válidos de cliente desconhecido 120/min por provedor, chave global (acima, 200 sem gravar) |
-| `/api/v1/cron/*` (9 rotas) | `Bearer INTERNAL_CRON_SECRET\|INTERNAL_SECRET`, **fail-closed** | ❌ |
-| `/api/mcp` | `Bearer tok_...` validado contra `api_tokens` (hash SHA256) | ❌ |
+| `/api/v1/webhooks/payment/:token` | `path_token` em `payment_webhook_endpoints` (resolve tenant) + validação opcional de assinatura/segredo com `timingSafeEqual` (`lib/financeiro/payment-webhooks.ts`; ver [`integracao/webhooks-pagamento.md`](integracao/webhooks-pagamento.md)) | ❌ |
+| `/api/v1/videos/drive/callback` | `state` HMAC-SHA256 com `INTERNAL_SECRET`, nonce único em `calendar_oauth_nonces` e cookie `SameSite=Lax` `social_drive_oauth_bind` (`lib/video-approval/google-drive.ts`) | ❌ |
+| `/api/v1/agenda/google/callback` | `state` HMAC assinado, nonce único e cookie `SameSite=Lax` (`lib/agenda/google/vinculo.ts`) | ❌ |
+| `/api/v1/plataformas-de-anuncio/google/callback` | `state` HMAC assinado (`lib/plataformas-de-anuncio/google/estado.ts`) | ❌ |
+| `/api/v1/integrations/nuvemshop/callback` | callback OAuth validado internamente pela rota contra o estado e credenciais da integração | ❌ |
+| `/api/v1/cron/*` (53 rotas) | `Bearer INTERNAL_CRON_SECRET\|INTERNAL_SECRET`, **fail-closed** | ❌ |
+| `/api/mcp` | `Bearer dsk_...` validado contra `api_tokens` (hash SHA256) | ❌ |
 | `/api/v1/mcp-oauth/iniciar/:state` e `/api/v1/mcp-oauth/callback/:servidor` (OAuth por contato, 9095) | o `state` de `mcp_oauth_pedidos`: 256 bits, uso único (consumido por UPDATE condicional ANTES da troca do `code`), 10 min, amarrado a organização, servidor, contato e conversa; o `code` só vira token com o `code_verifier` cifrado daquela linha (PKCE S256). O endereço de retorno é um por servidor e tem de ser o do pedido; o `iss` (RFC 9207), quando vem, tem de ser o emissor dele. Nada da URL escolhe tenant | ✅ 30/min por IP |
 | `/403`, `/404`, `/500`, `/503`, `/admin/forbidden` | — | ❌ |
 
@@ -110,7 +115,7 @@ Não há **nenhum** limite de tentativa em:
   exaustão de recurso (e de cota de IA, se as chaves forem da instância).
 - **`/team/accept-invite/:token`** — o HMAC é forte, mas sem limite o atacante pode
   sondar indefinidamente e sem custo, e sem gerar sinal de alerta.
-- **Os 9 crons** — o secret é forte e a comparação é em tempo
+- **Os 53 crons** — o secret é forte e a comparação é em tempo
   constante, mas nada limita o volume de tentativas.
 - **`/api/mcp`** — enumeração de bearer token.
 
@@ -180,15 +185,11 @@ crédito onde é devido.
 **Mitigação recomendada:** eliminar o literal. Falhar alto (`throw`) quando nenhum secret
 existe, em vez de degradar para um valor público.
 
-### T5 — Secrets ausentes do `.env.example` 🟠 CONFIRMADO
+### T5 — Secrets ausentes do `.env.example` 🟢 RESOLVIDO (vigiado por teste)
 
-`IMPERSONATE_COOKIE_SECRET`, `INTERNAL_CRON_SECRET`, `LGPD_SIGNING_KEY` estão em
-`lib/env.ts` e **não** no template. O operador não sabe que precisa gerá-los.
+> **Resolvido:** `IMPERSONATE_COOKIE_SECRET`, `INTERNAL_CRON_SECRET`, `LGPD_SIGNING_KEY` e todas as demais variáveis declaradas em `lib/env.ts` estão documentadas em `.env.example`, com regressão bloqueada continuamente no CI por `tests/unit/env-example-sync.test.ts`.
 
-Como são `required()` (obrigatórios só em produção), o efeito mais provável é falha de boot
-com mensagem clara — que é o comportamento seguro. O risco real é indireto: instalação
-frustrada, operador colando valor fraco ("123456") só para o app subir, ou reaproveitando
-o mesmo valor em todos.
+No retrato original da auditoria (`789dfa6`), essas três chaves estavam em `lib/env.ts` e ausentes do template — o que levava a falha de boot ou preenchimento improvisado na primeira instalação em VPS.
 
 ### T6 — SSRF em webhook de saída 🟢 MITIGADO — CONFIRMADO
 
@@ -266,7 +267,7 @@ Não avaliado por falta de execução/instância:
 | T2 | Rate limit degrada silenciosamente para memória | 🟠 | baixo |
 | T3 | Service role sem gate de escrita para handler novo | 🟠 | médio (lint rule) — invariantes já cobrem em CI |
 | T4 | `"dev-fallback"` como secret de convite | 🟠 | trivial |
-| T5 | 3 secrets fora do `.env.example` | 🟠 | trivial |
+| T5 | Secrets de `lib/env.ts` fora do `.env.example` | 🟢 | resolvido — garantido por `tests/unit/env-example-sync.test.ts` |
 | T7 | Sem scan de secret no CI + 116 PNGs de evidência sem revisão de PII | 🟡 | baixo |
 | T6 | Guard de SSRF existe; o E2E que o prova não roda no CI | 🟢 | baixo |
 

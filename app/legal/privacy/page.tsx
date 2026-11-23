@@ -195,12 +195,15 @@ export default async function PrivacyPage() {
       {/* A seção que o Google exige de todo app que pede acesso a dados de conta
           Google: o que é lido, para quê, que não se vende nem treina modelo, o
           selo de Uso Limitado e como desfazer. Cada frase aqui descreve o que o
-          código faz (escopos em `lib/agenda/google/oauth.ts` e
-          `lib/plataformas-de-anuncio/google/oauth.ts`) — acrescentar acesso novo
-          ao Google sem acrescentar a frase correspondente é descumprir a política
+          código faz (escopos em `lib/agenda/google/oauth.ts`,
+          `lib/plataformas-de-anuncio/google/oauth.ts` e
+          `lib/video-approval/google-drive.ts`) — acrescentar acesso novo ao
+          Google sem acrescentar a frase correspondente é descumprir a política
           de dados de usuário do Google. */}
       <section className="space-y-2" id="dados-do-google">
-        <h2 className="text-base font-semibold">{t("9. Dados do Google (Agenda, Meet e Google Ads)")}</h2>
+        <h2 className="text-base font-semibold">
+          {t("9. Dados do Google (Agenda, Meet, Google Ads e Google Drive)")}
+        </h2>
         <p>
           {t(
             "Quando uma pessoa autorizada da organização conecta uma conta Google a este sistema, os dados recebidos do Google são usados somente para a função que ela pediu:",
@@ -239,7 +242,7 @@ export default async function PrivacyPage() {
         </p>
         <p>
           {t(
-            "A conexão com a Agenda pode ser desfeita a qualquer momento em Agenda → Desconectar, e a do Google Ads é retirada pelo operador, a pedido. Em qualquer caso, a pessoa também pode revogar o acesso diretamente em",
+            "A conexão com a Agenda pode ser desfeita a qualquer momento em Agenda → Desconectar, e as do Google Ads e do Google Drive são retiradas pelo operador, a pedido. Em qualquer caso, a pessoa também pode revogar o acesso diretamente em",
           )}{" "}
           <a
             className="underline underline-offset-2"

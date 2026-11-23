@@ -168,8 +168,8 @@ CRONS="
 # FILA DE APROVAÇÃO DE VÍDEOS (Google Drive -> Instagram Reels & TikTok).
 # Sync de pasta a cada 10 min (só grava metadados/legendas, sem baixar MP4) e
 # publicação automática a cada 2 min respeitando grade diária (1..10/dia) e idempotência.
-*/10 * * * *|60|api/v1/cron/social-drive-sync
-*/2 * * * *|120|api/v1/cron/social-publish
+*/10 * * * *|150|api/v1/cron/social-drive-sync
+*/2 * * * *|240|api/v1/cron/social-publish
 */3 * * * *|60|api/v1/cron/social-comments-automation
 */30 * * * *|60|api/v1/cron/social-metrics-sync
 15 */4 * * *|60|api/v1/cron/ai-credentials-health

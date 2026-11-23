@@ -76773,49 +76773,104 @@ grant select, insert, update, delete on public.social_video_queue to authenticat
 grant select, insert, update, delete on public.social_publish_jobs to authenticated, service_role;
 
 drop policy if exists "tenant_isolation_social_drive_sources_all" on public.social_drive_sources;
-create policy "tenant_isolation_social_drive_sources_all" on public.social_drive_sources
-  for all to authenticated
+drop policy if exists "tenant_isolation_social_drive_sources_read" on public.social_drive_sources;
+create policy "tenant_isolation_social_drive_sources_read" on public.social_drive_sources
+  for select to authenticated
   using (
     (select public.fn_is_platform_admin())
     or (
       organization_id in (select public.fn_user_org_ids())
       and public.fn_role_at_least(organization_id, 'agent')
     )
+  );
+drop policy if exists "tenant_isolation_social_drive_sources_write" on public.social_drive_sources;
+create policy "tenant_isolation_social_drive_sources_write" on public.social_drive_sources
+  for all to authenticated
+  using (
+    (select public.fn_is_platform_admin_full())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
   )
   with check (
-    organization_id in (select public.fn_user_org_ids())
-    and public.fn_role_at_least(organization_id, 'agent')
+    (select public.fn_is_platform_admin_full())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
   );
 
 drop policy if exists "tenant_isolation_social_video_queue_all" on public.social_video_queue;
-create policy "tenant_isolation_social_video_queue_all" on public.social_video_queue
-  for all to authenticated
+drop policy if exists "tenant_isolation_social_video_queue_read" on public.social_video_queue;
+create policy "tenant_isolation_social_video_queue_read" on public.social_video_queue
+  for select to authenticated
   using (
     (select public.fn_is_platform_admin())
     or (
       organization_id in (select public.fn_user_org_ids())
       and public.fn_role_at_least(organization_id, 'agent')
     )
+  );
+drop policy if exists "tenant_isolation_social_video_queue_write" on public.social_video_queue;
+create policy "tenant_isolation_social_video_queue_write" on public.social_video_queue
+  for all to authenticated
+  using (
+    (select public.fn_is_platform_admin_full())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
   )
   with check (
-    organization_id in (select public.fn_user_org_ids())
-    and public.fn_role_at_least(organization_id, 'agent')
+    (select public.fn_is_platform_admin_full())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
   );
 
 drop policy if exists "tenant_isolation_social_publish_jobs_all" on public.social_publish_jobs;
-create policy "tenant_isolation_social_publish_jobs_all" on public.social_publish_jobs
-  for all to authenticated
+drop policy if exists "tenant_isolation_social_publish_jobs_read" on public.social_publish_jobs;
+create policy "tenant_isolation_social_publish_jobs_read" on public.social_publish_jobs
+  for select to authenticated
   using (
     (select public.fn_is_platform_admin())
     or (
       organization_id in (select public.fn_user_org_ids())
       and public.fn_role_at_least(organization_id, 'agent')
     )
+  );
+drop policy if exists "tenant_isolation_social_publish_jobs_write" on public.social_publish_jobs;
+create policy "tenant_isolation_social_publish_jobs_write" on public.social_publish_jobs
+  for all to authenticated
+  using (
+    (select public.fn_is_platform_admin_full())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
   )
   with check (
-    organization_id in (select public.fn_user_org_ids())
-    and public.fn_role_at_least(organization_id, 'agent')
+    (select public.fn_is_platform_admin_full())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
   );
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'social-media',
+  'social-media',
+  false,
+  157286400,
+  array['video/mp4', 'video/quicktime', 'video/webm', 'image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do update
+  set public             = excluded.public,
+      file_size_limit    = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
 
 -- ---- Automacao social (capa, Comment-to-DM, metricas) e webhook de pagamentos (migration 9228) ----
 
@@ -76843,6 +76898,7 @@ create index if not exists idx_social_video_queue_org_views
   on public.social_video_queue (organization_id, views_count desc, leads_count desc);
 
 alter table public.social_publish_jobs
+  add column if not exists content_type text not null default 'reel',
   add column if not exists metrics jsonb not null default '{}'::jsonb,
   add column if not exists last_comment_sync_at timestamptz;
 
@@ -76953,63 +77009,122 @@ grant select, insert, update, delete on public.payment_webhook_endpoints to auth
 grant select, insert, update, delete on public.payment_webhook_receipts to authenticated, service_role;
 
 drop policy if exists "tenant_isolation_social_comment_rules_all" on public.social_comment_rules;
-create policy "tenant_isolation_social_comment_rules_all" on public.social_comment_rules
-  for all to authenticated
+drop policy if exists "tenant_isolation_social_comment_rules_read" on public.social_comment_rules;
+create policy "tenant_isolation_social_comment_rules_read" on public.social_comment_rules
+  for select to authenticated
   using (
     (select public.fn_is_platform_admin())
     or (
       organization_id in (select public.fn_user_org_ids())
       and public.fn_role_at_least(organization_id, 'agent')
     )
+  );
+drop policy if exists "tenant_isolation_social_comment_rules_write" on public.social_comment_rules;
+create policy "tenant_isolation_social_comment_rules_write" on public.social_comment_rules
+  for all to authenticated
+  using (
+    (select public.fn_is_platform_admin_full())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
   )
   with check (
-    organization_id in (select public.fn_user_org_ids())
-    and public.fn_role_at_least(organization_id, 'agent')
+    (select public.fn_is_platform_admin_full())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
   );
 
 drop policy if exists "tenant_isolation_social_comment_dispatches_all" on public.social_comment_dispatches;
-create policy "tenant_isolation_social_comment_dispatches_all" on public.social_comment_dispatches
-  for all to authenticated
+drop policy if exists "tenant_isolation_social_comment_dispatches_read" on public.social_comment_dispatches;
+create policy "tenant_isolation_social_comment_dispatches_read" on public.social_comment_dispatches
+  for select to authenticated
   using (
     (select public.fn_is_platform_admin())
     or (
       organization_id in (select public.fn_user_org_ids())
       and public.fn_role_at_least(organization_id, 'agent')
     )
+  );
+drop policy if exists "tenant_isolation_social_comment_dispatches_write" on public.social_comment_dispatches;
+create policy "tenant_isolation_social_comment_dispatches_write" on public.social_comment_dispatches
+  for all to authenticated
+  using (
+    (select public.fn_is_platform_admin_full())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
   )
   with check (
-    organization_id in (select public.fn_user_org_ids())
-    and public.fn_role_at_least(organization_id, 'agent')
+    (select public.fn_is_platform_admin_full())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
   );
 
 drop policy if exists "tenant_isolation_payment_webhook_endpoints_all" on public.payment_webhook_endpoints;
-create policy "tenant_isolation_payment_webhook_endpoints_all" on public.payment_webhook_endpoints
-  for all to authenticated
+drop policy if exists "tenant_isolation_payment_webhook_endpoints_read" on public.payment_webhook_endpoints;
+create policy "tenant_isolation_payment_webhook_endpoints_read" on public.payment_webhook_endpoints
+  for select to authenticated
   using (
     (select public.fn_is_platform_admin())
     or (
       organization_id in (select public.fn_user_org_ids())
       and public.fn_role_at_least(organization_id, 'manager')
     )
+  );
+drop policy if exists "tenant_isolation_payment_webhook_endpoints_write" on public.payment_webhook_endpoints;
+create policy "tenant_isolation_payment_webhook_endpoints_write" on public.payment_webhook_endpoints
+  for all to authenticated
+  using (
+    (select public.fn_is_platform_admin_full())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
   )
   with check (
-    organization_id in (select public.fn_user_org_ids())
-    and public.fn_role_at_least(organization_id, 'manager')
+    (select public.fn_is_platform_admin_full())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
   );
 
 drop policy if exists "tenant_isolation_payment_webhook_receipts_all" on public.payment_webhook_receipts;
-create policy "tenant_isolation_payment_webhook_receipts_all" on public.payment_webhook_receipts
-  for all to authenticated
+drop policy if exists "tenant_isolation_payment_webhook_receipts_read" on public.payment_webhook_receipts;
+create policy "tenant_isolation_payment_webhook_receipts_read" on public.payment_webhook_receipts
+  for select to authenticated
   using (
     (select public.fn_is_platform_admin())
     or (
       organization_id in (select public.fn_user_org_ids())
       and public.fn_role_at_least(organization_id, 'manager')
     )
+  );
+drop policy if exists "tenant_isolation_payment_webhook_receipts_write" on public.payment_webhook_receipts;
+create policy "tenant_isolation_payment_webhook_receipts_write" on public.payment_webhook_receipts
+  for all to authenticated
+  using (
+    (select public.fn_is_platform_admin_full())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
   )
   with check (
-    organization_id in (select public.fn_user_org_ids())
-    and public.fn_role_at_least(organization_id, 'manager')
+    (select public.fn_is_platform_admin_full())
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
   );
+
+-- ---- travas do modo somente leitura do suporte nas tabelas novas (migration 9229) ----
+do $f$ begin perform public.fn_aplicar_travas_de_suporte(); end $f$;
 
 notify pgrst, 'reload schema';

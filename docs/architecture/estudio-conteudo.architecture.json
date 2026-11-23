@@ -3,7 +3,7 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "Estúdio de Conteúdo — linha do tempo local + Hermes & Picsart em segundo plano",
-    "subtitle": "isolamento multi-tenant assinado por HMAC, herança de marca da empresa e entrega direta no WhatsApp",
+    "subtitle": "módulo opcional/legado (operação ativa de Marketing usa Google Drive → /app/aprovacao-videos); isolamento multi-tenant assinado por HMAC, herança de marca da empresa e entrega direta no WhatsApp",
     "output": "estudio-conteudo.html",
     "quality_profile": "standard"
   },
@@ -36,7 +36,7 @@
       "id": "navcatalogo",
       "lane": "instalacao",
       "label": "lib/navigation/catalogo.ts",
-      "sublabel": "porta /app/estudio em CRM › Preparar a venda · minRole agent"
+      "sublabel": "porta /app/estudio em Marketing › Conteúdo e redes sociais (opcional/legado; operação ativa usa Drive → /app/aprovacao-videos) · minRole agent"
     },
     {
       "id": "telaestudio",
@@ -118,7 +118,7 @@
     }
   ],
   "edges": [
-    { "id": "e1", "from": "adminsistema", "to": "navcatalogo", "label": "habilita a porta no hub de CRM quando ligado" },
+    { "id": "e1", "from": "adminsistema", "to": "navcatalogo", "label": "habilita a porta no hub de Marketing quando ligado" },
     { "id": "e2", "from": "adminsistema", "to": "telaestudio", "label": "app/app/estudio/layout.tsx responde 404 quando desligado" },
     { "id": "e3", "from": "navcatalogo", "to": "telaestudio", "label": "abre /app/estudio para agent+" },
     { "id": "e4", "from": "telaestudio", "to": "statusapi", "label": "consulta estado do serviço e exportações da empresa" },

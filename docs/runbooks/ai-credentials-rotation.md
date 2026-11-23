@@ -71,3 +71,10 @@ Se um cliente reportar que a key BYO dele vazou (não a master key):
 - Cliente roda fluxo normal de criação com nova key.
 - A versão de agent que usa a credential deletada para de rodar (FK ON DELETE
   RESTRICT garante consistência — endpoint DELETE bloqueia se publicada).
+
+## Saúde proativa e renovação automática em 401 (`openai-assinatura`)
+
+Além da rotação manual da master key, a operação conta com dois mecanismos automáticos para evitar parada silenciosa por expiração ou erro de credencial (detalhes completos em [`llm-failover-e-saude.md`](llm-failover-e-saude.md)):
+
+- **Cron de saúde proativa (`/api/v1/cron/ai-credentials-health`):** implementado em `app/api/v1/cron/ai-credentials-health/route.ts` e `lib/ai/credenciais/saude-proativa.ts`, agendado a cada 4 horas em produção (`15 */4 * * *` em `docker/scheduler/entrypoint.sh`). Pula organizações suspensas (`idsDeOrgsParadas`), renova tokens `openai-assinatura` próximos do vencimento via `lerLoginCodexRenovandoSeProxima`, emite aviso antecipado com 48 h de antecedência (`JANELA_AVISO_ANTECIPADO_MS`) e dispara alertas deduplicados na Central de Avisos + WhatsApp de equipe (`lib/escalacao/alerta-operacional-equipe.ts`) em caso de expiração, falha de renovação ou `validation_error` em chaves BYOK.
+- **Retry único com refresh automático em HTTP 401 (`openai-assinatura`):** em `lib/agent-engine/edge/llm/run-model-call.ts`, `chamarComRetryUnicoEm401` (`lib/ai/pontos/renovacao-da-assinatura.ts`) aciona `renovarAssinaturaNoTurno` (`lib/ai/credenciais/login-codex.ts`) com trava condicional por `updated_at` no banco, aplica o novo `access_token` e repete a chamada uma única vez (exceto se ferramentas já tiverem sido executadas no loop). Em novo 401 ou login recusado, abre aviso na Central e segue para a cascata multi-provedor.

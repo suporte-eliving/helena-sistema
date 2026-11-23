@@ -11,6 +11,8 @@ owner: Rafael Melgaço
 
 # Spec 12 — AI Agents UI (Telas, Fluxos, Wireframes)
 
+> **Rascunho histórico (pré-implementação, `v0.1` · 2026-05-05):** esta spec descreve o desenho inicial de telas e fluxos. A implementação atual roda sobre **Next.js 16 + Vercel AI SDK v7** (`ai@7`) com failover multi-provedor, renovação automática em 401 e saúde proativa de credenciais — consulte [`../runbooks/llm-failover-e-saude.md`](../runbooks/llm-failover-e-saude.md).
+
 > Mapa completo de telas, fluxos de navegação, wireframes ASCII, componentes shadcn, validação de formulário, estados de erro e interação com endpoints (Spec 10) e MCP catalog (Spec 11). Mantém o design system locked do projeto (Sage + Atkinson Hyperlegible + Aerada + Phosphor — ver memória `project_design_system_locked`).
 
 ---
