@@ -84,6 +84,7 @@ const nextConfig: NextConfig = {
   // typedRoutes moved out of experimental in Next 15.5+
   typedRoutes: true,
   experimental: {
+    agentUpgrade: "security",
     optimizePackageImports: ["@phosphor-icons/react", "lucide-react", "date-fns"],
     // Vídeos enviados pelo wizard do Estúdio chegam a 500 MB (ex.: MP4 4K bruto de
     // 140 MB+). Sem este teto, o Next 16 trunca silenciosamente o stream clonado pelo
