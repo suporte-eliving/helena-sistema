@@ -141,11 +141,37 @@ describe("specialists — classifyMaestroExecutionMode e limites de passo", () =
       "Liste os leads, por favor",
       "Qual o faturamento do mês por vendedor?",
       "Qual o ajuste combinado para este contrato?",
+      // Preposição "por" no início não pode ser confundida com o verbo "pôr"
+      "Por favor liste meus leads",
+      "Por favor, quais são meus leads abertos?",
+      "Por que não vendeu hoje?",
+      "Por que o faturamento caiu este mês?",
+      "Por isso quais negócios estão parados?",
+      "Por enquanto como está o caixa?",
+      "Por gentileza, me mostra o saldo",
+      "Por etapa, quais leads estão abertos?",
     ];
 
     for (const consulta of consultasLegitimas) {
       expect(classifyMaestroExecutionMode(consulta), `Desviou consulta: "${consulta}"`).toBe(
         "direct_read",
+      );
+    }
+  });
+
+  it("continua classificando o verbo pôr em contexto de escrita como delegated_dag", () => {
+    const comandosComPor = [
+      "Pôr o Carlos na etapa Proposta",
+      "Por favor, pôr a tag VIP no contato",
+      "Pode pôr a Maria na etapa Ganho?",
+      "Liste os leads e pôr tag VIP no primeiro",
+      "Por o Carlos na etapa Proposta",
+      "Por a tag VIP no contato",
+    ];
+
+    for (const comando of comandosComPor) {
+      expect(classifyMaestroExecutionMode(comando), `Falhou para: "${comando}"`).toBe(
+        "delegated_dag",
       );
     }
   });

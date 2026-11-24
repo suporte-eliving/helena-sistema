@@ -39,7 +39,8 @@ São conclusões de leitura de código.
 | `/api/v1/webhooks/in/:token` | path token + assinatura opcional | ✅ 60/min por token |
 | `/api/v1/webhooks/nuvemshop/*` | HMAC | ❌ |
 | `/api/v1/webhooks/cobranca/:provedor` | Stripe: `Stripe-Signature` (HMAC com horário). Asaas: token estático em `asaas-access-token` (sha256 + `timingSafeEqual`); o corpo é só ponteiro e a decisão vem da releitura. Token vazado: o dono gera outro em Admin › Cobrança › Conexão, "Testar e conectar" de novo | ✅ recusas 120/min por IP; Asaas, avisos válidos de cliente desconhecido 120/min por provedor, chave global (acima, 200 sem gravar) |
-| `/api/v1/webhooks/payment/:token` | `path_token` em `payment_webhook_endpoints` (resolve tenant) + validação opcional de assinatura/segredo com `timingSafeEqual` (`lib/financeiro/payment-webhooks.ts`; ver [`integracao/webhooks-pagamento.md`](integracao/webhooks-pagamento.md)) | ❌ |
+| `/api/v1/webhooks/payment/:token` | `path_token` em `payment_webhook_endpoints` (resolve tenant) + validação `timingSafeEqual` fail-closed (`401` em falha de decifragem ou assinatura inválida) + `403` org não operante + body limit `256 KB` (`413`); rota HTTP admin e tool MCP `crm_manage_financial_accounts_and_budgets` validam anti-IDOR nas 4 FKs e cifra fail-closed (`422`) (`lib/financeiro/payment-webhooks.ts`; ver [`integracao/webhooks-pagamento.md`](integracao/webhooks-pagamento.md)) | ✅ 60/min por token |
+| `/monitoring` | Tunnel do Sentry (`next.config.ts`, `tunnelRoute: "/monitoring"`), liberado sem sessão no `proxy.ts` (`config.matcher` + `lib/auth/public-paths.ts` com âncora `$`) apenas para envio de envelopes client-side | ❌ |
 | `/api/v1/videos/drive/callback` | `state` HMAC-SHA256 com `INTERNAL_SECRET`, nonce único em `calendar_oauth_nonces` e cookie `SameSite=Lax` `social_drive_oauth_bind` (`lib/video-approval/google-drive.ts`) | ❌ |
 | `/api/v1/agenda/google/callback` | `state` HMAC assinado, nonce único e cookie `SameSite=Lax` (`lib/agenda/google/vinculo.ts`) | ❌ |
 | `/api/v1/plataformas-de-anuncio/google/callback` | `state` HMAC assinado (`lib/plataformas-de-anuncio/google/estado.ts`) | ❌ |
@@ -310,6 +311,21 @@ Superfície nova. Guia: [`integracao/mcp-oauth-por-contato.md`](integracao/mcp-o
 
 **Não feito nesta fatia (declarado):** o callback não reabre o turno; o `state` é guardado em
 claro como chave primária (o `code_verifier` é que prova a posse, e está cifrado).
+
+---
+
+## 4.7 Hardening RLS/ACL, colunas sensíveis, borda e LGPD (migration 9230)
+
+Aplicado nos commits `649c2812c` e `a1a3cf616` (runtime **Next.js 16**, `16.4.6` no `package.json`), consolidado em `supabase/migrations/20261124010000_9230_hardening_rls_maestro_financeiro_e_colunas_sensiveis.sql` + `supabase/baseline.sql` e provado contra Postgres real em `tests/invariants/hardening-9230-rls-e-colunas-sensiveis.test.ts`:
+
+| Superfície | Controle |
+|---|---|
+| **Maestro (`maestro_missions`, `maestro_mission_steps`, `maestro_sessions`)** | `INSERT`/`UPDATE`/`DELETE` de `authenticated` revogados em `maestro_missions` e `maestro_mission_steps` (escrita exclusivamente server-side via `service_role`; `SELECT` mantido sob RLS). `maestro_sessions_update`/`delete` exigem `fn_role_at_least(..., 'agent')` e `WITH CHECK (user_id = auth.uid())`. Comandos WhatsApp exigem `agent+` (`lib/maestro/whatsapp-command.ts`); áudio inbound `external_device` passa por pré-checagem de membro WhatsApp em `workers/media-derive-worker.ts`. |
+| **17 tabelas financeiras/ERP + imutabilidade** | Policies `*_write FOR ALL` assimétricas divididas em `INSERT`/`UPDATE`/`DELETE` com `fn_role_at_least` em `USING` e `WITH CHECK` (atualizando `fn_financeiro_provisionar` e `fn_erp_operacoes_provisionar`). `trg_financial_entries_imutavel` estendido para `BEFORE UPDATE OR DELETE`, bloqueando `DELETE` em lançamento pago (`lancamento_pago_imutavel`). |
+| **Column-level `REVOKE` de 9 colunas sensíveis** | Revogado `SELECT` de `authenticated` (mantendo `count(*)` e colunas seguras) em `channel_sessions` (`webhook_path_token`, `webhook_secret_encrypted`, `meta_token_encrypted`, `zernio_token_encrypted`, `datafy_token_encrypted`), `social_drive_sources` (`oauth_access_token_encrypted`, `oauth_refresh_token_encrypted`) e `payment_webhook_endpoints` (`path_token`, `secret_encrypted`), além de revogação de escrita de `authenticated` em `social_drive_sources`, `payment_webhook_endpoints` e `payment_webhook_receipts`. |
+| **Split RBAC em 18 tabelas tenant-aware** | 5 tabelas server-only sem escrita de `authenticated` nem `support_write_*` (`ai_agent_runs`, `ai_invocations`, `ai_router_decisions`, `channel_session_warmup`, `storage_redaction_queue`, totalizando 10 tabelas server-only na `9230`) e 13 tabelas operacionais com escrita restrita a `agent+` (bloqueando `viewer`). |
+| **LGPD (`POST /api/v1/lgpd/anonymize`)** | `app/api/v1/lgpd/anonymize/route.ts` executa `completarRedacaoDoContato` via `createAdminClient()` (após `requireSupportWrite()` + `requireRole("admin")`) para continuar redigindo `ai_agent_runs.tool_calls` após o `REVOKE` de escrita da `9230`. |
+| **Borda Sentry (`/monitoring`)** | Liberado no `proxy.ts` (`config.matcher` + `lib/auth/public-paths.ts` com âncora `$`) para entrega de envelopes Sentry sem redirecionar `307` para `/login`. |
 
 ## 4. Perguntas para o responsável
 

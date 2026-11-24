@@ -739,6 +739,9 @@ async function tentarComandoMaestroDaEquipe(
         inputMode,
         replyWithVoice: inputMode === "audio",
         uploadVoice,
+        conversationId: entrada.conversationId,
+        contactId: entrada.contactId,
+        channelSessionId: entrada.channelSessionId,
       },
       admin,
     );

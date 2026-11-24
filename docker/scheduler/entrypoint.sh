@@ -1,9 +1,10 @@
 #!/bin/sh
 # Entrypoint do deskcomm-scheduler: escreve o crontab e entrega o PID 1 ao crond.
 #
-# Por que gerar em runtime em vez de assar o arquivo na imagem: o INTERNAL_SECRET
-# só existe no .env do cliente, e o busybox crond não expande variáveis dentro da
-# linha do cron. Então a expansão acontece aqui, uma vez, no start.
+# Por que gerar em runtime em vez de assar o arquivo na imagem: o segredo de cron
+# (INTERNAL_CRON_SECRET ou INTERNAL_SECRET) só existe no .env do cliente, e o
+# busybox crond não expande variáveis dentro da linha do cron. Então a expansão
+# acontece aqui, uma vez, no start.
 #
 # O que MUDOU em relação ao `command:` inline do compose: não há mais
 # `apk add --no-cache curl tzdata` a cada start. curl e tzdata vêm na imagem. O
@@ -12,8 +13,20 @@
 # máquina está se recuperando de alguma coisa.
 set -eu
 
-if [ -z "${INTERNAL_SECRET:-}" ]; then
-  echo "scheduler: INTERNAL_SECRET vazio — os crons responderiam 401 em silêncio." >&2
+# Prefere o segredo dedicado de cron (INTERNAL_CRON_SECRET), caindo para
+# INTERNAL_SECRET (padrão do compose) ou CRON_SECRET quando apenas um deles
+# estiver definido no ambiente. As rotas usam autorizaCron() (lib/auth/cron-auth.ts),
+# que aceita ambos em tempo constante.
+CRON_AUTH_SECRET="${INTERNAL_CRON_SECRET:-}"
+if [ -z "$CRON_AUTH_SECRET" ]; then
+  CRON_AUTH_SECRET="${INTERNAL_SECRET:-}"
+fi
+if [ -z "$CRON_AUTH_SECRET" ]; then
+  CRON_AUTH_SECRET="${CRON_SECRET:-}"
+fi
+
+if [ -z "$CRON_AUTH_SECRET" ]; then
+  echo "scheduler: INTERNAL_CRON_SECRET e INTERNAL_SECRET vazios — os crons responderiam 401 em silêncio." >&2
   echo "scheduler: confira a chave no .env e suba de novo." >&2
   exit 1
 fi
@@ -195,7 +208,7 @@ mkdir -p "$AUTH_DIR"
 chmod 700 "$AUTH_DIR"
 # Com o umask 077 o arquivo nasce 600 desde o primeiro byte; o chmod cobre um
 # arquivo que já existisse de um start anterior.
-printf 'Authorization: Bearer %s\n' "$INTERNAL_SECRET" > "$AUTH_FILE"
+printf 'Authorization: Bearer %s\n' "$CRON_AUTH_SECRET" > "$AUTH_FILE"
 chmod 600 "$AUTH_FILE"
 
 : > "$DESTINO"

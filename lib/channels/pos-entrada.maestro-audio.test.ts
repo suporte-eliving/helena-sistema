@@ -447,4 +447,55 @@ describe("lib/channels/pos-entrada — anti-dupla-execução de áudio da equipe
     expect(mocks.garantirLeadDaConversa).toHaveBeenCalledTimes(1);
     expect(rpcCalls.map((c) => c.args.p_event_type)).toContain("ai_agent.dispatch_requested");
   });
+
+  it("repassa conversationId, contactId e channelSessionId ao Maestro via WhatsApp (texto e áudio transcrito)", async () => {
+    const { admin } = criarAdminMock({
+      contactPhone: TEAM_PHONE,
+      teamPhones: [TEAM_PHONE],
+    });
+    mocks.tryHandleTeamWhatsappMaestroCommand.mockResolvedValue({
+      handled: true,
+      action: "executed_mission",
+      missionId: "mission-ctx-1",
+      memberUserId: "user-1",
+      memberRole: "admin",
+      replyText: "Resumo enviado.",
+    });
+
+    await aplicarEfeitosPosEntrada(admin, {
+      ...ENTRADA_BASE,
+      messageType: "text",
+      texto: "Maestro resumo de hoje",
+    });
+
+    expect(mocks.tryHandleTeamWhatsappMaestroCommand).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        organizationId: ORG_ID,
+        conversationId: CONV_ID,
+        contactId: CONTACT_ID,
+        channelSessionId: SESSION_ID,
+        inputMode: "text",
+      }),
+      admin,
+    );
+
+    const tratadoAudio = await tentarComandoMaestroPorAudioTranscrito(admin, {
+      organizationId: ORG_ID,
+      conversationId: CONV_ID,
+      messageId: MSG_ID,
+      transcricao: "Maestro listar pendências",
+    });
+
+    expect(tratadoAudio).toBe(true);
+    expect(mocks.tryHandleTeamWhatsappMaestroCommand).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        organizationId: ORG_ID,
+        conversationId: CONV_ID,
+        contactId: CONTACT_ID,
+        channelSessionId: SESSION_ID,
+        inputMode: "audio",
+      }),
+      admin,
+    );
+  });
 });

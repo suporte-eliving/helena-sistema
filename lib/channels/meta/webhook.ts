@@ -15,7 +15,7 @@
  * depois que o endpoint devolve o desafio **em texto puro** — não JSON, não
  * `{data:...}`. Envelopar quebra a verificação com uma mensagem inútil no dashboard.
  */
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 import { parseMetaInboundContact } from "@/lib/channels/meta/contact-card";
 import type { SharedContact } from "@/lib/messaging/contact-card";
@@ -53,20 +53,31 @@ export function metaPodeReceber(
   return cheia("META_WEBHOOK_VERIFY_TOKEN") && cheia("META_APP_SECRET");
 }
 
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
+
+function tokensIguaisEmTempoConstante(a: string, b: string): boolean {
+  const hashA = createHash("sha256").update(a, "utf8").digest();
+  const hashB = createHash("sha256").update(b, "utf8").digest();
+  return timingSafeEqual(hashA, hashB);
+}
+
 export function verifyMetaSignature(
   rawBody: string,
   signatureHeader: string | null,
   appSecret: string,
 ): boolean {
   if (!signatureHeader || !appSecret) return false;
-  const [algo, received] = signatureHeader.split("=");
-  if (algo !== "sha256" || !received) return false;
+  if (!signatureHeader.startsWith("sha256=")) return false;
+  const received = signatureHeader.slice("sha256=".length);
+  // Valida hex estrito de 64 chars antes de Buffer.from(..., "hex"): em Node,
+  // entrada não-hex de 64 chars vira buffer truncado (< 32 bytes) e faria
+  // timingSafeEqual lançar RangeError (HTTP 500).
+  if (!SHA256_HEX_RE.test(received)) return false;
 
-  const expected = createHmac("sha256", appSecret).update(rawBody, "utf8").digest("hex");
-  // timingSafeEqual estoura se os tamanhos diferem — comparar antes evita
-  // transformar assinatura malformada em exceção 500.
-  if (received.length !== expected.length) return false;
-  return timingSafeEqual(Buffer.from(received, "hex"), Buffer.from(expected, "hex"));
+  const expectedBuf = createHmac("sha256", appSecret).update(rawBody, "utf8").digest();
+  const receivedBuf = Buffer.from(received, "hex");
+  if (receivedBuf.length !== expectedBuf.length) return false;
+  return timingSafeEqual(receivedBuf, expectedBuf);
 }
 
 /** Resposta do handshake de verificação (GET). `null` = recusar com 403. */
@@ -76,7 +87,10 @@ export function verificationChallenge(
 ): string | null {
   if (params.get("hub.mode") !== "subscribe") return null;
   if (!expectedVerifyToken) return null;
-  if (params.get("hub.verify_token") !== expectedVerifyToken) return null;
+  const receivedToken = params.get("hub.verify_token");
+  if (receivedToken === null || !tokensIguaisEmTempoConstante(receivedToken, expectedVerifyToken)) {
+    return null;
+  }
   return params.get("hub.challenge");
 }
 

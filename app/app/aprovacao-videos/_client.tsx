@@ -510,20 +510,68 @@ function mergeTikTokOptions(
   };
 }
 
+export function filterTargetsToConnectedAccounts(
+  targets: readonly VideoTargetAccount[] | null | undefined,
+  socialAccounts: readonly SocialAccountOption[],
+): VideoTargetAccount[] {
+  if (!Array.isArray(targets) || targets.length === 0) return [];
+  const connectedByAccountId = new Map<string, Set<string>>();
+  for (const acc of normalizeSocialAccounts(socialAccounts)) {
+    const id = acc.accountId?.trim();
+    if (!id) continue;
+    const platform = acc.platform.trim().toLowerCase();
+    let platforms = connectedByAccountId.get(id);
+    if (!platforms) {
+      platforms = new Set<string>();
+      connectedByAccountId.set(id, platforms);
+    }
+    if (platform) platforms.add(platform);
+  }
+  if (connectedByAccountId.size === 0) return [];
+  return targets.filter((target) => {
+    const id = target.accountId?.trim();
+    if (!id) return false;
+    const platforms = connectedByAccountId.get(id);
+    if (!platforms) return false;
+    const targetPlatform = target.platform?.trim().toLowerCase();
+    return !targetPlatform || platforms.size === 0 || platforms.has(targetPlatform);
+  });
+}
+
+export function sanitizeCharacterTargetsForConnectedAccounts(
+  characterTargets: Readonly<Record<string, VideoTargetAccount[]>> | null | undefined,
+  socialAccounts: readonly SocialAccountOption[],
+): Record<string, VideoTargetAccount[]> {
+  if (!characterTargets) return {};
+  const sanitized: Record<string, VideoTargetAccount[]> = {};
+  for (const [character, list] of Object.entries(characterTargets)) {
+    const valid = filterTargetsToConnectedAccounts(list, socialAccounts);
+    if (valid.length > 0) {
+      sanitized[character] = valid;
+    }
+  }
+  return sanitized;
+}
+
 function resolveInitialTargets(
   video: SocialVideoQueueRecord,
   source: SocialDriveSourcePublic | null,
   socialAccounts: readonly SocialAccountOption[],
 ): VideoTargetAccount[] {
-  if (video.target_accounts && video.target_accounts.length > 0) {
-    return video.target_accounts;
+  const fromVideo = filterTargetsToConnectedAccounts(video.target_accounts, socialAccounts);
+  if (fromVideo.length > 0) {
+    return fromVideo;
   }
-  const byCharacter = source?.characterTargets?.[video.character_name];
-  if (byCharacter && byCharacter.length > 0) {
+  const byCharacter = filterTargetsToConnectedAccounts(
+    source?.characterTargets?.[video.character_name],
+    socialAccounts,
+  );
+  if (byCharacter.length > 0) {
     return byCharacter;
   }
-  if (source?.defaultTargets && source.defaultTargets.length > 0) {
-    return source.defaultTargets;
+  const fromDefault = filterTargetsToConnectedAccounts(source?.defaultTargets, socialAccounts);
+  if (fromDefault.length > 0) {
+    return fromDefault;
   }
   return expandAllAccountsToDefaultTargets(socialAccounts);
 }
@@ -2103,11 +2151,11 @@ function DriveConfigDialogBody({
   );
   const [defaultTargets, setDefaultTargets] = useState<VideoTargetAccount[]>(() =>
     source?.defaultTargets && source.defaultTargets.length > 0
-      ? source.defaultTargets
+      ? filterTargetsToConnectedAccounts(source.defaultTargets, config.socialAccounts)
       : expandAllAccountsToDefaultTargets(config.socialAccounts),
   );
   const [characterTargets, setCharacterTargets] = useState<Record<string, VideoTargetAccount[]>>(
-    () => ({ ...(source?.characterTargets ?? {}) }),
+    () => sanitizeCharacterTargetsForConnectedAccounts(source?.characterTargets, config.socialAccounts),
   );
   const [defaultTiktokOptions, setDefaultTiktokOptions] = useState<VideoTikTokOptions>(() =>
     mergeTikTokOptions(source?.defaultTiktokOptions, DEFAULT_TIKTOK_OPTIONS),
@@ -2179,14 +2227,23 @@ function DriveConfigDialogBody({
       return;
     }
 
+    const sanitizedDefaultTargets = filterTargetsToConnectedAccounts(
+      defaultTargets,
+      config.socialAccounts,
+    );
+    const sanitizedCharacterTargets = sanitizeCharacterTargetsForConnectedAccounts(
+      characterTargets,
+      config.socialAccounts,
+    );
+
     const payload: UpdateDriveConfigInput = {
       ...(rootFolderInput.trim() ? { rootFolderInput: rootFolderInput.trim() } : {}),
       dailyLimit,
       timezone,
       publishSlots: normalizedSlots.slice(0, dailyLimit),
       interleaveCharacters,
-      defaultTargets,
-      characterTargets,
+      defaultTargets: sanitizedDefaultTargets,
+      characterTargets: sanitizedCharacterTargets,
       defaultTiktokOptions,
       defaultCoverTimestampMs: Math.max(0, Math.min(60_000, Math.round(defaultCoverTimestampMs))),
       autoAppendTrackingLink,

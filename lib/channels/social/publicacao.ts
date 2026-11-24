@@ -765,6 +765,40 @@ export async function publicarMidiaCanaisSociaisCrm(
   };
 }
 
+function extrairProfileIdDoObjeto(obj: Record<string, unknown>): string | null {
+  const candidatos = [obj.profileId, obj.profile_id, obj.profile];
+  for (const raw of candidatos) {
+    const direto = extrairStringOuNull(raw);
+    if (direto) return direto;
+    if (raw && typeof raw === "object") {
+      const nested = raw as Record<string, unknown>;
+      const id = extrairStringOuNull(nested._id) ?? extrairStringOuNull(nested.id);
+      if (id) return id;
+    }
+  }
+  return null;
+}
+
+function extrairProfileIdsDasPlataformas(postObj: Record<string, unknown>): string[] {
+  const listaBruta = Array.isArray(postObj.platforms)
+    ? postObj.platforms
+    : Array.isArray(postObj.results)
+      ? postObj.results
+      : [];
+  const ids: string[] = [];
+  for (const item of listaBruta) {
+    if (!item || typeof item !== "object") continue;
+    const reg = item as Record<string, unknown>;
+    const direto = extrairProfileIdDoObjeto(reg);
+    if (direto) ids.push(direto);
+    if (reg.account && typeof reg.account === "object") {
+      const daConta = extrairProfileIdDoObjeto(reg.account as Record<string, unknown>);
+      if (daConta) ids.push(daConta);
+    }
+  }
+  return ids;
+}
+
 export async function consultarStatusPostCrm(
   db: SupabaseClient,
   orgId: string,
@@ -798,13 +832,57 @@ export async function consultarStatusPostCrm(
     extrairStringOuNull(postObj.publishedAt) ??
     extrairStringOuNull(postObj.published_at) ??
     null;
+  const results = normalizarResultadosDoPost(postObj, idResolvido, undefined, status);
+
+  const postProfileId = extrairProfileIdDoObjeto(postObj);
+  const platformProfileIds = extrairProfileIdsDasPlataformas(postObj);
+
+  if (
+    (postProfileId && postProfileId !== credencial.profileId) ||
+    platformProfileIds.some((pid) => pid !== credencial.profileId)
+  ) {
+    throw new SocialError("A publicação informada não pertence a esta organização.", 403);
+  }
+
+  const posseConfirmadaPorPerfil =
+    postProfileId === credencial.profileId || platformProfileIds.length > 0;
+
+  if (!posseConfirmadaPorPerfil) {
+    const alvosComConta = results
+      .filter((item) => item.accountId.trim().length > 0)
+      .map((item) => ({
+        accountId: item.accountId,
+        ...(item.platform ? { platform: item.platform } : {}),
+      }));
+
+    if (alvosComConta.length > 0) {
+      await validarContasNaCredencial(
+        { key: credencial.key, profileId: credencial.profileId },
+        alvosComConta,
+      );
+    } else {
+      let posseLocalConfirmada = false;
+      if (db && typeof db.from === "function") {
+        const { data: jobLocal, error: jobErr } = await db
+          .from("social_publish_jobs")
+          .select("id")
+          .eq("organization_id", orgId)
+          .eq("external_post_id", limpo)
+          .limit(1);
+        posseLocalConfirmada = !jobErr && Array.isArray(jobLocal) && jobLocal.length > 0;
+      }
+      if (!posseLocalConfirmada) {
+        throw new SocialError("A publicação informada não pertence a esta organização.", 403);
+      }
+    }
+  }
 
   return {
     postId: idResolvido,
     status,
     scheduledFor,
     publishedAt,
-    results: normalizarResultadosDoPost(postObj, idResolvido, undefined, status),
+    results,
   };
 }
 

@@ -8,6 +8,7 @@ Guia de operação e segurança dos webhooks de pagamento configuráveis por org
 |---|---|
 | Interface de configuração (aba Gateways) | `app/app/faturamento/_gateways-pagamento.tsx` (`AbaGatewaysPagamento`) |
 | API administrativa (`GET`/`POST`/`DELETE`, `requireRole("manager")` + `requireSupportWrite`) | `app/api/v1/financeiro/payment-webhooks/route.ts` |
+| Tool MCP administrativa (`crm_manage_financial_accounts_and_budgets`, `entity = "payment_webhook"`) | `lib/mcp/tools/maestro-receita-financeiro.ts` |
 | Endpoint público de ingestão (`POST /api/v1/webhooks/payment/[token]`) | `app/api/v1/webhooks/payment/[token]/route.ts` |
 | Validação de assinatura, normalização, idempotência e conciliação | `lib/financeiro/payment-webhooks.ts` |
 
@@ -21,14 +22,26 @@ Definidos em `lib/financeiro/payment-webhooks.ts`:
 - `mercadopago`
 - `generic` (aceita JSON ou `application/x-www-form-urlencoded`)
 
-## 3. Endpoint público e isolamento multi-tenant
+## 3. Endpoint público, limites de borda e isolamento multi-tenant
 
 - Rota pública: `POST /api/v1/webhooks/payment/[token]`, permitida sem sessão em `lib/auth/public-paths.ts` pelo prefixo `/^\/api\/v1\/webhooks\//`.
 - A organização dona do evento é resolvida **exclusivamente** a partir de `payment_webhook_endpoints.path_token` — nenhum campo do corpo da requisição escolhe tenant.
+- **Rate limit de borda:** `60 req/min` por `path_token` (`checkRateLimit("webhook_payment:<token>", 60, 60)`), respondendo HTTP `429` (`rate_limited`) com `Retry-After: 60`.
+- **Body limit:** teto rígido de **256 KB** (`MAX_BODY_BYTES = 262_144`), verificado tanto pelo cabeçalho `Content-Length` quanto pelo tamanho real em bytes UTF-8 do corpo lido (HTTP `413 payload_too_large`).
+- **Organização operante (`ehOperante`):** antes de normalizar ou gerar qualquer efeito colateral, verifica `organizations.status`; organizações suspensas ou inativas recebem HTTP `403` (`org_suspended` / `organization_inactive`).
+- **Isolamento no banco (migration `9230`):** `authenticated` teve escrita revogada em `payment_webhook_endpoints` e `payment_webhook_receipts` e `REVOKE SELECT` nas colunas sensíveis `path_token` e `secret_encrypted` (acesso exclusivamente server-side via `service_role`).
 
-## 4. Validação de assinatura e segredo (`verifyPaymentWebhookSignature`)
+## 4. Validação de assinatura, cifra fail-closed e anti-IDOR nas FKs
 
 O segredo configurado para o endpoint é armazenado cifrado em `payment_webhook_endpoints.secret_encrypted` (`encryptWebhookSecret` / `decryptWebhookSecret`) e validado em tempo constante (`timingSafeEqual`):
+
+- **Fail-closed na validação (`401`):** quando `secret_encrypted` está definido e `decryptWebhookSecret` falha ao decifrar (ex.: chave indisponível ou corrompida), o webhook é recusado em modo **fail-closed** com HTTP `401` (`secret_decrypt_failed`), registrando erro estruturado e auditoria `webhook.inbound_invalid_signature` — nunca aceita a entrega sem verificar HMAC/token.
+- **Fail-closed na gravação do segredo (`422`):** ao cadastrar/atualizar um segredo não vazio em `POST /api/v1/financeiro/payment-webhooks` (HTTP `422 encryption_unavailable`) ou via tool MCP `crm_manage_financial_accounts_and_budgets` (`entity: "payment_webhook"`), uma falha em `encryptWebhookSecret` aborta a gravação sem persistir segredo ausente nem em texto plano.
+- **Anti-IDOR das 4 FKs (rota HTTP e tool MCP):** tanto `POST /api/v1/financeiro/payment-webhooks` (HTTP `422`) quanto `crm_manage_financial_accounts_and_budgets` (`entity: "payment_webhook"`) validam em paralelo que todas as 4 referências pertencem à organização ativa:
+  1. `account_id` em `financial_accounts` (`organization_id = orgId`);
+  2. `account_plan_id` (quando informado) em `account_plans` (`organization_id = orgId`);
+  3. `pipeline_id` (quando informado) em `crm_pipelines` (`organization_id = orgId`);
+  4. `won_stage_id` (quando informado) em `crm_stages` (`organization_id = orgId`), exigindo ainda que `crm_stages.pipeline_id` coincida com o `pipeline_id` efetivo quando ambos estiverem definidos.
 
 | Gateway | Cabeçalho / mecanismo validado |
 |---|---|

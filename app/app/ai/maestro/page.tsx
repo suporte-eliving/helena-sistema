@@ -152,8 +152,15 @@ export default async function MaestroPage({
   const resolvedParams = searchParams ? await searchParams : {};
   const rawMissionParam = primeiroParametroTexto(resolvedParams.mission);
   const rawPromptParam = primeiroParametroTexto(resolvedParams.prompt);
+  const rawSessionParam =
+    primeiroParametroTexto(resolvedParams.session) ??
+    primeiroParametroTexto(resolvedParams.session_id);
   const focusedMissionId =
     rawMissionParam && rawMissionParam.trim().length > 0 ? rawMissionParam.trim() : null;
+  const requestedSessionId =
+    rawSessionParam && UUID_PARAM_RE.test(rawSessionParam.trim())
+      ? rawSessionParam.trim()
+      : null;
   const initialPrompt = rawPromptParam ? rawPromptParam.trim() : "";
   const initialActiveContext = extrairContextoInicialDosParametros(resolvedParams);
 
@@ -172,11 +179,26 @@ export default async function MaestroPage({
     missionsQuery = missionsQuery.eq("requested_by_user_id", user.id);
   }
 
+  const requestedSessionQuery = requestedSessionId
+    ? (() => {
+        let q = admin
+          .from("maestro_sessions")
+          .select("*")
+          .eq("organization_id", orgId)
+          .eq("id", requestedSessionId);
+        if (!podeVerTodasDaOrg) {
+          q = q.eq("user_id", user.id);
+        }
+        return q.maybeSingle();
+      })()
+    : Promise.resolve({ data: null as MaestroSessionItem | null, error: null });
+
   const [
     missionsRes,
     squadAgentsRes,
     credsRes,
     activeSessionRes,
+    requestedSessionRes,
     sessionsRes,
     operatorMemoriesRes,
     orgSettingsRes,
@@ -205,6 +227,7 @@ export default async function MaestroPage({
       .order("last_mission_at", { ascending: false })
       .limit(1)
       .maybeSingle(),
+    requestedSessionQuery,
     admin
       .from("maestro_sessions")
       .select("*")
@@ -231,7 +254,34 @@ export default async function MaestroPage({
     });
   }
 
+  const requestedSessionRow: MaestroSessionItem | null = requestedSessionRes.data ?? null;
   const missionRows: MissionRow[] = [...(missionsRes.data ?? [])];
+
+  if (
+    requestedSessionRow &&
+    !missionRows.some((m) => m.session_id === requestedSessionRow.id)
+  ) {
+    let sessionMissionsQuery = admin
+      .from("maestro_missions")
+      .select("*")
+      .eq("organization_id", orgId)
+      .eq("session_id", requestedSessionRow.id)
+      .order("created_at", { ascending: false })
+      .limit(10);
+
+    if (!podeVerTodasDaOrg) {
+      sessionMissionsQuery = sessionMissionsQuery.eq("requested_by_user_id", user.id);
+    }
+
+    const { data: sessionMissions } = await sessionMissionsQuery;
+    if (Array.isArray(sessionMissions) && sessionMissions.length > 0) {
+      const existingIds = new Set(missionRows.map((m) => m.id));
+      const novas = sessionMissions.filter((row) => !existingIds.has(row.id));
+      if (novas.length > 0) {
+        missionRows.unshift(...novas);
+      }
+    }
+  }
 
   if (
     focusedMissionId &&
@@ -296,9 +346,20 @@ export default async function MaestroPage({
       validated_at: c.validated_at ?? null,
     }));
 
-  const initialSessions: MaestroSessionItem[] = sessionsRes.data ?? [];
+  const baseSessions: MaestroSessionItem[] = sessionsRes.data ?? [];
+  const initialSessions: MaestroSessionItem[] =
+    requestedSessionRow && !baseSessions.some((s) => s.id === requestedSessionRow.id)
+      ? [requestedSessionRow, ...baseSessions]
+      : baseSessions;
   const initialActiveSession: MaestroSessionItem | null =
-    activeSessionRes.data ?? initialSessions[0] ?? null;
+    requestedSessionRow ?? activeSessionRes.data ?? initialSessions[0] ?? null;
+  const initialSelectedMissionId =
+    focusedMissionId ??
+    (requestedSessionRow
+      ? initialMissions.find((m) => m.session_id === requestedSessionRow.id)?.id
+      : undefined) ??
+    initialMissions[0]?.id ??
+    null;
   const initialOperatorMemories: MaestroOperatorMemoryItem[] =
     operatorMemoriesRes.data ?? [];
   const initialVoiceSnapshot = extrairVoiceSnapshotInicial(
@@ -342,7 +403,7 @@ export default async function MaestroPage({
         defaultModel={String(DEFAULT_MAESTRO_MODEL || "gpt-6.1-sol")}
         canManageSquad={canManageSquad}
         canManageOrgMemory={podeVerTodasDaOrg}
-        initialSelectedMissionId={focusedMissionId ?? initialMissions[0]?.id ?? null}
+        initialSelectedMissionId={initialSelectedMissionId}
         initialPrompt={initialPrompt}
         initialActiveContext={initialActiveContext}
         initialActiveSession={initialActiveSession}

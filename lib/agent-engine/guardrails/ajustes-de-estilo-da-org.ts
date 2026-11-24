@@ -92,13 +92,14 @@ export async function lerAjustesDeEstiloDaOrg(
  *
  * Por isso: `\r?\n` nas bordas (o texto do modelo pode chegar com CRLF), uma ou
  * MAIS ocorrências por vez (`(?:—[ \t]*)+`), e travessão logo depois de `,`,
- * `:` ou `;` apenas SOME — quem já tinha pontuação não ganha outra.
+ * `:`, `;`, `.`, `!`, `?` ou `…` apenas SOME — quem já tinha pontuação não ganha
+ * outra (evitando `"., "`, `"!, "` e `"?, "`).
  */
 export function removerTravessaoLongo(texto: string): string {
   return texto
     .replace(/(^|\r?\n)[ \t]*(?:—[ \t]*)+/g, "$1")
     .replace(/[ \t]*(?:—[ \t]*)+(?=\r?\n|$)/g, "")
-    .replace(/([,:;])[ \t]*(?:—[ \t]*)+/g, "$1 ")
+    .replace(/([,:;.!?…])[ \t]*(?:—[ \t]*)+/g, "$1 ")
     .replace(/[ \t]*(?:—[ \t]*)+/g, ", ");
 }
 

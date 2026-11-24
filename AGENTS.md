@@ -126,21 +126,15 @@ Contrato completo em [`docs/specs/07-spec-events-workers.md`](docs/specs/07-spec
 pnpm install          # deps (frozen-lockfile no CI)
 pnpm dev              # dev server
 pnpm build            # next build
-pnpm lint             # eslint
-pnpm typecheck        # tsc --noEmit -p tsconfig.typecheck.json (inclui tests/)
-pnpm test:unit        # vitest — EXCLUI tests/invariants, tests/e2e e tests/journeys (lista viva em vitest.config.ts → exclude)
-pnpm test:db          # invariantes de banco + gate do baseline (PRECISA de Docker)
-pnpm test:e2e         # Playwright (PRECISA de app rodando + banco semeado)
-pnpm gov:verify       # typecheck + lint + lint:channels + lint:role-rank + test:unit
-                      # ← verificação única atual; o encadeamento real sai de:
-                      #   node -e "console.log(require('./package.json').scripts['gov:verify'])"
 pnpm lint             # eslint (flat config)
-pnpm typecheck        # tsc --noEmit -p tsconfig.typecheck.json
-pnpm test:unit        # vitest run — EXCLUI tests/e2e, tests/invariants, tests/journeys
+pnpm typecheck        # tsc --noEmit -p tsconfig.typecheck.json (inclui tests/)
+pnpm test:unit        # vitest run — EXCLUI tests/invariants, tests/e2e e tests/journeys (lista viva em vitest.config.ts → exclude)
 pnpm test:db          # invariantes de banco + gate do baseline (PRECISA de Docker)
 pnpm test:e2e         # Playwright (PRECISA de app buildado + .env.e2e)
 pnpm test:shell       # scripts do kit self-host (bash)
 pnpm gov:verify       # typecheck + lint + lint:channels + lint:role-rank + test:unit
+                      # ← verificação única atual; o encadeamento real sai de:
+                      #   node -e "console.log(require('./package.json').scripts['gov:verify'])"
 ```
 
 Um teste só:
@@ -170,8 +164,10 @@ data de ativação não é auditável pelo repositório, e a lista viva está lo
 comando ao lado. **Não há número aqui de propósito**: esta linha já afirmou uma contagem exata
 de specs e "a única de fora", e as duas envelheceram — a suíte cresce toda semana e a lista de
 exceções muda com ela. Quem fica de fora é o que a própria variável declara; leia, não confie:
-O CI tem cinco checks obrigatórios na `main`: `verify`, `build-and-size`, `invariants`, `e2e`,
-`imagens-ok`. Não confie nesta lista — reconte antes de citar:
+O CI tem cinco checks obrigatórios na branch protection da `main` (`verify`, `build-and-size`,
+`invariants`, `e2e`, `imagens-ok` — medido em 2026-08-14 @ `741c4ec8`; o comando exige permissão
+de **admin** no repositório, pois com token de contribuidor devolve `404`). Não confie nesta lista
+— reconte antes de citar:
 
 ```bash
 gh api repos/melgarafael/DeskcommCRM/branches/main/protection \
@@ -190,26 +186,29 @@ git show origin/main:.github/workflows/e2e.yml | grep -A4 'FORA_DO_CI:'
 ## Embedded Assistant Guides
 
 O repositório embute guias em `.agents/skills/` (lidos por Codex, Cursor, OpenCode, Antigravity;
-o Claude Code lê o espelho em `.claude/skills/`). Carregue o guia quando o pedido casar, mesmo que
-a pessoa não saiba que ele existe — `tests/unit/skills-embutidas.test.ts` exige que este arquivo
-cite cada um:
+o Claude Code lê o espelho em `.claude/skills/`, regerado por `pnpm skills:sync`). Carregue o guia
+quando o pedido casar, mesmo que a pessoa não saiba que ele existe — `tests/unit/skills-embutidas.test.ts`
+exige que este arquivo cite cada um. Fora de um clone (ou num clone antigo),
+`bash scripts/instalar-guias.sh` liga os guias nas pastas globais dos cinco CLIs:
 
-**Os cinco são checks obrigatórios** na branch protection da `main` — medido em 2026-08-14 @ `741c4ec8` (o comando exige permissão de **admin** no repositório: com token de contribuidor ele devolve `404`, medido em 2026-09-13):
-| Situação                                                                            | Guia                    |
-| ----------------------------------------------------------------------------------- | ----------------------- |
-| Instalar, atualizar ou consertar a instalação numa VPS; domínio, Supabase, WhatsApp | `deskcomm-instalar`     |
-| Usar o CRM no dia a dia; encontrar telas, fluxos e configurações pela interface     | `deskcomm-operacao`     |
-| Atualizar aulas, traduções e capturas do curso com as mudanças do produto           | `deskcomm-curso`        |
-| Configurar o CRM para um cliente ou nicho: agentes, roteadores, follow-ups, base    | `deskcomm-cliente-novo` |
-| Revender como SaaS: planos, cobrança pela Stripe ou Asaas, régua, contrato          | `deskcomm-saas`         |
-| Desempenho, conversão, custo de IA, funil, relatório                                | `deskcomm-metricas`     |
-| O agente responde errado, passa tudo para humano, não usa a agenda; afinar o prompt | `deskcomm-prompt`       |
-| Contribuir: corrigir bug, abrir ou atualizar PR, migration, conflito com a `main`   | `deskcomm-contribuir`   |
-| Criar extensão/plugin/módulo de nicho, ou transformar um PR de nicho em pacote      | `deskcomm-extensao`     |
-| Escrever ou revisar código aqui                                                     | `deskcomm-doutrina`     |
+| Situação                                                                            | Guia                                                                                                                                             |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Instalar, atualizar ou consertar a instalação numa VPS; domínio, Supabase, WhatsApp | `deskcomm-instalar`                                                                                                                              |
+| Usar o CRM no dia a dia; encontrar telas, fluxos e configurações pela interface     | `deskcomm-operacao`                                                                                                                              |
+| Atualizar aulas, traduções e capturas do curso com as mudanças do produto           | `deskcomm-curso`                                                                                                                                 |
+| Configurar o CRM para um cliente ou nicho: agentes, roteadores, follow-ups, base    | `deskcomm-cliente-novo`                                                                                                                          |
+| Revender como SaaS: planos, cobrança pela Stripe ou Asaas, régua, contrato          | `deskcomm-saas`                                                                                                                                  |
+| Desempenho, conversão, custo de IA, funil, relatório                                | `deskcomm-metricas`                                                                                                                              |
+| O agente responde errado, passa tudo para humano, não usa a agenda; afinar o prompt | `deskcomm-prompt`                                                                                                                                |
+| Contribuir: corrigir bug, abrir ou atualizar PR, migration, conflito com a `main`   | `deskcomm-contribuir` — que fica quieto quando `bash .agents/skills/deskcomm-contribuir/scripts/quem-sou.sh` responde `mantenedor`               |
+| Criar extensão/plugin/módulo de nicho, ou transformar um PR de nicho em pacote      | `deskcomm-extensao`                                                                                                                              |
+| Escrever ou revisar código aqui                                                     | `deskcomm-doutrina` (as três regras que mais custam) e `sistema-vivo` (o gate de arquitetura, lei em [`docs/doctrine/sistema-vivo.md`](docs/doctrine/sistema-vivo.md)) |
 
-O gate de arquitetura de qualquer peça que atende pessoas é a skill `sistema-vivo` (lei em
-[`docs/doctrine/sistema-vivo.md`](docs/doctrine/sistema-vivo.md)).
+Os guias têm vitrine pública em [deskcomm.com.br/guias](https://www.deskcomm.com.br/guias) (pt-BR,
+en, es), escrita à mão no repositório `deskcomm-site` (`conteudo/guias.ts`). Guia criado,
+renomeado ou com comando novo → o PR avisa que aquela página precisa acompanhar. Ela sai do mesmo
+PR do `deskcomm-site` que a página de changelog; quem quiser saber se já está no ar usa o `curl` da
+seção "A vitrine" em [`docs/doctrine/versionamento.md`](docs/doctrine/versionamento.md).
 
 ## Code Conventions & Common Patterns
 
@@ -283,10 +282,11 @@ o controlador (`organizations.legal_name`) e o DPO.
 - **`.env*`** — não abra, não copie valor, não logue. Só `.env.example` é template.
 - **`docker-compose.traefik.yml`** — numa VPS que já tem proxy reverso próprio
   (Hostinger, Coolify, Dokploy…), é o único lugar que dá ao contêiner `app` as labels
-  de roteamento. Todo `up -d` leva os **dois** arquivos de compose:
+  de roteamento (ver comando completo em *Deploy em VPS com proxy próprio* abaixo).
+
 **Anti-patterns proibidos** — string que deveria ser FK; duplicação sem source of truth declarado;
 feature nomeando um provider de canal (gate `pnpm lint:channels`); tela nova sem porta declarada em
-`lib/navigation/registry.ts` (gate `tests/unit/navegacao-completude.test.ts`); `getSession()` no
+`lib/navigation/catalogo.ts` (gate `tests/unit/navegacao-completude.test.ts`); `getSession()` no
 server; segredo em query string; `throw` cru na borda da API.
 
 ## Important Files
@@ -343,13 +343,13 @@ server; segredo em query string; `throw` cru na borda da API.
   `docs/runbooks/deploy.md` §5.
 - **Env vars** — nova variável entra em `.env.example` **e** em `lib/env.ts`. Nunca leia nem logue
   valor de `.env*`; só `.env.example` é template. Segredo/token só em header, nunca em query string.
-- **Gerados — não edite** — `lib/database.types.ts`, `graphify-out/`, `pnpm-lock.yaml`, `.next/`.
+- **Gerados — não edite** — `lib/database.types.ts` (gerado do schema Supabase — o tamanho de hoje
+  sai de `wc -l lib/database.types.ts`), `graphify-out/` (grafo de conhecimento local; ignorado pelo
+  git e **ausente num clone fresco** — só existe depois de rodar `/graphify .`), `pnpm-lock.yaml`,
+  `tsconfig.tsbuildinfo`, `next-env.d.ts`, `.next/`.
 
 ## Testing & QA
 
-- `lib/database.types.ts` (gerado do schema Supabase — o tamanho de hoje sai de `wc -l lib/database.types.ts`)
-- `graphify-out/` (grafo de conhecimento local; ignorado pelo git e **ausente num clone fresco** — só existe depois de rodar `/graphify .`)
-- `pnpm-lock.yaml`, `tsconfig.tsbuildinfo`, `next-env.d.ts`, `.next/`
 | Camada                        | Comando              | O que cobre                                                                    |
 | ----------------------------- | -------------------- | ------------------------------------------------------------------------------ |
 | Unit (vitest, jsdom)          | `pnpm test:unit`     | `tests/unit/**` + todo `*.test.ts(x)` ao lado do código. Timeout 15s por teste |
@@ -535,31 +535,6 @@ sem: typecheck/lint zerados, testes relevantes verdes, RLS testada se tocou tabe
 tenant-aware, migration (com `-- manifest:`) + baseline se mudou schema, prova visual se mudou UI, e a
 regra de packaging acima se mudou o artefato que o self-hoster instala.
 
-## Guias do assistente (skills embutidas)
-
-O repositório embute guias em `.agents/skills/` — lidos por Codex, Cursor, OpenCode e
-Antigravity; o Claude Code lê o espelho em `.claude/skills/` (`pnpm skills:sync` regrava, e
-`tests/unit/skills-embutidas.test.ts` reprova divergência). Carregue o guia quando o pedido
-casar, mesmo que a pessoa não saiba que ele existe. Fora de um clone (ou num clone antigo),
-`bash scripts/instalar-guias.sh` liga os guias nas pastas globais dos cinco CLIs:
-
-| situação | guia |
-|---|---|
-| instalar, atualizar ou consertar a instalação numa VPS; domínio, Supabase, WhatsApp que não conecta | `deskcomm-instalar` |
-| configurar o CRM para um cliente ou nicho: agentes, roteadores, follow-ups, base de conhecimento | `deskcomm-cliente-novo` |
-| revender como SaaS: painel do dono, planos, cobrança pela Stripe ou pelo Asaas, régua, contrato com o cliente final | `deskcomm-saas` |
-| desempenho, conversão, custo de IA, funil, relatório | `deskcomm-metricas` |
-| atualizar aulas, traduções e capturas do curso com as mudanças do produto | `deskcomm-curso` |
-| o agente responde errado, passa tudo para humano, não usa a agenda; melhorar o prompt | `deskcomm-prompt` |
-| contribuir: corrigir bug, abrir ou atualizar PR, migration, conflito com a `main` | `deskcomm-contribuir` — que fica quieto quando `bash .agents/skills/deskcomm-contribuir/scripts/quem-sou.sh` responde `mantenedor` |
-| escrever ou revisar código aqui | `deskcomm-doutrina` (as três regras que mais custam) e `sistema-vivo` (o gate de arquitetura) |
-
-Os guias têm vitrine pública em [deskcomm.com.br/guias](https://www.deskcomm.com.br/guias) (pt-BR,
-en, es), escrita à mão no repositório `deskcomm-site` (`conteudo/guias.ts`). Guia criado,
-renomeado ou com comando novo → o PR avisa que aquela página precisa acompanhar. Ela sai do mesmo
-PR do `deskcomm-site` que a página de changelog; quem quiser saber se já está no ar usa o `curl` da
-seção "A vitrine" em [`docs/doctrine/versionamento.md`](docs/doctrine/versionamento.md).
-
 ## Regra final — não invente
 
 Este repositório tem PRDs, specs, regras de negócio e doutrina escritos
@@ -568,6 +543,7 @@ Este repositório tem PRDs, specs, regras de negócio e doutrina escritos
 Se a regra não está escrita, diga que não está e pergunte — não preencha a lacuna com
 suposição plausível. Ao documentar, marque o que é `CONFIRMADO` (provado por código) e o
 que é `INFERIDO`.
+
 **Release** — mudança de comportamento visível a quem opera uma VPS traz o fragmento em
 `.changes/` declarando o **efeito no operador** (`nada_mudou` / `capacidade_nova` / `exige_acao`),
 nunca o número. O número é calculado a partir do conjunto; confira com `pnpm release:conferir` e
@@ -579,11 +555,6 @@ Toda versão publicada aparece também em [deskcomm.com.br/changelog](https://ww
 passo do corte reprova se a versão não chegou lá. Mudar o cabeçalho `## [X.Y.Z] — AAAA-MM-DD` quebra
 essa página — ver "A vitrine" em `docs/doctrine/versionamento.md`. Enquanto as três páginas não
 responderem 200, esse passo reprova TODO corte; o `curl` que mede isso abre aquela seção.
-
-**Regra final — não invente.** Este repositório tem PRDs, specs, regras de negócio e doutrina
-escritos. Nunca invente regra de negócio, número, SLA ou comportamento de produto. Se a regra não
-está escrita, diga que não está e pergunte. Ao documentar, marque o que é **CONFIRMADO** (provado
-por código) e o que é **INFERIDO**.
 
 ## Ambiente de Produção Ativo (VPS + Easypanel)
 

@@ -265,4 +265,118 @@ describe("AprovacaoVideosClient", () => {
       ),
     ).toBe("/app/aprovacao-videos");
   });
+
+  it("remove accountIds desconectados de defaultTargets e characterTargets ao salvar configuracoes", async () => {
+    const putPayloads: Array<{ defaultTargets?: unknown[]; characterTargets?: Record<string, unknown[]> }> = [];
+    const sourceComContasAntigas = {
+      id: "22222222-2222-4222-8222-222222222222",
+      status: "connected",
+      accountEmail: "eliving.oficial@gmail.com",
+      rootFolderId: "1yAKjrk6A2ObADIwLTTz7M8zawRcuym7q",
+      rootFolderName: "eLiving_Escala_200_Prontos",
+      dailyLimit: 4,
+      timezone: "America/Sao_Paulo",
+      publishSlots: ["09:00", "11:30", "14:00", "16:30"],
+      interleaveCharacters: true,
+      defaultTargets: [
+        { platform: "instagram", accountId: "acc_desconectada", contentType: "reel" },
+        { platform: "instagram", accountId: "acc_conectada", contentType: "reel" },
+      ],
+      characterTargets: {
+        Rafael: [
+          { platform: "tiktok", accountId: "acc_desconectada_tt", contentType: "video" },
+          { platform: "instagram", accountId: "acc_conectada", contentType: "story" },
+        ],
+        Alex: [{ platform: "instagram", accountId: "acc_desconectada", contentType: "reel" }],
+      },
+      defaultTiktokOptions: {
+        privacyLevel: "PUBLIC_TO_EVERYONE",
+        allowComment: true,
+        allowDuet: true,
+        allowStitch: true,
+        videoMadeWithAi: false,
+      },
+      lastSyncAt: "2026-11-20T15:00:00.000Z",
+      lastSyncError: null,
+    };
+
+    const contasConectadasAtuais = [
+      {
+        accountId: "acc_conectada",
+        platform: "instagram",
+        username: "marca.oficial",
+        displayName: "Marca Oficial",
+      },
+    ];
+
+    global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith("/api/v1/videos/config") && init?.method === "PUT") {
+        putPayloads.push(JSON.parse(String(init.body)));
+        return new Response(
+          JSON.stringify({ data: { source: sourceComContasAntigas } }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.startsWith("/api/v1/videos/config")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              googleOAuthConfigured: true,
+              callbackPath: "/api/v1/videos/drive/callback",
+              source: sourceComContasAntigas,
+              socialAccounts: contasConectadasAtuais,
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          data: {
+            items: [],
+            countsByStatus: {
+              pending_approval: 0,
+              approved: 0,
+              scheduled: 0,
+              publishing: 0,
+              published: 0,
+              rejected: 0,
+              failed: 0,
+            },
+            countsByCharacter: { Rafael: 2, Alex: 1 },
+            source: sourceComContasAntigas,
+            socialAccounts: contasConectadasAtuais,
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }) as typeof fetch;
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <AprovacaoVideosClient />
+      </QueryClientProvider>,
+    );
+
+    const openBtn = await screen.findByRole("button", {
+      name: /Configurar Drive & Grade/i,
+    });
+    fireEvent.click(openBtn);
+
+    const saveBtn = await screen.findByRole("button", { name: "Salvar configurações" });
+    fireEvent.click(saveBtn);
+
+    await vi.waitFor(() => {
+      expect(putPayloads).toHaveLength(1);
+    });
+
+    expect(putPayloads[0]?.defaultTargets).toEqual([
+      expect.objectContaining({ accountId: "acc_conectada", platform: "instagram" }),
+    ]);
+    expect(putPayloads[0]?.characterTargets).toEqual({
+      Rafael: [expect.objectContaining({ accountId: "acc_conectada", platform: "instagram" })],
+    });
+  });
 });

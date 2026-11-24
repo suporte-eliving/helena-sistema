@@ -1985,15 +1985,23 @@ const COMANDO_IMPERATIVO_ESCRITA_RE =
 const INFINITIVO_ACAO_ESCRITA_BASE =
   "(?:criar|cadastrar|adicionar|incluir|lancar|registrar|mover|alterar|atualizar|editar|mudar|trocar|agendar|remarcar|reagendar|marcar|desmarcar|cancelar|confirmar|excluir|apagar|deletar|remover|arquivar|desarquivar|desativar|inativar|ativar|reativar|ligar|desligar|habilitar|desabilitar|enviar|reenviar|mandar|disparar|responder|atribuir|transferir|pausar|retomar|fechar|abrir|reabrir|concluir|vincular|desvincular|encerrar|liquidar|pagar|cobrar|dar\\s+baixa|baixar|estornar|convidar|revogar|aplicar|programar|configurar|desbloquear|bloquear|salvar|anotar|gravar|lembrar|guardar|rascunhar|fazer|montar|elaborar|emitir|publicar|produzir|gerar|preparar|aprovar|rejeitar|reprovar|liberar|colocar|passar|definir|redefinir|reanexar|duplicar|clonar|adiar|suspender|resolver|escalar|ajustar|reiniciar|rotular|etiquetar|priorizar|preencher|corrigir|substituir|limpar|zerar|despachar|notificar|avisar|iniciar\\s+(?:uma?\\s+)?conversa)";
 
-const INFINITIVO_ACAO_ESCRITA = `(?:${INFINITIVO_ACAO_ESCRITA_BASE}|por)`;
-
 const MODIFICADORES_POS_MODAL =
   "(?:(?:me|nos|lhe|lhes|te|se|ja|tambem|logo|agora|aqui|ai|por\\s+favor|favor|so|apenas|pfv)\\s+){0,3}";
 
 const COMANDO_INFINITIVO_NO_INICIO_RE = new RegExp(
-  `^(?:por\\s+favor[,\\s]+|favor\\s+|maestro[,:\\s]+)*${INFINITIVO_ACAO_ESCRITA}\\b`,
+  `^(?:por\\s+favor[,\\s]+|favor\\s+|maestro[,:\\s]+)*${INFINITIVO_ACAO_ESCRITA_BASE}\\b`,
   "i",
 );
+
+/**
+ * Detecta o verbo "pôr" em contexto inequívoco de comando de escrita sem capturar
+ * a preposição homógrafa ("Por favor...", "Por que...", "Por isso...", "Por enquanto...",
+ * "Por etapa..."). Aceita a forma acentuada "pôr" (no início, pós-modal ou coordenada)
+ * ou "por" sem acento apenas seguido de artigo definido ("por o/a/os/as"), construção
+ * gramaticalmente impossível para a preposição (que contrai em "pelo/pela/pelos/pelas").
+ */
+const COMANDO_VERBO_POR_RE =
+  /(?:^(?:por\s+favor[,\s]+|favor\s+|maestro[,:\s]+)*(?:(?<![\p{L}\p{N}_])pôr(?![\p{L}\p{N}_])|por\s+(?:o|a|os|as)\b)|\b(?:quero|queremos|preciso|precisamos|vamos|pode|poderia|consegue|conseguiria|tem\s+como|d[aá]\s+para|daria\s+para|favor|por\s+favor|tente|procure\s+j[aá]|j[aá]\s+pode|me\s+ajude?\s+a|ajude?\s+a)\s+(?:(?:me|nos|lhe|lhes|te|se|j[aá]|tamb[eé]m|logo|agora|aqui|a[ií]|por\s+favor|favor|s[oó]|apenas|pfv)\s+){0,3}(?<![\p{L}\p{N}_])pôr(?![\p{L}\p{N}_])|(?:[,;]\s*(?:e\s+|depois\s+|em\s+seguida\s+|tamb[eé]m\s+|al[eé]m\s+disso\s+)?|\b(?:e|depois|em\s+seguida|ent[aã]o)\s+)(?:(?:j[aá]|tamb[eé]m|logo|me|nos|favor|por\s+favor)\s+){0,2}(?<![\p{L}\p{N}_])pôr(?![\p{L}\p{N}_]))/iu;
 
 const COMANDO_MODAL_MAIS_INFINITIVO_RE = new RegExp(
   `\\b(?:quero|queremos|preciso|precisamos|vamos|pode|poderia|consegue|conseguiria|tem\\s+como|da\\s+para|daria\\s+para|favor|por\\s+favor|tente|procure\\s+ja|ja\\s+pode|me\\s+ajude?\\s+a|ajude?\\s+a)\\s+${MODIFICADORES_POS_MODAL}${INFINITIVO_ACAO_ESCRITA_BASE}\\b`,
@@ -2009,7 +2017,7 @@ const PEDIDO_SUBSTANTIVO_ACAO_RE =
   /\b(?:quero|queremos|preciso\s+de|precisamos\s+de|me\s+faz|me\s+faca|me\s+gera|me\s+gere|me\s+monta|me\s+monte|me\s+cria|me\s+crie)\s+(?:um|uma|uns|umas|o|a)?\s*(?:proposta|orcamento|video|reel|post|campanha|comanda|pedido|lancamento|tarefa|agendamento|reuniao|consulta|contrato|setor|automacao|regra)\b/i;
 
 const INTENCAO_CONSULTA_DIRETA_RE =
-  /(?:\?|\b(?:como\s+est[aoa]|como\s+estao|como\s+anda|como\s+andam|o\s+que\s+tem(?:os)?|o\s+que\s+tenho|o\s+que\s+ha|qual|quais|quanto|quantos|quantas|quem|onde|quando|tem\s+algum|tem\s+alguma|ha\s+algum|ha\s+alguma|existe|existem|me\s+mostr[ae]|me\s+dig[ao]|me\s+fal[ae]|me\s+traz|me\s+traga|liste|listar|mostre|mostra|mostrar|veja|ver|consulte|consultar|busque|buscar|procure|procurar|pesquise|pesquisar|verifique|verificar|cheque|checar|resuma|resumir|resumo|analise|analisar|panorama|diagnostico|relatorio|balanco|saldo|extrato|posicao|situacao|status|faturamento|financeiro|caixa|dre|orcamento|negocios|leads|oportunidades|propostas|agenda|agendamentos|compromissos|tarefas|retornos|pendencias|pendentes|conversas|chamados|fila|equipe|metricas|indicadores|funil|produtos|estoque|contratos|impostos|fornecedores|holding|conhecimento|conhecimentos|acervo|manual|manuais|politica|politicas|regra|regras|faq|documento|documentos|memoria|memorias|agente|agentes|assistente|assistentes|roteador|roteadores|cadencia|cadencias|honorario|honorarios|anuncio|anuncios|roas|campanha|campanhas|automacao|automacoes|webhook|webhooks|lgpd|auditoria|etiqueta|etiquetas|tag|tags|template|templates|ligacoes|chamadas)\b)/i;
+  /(?:\?|\b(?:por\s+que|como\s+est[aoa]|como\s+estao|como\s+anda|como\s+andam|o\s+que\s+tem(?:os)?|o\s+que\s+tenho|o\s+que\s+ha|qual|quais|quanto|quantos|quantas|quem|onde|quando|tem\s+algum|tem\s+alguma|ha\s+algum|ha\s+alguma|existe|existem|me\s+mostr[ae]|me\s+dig[ao]|me\s+fal[ae]|me\s+traz|me\s+traga|liste|listar|mostre|mostra|mostrar|veja|ver|consulte|consultar|busque|buscar|procure|procurar|pesquise|pesquisar|verifique|verificar|cheque|checar|resuma|resumir|resumo|analise|analisar|panorama|diagnostico|relatorio|balanco|saldo|extrato|posicao|situacao|status|faturamento|financeiro|caixa|dre|orcamento|negocios|leads|oportunidades|propostas|agenda|agendamentos|compromissos|tarefas|retornos|pendencias|pendentes|conversas|chamados|fila|equipe|metricas|indicadores|funil|produtos|estoque|contratos|impostos|fornecedores|holding|conhecimento|conhecimentos|acervo|manual|manuais|politica|politicas|regra|regras|faq|documento|documentos|memoria|memorias|agente|agentes|assistente|assistentes|roteador|roteadores|cadencia|cadencias|honorario|honorarios|anuncio|anuncios|roas|campanha|campanhas|automacao|automacoes|webhook|webhooks|lgpd|auditoria|etiqueta|etiquetas|tag|tags|template|templates|ligacoes|chamadas)\b)/i;
 
 /**
  * Classifica deterministicamente como o Maestro deve atender ao pedido:
@@ -2032,6 +2040,7 @@ export function classifyMaestroExecutionMode(rawText: string): MaestroExecutionM
   if (
     COMANDO_IMPERATIVO_ESCRITA_RE.test(semAcento) ||
     COMANDO_INFINITIVO_NO_INICIO_RE.test(semAcento) ||
+    COMANDO_VERBO_POR_RE.test(limpo) ||
     COMANDO_MODAL_MAIS_INFINITIVO_RE.test(semAcento) ||
     COMANDO_INFINITIVO_COORDENADO_RE.test(semAcento) ||
     PEDIDO_SUBSTANTIVO_ACAO_RE.test(semAcento)

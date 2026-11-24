@@ -23,6 +23,7 @@ vi.mock("@/lib/webhooks/secrets", () => ({
 
 import {
   consultarMetricasPostsSociaisCrm,
+  consultarStatusPostCrm,
   enviarDmPrivadaDeComentarioCrm,
   listarComentariosPostSocialCrm,
   listarContasPublicacaoCrm,
@@ -552,5 +553,142 @@ describe("publicacao.ts — isolamento multi-tenant Zernio, alinhamento de IDs e
     expect(estadoB.configured).toBe(true);
     expect(estadoB.profileId).toBe("prof_mkt_b");
     expect(estadoB.accounts.map((a) => a.accountId)).toEqual(["acc_mkt_b"]);
+  });
+
+  it("valida posse de profileId e contas da org em consultarStatusPostCrm (anti-IDOR cross-tenant)", async () => {
+    mocks.readSocialIntegration.mockResolvedValue({
+      key: "sk_shared_install",
+      profileId: "prof_org_b",
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/v1/accounts?profileId=prof_org_b")) {
+          return new Response(
+            JSON.stringify({
+              accounts: [
+                {
+                  _id: "acc_org_b",
+                  platform: "instagram",
+                  username: "orgb",
+                  displayName: "Org B",
+                  isActive: true,
+                  profileId: "prof_org_b",
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.endsWith("/v1/posts/post_cross_profile")) {
+          return new Response(
+            JSON.stringify({
+              post: {
+                _id: "post_cross_profile",
+                profileId: "prof_org_a",
+                status: "published",
+                platforms: [{ platform: "instagram", accountId: "acc_org_a", status: "published" }],
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.endsWith("/v1/posts/post_cross_profile_obj")) {
+          return new Response(
+            JSON.stringify({
+              post: {
+                _id: "post_cross_profile_obj",
+                profileId: { _id: "prof_org_a", name: "Org A" },
+                status: "published",
+                platforms: [{ platform: "instagram", accountId: "acc_org_a", status: "published" }],
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.endsWith("/v1/posts/post_cross_account_no_profile")) {
+          return new Response(
+            JSON.stringify({
+              post: {
+                _id: "post_cross_account_no_profile",
+                status: "published",
+                platforms: [{ platform: "instagram", accountId: "acc_org_a", status: "published" }],
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.endsWith("/v1/posts/post_unattributed")) {
+          return new Response(
+            JSON.stringify({
+              post: {
+                _id: "post_unattributed",
+                status: "published",
+                platforms: [],
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.endsWith("/v1/posts/post_own_profile")) {
+          return new Response(
+            JSON.stringify({
+              post: {
+                _id: "post_own_profile",
+                profileId: "prof_org_b",
+                status: "published",
+                platforms: [
+                  { platform: "instagram", accountId: "acc_desconectada", status: "published" },
+                ],
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.endsWith("/v1/posts/post_own_account_no_profile")) {
+          return new Response(
+            JSON.stringify({
+              post: {
+                _id: "post_own_account_no_profile",
+                status: "published",
+                platforms: [{ platform: "instagram", accountId: "acc_org_b", status: "published" }],
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response("Not Found", { status: 404 });
+      }),
+    );
+
+    await expect(
+      consultarStatusPostCrm({} as never, ORG_B, "post_cross_profile"),
+    ).rejects.toSatisfy((err: unknown) => err instanceof SocialError && err.status === 403);
+
+    await expect(
+      consultarStatusPostCrm({} as never, ORG_B, "post_cross_profile_obj"),
+    ).rejects.toSatisfy((err: unknown) => err instanceof SocialError && err.status === 403);
+
+    await expect(
+      consultarStatusPostCrm({} as never, ORG_B, "post_cross_account_no_profile"),
+    ).rejects.toSatisfy((err: unknown) => err instanceof SocialError && err.status === 403);
+
+    await expect(
+      consultarStatusPostCrm({} as never, ORG_B, "post_unattributed"),
+    ).rejects.toSatisfy((err: unknown) => err instanceof SocialError && err.status === 403);
+
+    const ownByProfile = await consultarStatusPostCrm({} as never, ORG_B, "post_own_profile");
+    expect(ownByProfile.status).toBe("published");
+    expect(ownByProfile.postId).toBe("post_own_profile");
+
+    const ownByAccount = await consultarStatusPostCrm(
+      {} as never,
+      ORG_B,
+      "post_own_account_no_profile",
+    );
+    expect(ownByAccount.status).toBe("published");
+    expect(ownByAccount.results[0]?.accountId).toBe("acc_org_b");
   });
 });
