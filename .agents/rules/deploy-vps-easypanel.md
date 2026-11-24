@@ -9,7 +9,7 @@ Sempre que o usuário pedir para **subir, atualizar, corrigir ou verificar o sis
 - **Servidor VPS:** `root@72.60.159.48` (chave SSH local: `~/.ssh/id_claude_helena`)
 - **Repositório Git integrado ao Easypanel (`remote easypanel`):** `ssh://root@72.60.159.48/etc/easypanel/git/helena-eliving.git` (`file:///etc/easypanel/git/helena-eliving.git` dentro do Easypanel, branch `main`)
 - **Serviços App nativos de `Helena - eLiving` dentro do projeto `helena-automation`:**
-  1. `painel-helena` — Painel Next.js principal (`Dockerfile`, porta `3000`, Gatilho `http://72.60.159.48:3000/api/deploy/e2c982aa5b2a193ce6788c28680878be252e2d48947172f6`)
+  1. `painel-helena` — Painel Next.js principal (`Dockerfile`, porta `3000`, Gatilho `https://<EASYPANEL_HOST>/api/deploy/<EASYPANEL_DEPLOY_TOKEN>` — nunca commitar o token real; rotacionar no painel do Easypanel e usar apenas via HTTPS ou variável de ambiente local)
   2. `helena-worker` — Motor de IA e filas (`Dockerfile.worker`)
   3. `helena-estudio` *(opcional/legado)* — Estúdio de Conteúdo (`Dockerfile.estudio`, porta interna `3030`, volume nativo `data` → `/data`); não faz parte do fluxo ativo de Marketing, que opera **Drive-first** em `/app/aprovacao-videos` via `painel-helena` + `helena-scheduler`
   4. `helena-scheduler` — Agendador de crons (`Dockerfile.scheduler`, `SCHEDULER_APP_ORIGIN=http://painel-helena:3000`)
@@ -20,7 +20,7 @@ Sempre que o usuário pedir para **subir, atualizar, corrigir ou verificar o sis
 ## 2. Regras inegociáveis de integridade e segurança
 
 1. **Proibido "burlar" o Easypanel:** nunca suba contêineres avulsos com `docker compose` em `/opt/...` por fora do Easypanel nem coloque servidores proxy/ponte falsos em `painel-helena`. Todo build, variável de ambiente, domínio, métrica de CPU/RAM e log pertence aos serviços reais do Easypanel em `helena-automation`.
-2. **Nunca abra, leia no contexto da IA ou logue valores de `.env*`** ou da aba **Ambiente** do Easypanel.
+2. **Nunca abra, leia no contexto da IA, logue ou commite valores de `.env*`**, da aba **Ambiente** ou tokens reais de **Gatilho de Implantação** (`/api/deploy/<EASYPANEL_DEPLOY_TOKEN>`). O token real nunca deve ser commitado no Git — rotacione-o no painel do Easypanel em caso de exposição e utilize-o somente via HTTPS ou variável de ambiente local.
 3. **Preserve os volumes nativos do WhatsApp e do Estúdio:** nunca apague `/etc/easypanel/projects/helena-automation/helena-waha/volumes/` (guarda a sessão pareada do WhatsApp) nem `/etc/easypanel/projects/helena-automation/helena-estudio/volumes/data` (mesmo sendo o Estúdio opcional/legado).
 4. **Não toque nos demais serviços/projetos da VPS:** `helena-gateway`, `meowcaller-service`, `igreen-portal2` (no mesmo projeto `helena-automation`) e todo o projeto `ids-app` são sistemas irmãos em produção.
 5. **Se substituir `data.mdb` do Easypanel em manutenção avançada:** nunca troque o arquivo com o serviço `easypanel` rodando (isso deixa o processo Node segurando um inode deletado). Sempre escale `easypanel=0`, atualize e escale `easypanel=1`.

@@ -5,6 +5,8 @@ import type { NextRequest } from "next/server";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { SocialError } from "@/lib/channels/social/client";
+import { validarContasPublicacaoDaOrg } from "@/lib/channels/social/publicacao";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -153,6 +155,37 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const todosAlvosResolvidos = [...resolvedTargetsById.values()].flat();
+  if (todosAlvosResolvidos.length > 0) {
+    try {
+      await validarContasPublicacaoDaOrg(admin, authz.org.orgId, todosAlvosResolvidos);
+    } catch (erro) {
+      if (erro instanceof SocialError) {
+        if (erro.status === 403) {
+          return fail("forbidden_tenant", erro.message, 403, { requestId });
+        }
+        if (erro.status === 422 || erro.status === 400) {
+          return fail("validation_failed", erro.message, 422, { requestId });
+        }
+        if (erro.status === 429) {
+          return fail("rate_limited", erro.message, 429, { requestId });
+        }
+        return fail("upstream_unavailable", erro.message, 502, { requestId });
+      }
+      logger.error("video_approval.bulk_approve: erro ao validar contas sociais", {
+        requestId,
+        organizationId: authz.org.orgId,
+        error: erro instanceof Error ? erro.message : String(erro),
+      });
+      return fail(
+        "upstream_unavailable",
+        "Não foi possível validar as contas sociais desta organização.",
+        502,
+        { requestId },
+      );
+    }
+  }
+
   const selectedIdsSet = new Set(orderedVideos.map((v) => v.id));
   const jaAgendadosIso = (scheduledResult.data ?? [])
     .filter((row) => !selectedIdsSet.has(String(row.id)))
@@ -215,19 +248,26 @@ export async function POST(req: NextRequest) {
     const slotIso = slots[i]!;
     const targets = resolvedTargetsById.get(video.id)!;
 
+    const updatePayload: Record<string, unknown> = {
+      status: input.mode === "immediate" ? "approved" : "scheduled",
+      publish_mode: input.mode,
+      target_accounts: targets,
+      scheduled_for: slotIso,
+      approved_by: authz.user.id,
+      approved_at: nowIso,
+      rejected_reason: null,
+      last_error: null,
+      retry_count: 0,
+      next_retry_at: null,
+      updated_at: nowIso,
+    };
+    if (input.coverTimestampMs !== undefined) {
+      updatePayload.cover_timestamp_ms = input.coverTimestampMs;
+    }
+
     const { error: updateError } = await admin
       .from("social_video_queue")
-      .update({
-        status: input.mode === "immediate" ? "approved" : "scheduled",
-        publish_mode: input.mode,
-        target_accounts: targets,
-        scheduled_for: slotIso,
-        approved_by: authz.user.id,
-        approved_at: nowIso,
-        rejected_reason: null,
-        last_error: null,
-        updated_at: nowIso,
-      })
+      .update(updatePayload)
       .eq("id", video.id)
       .eq("organization_id", authz.org.orgId);
 

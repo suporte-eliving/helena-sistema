@@ -527,6 +527,9 @@ async function deveAdiarAudioDeMembroDaEquipe(
   admin: Admin,
   entrada: EntradaDeMensagem,
 ): Promise<boolean> {
+  if (!entrada.messageId) {
+    return false;
+  }
   if (entrada.texto && entrada.texto.trim().length > 0) {
     return false;
   }
@@ -939,6 +942,93 @@ async function tentarComandoMaestroDaEquipe(
 }
 
 /**
+ * Retoma os efeitos pós-entrada de um áudio inbound de membro ativo da equipe
+ * que foi adiado em `aplicarEfeitosPosEntrada` quando a transcrição termina em
+ * desfecho terminal sem texto aproveitável (sem transcriber, transcrição vazia,
+ * arquivo >25 MB ou falha definitiva).
+ *
+ * Clientes comuns não são retomados (seus efeitos já correram na ingestão), e
+ * o número interno de avisos em modo `fixo` segue barrado para não abrir
+ * lead/conversa/atendimento indevidamente.
+ */
+export async function retomarAudioAdiadoDeMembroSemTranscricao(
+  admin: Admin,
+  params: {
+    organizationId: string;
+    conversationId: string;
+    messageId: string;
+    motivo?: string;
+  },
+): Promise<boolean> {
+  try {
+    const { data: convRaw } = await admin
+      .from("conversations")
+      .select("contact_id, channel_session_id, channel")
+      .eq("organization_id", params.organizationId)
+      .eq("id", params.conversationId)
+      .maybeSingle();
+
+    const conv = convRaw as {
+      contact_id?: string | null;
+      channel_session_id?: string | null;
+      channel?: string | null;
+    } | null;
+    if (!conv?.contact_id || !conv?.channel_session_id) return false;
+
+    const { data: contatoRaw } = await admin
+      .from("contacts")
+      .select("phone_number, display_name, name")
+      .eq("organization_id", params.organizationId)
+      .eq("id", conv.contact_id)
+      .maybeSingle();
+    const contato = contatoRaw as {
+      phone_number?: string | null;
+      display_name?: string | null;
+      name?: string | null;
+    } | null;
+
+    if (!(await contatoEhMembroAtivoDaEquipe(admin, params.organizationId, contato?.phone_number))) {
+      return false;
+    }
+
+    if (await ehContatoDoNumeroInterno(admin, params.organizationId, conv.contact_id)) {
+      logger.info("[pos-entrada] retomada de áudio sem transcrição pulada: número interno modo fixo", {
+        organization_id: params.organizationId,
+        conversation_id: params.conversationId,
+        message_id: params.messageId,
+        motivo: params.motivo ?? null,
+      });
+      return false;
+    }
+
+    const entradaAudio: EntradaDeMensagem = {
+      organizationId: params.organizationId,
+      conversationId: params.conversationId,
+      contactId: conv.contact_id,
+      channelSessionId: conv.channel_session_id,
+      messageId: params.messageId,
+      nomeDoContato: contato?.display_name ?? contato?.name ?? null,
+      origem: "media_derive_audio_fallback",
+      canal: conv.channel ?? undefined,
+      messageType: "audio",
+      texto: null,
+    };
+
+    await aplicarEfeitosPosEntradaSemMaestro(admin, entradaAudio);
+    return true;
+  } catch (err) {
+    logger.warn("[pos-entrada] falha ao retomar áudio adiado de membro da equipe sem transcrição", {
+      organization_id: params.organizationId,
+      conversation_id: params.conversationId,
+      message_id: params.messageId,
+      motivo: params.motivo ?? null,
+      detail: err instanceof Error ? err.message.slice(0, 160) : "desconhecido",
+    });
+    return false;
+  }
+}
+
+/**
  * Aciona o interceptador de comandos de equipe do Maestro assim que uma nota de voz
  * recebida termina de ser transcrita pelo `media-derive-worker` (onde `body` era nulo
  * no momento do webhook de entrada).
@@ -952,11 +1042,19 @@ export async function tentarComandoMaestroPorAudioTranscrito(
     transcricao: string;
   },
 ): Promise<boolean> {
-  if (!params.transcricao.trim()) return false;
+  if (!params.transcricao.trim()) {
+    await retomarAudioAdiadoDeMembroSemTranscricao(admin, {
+      organizationId: params.organizationId,
+      conversationId: params.conversationId,
+      messageId: params.messageId,
+      motivo: "transcricao_vazia",
+    });
+    return false;
+  }
   try {
     const { data: convRaw } = await admin
       .from("conversations")
-      .select("contact_id, channel_session_id")
+      .select("contact_id, channel_session_id, channel")
       .eq("organization_id", params.organizationId)
       .eq("id", params.conversationId)
       .maybeSingle();
@@ -964,6 +1062,7 @@ export async function tentarComandoMaestroPorAudioTranscrito(
     const conv = convRaw as {
       contact_id?: string | null;
       channel_session_id?: string | null;
+      channel?: string | null;
     } | null;
     if (!conv?.contact_id || !conv?.channel_session_id) return false;
 
@@ -975,6 +1074,7 @@ export async function tentarComandoMaestroPorAudioTranscrito(
       messageId: params.messageId,
       nomeDoContato: null,
       origem: "media_derive_audio",
+      canal: conv.channel ?? undefined,
       messageType: "audio",
       texto: params.transcricao,
     };

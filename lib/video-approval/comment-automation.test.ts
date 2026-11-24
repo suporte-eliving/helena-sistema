@@ -453,4 +453,171 @@ describe("comment-automation.ts — URL segura, links desativados, TOCTOU, retry
     expect(res.dmsEnviadas).toBe(2);
     expect(res.respostasPublicasEnviadas).toBe(2);
   });
+
+  it("filtra jaProcessados antes de aplicar limite de 40 comentários novos por post e consulta dispatches em lotes", async () => {
+    // 55 comentários retornados pelas páginas 1..3: os 45 primeiros já foram processados anteriormente,
+    // e os 10 últimos (c_46..c_55) são novos leads que NÃO podem ser descartados por .slice(0, 40) prematuro.
+    const comentarios = Array.from({ length: 55 }, (_, i) => ({
+      commentId: `c_${i + 1}`,
+      postId: "post_1",
+      authorId: `u_${i + 1}`,
+      authorHandle: `lead_${i + 1}`,
+      authorName: `Lead ${i + 1}`,
+      text: "Quero saber mais!",
+      createdAt: null,
+      isOwnReply: false,
+    }));
+
+    mocks.listarComentariosPostSocialCrm.mockResolvedValue(comentarios);
+
+    const jaProcessadosIds = Array.from({ length: 45 }, (_, i) => `c_${i + 1}`);
+    const { db, insertedClaims } = criarDbComentarios({
+      rules: [regraBase()],
+      existingDispatches: jaProcessadosIds,
+    });
+
+    const res = await processarAutomacaoComentariosSociais(db, {
+      orgId: ORG_A,
+      baseUrl: "https://app.helena.com.br",
+    });
+
+    expect(insertedClaims).toHaveLength(10);
+    expect(insertedClaims.map((c) => c.external_comment_id)).toEqual(
+      Array.from({ length: 10 }, (_, i) => `c_${i + 46}`),
+    );
+    expect(res.dmsEnviadas).toBe(10);
+    expect(res.respostasPublicasEnviadas).toBe(10);
+  });
+
+  it("consulta social_comment_dispatches em chunks e limita a 40 novos comentários por post após filtrar jaProcessados", async () => {
+    // 130 comentários: 45 já processados + 85 novos -> deve consultar em chunks (<=100) e processar 40 novos
+    const comentarios = Array.from({ length: 130 }, (_, i) => ({
+      commentId: `c_${i + 1}`,
+      postId: "post_1",
+      authorId: `u_${i + 1}`,
+      authorHandle: `lead_${i + 1}`,
+      authorName: `Lead ${i + 1}`,
+      text: "Quero!",
+      createdAt: null,
+      isOwnReply: false,
+    }));
+    mocks.listarComentariosPostSocialCrm.mockResolvedValue(comentarios);
+
+    const existingSet = new Set(Array.from({ length: 45 }, (_, i) => `c_${i + 1}`));
+    const tamanhosChunksIn: number[] = [];
+    const insertedIds: string[] = [];
+
+    const db = {
+      from: (table: string) => {
+        if (table === "social_comment_rules") {
+          const chain: Record<string, unknown> = {};
+          chain.select = () => chain;
+          chain.eq = () => chain;
+          chain.order = () => chain;
+          chain.then = (resolve: (v: unknown) => void) =>
+            resolve({ data: [regraBase()], error: null });
+          chain.update = () => ({ eq: () => ({ eq: async () => ({ error: null }) }) });
+          return chain;
+        }
+        if (table === "social_publish_jobs") {
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  in: () => ({
+                    neq: () => ({
+                      not: () => ({
+                        order: () => ({
+                          limit: async () => ({
+                            data: [
+                              {
+                                id: "job_1",
+                                video_id: VIDEO_1,
+                                platform: "instagram",
+                                account_id: "ig_acc_1",
+                                account_label: "@clinica.oficial",
+                                content_type: "reel",
+                                external_post_id: "post_1",
+                              },
+                            ],
+                            error: null,
+                          }),
+                        }),
+                      }),
+                    }),
+                  }),
+                }),
+              }),
+            }),
+            update: () => ({ eq: () => ({ eq: async () => ({ error: null }) }) }),
+          };
+        }
+        if (table === "social_video_queue") {
+          return {
+            select: () => ({
+              eq: () => ({
+                in: async () => ({
+                  data: [{ id: VIDEO_1, title: "V1", character_name: "Ana", tracking_link_id: null }],
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "ad_tracking_links") {
+          return {
+            select: () => ({
+              eq: () => ({
+                in: async () => ({
+                  data: [{ id: LINK_ACTIVE, enabled: true }],
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "social_comment_dispatches") {
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  in: async (_col: string, ids: string[]) => {
+                    tamanhosChunksIn.push(ids.length);
+                    return {
+                      data: ids
+                        .filter((id) => existingSet.has(id))
+                        .map((external_comment_id) => ({ external_comment_id })),
+                      error: null,
+                    };
+                  },
+                }),
+              }),
+            }),
+            insert: (row: Record<string, unknown>) => ({
+              select: () => ({
+                single: async () => {
+                  insertedIds.push(String(row.external_comment_id));
+                  return { data: { id: `claim_${insertedIds.length}` }, error: null };
+                },
+              }),
+            }),
+            update: () => ({ eq: () => ({ eq: async () => ({ error: null }) }) }),
+          };
+        }
+        throw new Error(`Unexpected table ${table}`);
+      },
+    } as never;
+
+    const res = await processarAutomacaoComentariosSociais(db, {
+      orgId: ORG_A,
+      baseUrl: "https://app.helena.com.br",
+    });
+
+    expect(tamanhosChunksIn.length).toBeGreaterThanOrEqual(2);
+    expect(Math.max(...tamanhosChunksIn)).toBeLessThanOrEqual(100);
+    expect(insertedIds).toHaveLength(40);
+    expect(insertedIds[0]).toBe("c_46");
+    expect(insertedIds[39]).toBe("c_85");
+    expect(res.dmsEnviadas).toBe(40);
+  });
 });

@@ -127,6 +127,80 @@ function normalizeSocialAccounts(raw: unknown): SocialAccountOption[] {
   return [];
 }
 
+export const DRIVE_OAUTH_QUERY_KEYS = ["ok", "erro", "drive_ok", "drive_erro"] as const;
+
+const DRIVE_OAUTH_ERROR_MESSAGES: Record<string, { pt: string; es: string }> = {
+  google_nao_configurado: {
+    pt: "OAuth do Google ainda não configurado nesta instalação. Solicite ao administrador o cadastro das credenciais do Google.",
+    es: "OAuth de Google aún no está configurado en esta instalación. Solicita al administrador registrar las credenciales de Google.",
+  },
+  segredo_indisponivel: {
+    pt: "Chave interna de segurança indisponível no servidor. Tente novamente ou avise quem administra a instalação.",
+    es: "Clave interna de seguridad no disponible en el servidor. Inténtalo de nuevo o avisa al administrador.",
+  },
+  conexao_cancelada: {
+    pt: "Você cancelou a conexão no Google. Nenhuma alteração foi feita — conecte novamente quando quiser.",
+    es: "Cancelaste la conexión en Google. No se realizó ningún cambio — vuelve a conectar cuando quieras.",
+  },
+  retorno_nao_verificavel: {
+    pt: "A autorização demorou demais ou já foi usada e expirou. Inicie a conexão com o Google Drive novamente.",
+    es: "La autorización tardó demasiado o ya fue utilizada y expiró. Inicia la conexión con Google Drive nuevamente.",
+  },
+  retorno_incompleto: {
+    pt: "O Google devolveu uma resposta incompleta sem o código de autorização. Tente conectar novamente.",
+    es: "Google devolvió una respuesta incompleta sin el código de autorización. Intenta conectar nuevamente.",
+  },
+  troca_de_codigo_falhou: {
+    pt: "O Google não confirmou a troca do código de autorização. Tente novamente ou verifique a URI de callback.",
+    es: "Google no confirmó el intercambio del código de autorización. Inténtalo de nuevo o verifica la URI de callback.",
+  },
+  sem_token_de_renovacao: {
+    pt: "O Google não enviou o token de renovação. Remova o acesso anterior na sua conta Google e conecte novamente.",
+    es: "Google no envió el token de renovación. Revoca el acceso anterior en tu cuenta de Google y vuelve a conectar.",
+  },
+  cifra_indisponivel: {
+    pt: "Chave de criptografia indisponível no servidor para salvar a conexão com segurança. Avise quem administra a instalação.",
+    es: "Clave de cifrado no disponible en el servidor para guardar la conexión de forma segura. Avisa al administrador.",
+  },
+  nao_consegui_guardar: {
+    pt: "O Google autorizou o acesso, mas não foi possível salvar a conexão no servidor. Tente novamente.",
+    es: "Google autorizó el acceso, pero no fue posible guardar la conexión en el servidor. Inténtalo de nuevo.",
+  },
+};
+
+export const DRIVE_OAUTH_KNOWN_ERROR_CODES = Object.keys(DRIVE_OAUTH_ERROR_MESSAGES);
+
+export function resolveDriveOAuthParams(searchParams: Pick<URLSearchParams, "get">): {
+  driveOk: boolean;
+  driveErrorCode: string | null;
+} {
+  const driveOk =
+    searchParams.get("ok") === "drive_conectado" || searchParams.get("drive_ok") === "1";
+  const erroRaw = searchParams.get("erro") ?? searchParams.get("drive_erro");
+  const driveErrorCode = erroRaw && erroRaw.trim().length > 0 ? erroRaw.trim() : null;
+  return { driveOk, driveErrorCode };
+}
+
+export function formatDriveOAuthError(code: string, emEspanhol: boolean): string {
+  const entry = DRIVE_OAUTH_ERROR_MESSAGES[code];
+  if (entry) return emEspanhol ? entry.es : entry.pt;
+  return emEspanhol
+    ? "Ocurrió un error inesperado durante la autorización. Intenta conectar nuevamente."
+    : "Ocorreu uma falha inesperada na autorização. Tente conectar novamente.";
+}
+
+export function buildUrlWithoutDriveOAuthParams(
+  pathname: string,
+  searchParams: { toString(): string },
+): string {
+  const next = new URLSearchParams(searchParams.toString());
+  for (const key of DRIVE_OAUTH_QUERY_KEYS) {
+    next.delete(key);
+  }
+  const qs = next.toString();
+  return qs ? `${pathname}?${qs}` : pathname;
+}
+
 interface VideoMetricsSummary {
   totalViews: number;
   totalLikes: number;
@@ -2566,8 +2640,10 @@ export function AprovacaoVideosClient() {
   const [dismissedOAuthBanner, setDismissedOAuthBanner] = useState(false);
   const [showAnalytics, setShowAnalytics] = useState(true);
 
-  const driveOk = searchParams.get("drive_ok") === "1";
-  const driveError = searchParams.get("drive_erro");
+  const { driveOk, driveErrorCode } = resolveDriveOAuthParams(searchParams);
+  const driveErrorMessage = driveErrorCode
+    ? formatDriveOAuthError(driveErrorCode, emEspanhol)
+    : null;
 
   const listQuery = useQuery({
     queryKey: ["video-approval-list", statusTab, characterFilter, searchQuery.trim()],
@@ -2880,8 +2956,11 @@ export function AprovacaoVideosClient() {
 
   function dismissOAuthParams() {
     setDismissedOAuthBanner(true);
-    if (driveOk || driveError) {
-      router.replace("/app/aprovacao-videos", { scroll: false });
+    const hasAnyOAuthParam = DRIVE_OAUTH_QUERY_KEYS.some((key) => searchParams.has(key));
+    if (driveOk || driveErrorCode || hasAnyOAuthParam) {
+      router.replace(buildUrlWithoutDriveOAuthParams("/app/aprovacao-videos", searchParams), {
+        scroll: false,
+      });
     }
   }
 
@@ -3302,7 +3381,7 @@ export function AprovacaoVideosClient() {
         </div>
       ) : null}
 
-      {!dismissedOAuthBanner && driveError ? (
+      {!dismissedOAuthBanner && driveErrorMessage ? (
         <div
           role="alert"
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/35 bg-destructive/10 px-4 py-3 text-sm text-destructive"
@@ -3310,7 +3389,7 @@ export function AprovacaoVideosClient() {
           <div className="flex items-center gap-2">
             <AlertCircle className="size-4 shrink-0" />
             <span>
-              {copy.driveErrorPrefix} {driveError}
+              {copy.driveErrorPrefix} {driveErrorMessage}
             </span>
           </div>
           <div className="flex items-center gap-2">

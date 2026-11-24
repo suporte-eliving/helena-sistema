@@ -14,6 +14,7 @@ const {
   mockResolveCandidates,
   mockRunGenerateText,
   mockRegistrarChamada,
+  mockChannelSend,
 } = vi.hoisted(() => ({
   mockCreateAdminClient: vi.fn(),
   mockLoadBlueprint: vi.fn(),
@@ -26,7 +27,21 @@ const {
   mockResolveCandidates: vi.fn(),
   mockRunGenerateText: vi.fn(),
   mockRegistrarChamada: vi.fn().mockResolvedValue(undefined),
+  mockChannelSend: vi.fn().mockResolvedValue({ externalId: "ext-msg-1" }),
 }));
+
+vi.mock("@/lib/channels", async (orig) => {
+  const real = (await orig()) as Record<string, unknown>;
+  return {
+    ...real,
+    getAdapter: vi.fn(() => ({
+      isConfigured: () => true,
+      resolveRecipient: ({ phoneNumber }: { phoneNumber?: string | null }) => phoneNumber ?? null,
+      send: mockChannelSend,
+    })),
+    resolveSessionRef: vi.fn((s: { id: string }) => ({ sessionId: s.id })),
+  };
+});
 
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: mockCreateAdminClient,
@@ -89,6 +104,7 @@ vi.mock("./provision-squad", () => ({
   verificarPlatformAdmin: vi.fn().mockResolvedValue(false),
 }));
 
+import { PROVIDERS_DE_MENSAGEM, PROVIDERS_DE_TELEFONE } from "@/lib/channels/capabilities";
 import {
   claimAndRunPendingMaestroMissions,
   confirmMaestroStep,
@@ -100,6 +116,11 @@ import {
   toolBloqueadaSemConfirmacaoCritica,
   undoMaestroStep,
 } from "./executor";
+import {
+  UNIVERSAL_SUPPORT_READ_TOOLS,
+  resolveSpecialistDomainToolNames,
+  selectPublishableToolIdsForSpecialist,
+} from "./specialists";
 import type { MaestroMissionRow, MaestroMissionStepRow } from "./types";
 
 const ORG_ID = "00000000-0000-4000-8000-000000000099";
@@ -216,14 +237,28 @@ function createInMemorySupabase(initial: {
   steps: MaestroMissionStepRow[];
   tables?: Record<string, Array<Record<string, unknown>>>;
 }) {
+  const defaultMemberships =
+    initial.tables && "user_organizations" in initial.tables
+      ? initial.tables.user_organizations
+      : initial.missions.map((m) => ({
+          organization_id: m.organization_id,
+          user_id: m.requested_by_user_id,
+          role: m.requested_by_role,
+          revoked_at: null,
+          whatsapp_e164: "+5511999998888",
+        }));
   const state = {
     missions: initial.missions.map((m) => ({ ...m })),
     steps: initial.steps.map((s) => ({ ...s })),
-    tables: initial.tables ?? {},
+    tables: {
+      ...(initial.tables ?? {}),
+      user_organizations: defaultMemberships ?? [],
+    } as Record<string, Array<Record<string, unknown>>>,
     missionUpdates: [] as Array<Record<string, unknown>>,
     stepUpdates: [] as Array<Record<string, unknown>>,
     tableDeletes: [] as Array<{ table: string; filters: Record<string, unknown> }>,
     tableRestores: [] as Array<{ table: string; payload: Record<string, unknown> }>,
+    tableInserts: [] as Array<{ table: string; payload: Record<string, unknown> }>,
   };
 
   const getRows = (table: string): Array<Record<string, unknown>> => {
@@ -286,7 +321,9 @@ function createInMemorySupabase(initial: {
       },
       insert: (p: Record<string, unknown>) => {
         op = "insert";
-        getRows(table).push({ ...p });
+        const row = { id: `ins-${getRows(table).length + 1}`, ...p };
+        getRows(table).push(row);
+        state.tableInserts.push({ table, payload: { ...row } });
         return builder;
       },
       eq: (col: string, val: unknown) => {
@@ -298,6 +335,11 @@ function createInMemorySupabase(initial: {
         filters.push((r) => vals.includes(r[col]));
         return builder;
       },
+      ilike: (col: string, pattern: string) => {
+        const needle = pattern.replace(/%/g, "").toLowerCase();
+        filters.push((r) => String(r[col] ?? "").toLowerCase().includes(needle));
+        return builder;
+      },
       lt: (col: string, val: number | string) => {
         filters.push((r) => (r[col] as number | string) < val);
         return builder;
@@ -307,15 +349,35 @@ function createInMemorySupabase(initial: {
         return builder;
       },
       or: () => builder,
-      not: () => builder,
-      contains: () => builder,
+      not: (col: string, operator: string, val: unknown) => {
+        if (operator === "is" && val === null) {
+          filters.push((r) => r[col] !== null && r[col] !== undefined);
+        }
+        return builder;
+      },
+      contains: (col: string, val: Record<string, unknown>) => {
+        filters.push((r) => {
+          const obj = r[col];
+          if (!obj || typeof obj !== "object") return false;
+          return Object.entries(val).every(([k, v]) => (obj as Record<string, unknown>)[k] === v);
+        });
+        return builder;
+      },
       order: () => builder,
       limit: () => builder,
       maybeSingle: () => {
+        if (op === "insert") {
+          const rows = getRows(table);
+          return Promise.resolve({ data: rows[rows.length - 1] ?? null, error: null });
+        }
         const { data, error } = execute();
         return Promise.resolve({ data: data[0] ?? null, error });
       },
       single: () => {
+        if (op === "insert") {
+          const rows = getRows(table);
+          return Promise.resolve({ data: rows[rows.length - 1] ?? null, error: null });
+        }
         const { data, error } = execute();
         return Promise.resolve({
           data: data[0] ?? null,
@@ -957,5 +1019,581 @@ describe("executor — hardening de obediência, atomicidade, failover e propaga
       response: "Saldo verificado via fallback.",
     });
     expect(mockRunGenerateText).toHaveBeenCalledTimes(3);
+  });
+
+  it("aborta execução duplicada de passo quando CAS .eq('status','pending') em executarPassoDoEspecialista perde corrida", async () => {
+    const db = createInMemorySupabase({
+      missions: [baseMission({ status: "running" })],
+      steps: [baseStep({ id: STEP_1_ID, status: "pending" })],
+    });
+    mockCreateAdminClient.mockReturnValue(db.client);
+    mockResolveModelForOrg.mockResolvedValue({
+      model: { modelId: "mock" },
+      provider: "openai",
+      modelId: "gpt-6.1-terra",
+      agentId: null,
+      systemPromptOverride: null,
+      publishedToolIds: null,
+      operatorToolIds: null,
+      skillNames: null,
+      pipelineIds: null,
+      maxSteps: 6,
+    });
+
+    // Simula outro processo reivindicando o passo exatamente antes do UPDATE para running
+    const origFrom = db.client.from;
+    db.client.from = (table: string) => {
+      const builder = origFrom(table);
+      if (table === "maestro_mission_steps") {
+        const origUpdate = builder.update as (p: Record<string, unknown>) => unknown;
+        builder.update = (p: Record<string, unknown>) => {
+          if (p.status === "running") {
+            db.state.steps[0]!.status = "running";
+          }
+          return origUpdate(p);
+        };
+      }
+      return builder;
+    };
+
+    const writeHandler = vi.fn(async () => ({ ok: true }));
+    await executeMaestroMission({
+      organizationId: ORG_ID,
+      missionId: MISSION_ID,
+      availableToolsOverride: [fakeTool("crm_create_lead", "write", writeHandler)],
+    });
+
+    expect(mockRunGenerateText).not.toHaveBeenCalled();
+    expect(writeHandler).not.toHaveBeenCalled();
+    expect(mockInspectMission).not.toHaveBeenCalled();
+  });
+
+  it("impede execução dupla em confirmações simultâneas de passos distintos e faz rollback em lote parcial no confirmMaestroStep", async () => {
+    const step1 = baseStep({
+      id: STEP_1_ID,
+      step_key: "passo_critico_1",
+      risk_level: "critico",
+      status: "awaiting_confirmation",
+      confirmation_code: "SIM",
+      confirmed_at: null,
+    });
+    const step2 = baseStep({
+      id: STEP_2_ID,
+      step_key: "passo_critico_2",
+      risk_level: "critico",
+      status: "awaiting_confirmation",
+      confirmation_code: "SIM",
+      confirmed_at: null,
+    });
+
+    // 1) Se a missão já está travada por outra confirmação concorrente, rejeita sem mutar steps
+    const dbLocked = createInMemorySupabase({
+      missions: [
+        baseMission({
+          status: "running",
+          locked_by: "confirm:outro-user",
+          locked_at: new Date().toISOString(),
+        }),
+      ],
+      steps: [step1, step2],
+    });
+    mockCreateAdminClient.mockReturnValue(dbLocked.client);
+
+    await expect(
+      confirmMaestroStep({
+        organizationId: ORG_ID,
+        missionId: MISSION_ID,
+        stepId: STEP_2_ID,
+        userId: USER_ID,
+        userRole: "manager",
+        confirmationCode: "SIM",
+      }),
+    ).rejects.toThrow(/concorrente|retomada|confirmad/i);
+    expect(dbLocked.state.steps[1]?.status).toBe("awaiting_confirmation");
+    expect(mockRunGenerateText).not.toHaveBeenCalled();
+
+    // 2) Confirmação em lote (step1 + step2) faz rollback completo quando um dos steps já saiu de awaiting_confirmation na corrida
+    const dbPartial = createInMemorySupabase({
+      missions: [baseMission({ status: "awaiting_confirmation", locked_by: null, locked_at: null })],
+      steps: [
+        { ...step1 },
+        { ...step2 },
+      ],
+    });
+    mockCreateAdminClient.mockReturnValue(dbPartial.client);
+    const origFrom = dbPartial.client.from;
+    let mutouNaCorrida = false;
+    dbPartial.client.from = (table: string) => {
+      const builder = origFrom(table);
+      if (table === "maestro_mission_steps") {
+        const origUpdate = builder.update as (p: Record<string, unknown>) => unknown;
+        builder.update = (p: Record<string, unknown>) => {
+          if (!mutouNaCorrida && p.status === "pending") {
+            mutouNaCorrida = true;
+            // Simula STEP_2 já tendo sido alterado concorrentemente antes do batch update
+            dbPartial.state.steps[1]!.status = "running";
+          }
+          return origUpdate(p);
+        };
+      }
+      return builder;
+    };
+
+    await expect(
+      confirmMaestroStep({
+        organizationId: ORG_ID,
+        missionId: MISSION_ID,
+        stepId: STEP_2_ID,
+        additionalStepIds: [STEP_1_ID],
+        userId: USER_ID,
+        userRole: "manager",
+        confirmationCode: "SIM",
+      } as Parameters<typeof confirmMaestroStep>[0]),
+    ).rejects.toThrow(/já foi confirmado|concorrente/i);
+
+    // Rollback garante que STEP_1 voltou para awaiting_confirmation e a missão voltou para awaiting_confirmation sem lock
+    expect(dbPartial.state.steps[0]?.status).toBe("awaiting_confirmation");
+    expect(dbPartial.state.steps[0]?.confirmed_at).toBeNull();
+    expect(dbPartial.state.missions[0]?.status).toBe("awaiting_confirmation");
+    expect(dbPartial.state.missions[0]?.locked_at).toBeNull();
+    expect(mockRunGenerateText).not.toHaveBeenCalled();
+  });
+
+  it("revalida papel vivo em user_organizations: rebaixa requested_by_role forjado e falha quando vínculo foi revogado", async () => {
+    // 1) Missão forjada com requested_by_role='admin', mas usuário vivo é 'agent'
+    const dbRebaixado = createInMemorySupabase({
+      missions: [baseMission({ requested_by_role: "admin", status: "running" })],
+      steps: [baseStep({ specialist_key: "esp_governanca_dados", risk_level: "seguro" })],
+      tables: {
+        user_organizations: [
+          {
+            organization_id: ORG_ID,
+            user_id: USER_ID,
+            role: "agent",
+            revoked_at: null,
+          },
+        ],
+      },
+    });
+    mockCreateAdminClient.mockReturnValue(dbRebaixado.client);
+    mockResolveModelForOrg.mockResolvedValue({
+      model: { modelId: "mock" },
+      provider: "openai",
+      modelId: "gpt-6.1-terra",
+      agentId: null,
+      systemPromptOverride: null,
+      publishedToolIds: null,
+      operatorToolIds: null,
+      skillNames: null,
+      pipelineIds: null,
+      maxSteps: 6,
+    });
+
+    let offeredTools: string[] = [];
+    mockRunGenerateText.mockImplementation(async (params: { tools?: Record<string, unknown> }) => {
+      offeredTools = Object.keys(params.tools ?? {});
+      return { text: "Consulta ok.", totalUsage: { inputTokens: 5, outputTokens: 5 }, steps: [] };
+    });
+
+    await executeMaestroMission({
+      organizationId: ORG_ID,
+      missionId: MISSION_ID,
+      availableToolsOverride: [
+        fakeTool("crm_list_tasks", "read", async () => ({ items: [] }), "agent"),
+        fakeTool("crm_toggle_system_function", "write", async () => ({ ok: true }), "admin"),
+      ],
+    });
+
+    expect(offeredTools).not.toContain("crm_toggle_system_function");
+
+    // 2) Vínculo revogado (revoked_at preenchido) -> falha missão e limpa lock sem chamar LLM
+    vi.clearAllMocks();
+    mockLoadBlueprint.mockResolvedValue(baseBlueprint());
+    mockLoadUnifiedMemory.mockResolvedValue({
+      session: null,
+      recentTurns: [],
+      orgPolicyDocument: null,
+      orgPolicyVersionNumber: null,
+      orgMemoryEntries: [],
+      operatorMemories: [],
+    });
+    const dbRevogado = createInMemorySupabase({
+      missions: [
+        baseMission({
+          requested_by_role: "admin",
+          status: "queued",
+          locked_by: "web:1",
+          locked_at: new Date().toISOString(),
+        }),
+      ],
+      steps: [],
+      tables: {
+        user_organizations: [
+          {
+            organization_id: ORG_ID,
+            user_id: USER_ID,
+            role: "admin",
+            revoked_at: new Date().toISOString(),
+          },
+        ],
+      },
+    });
+    mockCreateAdminClient.mockReturnValue(dbRevogado.client);
+
+    const resRevogado = await executeMaestroMission({
+      organizationId: ORG_ID,
+      missionId: MISSION_ID,
+      availableToolsOverride: [],
+    });
+
+    expect(resRevogado.mission.status).toBe("failed");
+    expect(resRevogado.mission.error_message).toMatch(/revogad|permissão|vínculo/i);
+    expect(dbRevogado.state.missions[0]?.locked_at).toBeNull();
+    expect(mockRunGenerateText).not.toHaveBeenCalled();
+  });
+
+  it("reivindica missões travadas em status='reviewing' no claimAndRunPendingMaestroMissions", async () => {
+    const stepConcluido = baseStep({
+      id: STEP_1_ID,
+      status: "completed",
+      summary: "Etapa executada antes da queda.",
+      tool_calls: [
+        {
+          tool_name: "crm_create_task",
+          category: "write",
+          args: { title: "Follow-up" },
+          ok: true,
+          result_preview: { id: "88888888-8888-4888-8888-888888888888" },
+          duration_ms: 10,
+          executed_at: new Date().toISOString(),
+        },
+      ],
+    });
+
+    const db = createInMemorySupabase({
+      missions: [
+        baseMission({
+          status: "reviewing",
+          attempts: 1,
+          locked_at: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
+        }),
+      ],
+      steps: [stepConcluido],
+    });
+    mockCreateAdminClient.mockReturnValue(db.client);
+
+    const workerRes = await claimAndRunPendingMaestroMissions({
+      limit: 5,
+      workerId: "worker-reviewing",
+    });
+
+    expect(workerRes.claimed).toBe(1);
+    expect(workerRes.completed).toBe(1);
+    expect(db.state.missions[0]?.status).toBe("completed");
+    expect(mockInspectMission).toHaveBeenCalledTimes(1);
+    expect(mockRunGenerateText).not.toHaveBeenCalled();
+  });
+
+  it("preserva lista vazia [] (não reabre tools), preserva overflow ao remover 1 tool (27->26) e bloqueia tools/módulos desligados no direct_read", async () => {
+    // 1) publishedToolIds: [] -> ZERO tools liberadas (nunca reabrir todas!)
+    const toolsBasicas = [
+      fakeTool("crm_list_leads", "read", async () => ({})),
+      fakeTool("crm_create_lead", "write", async () => ({})),
+      fakeTool("crm_search_contacts", "read", async () => ({})),
+    ];
+    expect(
+      filtrarToolsElegiveisPorVersaoPublicada({
+        specialistKey: "esp_comercial",
+        toolsElegiveis: toolsBasicas,
+        publishedToolIds: [],
+        operatorToolIds: [],
+      }),
+    ).toEqual([]);
+
+    // 2) Remover 1 tool de esp_comercial (27 -> 26) NÃO derruba tools de overflow do domínio
+    const default27 = selectPublishableToolIdsForSpecialist("esp_comercial", 27);
+    const todasDominio = resolveSpecialistDomainToolNames("esp_comercial");
+    const overflowTool = todasDominio.find((t) => !default27.includes(t));
+    expect(overflowTool).toBeDefined();
+    const universalSet = new Set<string>(UNIVERSAL_SUPPORT_READ_TOOLS);
+    const removida = default27.find((t) => !universalSet.has(t))!;
+    expect(removida).toBeDefined();
+    const vinteSeis = default27.filter((t) => t !== removida);
+    const mantida = vinteSeis.find((t) => !universalSet.has(t))!;
+
+    const filtradas26 = filtrarToolsElegiveisPorVersaoPublicada({
+      specialistKey: "esp_comercial",
+      toolsElegiveis: [
+        fakeTool(removida, "write", async () => ({})),
+        fakeTool(mantida, "read", async () => ({})),
+        fakeTool(overflowTool!, "read", async () => ({})),
+      ],
+      publishedToolIds: vinteSeis,
+      operatorToolIds: vinteSeis,
+    }).map((t) => t.name);
+
+    expect(filtradas26).not.toContain(removida);
+    expect(filtradas26).toContain(mantida);
+    expect(filtradas26).toContain(overflowTool!);
+
+    // Se o admin desabilitou explicitamente uma tool (inclusive universal ou overflow) em disabledToolIds, ela é bloqueada
+    const filtradasComDisabled = filtrarToolsElegiveisPorVersaoPublicada({
+      specialistKey: "esp_comercial",
+      toolsElegiveis: [
+        fakeTool("crm_search_contacts", "read", async () => ({})),
+        fakeTool(overflowTool!, "read", async () => ({})),
+        fakeTool(mantida, "read", async () => ({})),
+      ],
+      publishedToolIds: vinteSeis,
+      operatorToolIds: vinteSeis,
+      disabledToolIds: ["crm_search_contacts", overflowTool!],
+    }).map((t) => t.name);
+    expect(filtradasComDisabled).not.toContain("crm_search_contacts");
+    expect(filtradasComDisabled).not.toContain(overflowTool!);
+    expect(filtradasComDisabled).toContain(mantida);
+
+    // 3) direct_read aplica filtrarToolsElegiveisPorVersaoPublicada E bloqueia módulo desligado mesmo para manager/admin não-platform-admin
+    const dbDirect = createInMemorySupabase({
+      missions: [
+        baseMission({
+          raw_text: "Qual o status dos leads e do estúdio hoje?",
+          requested_by_role: "admin",
+          status: "queued",
+        }),
+      ],
+      steps: [],
+    });
+    mockCreateAdminClient.mockReturnValue(dbDirect.client);
+    mockResolveCandidates.mockResolvedValue([
+      {
+        model: { modelId: "m1" },
+        provider: "openai",
+        modelId: "gpt-6.1-sol",
+        agentId: "agent-orq",
+        systemPromptOverride: null,
+        // Admin manteve crm_list_leads, mas desabilitou crm_get_pipeline_forecast
+        publishedToolIds: ["crm_list_leads", "crm_get_estudio_status_and_assets"],
+        operatorToolIds: ["crm_list_leads", "crm_get_estudio_status_and_assets"],
+        skillNames: null,
+        pipelineIds: null,
+        maxSteps: 6,
+      },
+    ]);
+
+    let directToolsOffered: string[] = [];
+    mockRunGenerateText.mockImplementation(async (params: { tools?: Record<string, unknown> }) => {
+      directToolsOffered = Object.keys(params.tools ?? {});
+      return { text: "Resumo pronto.", totalUsage: { inputTokens: 10, outputTokens: 5 }, steps: [] };
+    });
+
+    await executeMaestroMission({
+      organizationId: ORG_ID,
+      missionId: MISSION_ID,
+      isPlatformAdmin: false,
+      availableToolsOverride: [
+        fakeTool("crm_list_leads", "read", async () => ({ items: [] })),
+        fakeTool("crm_get_pipeline_forecast", "read", async () => ({})),
+        fakeTool("crm_get_estudio_status_and_assets", "read", async () => ({})),
+      ],
+    });
+
+    expect(directToolsOffered).toContain("crm_list_leads");
+    // Desabilitada pelo admin na versão publicada do orquestrador -> bloqueada!
+    expect(directToolsOffered).not.toContain("crm_get_pipeline_forecast");
+    // Módulo `estudio_conteudo` desligado no blueprint -> bloqueada para admin não-platform-admin!
+    expect(directToolsOffered).not.toContain("crm_get_estudio_status_and_assets");
+  });
+
+  it("entrega resposta WhatsApp recuperada filtrando contato por telefone (>200 contatos), sessão telefônica e idempotência sem criar contato/conversa sintética", async () => {
+    const providerTelefone = PROVIDERS_DE_TELEFONE[0]!;
+    const providerNaoTelefone = PROVIDERS_DE_MENSAGEM.find(
+      (p) => !(PROVIDERS_DE_TELEFONE as readonly string[]).includes(p),
+    )!;
+    const muitosContatos = Array.from({ length: 220 }, (_, i) => ({
+      id: `contact-noise-${i}`,
+      organization_id: ORG_ID,
+      phone_number: `+551188880${String(i).padStart(4, "0")}`,
+      wa_identity: null,
+      wa_lid: null,
+    }));
+    const contatoAlvo = {
+      id: "contact-member-221",
+      organization_id: ORG_ID,
+      phone_number: "11999998888", // 11 dígitos sem 55, além do 200º registro!
+      wa_identity: null,
+      wa_lid: null,
+    };
+
+    const stepConcluido = baseStep({
+      id: STEP_1_ID,
+      status: "completed",
+      summary: "Missão finalizada.",
+      tool_calls: [
+        {
+          tool_name: "crm_create_task",
+          category: "write",
+          args: {},
+          ok: true,
+          result_preview: { id: "88888888-8888-4888-8888-888888888888" },
+          duration_ms: 10,
+          executed_at: new Date().toISOString(),
+        },
+      ],
+    });
+
+    const wrapWithLimit = (db: ReturnType<typeof createInMemorySupabase>) => {
+      const origFrom = db.client.from;
+      db.client.from = (table: string) => {
+        const b = origFrom(table);
+        let lim: number | null = null;
+        b.limit = (n: number) => {
+          lim = n;
+          return b;
+        };
+        const origThen = b.then as (
+          r: (v: { data: unknown[]; error: null }) => unknown,
+        ) => Promise<unknown>;
+        b.then = (resolve: (v: { data: unknown[]; error: null }) => unknown) =>
+          origThen((res) =>
+            resolve({
+              data: lim !== null && Array.isArray(res.data) ? res.data.slice(0, lim) : res.data,
+              error: res.error,
+            }),
+          );
+        return b;
+      };
+    };
+
+    // 1) Com conversa prévia ligada ao contato >200: grava em messages, usa sessão telefônica e não cria contato/conversa sintética
+    const dbComConv = createInMemorySupabase({
+      missions: [
+        baseMission({
+          origin_channel: "whatsapp",
+          status: "reviewing",
+          attempts: 1,
+          locked_at: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
+        }),
+      ],
+      steps: [stepConcluido],
+      tables: {
+        contacts: [...muitosContatos, contatoAlvo],
+        conversations: [
+          {
+            id: "conv-existing-221",
+            organization_id: ORG_ID,
+            contact_id: contatoAlvo.id,
+            channel_session_id: "sess-social", // conversa anterior em canal não-telefônico -> deve cair para sess-phone!
+            is_group: false,
+            group_chat_id: null,
+            provider_conversation_id: null,
+            last_message_at: "2026-11-23T11:00:00Z",
+          },
+        ],
+        messages: [],
+        channel_sessions: [
+          {
+            id: "sess-social",
+            organization_id: ORG_ID,
+            provider: providerNaoTelefone,
+            status: "connected",
+            updated_at: "2026-11-23T12:00:00Z",
+          },
+          {
+            id: "sess-phone",
+            organization_id: ORG_ID,
+            provider: providerTelefone,
+            status: "connected",
+            updated_at: "2026-11-23T11:00:00Z",
+          },
+        ],
+      },
+    });
+    wrapWithLimit(dbComConv);
+    mockCreateAdminClient.mockReturnValue(dbComConv.client);
+
+    await claimAndRunPendingMaestroMissions({
+      limit: 5,
+      workerId: "worker-wa-recover-1",
+    });
+
+    expect(mockChannelSend).toHaveBeenCalledTimes(1);
+    expect(mockChannelSend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionRef: { sessionId: "sess-phone" },
+      }),
+    );
+    expect(dbComConv.state.tableInserts.filter((i) => i.table === "contacts")).toHaveLength(0);
+    expect(dbComConv.state.tableInserts.filter((i) => i.table === "conversations")).toHaveLength(0);
+    const msgInserts = dbComConv.state.tableInserts.filter((i) => i.table === "messages");
+    expect(msgInserts).toHaveLength(1);
+    expect(msgInserts[0]?.payload).toMatchObject({
+      conversation_id: "conv-existing-221",
+      metadata: { maestro_mission_id: MISSION_ID },
+    });
+    expect(
+      (dbComConv.state.missions[0]?.inspector_verdict as Record<string, unknown>)
+        ?.whatsapp_recovered_delivered_at,
+    ).toEqual(expect.any(String));
+
+    // 2) Sem conversa prévia: NÃO cria contato nem conversa na Inbox (evita trg_conversation_routing_requested) e trava idempotência via inspector_verdict
+    mockChannelSend.mockClear();
+    const dbSemConv = createInMemorySupabase({
+      missions: [
+        baseMission({
+          origin_channel: "whatsapp",
+          status: "reviewing",
+          attempts: 1,
+          locked_at: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
+        }),
+      ],
+      steps: [stepConcluido],
+      tables: {
+        contacts: [...muitosContatos],
+        conversations: [],
+        messages: [],
+        channel_sessions: [
+          {
+            id: "sess-social",
+            organization_id: ORG_ID,
+            provider: providerNaoTelefone,
+            status: "connected",
+            updated_at: "2026-11-23T12:00:00Z",
+          },
+          {
+            id: "sess-phone",
+            organization_id: ORG_ID,
+            provider: providerTelefone,
+            status: "connected",
+            updated_at: "2026-11-23T11:00:00Z",
+          },
+        ],
+      },
+    });
+    wrapWithLimit(dbSemConv);
+    mockCreateAdminClient.mockReturnValue(dbSemConv.client);
+
+    await claimAndRunPendingMaestroMissions({
+      limit: 5,
+      workerId: "worker-wa-recover-2",
+    });
+
+    expect(mockChannelSend).toHaveBeenCalledTimes(1);
+    expect(dbSemConv.state.tableInserts.filter((i) => i.table === "contacts")).toHaveLength(0);
+    expect(dbSemConv.state.tableInserts.filter((i) => i.table === "conversations")).toHaveLength(0);
+    expect(dbSemConv.state.tableInserts.filter((i) => i.table === "messages")).toHaveLength(0);
+    const carimboEntrega = (
+      dbSemConv.state.missions[0]?.inspector_verdict as Record<string, unknown>
+    )?.whatsapp_recovered_delivered_at;
+    expect(typeof carimboEntrega).toBe("string");
+
+    // Reexecução de recuperação da mesma missão NÃO envia segunda vez (idempotência por whatsapp_recovered_delivered_at)
+    dbSemConv.state.missions[0]!.status = "reviewing";
+    dbSemConv.state.missions[0]!.attempts = 1;
+    dbSemConv.state.missions[0]!.locked_at = new Date(Date.now() - 20 * 60 * 1000).toISOString();
+    await claimAndRunPendingMaestroMissions({
+      limit: 5,
+      workerId: "worker-wa-recover-3",
+    });
+    expect(mockChannelSend).toHaveBeenCalledTimes(1);
   });
 });

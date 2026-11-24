@@ -271,10 +271,87 @@ async function resolverCredencialPublicacaoDaOrg(
       // Se a listagem preliminar de perfis falhar, mantém a chave da instalação disponível para provisionamento sob demanda.
     }
 
+    const credencialMarketing = await resolverCredencialZernioDoMarketing(db, orgId);
+    if (credencialMarketing) {
+      return credencialMarketing;
+    }
+
     return { key: chaveInstalacao, profileId: null };
   }
 
   return resolverCredencialZernioDoMarketing(db, orgId);
+}
+
+export interface AlvoValidacaoContaSocialCrm {
+  accountId: string;
+  platform?: string | null;
+}
+
+async function validarContasNaCredencial(
+  credencial: { key: string; profileId: string },
+  alvos: readonly AlvoValidacaoContaSocialCrm[],
+): Promise<void> {
+  if (!Array.isArray(alvos) || alvos.length === 0) return;
+
+  const esperadasPorId = new Map<string, string | null>();
+  for (const alvo of alvos) {
+    const accountId = alvo.accountId.trim();
+    if (!accountId) {
+      throw new SocialError("Identificador de conta social inválido.", 422);
+    }
+    const platform = alvo.platform?.trim().toLowerCase() || null;
+    const previa = esperadasPorId.get(accountId);
+    if (previa === undefined) {
+      esperadasPorId.set(accountId, platform);
+    } else if (platform && previa && previa !== platform) {
+      throw new SocialError(
+        "A conta social informada não corresponde à plataforma selecionada.",
+        422,
+      );
+    } else if (platform && !previa) {
+      esperadasPorId.set(accountId, platform);
+    }
+  }
+
+  const contasDoPerfil = await listSocialAccounts(credencial.key, credencial.profileId);
+  const contasPorId = new Map(contasDoPerfil.map((conta) => [conta._id.trim(), conta]));
+
+  for (const [accountId, platformEsperada] of esperadasPorId.entries()) {
+    const conta = contasPorId.get(accountId);
+    if (!conta) {
+      throw new SocialError(
+        "Uma ou mais contas sociais informadas não pertencem a esta organização.",
+        403,
+      );
+    }
+    if (platformEsperada && conta.platform.trim().toLowerCase() !== platformEsperada) {
+      throw new SocialError(
+        "A conta social informada não corresponde à plataforma selecionada.",
+        422,
+      );
+    }
+  }
+}
+
+export async function validarContasPublicacaoDaOrg(
+  db: SupabaseClient,
+  orgId: string,
+  alvos: readonly AlvoValidacaoContaSocialCrm[],
+): Promise<void> {
+  if (!Array.isArray(alvos) || alvos.length === 0) return;
+
+  const credencial = await resolverCredencialPublicacaoDaOrg(db, orgId);
+  if (!credencial || !credencial.profileId) {
+    throw new SocialError(
+      "Configure a integração social antes de selecionar contas de destino.",
+      422,
+    );
+  }
+
+  await validarContasNaCredencial(
+    { key: credencial.key, profileId: credencial.profileId },
+    alvos,
+  );
 }
 
 export async function listarContasPublicacaoCrm(
@@ -518,6 +595,11 @@ export async function publicarMidiaCanaisSociaisCrm(
   if (!Array.isArray(input.mediaItems) || input.mediaItems.length === 0) {
     throw new SocialError("Informe ao menos um item de mídia para publicar.", 422);
   }
+
+  await validarContasNaCredencial(
+    { key: credencial.key, profileId: credencial.profileId },
+    input.targets,
+  );
 
   const resolverTipoConteudo = (t: AlvoPublicacaoSocialCrm): string => {
     const bruto = (t.contentType ?? t.instagramContentType ?? "").trim().toLowerCase();
@@ -825,6 +907,11 @@ export async function listarComentariosPostSocialCrm(
   const credencial = await resolverCredencialPublicacaoDaOrg(db, orgId);
   if (!credencial || !credencial.profileId) return [];
 
+  await validarContasNaCredencial(
+    { key: credencial.key, profileId: credencial.profileId },
+    [{ accountId }],
+  );
+
   const maxPages = Math.max(1, Math.min(3, Math.floor(params.maxPages ?? 3)));
   const saida: ComentarioPostSocialCrm[] = [];
   const vistos = new Set<string>();
@@ -966,6 +1053,10 @@ export async function responderComentarioPostSocialCrm(
   if (!credencial || !credencial.profileId) {
     throw new SocialError("Configure a integração social primeiro.", 422);
   }
+  await validarContasNaCredencial(
+    { key: credencial.key, profileId: credencial.profileId },
+    [{ accountId: params.accountId }],
+  );
   await socialRequest(
     credencial.key,
     `inbox/comments/${encodeURIComponent(params.postId.trim())}`,
@@ -987,6 +1078,10 @@ export async function enviarDmPrivadaDeComentarioCrm(
   if (!credencial || !credencial.profileId) {
     throw new SocialError("Configure a integração social primeiro.", 422);
   }
+  await validarContasNaCredencial(
+    { key: credencial.key, profileId: credencial.profileId },
+    [{ accountId: params.accountId }],
+  );
   await socialRequest(
     credencial.key,
     `inbox/comments/${encodeURIComponent(params.postId.trim())}/${encodeURIComponent(params.commentId.trim())}/private-reply`,

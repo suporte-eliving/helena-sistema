@@ -89,6 +89,33 @@ describe("specialists — classifyMaestroExecutionMode e limites de passo", () =
       "Vincule o decisor ao negócio",
       "Altera o vencimento da fatura",
       "Altere o título do card",
+      // Infinitivos coordenados (leitura + escrita)
+      "Liste os leads do João e criar tarefa de retorno",
+      "Verifique o contato da Ana e atualizar o telefone",
+      "Veja as contas vencidas e dar baixa na de luz",
+      "Consulte o funil, depois criar negócio para a Maria",
+      "Liste as tarefas; enviar lembrete para o Carlos",
+      // Pronomes e advérbios pós-modal
+      "Pode me cadastrar o cliente Ana?",
+      "Consegue já excluir a tarefa duplicada?",
+      "Pode também criar uma proposta para a Clínica?",
+      "Poderia por favor atualizar o e-mail do contato?",
+      // Imperativos faltantes
+      "Defina a meta mensal para 50000",
+      "Desmarque a reunião de amanhã às 10h",
+      "Reanexe o contrato no negócio da ACME",
+      "Reative o cliente inativo da base",
+      "Revogue o convite pendente do usuário",
+      "Publique a nova versão do assistente",
+      "Desvincule o contato da empresa antiga",
+      "Arquive o negócio perdido do mês passado",
+      "Desarquive o produto consultoria",
+      "Duplique o agente comercial para testes",
+      "Clone o funil principal para o time B2B",
+      "Adie a reunião da sexta para segunda",
+      "Suspenda o disparo automático temporariamente",
+      "Resolva o chamado aberto do cliente Pedro",
+      "Ajuste o valor da parcela para 350 reais",
     ];
 
     for (const comando of comandosNaturais) {
@@ -111,6 +138,9 @@ describe("specialists — classifyMaestroExecutionMode e limites de passo", () =
       "Quantas vendas ou agendamentos cancelados?",
       "Tem algum chamado aberto?",
       "Qual o saldo das contas e lançamentos vencidos?",
+      "Liste os leads, por favor",
+      "Qual o faturamento do mês por vendedor?",
+      "Qual o ajuste combinado para este contrato?",
     ];
 
     for (const consulta of consultasLegitimas) {

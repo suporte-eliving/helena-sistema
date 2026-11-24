@@ -380,25 +380,102 @@ export async function sincronizarMetricasVideosDaOrg(
   };
 }
 
+const MAX_ORGS_DISCOVERY_FALLBACK_ITERS = 50;
+const MAX_NOT_IN_ORGS_DISCOVERY = 200;
+
+function formatarListaInPostgrest(ids: ReadonlySet<string>): string {
+  return `(${[...ids].map((id) => id.trim()).filter(Boolean).join(",")})`;
+}
+
+async function descobrirOrgsElegiveisParaMetricas(
+  admin: SupabaseClient,
+  orgsParadas: ReadonlySet<string>,
+): Promise<string[]> {
+  const orgIds = new Set<string>();
+  const filtroParadas = orgsParadas.size > 0 ? formatarListaInPostgrest(orgsParadas) : null;
+
+  // 1. Fonte primária sem starvation: 1 linha por organização em `social_drive_sources`, paginada.
+  for (let pagina = 0; pagina < MAX_PAGINAS_REFS; pagina += 1) {
+    const from = pagina * PAGE_SIZE_REFS;
+    const to = from + PAGE_SIZE_REFS - 1;
+    const queryFontesBase = admin
+      .from("social_drive_sources")
+      .select("organization_id");
+
+    const queryFontes = filtroParadas
+      ? queryFontesBase.not("organization_id", "in", filtroParadas)
+      : queryFontesBase;
+
+    const { data, error } = await queryFontes
+      .order("organization_id", { ascending: true })
+      .range(from, to);
+
+    if (error) {
+      logger.warn("[video-approval-metrics] falha ao listar orgs via social_drive_sources", {
+        pagina,
+        error: error.message,
+      });
+      break;
+    }
+
+    const lote = (data ?? []) as Array<{ organization_id: string | null }>;
+    for (const row of lote) {
+      if (row.organization_id && !orgsParadas.has(row.organization_id)) {
+        orgIds.add(row.organization_id);
+      }
+    }
+    if (lote.length < PAGE_SIZE_REFS) {
+      break;
+    }
+  }
+
+  // 2. Complemento dedicado: descobre orgs distintas em `social_publish_jobs` que eventualmente
+  // não tenham registro em `social_drive_sources`, excluindo orgs já descobertas e paradas no SQL.
+  const excluidas = new Set<string>([...orgsParadas, ...orgIds]);
+  for (let iter = 0; iter < MAX_ORGS_DISCOVERY_FALLBACK_ITERS; iter += 1) {
+    if (excluidas.size > MAX_NOT_IN_ORGS_DISCOVERY) break;
+
+    const queryExtraBase = admin
+      .from("social_publish_jobs")
+      .select("organization_id")
+      .in("status", ["published", "submitted"])
+      .not("external_post_id", "is", null)
+      .limit(1);
+
+    const queryExtra =
+      excluidas.size > 0
+        ? queryExtraBase.not("organization_id", "in", formatarListaInPostgrest(excluidas))
+        : queryExtraBase;
+
+    const { data, error } = await queryExtra;
+    if (error || !Array.isArray(data) || data.length === 0) {
+      break;
+    }
+
+    let encontrouNova = false;
+    for (const row of data as Array<{ organization_id: string | null }>) {
+      const id = row.organization_id?.trim() ?? "";
+      if (!id || excluidas.has(id)) continue;
+      excluidas.add(id);
+      if (!orgsParadas.has(id)) {
+        orgIds.add(id);
+      }
+      encontrouNova = true;
+    }
+
+    if (!encontrouNova) {
+      break;
+    }
+  }
+
+  return [...orgIds];
+}
+
 export async function sincronizarMetricasVideosTodasOrgs(
   admin: SupabaseClient,
 ): Promise<ResumoSincronizacaoMetricasVideos> {
   const orgsParadas = new Set(await idsDeOrgsParadas(admin));
-
-  const { data: jobsOrgs } = await admin
-    .from("social_publish_jobs")
-    .select("organization_id")
-    .in("status", ["published", "submitted"])
-    .not("external_post_id", "is", null)
-    .limit(500);
-
-  const orgIds = [
-    ...new Set(
-      ((jobsOrgs ?? []) as Array<{ organization_id: string }>)
-        .map((r) => r.organization_id)
-        .filter((id) => Boolean(id) && !orgsParadas.has(id)),
-    ),
-  ];
+  const orgIds = await descobrirOrgsElegiveisParaMetricas(admin, orgsParadas);
 
   let orgsProcessadas = 0;
   let videosAtualizados = 0;

@@ -5,6 +5,8 @@ import { z } from "zod";
 
 import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
+import { SocialError } from "@/lib/channels/social/client";
+import { validarContasPublicacaoDaOrg } from "@/lib/channels/social/publicacao";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -120,6 +122,37 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
   if (data.trackingLinkId !== undefined) updates.tracking_link_id = data.trackingLinkId;
 
   const admin = createAdminClient();
+  if (data.targetAccounts && data.targetAccounts.length > 0) {
+    try {
+      await validarContasPublicacaoDaOrg(admin, authz.org.orgId, data.targetAccounts);
+    } catch (erro) {
+      if (erro instanceof SocialError) {
+        if (erro.status === 403) {
+          return fail("forbidden_tenant", erro.message, 403, { requestId });
+        }
+        if (erro.status === 422 || erro.status === 400) {
+          return fail("validation_failed", erro.message, 422, { requestId });
+        }
+        if (erro.status === 429) {
+          return fail("rate_limited", erro.message, 429, { requestId });
+        }
+        return fail("upstream_unavailable", erro.message, 502, { requestId });
+      }
+      logger.error("video_approval.item.patch: erro ao validar contas sociais", {
+        requestId,
+        organizationId: authz.org.orgId,
+        videoId: id,
+        error: erro instanceof Error ? erro.message : String(erro),
+      });
+      return fail(
+        "upstream_unavailable",
+        "Não foi possível validar as contas sociais desta organização.",
+        502,
+        { requestId },
+      );
+    }
+  }
+
   if (data.trackingLinkId !== undefined && data.trackingLinkId !== null) {
     const { data: linkValido, error: linkError } = await admin
       .from("ad_tracking_links")

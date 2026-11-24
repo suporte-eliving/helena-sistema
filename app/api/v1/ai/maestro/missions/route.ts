@@ -392,6 +392,9 @@ export async function POST(req: NextRequest) {
       });
     });
 
+  // Garante que a execução não seja encerrada abruptamente caso estoure o timeout síncrono de 55s.
+  after(() => executionPromise);
+
   let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([
     executionPromise,

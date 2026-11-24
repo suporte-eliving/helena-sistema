@@ -6,6 +6,8 @@ import { z } from "zod";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { SocialError } from "@/lib/channels/social/client";
+import { validarContasPublicacaoDaOrg } from "@/lib/channels/social/publicacao";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -173,6 +175,35 @@ export async function POST(req: NextRequest, context: RouteContext) {
       "validation_failed",
       "Selecione ao menos uma conta social de destino (padrão, por personagem ou neste vídeo) antes de aprovar.",
       422,
+      { requestId },
+    );
+  }
+
+  try {
+    await validarContasPublicacaoDaOrg(admin, authz.org.orgId, resolvedTargets);
+  } catch (erro) {
+    if (erro instanceof SocialError) {
+      if (erro.status === 403) {
+        return fail("forbidden_tenant", erro.message, 403, { requestId });
+      }
+      if (erro.status === 422 || erro.status === 400) {
+        return fail("validation_failed", erro.message, 422, { requestId });
+      }
+      if (erro.status === 429) {
+        return fail("rate_limited", erro.message, 429, { requestId });
+      }
+      return fail("upstream_unavailable", erro.message, 502, { requestId });
+    }
+    logger.error("video_approval.approve: erro ao validar contas sociais", {
+      requestId,
+      organizationId: authz.org.orgId,
+      videoId: id,
+      error: erro instanceof Error ? erro.message : String(erro),
+    });
+    return fail(
+      "upstream_unavailable",
+      "Não foi possível validar as contas sociais desta organização.",
+      502,
       { requestId },
     );
   }

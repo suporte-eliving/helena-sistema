@@ -133,6 +133,7 @@ export async function ingestZernioInbound(
       direction: msg.direction,
       texto: msg.text,
       externalId: msg.externalId,
+      messageType: tipoDaMensagem(msg),
     })
   ) {
     return { status: "ignored", reason: "numero_interno_de_aviso" };
@@ -654,7 +655,7 @@ async function insertMessage(
       // duplicada na tela.
       sent_via: "external_device",
       status: msg.direction === "outbound" ? (msg.status ?? "sent") : "delivered",
-      type: temAnexo ? tipoDoAnexo(primeiro?.type) : msg.location ? "location" : "text",
+      type: tipoDaMensagem(msg),
       // O pino vira link do mapa no corpo: é o que o agente lê e o que a
       // prévia da conversa mostra. As coordenadas ficam no metadata para a tela.
       body: msg.location ? corpoDaLocalizacao(msg.location) : msg.text,
@@ -711,6 +712,15 @@ function mimeDoAnexo(tipo: string | undefined): string | null {
     default:
       return null;
   }
+}
+
+/** Tipo normalizado de `messages.type` para uma mensagem recebida/enviada do canal. */
+function tipoDaMensagem(msg: ZernioInboundMessage): string {
+  return msg.attachments.length > 0
+    ? tipoDoAnexo(msg.attachments[0]?.type)
+    : msg.location
+      ? "location"
+      : "text";
 }
 
 /** Tipo do anexo do provider → vocabulário de `messages.type`. */

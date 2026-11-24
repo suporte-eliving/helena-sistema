@@ -17,6 +17,7 @@ const { files, fsMock } = vi.hoisted(() => {
 vi.mock("node:fs/promises", () => ({ ...fsMock, default: fsMock }));
 
 import {
+  FFMPEG_KILL_GRACE_MS,
   FFMPEG_STDERR_MAX_CHARS,
   FFMPEG_TIMEOUT_MS,
   defaultRunFfmpeg,
@@ -205,5 +206,99 @@ describe("deriveVideoText: propagação honesta de indisponibilidade/timeout sem
     });
 
     await expect(deriveVideoText(Buffer.from([1, 2, 3]), d)).resolves.toBe("");
+  });
+
+  it("dá curto-circuito imediato em audioFatal.kind === 'unavailable' sem rodar o 2º ffmpeg", async () => {
+    const enoent = Object.assign(new Error("spawn ffmpeg ENOENT"), { code: "ENOENT" });
+    const runFfmpeg = vi.fn(async () => {
+      throw enoent;
+    });
+    const d = makeDeps({ runFfmpeg });
+
+    await expect(deriveVideoText(Buffer.from([1, 2, 3]), d)).rejects.toThrow(/ffmpeg_unavailable/);
+    expect(runFfmpeg).toHaveBeenCalledTimes(1);
+    expect(fsMock.rm).toHaveBeenCalledTimes(1);
+  });
+
+  it("propaga erro quando ambas as trilhas (áudio e visão) falham por erro de API", async () => {
+    const d = makeDeps({
+      transcriber: {
+        transcribe: vi.fn(async () => {
+          throw new Error("transcription_429");
+        }),
+      },
+      describeImage: vi.fn(async () => {
+        throw new Error("vision_503");
+      }),
+    });
+
+    await expect(deriveVideoText(Buffer.from([1, 2, 3]), d)).rejects.toThrow(
+      /video_derive_api_failed.*transcription_429.*vision_503/,
+    );
+    expect(fsMock.rm).toHaveBeenCalledTimes(1);
+  });
+
+  it("propaga erro em vídeo mudo (sem faixa de áudio) quando a visão falha por erro de API", async () => {
+    const d = makeDeps({
+      runFfmpeg: vi.fn(async (args: string[]) => {
+        if (args.includes("audio.ogg")) throw new Error("ffmpeg_exit_1: Output file does not contain any stream");
+        files["frame-01.jpg"] = Buffer.from([7, 8]);
+      }),
+      describeImage: vi.fn(async () => {
+        throw new Error("vision_429");
+      }),
+    });
+
+    await expect(deriveVideoText(Buffer.from([1, 2, 3]), d)).rejects.toThrow(
+      /video_derive_api_failed.*vision_429/,
+    );
+  });
+
+  it("aguarda breve evento close pós-SIGKILL antes de limpar diretório temporário (evita EBUSY)", async () => {
+    vi.useFakeTimers();
+    const proc1 = new FakeChildProcess();
+    const proc2 = new FakeChildProcess();
+    let idx = 0;
+    const spawnImpl = vi.fn(() => (idx++ === 0 ? proc1 : proc2) as unknown as ChildProcess) as unknown as typeof spawn;
+    const runFfmpeg = (args: string[], cwd: string) => defaultRunFfmpeg(args, cwd, { spawnImpl });
+
+    const caught = deriveVideoText(Buffer.from([1, 2, 3]), makeDeps({ runFfmpeg })).catch((e: unknown) => e);
+
+    await vi.advanceTimersByTimeAsync(FFMPEG_TIMEOUT_MS);
+    await vi.advanceTimersByTimeAsync(FFMPEG_TIMEOUT_MS);
+
+    // Ainda não emitiu close nem atingiu o fallback de 1s -> rm não deve ter rodado ainda
+    expect(fsMock.rm).not.toHaveBeenCalled();
+
+    proc1.emit("close", null, "SIGKILL");
+    proc2.emit("close", null, "SIGKILL");
+
+    const err = await caught;
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toMatch(/ffmpeg_timeout/);
+    expect(fsMock.rm).toHaveBeenCalledTimes(1);
+  });
+
+  it("limpa diretório temporário após fallback de 1s se processo morto por SIGKILL nunca emitir close", async () => {
+    vi.useFakeTimers();
+    expect(FFMPEG_KILL_GRACE_MS).toBe(1_000);
+    const proc1 = new FakeChildProcess();
+    const proc2 = new FakeChildProcess();
+    let idx = 0;
+    const spawnImpl = vi.fn(() => (idx++ === 0 ? proc1 : proc2) as unknown as ChildProcess) as unknown as typeof spawn;
+    const runFfmpeg = (args: string[], cwd: string) => defaultRunFfmpeg(args, cwd, { spawnImpl });
+
+    const caught = deriveVideoText(Buffer.from([1, 2, 3]), makeDeps({ runFfmpeg })).catch((e: unknown) => e);
+
+    await vi.advanceTimersByTimeAsync(FFMPEG_TIMEOUT_MS);
+    await vi.advanceTimersByTimeAsync(FFMPEG_TIMEOUT_MS);
+    expect(fsMock.rm).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(FFMPEG_KILL_GRACE_MS);
+
+    const err = await caught;
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toMatch(/ffmpeg_timeout/);
+    expect(fsMock.rm).toHaveBeenCalledTimes(1);
   });
 });

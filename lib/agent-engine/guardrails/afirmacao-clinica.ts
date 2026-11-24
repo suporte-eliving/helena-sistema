@@ -199,7 +199,7 @@ const REGRAS: ReadonlyArray<{ categoria: CategoriaClinica; padrao: RegExp; hipot
 /** Quebra em frases para que a `?` e a hipótese valham só para a frase em que estão. */
 function frases(texto: string): string[] {
   return texto
-    .split(/(?<=[.!?\n])\s+/u)
+    .split(/(?:(?<=[.!?])\s+|\r?\n+)/u)
     .map((f) => f.trim())
     .filter((f) => f.length > 0);
 }

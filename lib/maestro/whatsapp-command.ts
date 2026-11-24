@@ -583,7 +583,11 @@ async function tryExecuteFastPathVideoQueueCommand(params: {
 }
 
 export async function tryHandleTeamWhatsappMaestroCommand(
-  input: WhatsappMaestroCommandInput,
+  input: WhatsappMaestroCommandInput & {
+    conversationId?: string | null;
+    contactId?: string | null;
+    channelSessionId?: string | null;
+  },
   adminOverride?: ReturnType<typeof createAdminClient>,
 ): Promise<WhatsappMaestroCommandResult> {
   try {
@@ -641,7 +645,40 @@ export async function tryHandleTeamWhatsappMaestroCommand(
 
     const memberUserId = membroEncontrado.user_id;
     const memberRole = normalizarPapel(membroEncontrado.role);
-    if (!roleAtLeast(memberRole, "viewer")) {
+    if (!roleAtLeast(memberRole, "agent")) {
+      if (intencao.kind === "mission") {
+        return {
+          handled: true,
+          action: "nothing_pending",
+          missionId: null,
+          memberUserId,
+          memberRole,
+          replyText:
+            "Seu perfil atual não possui permissão para executar comandos ou missões do Maestro pelo WhatsApp.",
+        };
+      }
+      if (intencao.kind === "confirm") {
+        return {
+          handled: true,
+          action: "nothing_pending",
+          missionId: null,
+          memberUserId,
+          memberRole,
+          replyText:
+            "Seu perfil atual não possui permissão de escrita para confirmar ações críticas do Maestro.",
+        };
+      }
+      if (intencao.kind === "undo") {
+        return {
+          handled: true,
+          action: "nothing_pending",
+          missionId: null,
+          memberUserId,
+          memberRole,
+          replyText:
+            "Seu perfil atual não possui permissão de escrita para desfazer ações do Maestro.",
+        };
+      }
       return { handled: false, reason: "not_team_member" };
     }
 
@@ -764,26 +801,10 @@ export async function tryHandleTeamWhatsappMaestroCommand(
             };
           }
 
-          // Se houver mais de um passo aguardando confirmação na mesma onda, marca os demais e confirma o último disparando o retomador
-          const agoraIso = new Date().toISOString();
-          if (passosAlvo.length > 1) {
-            for (const extra of passosAlvo.slice(0, -1)) {
-              await admin
-                .from("maestro_mission_steps")
-                .update({
-                  confirmed_by_user_id: memberUserId,
-                  confirmed_at: agoraIso,
-                  status: "pending",
-                  updated_at: agoraIso,
-                })
-                .eq("organization_id", input.organizationId)
-                .eq("mission_id", missionId)
-                .eq("status", "awaiting_confirmation")
-                .eq("id", extra.id);
-            }
-          }
-
+          // Confirma todo o lote atomicamente dentro de `confirmMaestroStep` (com CAS e rollback em caso de corrida)
           const ultimoPasso = passosAlvo[passosAlvo.length - 1]!;
+          const additionalStepIds =
+            passosAlvo.length > 1 ? passosAlvo.slice(0, -1).map((s) => s.id) : undefined;
           const codigoConfirmacaoEnviado =
             intencao.kind === "confirm"
               ? "SIM"
@@ -793,6 +814,7 @@ export async function tryHandleTeamWhatsappMaestroCommand(
             organizationId: input.organizationId,
             missionId,
             stepId: ultimoPasso.id,
+            ...(additionalStepIds && additionalStepIds.length > 0 ? { additionalStepIds } : {}),
             userId: memberUserId,
             userRole: memberRole,
             isPlatformAdmin,
@@ -975,6 +997,12 @@ export async function tryHandleTeamWhatsappMaestroCommand(
     const responderComVoz = Boolean(input.replyWithVoice || input.inputMode === "audio");
     const agoraLockIso = new Date().toISOString();
 
+    const activeContextWhatsapp: Record<string, unknown> = {
+      ...(input.conversationId ? { conversationId: input.conversationId } : {}),
+      ...(input.contactId ? { contactId: input.contactId } : {}),
+      ...(input.channelSessionId ? { channelSessionId: input.channelSessionId } : {}),
+    };
+
     const { data: novaMissaoRaw, error: erroCriacao } = await admin
       .from("maestro_missions")
       .insert({
@@ -987,7 +1015,7 @@ export async function tryHandleTeamWhatsappMaestroCommand(
         raw_text: corpoDaMissao,
         audio_storage_path: input.audioStoragePath ?? null,
         reply_with_voice: responderComVoz,
-        active_context: {},
+        active_context: activeContextWhatsapp,
         status: "queued",
         locked_by: `whatsapp:${memberUserId}`,
         locked_at: agoraLockIso,

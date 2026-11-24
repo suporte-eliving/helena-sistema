@@ -49,11 +49,43 @@ export function parseComandoDeRespostaDoSuporte(
   };
 }
 
+const JANELA_CONFIRMACAO_MAESTRO_MS = 2 * 60 * 60 * 1000;
+
+function podeGerirMissoesDaEquipe(role: string | null): boolean {
+  return role === "owner" || role === "admin" || role === "manager";
+}
+
+async function temMissaoAguardandoConfirmacaoRecente(
+  admin: SupabaseClient,
+  organizationId: string,
+  userId: string,
+  role: string | null,
+): Promise<boolean> {
+  const limiteDuasHorasIso = new Date(Date.now() - JANELA_CONFIRMACAO_MAESTRO_MS).toISOString();
+  let query = admin
+    .from("maestro_missions")
+    .select("id")
+    .eq("organization_id", organizationId)
+    .eq("status", "awaiting_confirmation")
+    .gte("updated_at", limiteDuasHorasIso);
+
+  if (!podeGerirMissoesDaEquipe(role)) {
+    query = query.eq("requested_by_user_id", userId);
+  }
+
+  const { data, error } = await query
+    .order("updated_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  return !error && Boolean(data);
+}
+
 async function buscarMembroAtivoDaEquipePorTelefone(
   admin: SupabaseClient,
   organizationId: string,
   phone: string | null,
-): Promise<{ userId: string } | null> {
+): Promise<{ userId: string; role: string | null } | null> {
   if (!phone) return null;
   const variantes = buildNormalizedPhoneVariants(phone);
   if (variantes.size === 0) return null;
@@ -61,19 +93,26 @@ async function buscarMembroAtivoDaEquipePorTelefone(
   try {
     const { data, error } = await admin
       .from("user_organizations")
-      .select("user_id, whatsapp_e164")
+      .select("user_id, role, whatsapp_e164")
       .eq("organization_id", organizationId)
       .is("revoked_at", null)
       .not("whatsapp_e164", "is", null);
 
     if (error || !Array.isArray(data)) return null;
 
-    for (const row of data as Array<{ user_id?: string | null; whatsapp_e164?: string | null }>) {
+    for (const row of data as Array<{
+      user_id?: string | null;
+      role?: string | null;
+      whatsapp_e164?: string | null;
+    }>) {
       if (!row.whatsapp_e164) continue;
       const varsMembro = buildNormalizedPhoneVariants(row.whatsapp_e164);
       for (const v of varsMembro) {
         if (variantes.has(v)) {
-          return { userId: typeof row.user_id === "string" ? row.user_id : "" };
+          return {
+            userId: typeof row.user_id === "string" ? row.user_id : "",
+            role: typeof row.role === "string" ? row.role : null,
+          };
         }
       }
     }
@@ -171,15 +210,16 @@ export async function consumirComResultado(
       phone,
     );
     if (membroAtivo) {
-      const ehAudioSemTexto =
-        entrada.messageType === "audio" ||
-        !entrada.texto ||
-        entrada.texto.trim().length === 0;
+      const temTexto = Boolean(entrada.texto && entrada.texto.trim().length > 0);
+      // Somente áudio sem texto passa no modo `fixo` para transcrição do Maestro.
+      // Imagem, sticker, vídeo ou documento sem legenda continuam barrados antes
+      // do upsert de contato/conversa/rodízio no CRM.
+      const ehAudioSemTexto = entrada.messageType === "audio" && !temTexto;
       if (ehAudioSemTexto) {
         return { consumed: false, result: null };
       }
 
-      if (membroAtivo.userId) {
+      if (temTexto && membroAtivo.userId) {
         try {
           const sessaoAtiva = await hasRecentWhatsappMaestroSession(
             admin,
@@ -188,6 +228,20 @@ export async function consumirComResultado(
             20,
           );
           if (sessaoAtiva) {
+            return { consumed: false, result: null };
+          }
+        } catch {
+          // Falha auxiliar de leitura mantém o corte conservador do número interno.
+        }
+
+        try {
+          const aguardandoConfirmacao = await temMissaoAguardandoConfirmacaoRecente(
+            admin,
+            entrada.organizationId,
+            membroAtivo.userId,
+            membroAtivo.role,
+          );
+          if (aguardandoConfirmacao) {
             return { consumed: false, result: null };
           }
         } catch {

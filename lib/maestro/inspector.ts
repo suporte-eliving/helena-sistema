@@ -84,7 +84,13 @@ const INSTRUCAO_IMPERATIVO_MUTACAO_RE =
 const TOOL_ESCRITA_CITADA_RE =
   /\b(?:crm_(?:create|update|move|delete|archive|send|start_conversation|book|find_and_book|reschedule|confirm|cancel|set_|add_|close|snooze|pause|resume|mark_|assign|win_or_lose|bulk_|manage_|toggle_|decide_|save_|schedule_|enroll_|publish_|draft_|preparar_|retry_|reply_|unblock_|apply_|operate_|estudio_create|propose_|retomar_|request_human_handoff)|platform_(?:suspend|manage|create))[a-z0-9_]*\b/i;
 
-const INSTRUCAO_COMPOSTA_FAST_PATH_RE = /(?:;|\be\s+|\bdepois\b|\btambem\b)/i;
+const VERBOS_ACAO_POS_VIRGULA =
+  "crie|criar|cadastre|cadastrar|adicione|adicionar|inclua|incluir|lance|lancar|registre|registrar|mova|mover|altere|alterar|atualize|atualizar|edite|editar|mude|mudar|troque|trocar|agende|agendar|remarque|remarcar|reagende|reagendar|marque|marcar|desmarque|desmarcar|cancele|cancelar|confirme|confirmar|exclua|excluir|apague|apagar|delete|deletar|remova|remover|arquive|arquivar|desarquive|desarquivar|desative|desativar|inative|inativar|ative|ativar|reative|reativar|ligue|ligar|desligue|desligar|habilite|habilitar|desabilite|desabilitar|envie|enviar|reenvie|reenviar|mande|mandar|dispare|disparar|responda|responder|atribua|atribuir|transfira|transferir|pause|pausar|retome|retomar|feche|fechar|abra|abrir|reabra|reabrir|encerre|encerrar|liquide|liquidar|quite|quitar|pague|pagar|estorne|estornar|aprove|aprovar|rejeite|rejeitar|reprove|reprovar|libere|liberar|coloque|colocar|ponha|conclua|concluir|vincule|vincular|desvincule|desvincular|salve|salvar|grave|gravar|anote|anotar|bloqueie|bloquear|desbloqueie|desbloquear|configure|configurar|programe|programar|publique|publicar|aplique|aplicar|convide|convidar|revogue|revogar|defina|definir|ajuste|ajustar|duplique|duplicar|clone|clonar|avise|avisar|notifique|notificar|liste|listar|consulte|consultar|verifique|verificar|busque|buscar|mostre|mostrar";
+
+const INSTRUCAO_COMPOSTA_FAST_PATH_RE = new RegExp(
+  `(?:;|\\be\\s+|\\b(?:depois|tambem|alem\\s+disso|em\\s+seguida|apos|na\\s+sequencia|por\\s+fim)\\b|(?:^|\\n)\\s*(?:[-*•]\\s+|\\d+[.)]\\s+)|\\b1[.)]\\s+\\S+[\\s\\S]*\\b2[.)]\\s+|,\\s*(?:${VERBOS_ACAO_POS_VIRGULA})\\b)`,
+  "i",
+);
 
 function normalizarSemAcento(texto: string): string {
   return texto
@@ -124,6 +130,15 @@ function limparUuidsDoResumo(texto: string): string {
     .trim();
 }
 
+function passoExigeMutacao(step: MaestroMissionStepRow): boolean {
+  const chamadas = step.tool_calls ?? [];
+  return (
+    step.risk_level !== "seguro" ||
+    passoIndicaIntencaoDeMutacao(step) ||
+    chamadas.some((tc) => tc.category !== "read")
+  );
+}
+
 /**
  * Executa apenas a Camada 1 determinística (exportada também para verificação rápida e testes).
  */
@@ -137,18 +152,18 @@ export function runDeterministicReceiptAudit(steps: ReadonlyArray<MaestroMission
 
   for (const step of steps) {
     const chamadas = step.tool_calls ?? [];
-    const exigeMutacao =
-      step.risk_level !== "seguro" ||
-      passoIndicaIntencaoDeMutacao(step) ||
-      chamadas.some((tc) => tc.category !== "read");
+    const exigeMutacao = passoExigeMutacao(step);
 
     if (step.status === "completed" && exigeMutacao) {
       const recibosEscritaSucesso = chamadas.filter(
         (tc) => tc.category !== "read" && tc.ok === true,
       );
       if (recibosEscritaSucesso.length === 0) {
+        const teveLeituraPreviaOk = chamadas.some(
+          (tc) => tc.category === "read" && tc.ok === true,
+        );
         const impedimentoPreChecado =
-          chamadas.length > 0 &&
+          teveLeituraPreviaOk &&
           resumoIndicaImpedimentoLegitimoPreChecado(step.summary);
 
         if (!impedimentoPreChecado) {
@@ -254,7 +269,11 @@ export async function inspectMissionExecution(
     if (!s.tool_calls.some((tc) => tc.ok === true)) return false;
     const ultimaChamada = s.tool_calls[s.tool_calls.length - 1];
     if (!ultimaChamada || ultimaChamada.ok !== true) return false;
+    const exigeMutacao = passoExigeMutacao(s);
     const chamadasEscrita = s.tool_calls.filter((tc) => tc.category !== "read");
+    if (exigeMutacao && chamadasEscrita.length === 0) {
+      return false;
+    }
     if (chamadasEscrita.length > 0) {
       const ultimaEscrita = chamadasEscrita[chamadasEscrita.length - 1];
       if (!ultimaEscrita || ultimaEscrita.ok !== true) return false;

@@ -23,6 +23,7 @@ import { generateText, streamText } from "ai";
 
 import { runModelCall } from "@/lib/agent-engine/edge/llm/run-model-call";
 import {
+  lerLoginCodex,
   lerLoginCodexRenovandoSeProxima,
   renovarAssinaturaNoTurno,
 } from "@/lib/ai/credenciais/login-codex";
@@ -41,6 +42,7 @@ vi.mock("@/lib/ai/credenciais/aviso-da-assinatura", () => ({
   sincronizarAvisoDaAssinatura: vi.fn(async () => "aberto"),
 }));
 vi.mock("@/lib/ai/credenciais/login-codex", () => ({
+  lerLoginCodex: vi.fn(async () => null),
   lerLoginCodexRenovandoSeProxima: vi.fn(async () => ({
     access_token: "token-de-assinatura-de-teste",
     refresh_token: "refresh-de-teste",
@@ -170,6 +172,8 @@ beforeEach(() => {
       expires_at: Date.now() + 3_600_000,
     },
   });
+  vi.mocked(lerLoginCodex).mockReset();
+  vi.mocked(lerLoginCodex).mockResolvedValue(null);
   vi.mocked(lerLoginCodexRenovandoSeProxima).mockClear();
 });
 
@@ -288,18 +292,75 @@ describe("401 → renova → 401: dois POSTs e ponto (sem laço)", () => {
     });
   });
 
-  it("⭐ `em_curso` (outro processo renovando) NÃO abre aviso de conta desconectada", async () => {
+  it("⭐ `em_curso` (outro processo renovando) relê lerLoginCodex e aplica token novo na 2ª tentativa sem abrir aviso", async () => {
     vi.mocked(renovarAssinaturaNoTurno).mockResolvedValue({ ok: false, motivo: "em_curso" });
+    vi.mocked(lerLoginCodex).mockResolvedValue({
+      access_token: "at-renovado-por-concorrente",
+      refresh_token: "rt-concorrente",
+      client_id: "c1",
+      scopes: ["chatgpt.tokens.use.direct"],
+      expires_at: Date.now() + 3_600_000,
+    });
+    vi.mocked(sincronizarAvisoDaAssinatura).mockClear();
+    roteiroDoProvedor(["401", "ok"]);
+
+    const tokensRecebidos: string[] = [];
+    const registryEspiao = {
+      "openai-assinatura": (apiKey: string) => {
+        tokensRecebidos.push(apiKey);
+        return {
+          specificationVersion: "v3",
+          provider: "openai-assinatura",
+          modelId: "gpt-5.6-luna",
+          doGenerate: async () => {
+            throw new Error("SENTINELA: o ramo da assinatura usou generateText");
+          },
+          doStream: async () => {
+            throw new Error("SENTINELA: o stream foi consumido fora do dublê");
+          },
+        };
+      },
+    } as never;
+
+    const resultado = await runModelCall(
+      poolDaAssinatura(),
+      { anthropicApiKey: "chave...te", openaiApiKey: "chave...te", cacheTtl: "1h" },
+      {
+        tenantId: ORG,
+        purpose: "agent_turn",
+        messages: [{ role: "user", content: "que horas abrem?" }],
+      },
+      { registry: registryEspiao, log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as never },
+    );
+
+    expect(resultado.result.text).toBe("Estamos abertos das 9h às 18h.");
+    expect(vi.mocked(lerLoginCodex)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(streamText)).toHaveBeenCalledTimes(2);
+    expect(tokensRecebidos).toEqual(["token-de-assinatura-de-teste", "at-renovado-por-concorrente"]);
+    expect(vi.mocked(sincronizarAvisoDaAssinatura)).not.toHaveBeenCalled();
+  });
+
+  it("⭐ `em_curso` sem token novo no banco aborta a 2ª tentativa e NÃO abre aviso de conta desconectada", async () => {
+    vi.mocked(renovarAssinaturaNoTurno).mockResolvedValue({ ok: false, motivo: "em_curso" });
+    vi.mocked(lerLoginCodex).mockResolvedValue({
+      access_token: "token-de-assinatura-de-teste",
+      refresh_token: "refresh-de-teste",
+      client_id: "c1",
+      scopes: ["chatgpt.tokens.use.direct"],
+      expires_at: Date.now() + 60_000,
+    });
     vi.mocked(sincronizarAvisoDaAssinatura).mockClear();
     roteiroDoProvedor(["401", "401"]);
 
     await expect(rodar()).rejects.toThrow();
 
+    expect(vi.mocked(lerLoginCodex)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(streamText)).toHaveBeenCalledTimes(1);
     // A conta não desconectou: só a trava estava com outro processo.
     expect(vi.mocked(sincronizarAvisoDaAssinatura)).not.toHaveBeenCalled();
   });
 
-  it("renovação RECUSADA também não vira laço: mesma renovação, mesma repetição", async () => {
+  it("renovação RECUSADA (`falha` / `nao_encontrada`) aborta a 2ª chamada para não reenviar token vencido", async () => {
     vi.mocked(renovarAssinaturaNoTurno).mockResolvedValue({
       ok: false,
       motivo: "falha",
@@ -310,7 +371,7 @@ describe("401 → renova → 401: dois POSTs e ponto (sem laço)", () => {
     await expect(rodar()).rejects.toThrow("Provided authentication token is expired");
 
     expect(vi.mocked(renovarAssinaturaNoTurno)).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(streamText)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(streamText)).toHaveBeenCalledTimes(1);
   });
 });
 

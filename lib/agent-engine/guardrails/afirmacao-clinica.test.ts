@@ -161,6 +161,30 @@ describe('detectarAfirmacaoClinica', () => {
     const achado = detectarAfirmacaoClinica('Tienes hongos. Aplíquese el antifúngico. Aplíquese la pomada también.');
     expect(achado.categorias.sort()).toEqual(['diagnostico', 'prescricao']);
   });
+
+  it('separa frases por quebra de linha sem ponto para não desarmar diagnóstico com pergunta ou hipótese (P1 #13)', () => {
+    expect(detectarAfirmacaoClinica('Você tem melanoma\nQuer agendar uma avaliação?')).toEqual({
+      achou: true,
+      categorias: ['diagnostico'],
+    });
+    expect(detectarAfirmacaoClinica('Você tem melanoma\r\nQuer agendar?')).toEqual({
+      achou: true,
+      categorias: ['diagnostico'],
+    });
+    expect(detectarAfirmacaoClinica('Você está com psoríase\nPosso agendar consulta?')).toEqual({
+      achou: true,
+      categorias: ['diagnostico'],
+    });
+    const comHipoteseAntes = detectarAfirmacaoClinica('Se for o caso\nIsso é um melanoma');
+    expect(comHipoteseAntes.achou).toBe(true);
+    expect(comHipoteseAntes.categorias).toContain('afirmacao_oncologica');
+    expect(comHipoteseAntes.categorias).toContain('diagnostico');
+    // Controle: pergunta real em linha separada continua liberada.
+    expect(detectarAfirmacaoClinica('Você tem psoríase há quanto tempo?\nPosso agendar consulta?')).toEqual({
+      achou: false,
+      categorias: [],
+    });
+  });
 });
 
 describe('renderVetoDeAfirmacaoClinica', () => {

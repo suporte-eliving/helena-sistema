@@ -90,7 +90,7 @@ export async function verificarSaudeProativaCredenciaisDaOrg(
             severity: jaVenceu ? "critical" : "warn",
             title: jaVenceu
               ? `Sessão ${nomeProv} expirada`
-              : `Sessão ${nomeProv} vence em ${horasRestantes}h`,
+              : `Sessão ${nomeProv} próxima do vencimento`,
             body: jaVenceu
               ? `O token da credencial "${cred.label || nomeProv}" expirou e não pôde ser renovado. Reconecte em IA › Credenciais.`
               : `O token da credencial "${cred.label || nomeProv}" vence em aproximadamente ${horasRestantes}h sem confirmação de novo ciclo. Verifique em IA › Credenciais para evitar interrupções.`,

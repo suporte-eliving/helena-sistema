@@ -35,6 +35,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { escolherModeloNoCatalogo } from "./agents/escolher-modelo";
 import { DEFAULT_CLASSIFIER_MODEL, OPENROUTER_BASE_URL, resolveLanguageModel, type ModelId } from "./gateway";
 import { logarResolucaoDeModelo, provedorNaturalDoModelo, validarParProvedorModelo } from "./par-provedor-modelo";
+import { PROVEDOR_POR_ASSINATURA } from "./pontos/provedores";
 
 export interface ModeloResolvido {
   model: LanguageModel;
@@ -290,7 +291,7 @@ export async function resolverModeloDoPonto(
     return devolver(null, providerEfetivo ?? "", idPadrao, "padrao", "nenhuma chave desta instalação atende o par provedor+modelo do ponto");
   }
 
-  const apiKey = await decifrarChave(binding.credential_id, organizationId);
+  const apiKey = await decifrarChave(binding.credential_id, organizationId, binding.provider);
   if (apiKey === null) {
     // Binding configurado mas sem chave utilizável: cai no padrão em vez de
     // deixar o ponto morto. O aviso é o que impede isso de virar mais uma
@@ -765,17 +766,24 @@ async function credencialDaOrganizacao(
       .maybeSingle();
     const provider = (org?.settings as { llm?: { provider?: string } } | null)?.llm?.provider;
     const provedorEscolhido = typeof provider === "string" && provider !== "" ? provider : null;
-    if (provedorEscolhido === null) return { provider: null, apiKey: null };
+    if (provedorEscolhido === null || provedorEscolhido === PROVEDOR_POR_ASSINATURA) {
+      return { provider: provedorEscolhido, apiKey: null };
+    }
 
     // Admin client bypassa RLS: filtro por organização é PROGRAMÁTICO e
     // obrigatório (CLAUDE.md, anti-pattern 10).
-    const { data } = await admin
+    const credQueryBase = admin
       .from("ai_provider_credentials")
       .select("api_key_encrypted, api_key_iv, api_key_tag")
       .eq("organization_id", organizationId)
       .eq("provider", provedorEscolhido)
       .eq("is_active", true)
-      .not("validated_at", "is", null)
+      .not("validated_at", "is", null);
+    const credQuery =
+      typeof (credQueryBase as { neq?: unknown }).neq === "function"
+        ? credQueryBase.neq("provider", PROVEDOR_POR_ASSINATURA)
+        : credQueryBase.not("provider", "eq", PROVEDOR_POR_ASSINATURA);
+    const { data } = await credQuery
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -808,19 +816,37 @@ async function credencialDaOrganizacao(
 async function decifrarChave(
   credentialId: string | null,
   organizationId: string,
+  provider: string,
 ): Promise<string | null> {
-  if (credentialId === null) return null;
+  if (provider === PROVEDOR_POR_ASSINATURA) return null;
   try {
     const admin = createAdminClient();
-    const { data } = await admin
+    const queryBase = admin
       .from("ai_provider_credentials")
-      .select("api_key_encrypted, api_key_iv, api_key_tag")
-      .eq("id", credentialId)
+      .select("provider, api_key_encrypted, api_key_iv, api_key_tag")
       .eq("organization_id", organizationId)
+      .eq("provider", provider)
       .eq("is_active", true)
-      .not("validated_at", "is", null)
-      .maybeSingle();
+      .not("validated_at", "is", null);
+    const query =
+      typeof (queryBase as { neq?: unknown }).neq === "function"
+        ? queryBase.neq("provider", PROVEDOR_POR_ASSINATURA)
+        : queryBase.not("provider", "eq", PROVEDOR_POR_ASSINATURA);
+
+    const { data } =
+      credentialId !== null
+        ? await query.eq("id", credentialId).maybeSingle()
+        : await (typeof query.order === "function" && typeof query.limit === "function"
+            ? query.order("created_at", { ascending: false }).limit(1).maybeSingle()
+            : query.maybeSingle());
     if (!data) return null;
+    const rowProvider = (data as { provider?: unknown }).provider;
+    if (
+      typeof rowProvider === "string" &&
+      (rowProvider === PROVEDOR_POR_ASSINATURA || rowProvider !== provider)
+    ) {
+      return null;
+    }
     return decryptKey({
       ciphertext: byteaToBuffer(data.api_key_encrypted),
       iv: byteaToBuffer(data.api_key_iv),

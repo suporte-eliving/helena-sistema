@@ -10,6 +10,7 @@ import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { encerraDemanda } from "@/lib/leads/encerramento";
 import { logger } from "@/lib/logger";
 import { buildNormalizedPhoneVariants } from "@/lib/maestro/whatsapp-command";
+import { ehOperante } from "@/lib/organizacao/operante";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
 
 export const PAYMENT_GATEWAY_PROVIDERS = [
@@ -423,8 +424,32 @@ export async function processPaymentGatewayWebhook(params: {
 
   if (endpoint.secret_encrypted) {
     const secret = await decryptWebhookSecret(admin, endpoint.secret_encrypted);
+    if (!secret) {
+      logger.error(
+        "[payment-webhook] segredo do endpoint nao decifra — notificacao recusada (fail-closed)",
+        {
+          organizationId: orgId,
+          endpointId: endpoint.id,
+          gatewayProvider: endpoint.gateway_provider,
+          requestId,
+        },
+      );
+      await audit({
+        action: "webhook.inbound_invalid_signature",
+        actorUserId: null,
+        bypassedRls: true,
+        organizationId: orgId,
+        resourceType: "payment_webhook_endpoints",
+        resourceId: endpoint.id,
+        requestId,
+        metadata: {
+          reason: "secret_decrypt_failed",
+          gateway_provider: endpoint.gateway_provider,
+        },
+      });
+      return { status: 401, body: { ok: false, reason: "secret_decrypt_failed" } };
+    }
     if (
-      secret &&
       !verifyPaymentWebhookSignature({
         provider: endpoint.gateway_provider,
         rawBody,
@@ -432,8 +457,37 @@ export async function processPaymentGatewayWebhook(params: {
         secret,
       })
     ) {
+      await audit({
+        action: "webhook.inbound_invalid_signature",
+        actorUserId: null,
+        bypassedRls: true,
+        organizationId: orgId,
+        resourceType: "payment_webhook_endpoints",
+        resourceId: endpoint.id,
+        requestId,
+        metadata: {
+          reason: "invalid_signature",
+          gateway_provider: endpoint.gateway_provider,
+        },
+      });
       return { status: 401, body: { ok: false, reason: "invalid_signature" } };
     }
+  }
+
+  const { data: orgRow, error: orgErr } = await admin
+    .from("organizations")
+    .select("status")
+    .eq("id", orgId)
+    .maybeSingle();
+
+  if (orgErr) {
+    throw new Error(`Falha ao verificar status da organização: ${orgErr.message}`);
+  }
+  if (!ehOperante((orgRow as { status?: string | null } | null)?.status)) {
+    return {
+      status: 403,
+      body: { ok: false, ignored: true, reason: "organization_inactive" },
+    };
   }
 
   const normalized = normalizePaymentGatewayPayload(endpoint.gateway_provider, parsedBody);

@@ -116,18 +116,18 @@ const TABELA_CRIADA_POR_ULTIMO = `
                         and a.attnotnull and not a.atthasdef and a.attidentity = '' and a.attgenerated = ''
                         and a.attname <> 'organization_id')
      -- A precondição do caso de INSERT: a TRAVA tem de ser a única coisa que
-     -- pode recusar. Em support_readonly o ator é 'viewer' (fn_user_role_in_org);
-     -- numa tabela em que TODA policy PERMISSIVA de insert exige papel
-     -- (fn_role_at_least), a recusa viria do papel e o caso mediria a recusa
-     -- errada. Por isso a cobaia precisa de ao menos UM caminho permissivo de
-     -- insert sem papel (permissivas se somam por OR). As tabelas só com papel
-     -- seguem medidas pelo catálogo acima (as três travas presentes); só não
-     -- servem de cobaia aqui. (Achado com a 0448, a primeira tabela assim a ser
-     -- a última criada.)
+     -- pode recusar. Em support_readonly o ator é 'viewer' (fn_user_role_in_org),
+     -- mas também é platform_admin scope='full' (fn_is_platform_admin_full() = true);
+     -- portanto uma policy permissiva sem fn_role_at_least OU com o ramo
+     -- fn_is_platform_admin_full() libera o lado permissivo e deixa apenas
+     -- support_write_insert (restritiva) decidir. As tabelas sem nenhum desses
+     -- ramos seguem medidas pelo catálogo acima (as três travas presentes).
      and exists (select 1 from pg_policy p
                   where p.polrelid = alvo.oid and p.polpermissive and p.polcmd in ('a', '*')
-                    and coalesce(pg_get_expr(p.polwithcheck, p.polrelid), pg_get_expr(p.polqual, p.polrelid), '')
-                        not like '%fn_role_at_least(%')
+                    and (coalesce(pg_get_expr(p.polwithcheck, p.polrelid), pg_get_expr(p.polqual, p.polrelid), '')
+                         not like '%fn_role_at_least(%'
+                         or coalesce(pg_get_expr(p.polwithcheck, p.polrelid), pg_get_expr(p.polqual, p.polrelid), '')
+                         like '%fn_is_platform_admin_full(%'))
    order by alvo.oid desc
    limit 1;`;
 

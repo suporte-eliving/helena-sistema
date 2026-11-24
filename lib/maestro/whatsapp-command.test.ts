@@ -368,6 +368,54 @@ describe("lib/maestro/whatsapp-command — regressões de segurança, concorrên
     expect(mocks.undoMaestroStep).not.toHaveBeenCalled();
   });
 
+  it("bloqueia viewer de executar missões pelo WhatsApp Maestro sem criar missão nem acionar executor", async () => {
+    const fake = createFakeAdmin({ memberRole: "viewer" });
+
+    const res = await tryHandleTeamWhatsappMaestroCommand({
+      organizationId: ORG_ID,
+      senderPhone: PHONE,
+      text: "Maestro liste os lançamentos financeiros da empresa",
+    });
+
+    expect(res.handled).toBe(true);
+    if (res.handled) {
+      expect(res.action).toBe("nothing_pending");
+      expect(res.replyText).toMatch(/permissão/i);
+    }
+    expect(fake.missionInserts).toHaveLength(0);
+    expect(mocks.executeMaestroMission).not.toHaveBeenCalled();
+  });
+
+  it("delega confirmação em lote de múltiplos passos diretamente para confirmMaestroStep sem pré-mutar extraIds", async () => {
+    const fake = createFakeAdmin({
+      memberRole: "agent",
+      pendingMission: { id: MISSION_ID },
+    });
+    mocks.loadMaestroMissionWithSteps.mockResolvedValue({
+      id: MISSION_ID,
+      steps: [
+        { id: STEP_1_ID, status: "awaiting_confirmation", specialist_key: "esp_comercial", confirmation_code: "SIM" },
+        { id: STEP_2_ID, status: "awaiting_confirmation", specialist_key: "esp_receita_erp", confirmation_code: "SIM" },
+      ],
+    });
+
+    const res = await tryHandleTeamWhatsappMaestroCommand({
+      organizationId: ORG_ID,
+      senderPhone: PHONE,
+      text: "SIM",
+    });
+
+    expect(res.handled).toBe(true);
+    expect(fake.stepUpdates).toHaveLength(0);
+    expect(mocks.confirmMaestroStep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        missionId: MISSION_ID,
+        stepId: STEP_2_ID,
+        additionalStepIds: [STEP_1_ID],
+      }),
+    );
+  });
+
   it("grava locked_by e locked_at no INSERT de maestro_missions para evitar execução concorrente pelo worker", async () => {
     const fake = createFakeAdmin({ memberRole: "agent" });
 

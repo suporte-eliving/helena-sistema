@@ -109,6 +109,7 @@ export async function POST(
     const podeAdminPlataforma = escreveComoPlatformAdmin(authz.user);
     const codigoEnviado = (parsedBody.data.confirmation_code ?? "SIM").trim().toUpperCase();
     let targetStepId = parsedBody.data.step_id;
+    let additionalStepIds: string[] | undefined;
     let confirmedCount = 1;
 
     if (!targetStepId) {
@@ -163,19 +164,7 @@ export async function POST(
 
       confirmedCount = pendingList.length;
       if (pendingList.length > 1) {
-        const agoraIso = new Date().toISOString();
-        const extraIds = pendingList.slice(0, -1).map((s) => s.id);
-        await admin
-          .from("maestro_mission_steps")
-          .update({
-            confirmed_by_user_id: authz.user.id,
-            confirmed_at: agoraIso,
-            status: "pending",
-            updated_at: agoraIso,
-          })
-          .eq("organization_id", authz.org.orgId)
-          .eq("mission_id", missionId)
-          .in("id", extraIds);
+        additionalStepIds = pendingList.slice(0, -1).map((s) => s.id);
       }
 
       targetStepId = pendingList[pendingList.length - 1]!.id;
@@ -194,6 +183,7 @@ export async function POST(
       organizationId: authz.org.orgId,
       missionId,
       stepId: targetStepId,
+      ...(additionalStepIds && additionalStepIds.length > 0 ? { additionalStepIds } : {}),
       userId: authz.user.id,
       userRole: authz.org.role,
       isPlatformAdmin: escreveComoPlatformAdmin(authz.user),

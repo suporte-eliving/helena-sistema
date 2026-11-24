@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
-const { lerLoginCodexMock, renovarAssinaturaNoTurnoMock, sincronizarAvisoMock } = vi.hoisted(() => ({
+const { lerLoginCodexMock, lerLoginCodexDiretoMock, renovarAssinaturaNoTurnoMock, sincronizarAvisoMock } = vi.hoisted(() => ({
   lerLoginCodexMock: vi.fn(),
+  lerLoginCodexDiretoMock: vi.fn(),
   renovarAssinaturaNoTurnoMock: vi.fn(),
   sincronizarAvisoMock: vi.fn(async () => 'aberto'),
 }));
@@ -12,12 +13,16 @@ vi.mock('@/lib/ai/credenciais/aviso-da-assinatura', () => ({
   sincronizarAvisoDaAssinatura: sincronizarAvisoMock,
 }));
 vi.mock('@/lib/ai/credenciais/login-codex', () => ({
+  lerLoginCodex: lerLoginCodexDiretoMock,
   lerLoginCodexRenovandoSeProxima: lerLoginCodexMock,
   renovarAssinaturaNoTurno: renovarAssinaturaNoTurnoMock,
 }));
 vi.mock('@/lib/crypto/aes_gcm', () => ({
-  byteaToBuffer: () => Buffer.from(''),
-  decryptKey: () => 'sk-empresa-byok',
+  byteaToBuffer: (v: unknown) => Buffer.from(String(v ?? ''), 'utf8'),
+  decryptKey: ({ ciphertext }: { ciphertext: Buffer }) => {
+    const txt = ciphertext.toString('utf8');
+    return txt && txt !== 'x' ? txt : 'sk-empresa-byok';
+  },
 }));
 
 import { esquecerCatalogoEconomico } from './binding-do-ponto';
@@ -481,5 +486,213 @@ describe('runModelCall — cascata multi-provedor, segurança de baseUrl e prote
       { provider: 'anthropic', modelId: 'claude-haiku-4-5' },
       { provider: 'openai', modelId: 'gpt-4o-mini' },
     ]);
+  });
+});
+
+describe('runModelCall — ordem de resolução de credencial e intent_router (P1 #11)', () => {
+  beforeEach(() => {
+    esquecerCatalogoEconomico();
+    lerLoginCodexMock.mockReset();
+    lerLoginCodexDiretoMock.mockReset();
+    renovarAssinaturaNoTurnoMock.mockReset();
+    sincronizarAvisoMock.mockClear();
+  });
+
+  it('org sem chave no provedor padrão consegue executar binding válido em outro provedor sem LlmNotConfiguredError', async () => {
+    const chamadas: Array<{ provider: string; apiKey: string; modelId: string }> = [];
+    const { pool } = makePool({
+      provider: 'openai',
+      defaultModel: 'gpt-5-mini',
+      byokProviders: ['openrouter'],
+      binding: {
+        purpose: 'stage_classifier',
+        provider: 'openrouter',
+        credential_id: null,
+        model_id: 'openai/gpt-4o-mini',
+        base_url: null,
+        is_enabled: true,
+      },
+    });
+
+    const res = await runModelCall(
+      pool,
+      // Sem openaiApiKey nem anthropicApiKey — só existe credencial BYOK de openrouter!
+      { cacheTtl: '1h' },
+      { tenantId: ORG, purpose: 'stage_classifier', messages: [{ role: 'user', content: 'oi' }] },
+      {
+        registry: {
+          openrouter: (apiKey, modelId) => {
+            chamadas.push({ provider: 'openrouter', apiKey, modelId });
+            return {
+              specificationVersion: 'v3',
+              provider: 'openrouter',
+              modelId,
+              doGenerate: async () => makeOkResult('ok-binding-sem-chave-padrao'),
+            } as never;
+          },
+        },
+      },
+    );
+
+    expect(res.provider).toBe('openrouter');
+    expect(res.model).toBe('openai/gpt-4o-mini');
+    expect(res.origem).toBe('binding');
+    expect(chamadas).toEqual([
+      { provider: 'openrouter', apiKey: 'sk-empresa-byok', modelId: 'openai/gpt-4o-mini' },
+    ]);
+  });
+
+  it('quando binding define credential_id: null no mesmo provedor de llmOverride.credentialId, resolve a credencial padrão do provedor e não reutiliza cred-A', async () => {
+    const chamadas: Array<{ provider: string; apiKey: string; modelId: string }> = [];
+    const credQueries: Array<{ sql: string; params: unknown[] }> = [];
+    const query = vi.fn(async (sql: string, params: unknown[] = []) => {
+      if (sql.includes("settings->'llm'")) {
+        return {
+          rows: [
+            {
+              llm: {
+                provider: 'anthropic',
+                default_model: 'claude-sonnet-5',
+                params: {},
+                enabled_models: [],
+              },
+            },
+          ],
+        };
+      }
+      if (sql.includes('from ai_purpose_bindings')) {
+        return {
+          rows: [
+            {
+              purpose: 'stage_classifier',
+              provider: 'openai',
+              credential_id: null,
+              model_id: 'gpt-5-nano',
+              base_url: null,
+              is_enabled: true,
+            },
+          ],
+        };
+      }
+      if (sql.includes('from ai_provider_credentials')) {
+        credQueries.push({ sql, params });
+        if (sql.includes('id = $2')) {
+          return {
+            rows: [{ id: 'cred-A', api_key_encrypted: 'sk-cred-A', api_key_iv: 'iv', api_key_tag: 'tag' }],
+          };
+        }
+        return {
+          rows: [{ id: 'cred-padrao-openai', api_key_encrypted: 'sk-padrao-openai', api_key_iv: 'iv', api_key_tag: 'tag' }],
+        };
+      }
+      if (sql.includes('insert into llm_calls')) {
+        return { rows: [{ id: 'call-1' }] };
+      }
+      return { rows: [] };
+    });
+
+    const res = await runModelCall(
+      { query } as never,
+      { cacheTtl: '1h' },
+      {
+        tenantId: ORG,
+        purpose: 'stage_classifier',
+        model: 'gpt-5-mini',
+        llmOverride: { provider: 'openai', credentialId: 'cred-A' },
+        messages: [{ role: 'user', content: 'oi' }],
+      },
+      {
+        registry: {
+          openai: (apiKey, modelId) => {
+            chamadas.push({ provider: 'openai', apiKey, modelId });
+            return {
+              specificationVersion: 'v3',
+              provider: 'openai',
+              modelId,
+              doGenerate: async () => makeOkResult('ok-cred-padrao'),
+            } as never;
+          },
+        },
+      },
+    );
+
+    expect(res.origem).toBe('binding');
+    expect(chamadas).toEqual([
+      { provider: 'openai', apiKey: 'sk-padrao-openai', modelId: 'gpt-5-nano' },
+    ]);
+    expect(credQueries).toHaveLength(1);
+    expect(credQueries[0]!.sql).not.toContain('id = $2');
+  });
+
+  it('intent_router com llmOverride.provider sem model NÃO contamina padraoDaOrganizacao.provider com override incompatível', async () => {
+    const chamadas: Array<{ provider: string; apiKey: string; modelId: string }> = [];
+    const { pool } = makePool({
+      provider: 'anthropic',
+      defaultModel: 'claude-sonnet-5',
+    });
+
+    const res = await runModelCall(
+      pool,
+      { anthropicApiKey: 'sk-ant', openaiApiKey: 'sk-openai', cacheTtl: '1h' },
+      {
+        tenantId: ORG,
+        purpose: 'intent_router',
+        llmOverride: { provider: 'openai' },
+        messages: [{ role: 'user', content: 'oi' }],
+      },
+      {
+        registry: {
+          anthropic: (apiKey, modelId) => {
+            chamadas.push({ provider: 'anthropic', apiKey, modelId });
+            return {
+              specificationVersion: 'v3',
+              provider: 'anthropic',
+              modelId,
+              doGenerate: async () => makeOkResult('{"intent":"none","confidence":0}'),
+            } as never;
+          },
+          openai: (apiKey, modelId) => {
+            chamadas.push({ provider: 'openai', apiKey, modelId });
+            return {
+              specificationVersion: 'v3',
+              provider: 'openai',
+              modelId,
+              doGenerate: async () => makeOkResult('nao-deveria-usar-openai'),
+            } as never;
+          },
+        },
+      },
+    );
+
+    expect(res.provider).toBe('anthropic');
+    expect(res.model).toBe('claude-sonnet-5');
+    expect(res.origem).toBe('padrao_da_organizacao');
+    expect(chamadas).toEqual([
+      { provider: 'anthropic', apiKey: 'sk-ant', modelId: 'claude-sonnet-5' },
+    ]);
+  });
+
+  it('mantém ParProvedorModeloInvalidoError quando o próprio settings.llm da org tem par incompatível', async () => {
+    const { pool } = makePool({
+      provider: 'openai',
+      defaultModel: 'claude-sonnet-5',
+    });
+
+    await expect(
+      runModelCall(
+        pool,
+        { openaiApiKey: 'sk-openai', cacheTtl: '1h' },
+        {
+          tenantId: ORG,
+          purpose: 'intent_router',
+          messages: [{ role: 'user', content: 'oi' }],
+        },
+        {
+          registry: {
+            openai: () => ({ specificationVersion: 'v3', provider: 'openai', modelId: 'claude-sonnet-5' }) as never,
+          },
+        },
+      ),
+    ).rejects.toThrow(/Par provedor\/modelo inválido/);
   });
 });

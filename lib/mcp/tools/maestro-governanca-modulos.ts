@@ -35,6 +35,7 @@ import {
   moduloLigado,
   type ModuloOpcional,
 } from "@/lib/instalacao/modulos";
+import { FORA_DO_OPERADOR_CLIENT_SAFE } from "@/lib/maestro/specialists";
 import { nomeDaTabela } from "@/lib/modulos/dados/nome";
 import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { createAutomationRuleSchema, ROLES } from "@/lib/schemas";
@@ -2344,7 +2345,7 @@ async function verificarPlatformAdminAtivo(
   if (error || !data) return { ativo: false, podeEscrever: false };
   return {
     ativo: true,
-    podeEscrever: (data as { scope?: string }).scope !== "support_readonly",
+    podeEscrever: (data as { scope?: string }).scope === "full",
   };
 }
 
@@ -2677,52 +2678,163 @@ export const crmToggleSystemFunction: McpToolDefinition<typeof toggleSystemFunct
       if (!errUp) return;
 
       // Trigger trg_ai_agent_versions_content_immutable impede UPDATE direto em status='published'.
-      // Clonamos a versão publicada em uma nova versão e marcamos a anterior como superseded.
-      const { data: verCompleta } = await ctx.supabase
+      // Clonamos primeiro como draft usando MAX(version_number)+1 (com retry em 23505) para jamais
+      // marcar a versão publicada como superseded se o INSERT falhar.
+      const { data: verCompleta, error: errVer } = await ctx.supabase
         .from("ai_agent_versions")
         .select("*")
         .eq("id", publishedVersionId)
         .eq("organization_id", ctx.organizationId)
         .maybeSingle();
 
-      if (!verCompleta || typeof verCompleta !== "object") return;
-      const base = { ...(verCompleta as Record<string, unknown>) };
-      const versionNumberAtual =
-        typeof base.version_number === "number" ? base.version_number : 1;
-      delete base.id;
-      delete base.created_at;
+      if (errVer || !verCompleta || typeof verCompleta !== "object") {
+        throw new ApiError(
+          404,
+          "not_found",
+          { agent_id: agentId, version_id: publishedVersionId },
+          ctx.requestId,
+          "Versão publicada do assistente não encontrada para republicação.",
+        );
+      }
 
-      await ctx.supabase
+      const base = verCompleta as Record<string, unknown>;
+      let novaVerId: string | null = null;
+      let ultimoErroInsert: { code?: string; message?: string } | null = null;
+
+      for (let tentativa = 0; tentativa < 3; tentativa += 1) {
+        const { data: maxRow, error: maxErr } = await ctx.supabase
+          .from("ai_agent_versions")
+          .select("version_number")
+          .eq("agent_id", agentId)
+          .eq("organization_id", ctx.organizationId)
+          .order("version_number", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (maxErr) {
+          throw new ApiError(
+            500,
+            "internal_error",
+            { agent_id: agentId },
+            ctx.requestId,
+            `Falha ao consultar próxima versão do assistente: ${maxErr.message}`,
+          );
+        }
+
+        const proximoNumero =
+          (typeof (maxRow as { version_number?: unknown } | null)?.version_number === "number"
+            ? (maxRow as { version_number: number }).version_number
+            : 0) + 1;
+
+        const { data: novaVer, error: insErr } = await ctx.supabase
+          .from("ai_agent_versions")
+          .insert({
+            ...versionPayloadFrom(base),
+            multimodal_input:
+              typeof base.multimodal_input === "boolean" ? base.multimodal_input : true,
+            video_frames_enabled:
+              typeof base.video_frames_enabled === "boolean" ? base.video_frames_enabled : false,
+            provisioning_origin:
+              typeof base.provisioning_origin === "string" ? base.provisioning_origin : null,
+            created_by: userId ?? (typeof base.created_by === "string" ? base.created_by : null),
+            ...patch,
+            organization_id: ctx.organizationId,
+            agent_id: agentId,
+            version_number: proximoNumero,
+            status: "draft",
+            published_at: null,
+            superseded_at: null,
+          })
+          .select("id")
+          .single();
+
+        if (!insErr && novaVer && typeof (novaVer as { id?: unknown }).id === "string") {
+          novaVerId = (novaVer as { id: string }).id;
+          ultimoErroInsert = null;
+          break;
+        }
+
+        ultimoErroInsert = insErr ?? { message: "sem retorno do insert" };
+        if (insErr?.code !== "23505") {
+          break;
+        }
+      }
+
+      if (!novaVerId) {
+        throw new ApiError(
+          500,
+          "internal_error",
+          { agent_id: agentId, code: ultimoErroInsert?.code ?? null },
+          ctx.requestId,
+          `Falha ao criar nova versão do assistente: ${ultimoErroInsert?.message ?? "erro desconhecido"}`,
+        );
+      }
+
+      const { error: supErr } = await ctx.supabase
         .from("ai_agent_versions")
         .update({ status: "superseded", superseded_at: agoraIso })
         .eq("id", publishedVersionId)
         .eq("organization_id", ctx.organizationId);
 
-      const { data: novaVer } = await ctx.supabase
-        .from("ai_agent_versions")
-        .insert({
-          ...base,
-          ...versionPayloadFrom(base),
-          ...patch,
-          organization_id: ctx.organizationId,
-          agent_id: agentId,
-          version_number: versionNumberAtual + 1,
-          status: "published",
-          published_at: agoraIso,
-          superseded_at: null,
-        })
-        .select("id")
-        .single();
+      if (supErr) {
+        throw new ApiError(
+          500,
+          "internal_error",
+          { agent_id: agentId },
+          ctx.requestId,
+          `Falha ao substituir versão publicada anterior: ${supErr.message}`,
+        );
+      }
 
-      if (novaVer && typeof (novaVer as { id?: unknown }).id === "string") {
+      const { error: pubErr } = await ctx.supabase
+        .from("ai_agent_versions")
+        .update({ status: "published", published_at: agoraIso, superseded_at: null })
+        .eq("id", novaVerId)
+        .eq("organization_id", ctx.organizationId);
+
+      if (pubErr) {
+        // Reverte a versão anterior para evitar deixar o agente sem versão publicada
         await ctx.supabase
-          .from("ai_agents")
-          .update({
-            published_version_id: (novaVer as { id: string }).id,
-            updated_at: agoraIso,
-          })
-          .eq("id", agentId)
+          .from("ai_agent_versions")
+          .update({ status: "published", superseded_at: null })
+          .eq("id", publishedVersionId)
           .eq("organization_id", ctx.organizationId);
+        throw new ApiError(
+          500,
+          "internal_error",
+          { agent_id: agentId, version_id: novaVerId },
+          ctx.requestId,
+          `Falha ao publicar nova versão do assistente: ${pubErr.message}`,
+        );
+      }
+
+      const { error: agentErr } = await ctx.supabase
+        .from("ai_agents")
+        .update({
+          published_version_id: novaVerId,
+          updated_at: agoraIso,
+        })
+        .eq("id", agentId)
+        .eq("organization_id", ctx.organizationId);
+
+      if (agentErr) {
+        await ctx.supabase
+          .from("ai_agent_versions")
+          .update({ status: "superseded", superseded_at: agoraIso })
+          .eq("id", novaVerId)
+          .eq("organization_id", ctx.organizationId);
+        await ctx.supabase
+          .from("ai_agent_versions")
+          .update({ status: "published", superseded_at: null })
+          .eq("id", publishedVersionId)
+          .eq("organization_id", ctx.organizationId);
+        throw new ApiError(
+          500,
+          "internal_error",
+          { agent_id: agentId, version_id: novaVerId },
+          ctx.requestId,
+          `Falha ao atualizar ponteiro published_version_id do assistente: ${agentErr.message}`,
+        );
       }
     };
 
@@ -2840,18 +2952,42 @@ export const crmToggleSystemFunction: McpToolDefinition<typeof toggleSystemFunct
             : [...atuais, toolId]
           : atuais.filter((t) => t !== toolId);
 
+        const opBase = opAtuais.filter((t) => !FORA_DO_OPERADOR_CLIENT_SAFE.has(t));
         const novasOpTools = input.enabled
-          ? opAtuais.includes(toolId)
-            ? opAtuais
-            : opAtuais.length < TETO_TOOLS_POR_AGENTE
-              ? [...opAtuais, toolId]
-              : opAtuais
-          : opAtuais.filter((t) => t !== toolId);
+          ? FORA_DO_OPERADOR_CLIENT_SAFE.has(toolId)
+            ? opBase
+            : opBase.includes(toolId)
+              ? opBase
+              : opBase.length < TETO_TOOLS_POR_AGENTE
+                ? [...opBase, toolId]
+                : opBase
+          : opBase.filter((t) => t !== toolId);
 
         await atualizarOuRepublicarVersaoAgente(ag.id, ver.id, {
           tool_ids: novasTools,
           operator_tool_ids: novasOpTools,
         });
+
+        if (agenteEhMaestro) {
+          const cfgAg =
+            ag.config && typeof ag.config === "object" && !Array.isArray(ag.config)
+              ? (ag.config as Record<string, unknown>)
+              : {};
+          const desabAtuais = Array.isArray(cfgAg.maestro_disabled_tool_ids)
+            ? cfgAg.maestro_disabled_tool_ids.filter((t): t is string => typeof t === "string")
+            : [];
+          const desabProx = input.enabled
+            ? desabAtuais.filter((t) => t !== toolId)
+            : [...new Set([...desabAtuais, toolId])];
+          await ctx.supabase
+            .from("ai_agents")
+            .update({
+              config: { ...cfgAg, maestro_disabled_tool_ids: desabProx },
+              updated_at: agoraIso,
+            })
+            .eq("id", ag.id)
+            .eq("organization_id", ctx.organizationId);
+        }
 
         afetados.push({ agent_id: ag.id, name: ag.name, tool_count: novasTools.length });
       }

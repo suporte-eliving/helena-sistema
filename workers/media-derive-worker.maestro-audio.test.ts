@@ -5,8 +5,11 @@ const mocks = vi.hoisted(() => ({
   reagirAConclusaoDeDerivacao: vi.fn(async () => ({ acao: "nada", porque: "sem_marca" })),
   avaliarPedidosFalados: vi.fn(async () => undefined),
   tentarComandoMaestroPorAudioTranscrito: vi.fn(async () => false),
+  retomarAudioAdiadoDeMembroSemTranscricao: vi.fn(async () => true),
   lerPessoalDaConversa: vi.fn(async () => ({ pessoal: false, erro: null })),
   deriveMediaText: vi.fn(async () => "Maestro aprova 5 vídeos"),
+  decidirTranscricao: vi.fn(),
+  updatePatch: vi.fn(),
   resolveOrgLlmConfig: vi.fn(async () => ({
     provider: "openai",
     apiKey: "sk-test",
@@ -37,12 +40,19 @@ const messageRow = {
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
-      const linha = table === "messages" ? messageRow : null;
+      const linha =
+        table === "messages"
+          ? messageRow
+          : table === "ai_agent_versions"
+            ? { id: "ver-1" }
+            : null;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const terminais: any = {
         maybeSingle: async () => ({ data: linha, error: null }),
         single: async () => ({ data: linha, error: null }),
-        update: () => {
+        insert: async () => ({ error: null }),
+        update: (patch: Record<string, unknown>) => {
+          mocks.updatePatch(patch);
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const chain: any = new Proxy(
             {
@@ -83,14 +93,19 @@ vi.mock("@/workers/media-derive-worker.pedidos", () => ({
 }));
 vi.mock("@/lib/channels/pos-entrada", () => ({
   tentarComandoMaestroPorAudioTranscrito: mocks.tentarComandoMaestroPorAudioTranscrito,
+  retomarAudioAdiadoDeMembroSemTranscricao: mocks.retomarAudioAdiadoDeMembroSemTranscricao,
+}));
+vi.mock("@/lib/messaging/media/escada-de-transcricao", () => ({
+  decidirTranscricao: mocks.decidirTranscricao,
 }));
 vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-import { deriveMessageMedia } from "./media-derive-worker";
+import { TranscriptionTooLargeError } from "@/lib/messaging/media/transcription";
+import { deriveMessageMedia, MARCADOR_NAO_LIDA } from "./media-derive-worker";
 
-function criarEvento() {
+function criarEvento(attempts = 0) {
   return {
     id: "ev-audio-1",
     organization_id: "org-1",
@@ -100,19 +115,31 @@ function criarEvento() {
     payload: { message_id: "msg-audio-1" },
     metadata: {},
     consumed_by: [],
-    attempts: 0,
+    attempts,
   };
 }
 
 describe("workers/media-derive-worker — anti-dupla-execução de comando de voz do Maestro", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    messageRow.type = "audio";
+    messageRow.media_mime = "audio/ogg";
+    messageRow.media_storage_path = "org-1/conv-1/msg-audio-1.ogg";
+    messageRow.media_derived_status = null;
+    messageRow.direction = "inbound";
+    messageRow.sent_via = null;
     mocks.download.mockResolvedValue({
       data: new Blob([new Uint8Array([1, 2, 3, 4])]),
       error: null,
     });
     mocks.deriveMediaText.mockResolvedValue("Maestro aprova 5 vídeos");
     mocks.lerPessoalDaConversa.mockResolvedValue({ pessoal: false, erro: null });
+    mocks.decidirTranscricao.mockResolvedValue({
+      origem: "openai_da_organizacao",
+      motivo: "ok",
+      anuncio: { provider: "openai", modelId: "whisper-1" },
+      transcriber: { transcribe: vi.fn(async () => "texto") },
+    });
   });
 
   it("quando o áudio transcrito é tratado pelo Maestro, NÃO chama reagirAConclusaoDeDerivacao nem avaliarPedidosFalados", async () => {
@@ -144,5 +171,113 @@ describe("workers/media-derive-worker — anti-dupla-execução de comando de vo
 
     expect(res).toEqual({ consumer_key: "media_derive_v1", status: "ok" });
     expect(ordem).toEqual(["maestro", "reagir_derivacao", "pedidos_falados"]);
+  });
+
+  it("retoma áudio adiado de membro quando não há transcriber disponível (ex.: org sem chave de transcrição)", async () => {
+    mocks.decidirTranscricao.mockResolvedValue({
+      origem: "nada",
+      motivo: "nenhum provedor de transcrição configurado",
+      anuncio: { provider: "nenhum", modelId: null },
+      transcriber: null,
+    });
+
+    const res = await deriveMessageMedia(criarEvento());
+
+    expect(res).toEqual({
+      consumer_key: "media_derive_v1",
+      status: "ok",
+      detail: "transcricao_indisponivel: nada",
+    });
+    expect(mocks.retomarAudioAdiadoDeMembroSemTranscricao).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        organizationId: "org-1",
+        conversationId: "conv-1",
+        messageId: "msg-audio-1",
+        motivo: "transcricao_indisponivel",
+      }),
+    );
+  });
+
+  it("retoma áudio adiado de membro quando a transcrição volta vazia (inclusive com sent_via external_device)", async () => {
+    messageRow.sent_via = "external_device";
+    mocks.deriveMediaText.mockResolvedValue("   ");
+
+    const res = await deriveMessageMedia(criarEvento());
+
+    expect(res).toEqual({
+      consumer_key: "media_derive_v1",
+      status: "ok",
+      detail: "transcricao_vazia",
+    });
+    expect(mocks.retomarAudioAdiadoDeMembroSemTranscricao).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        organizationId: "org-1",
+        conversationId: "conv-1",
+        messageId: "msg-audio-1",
+        motivo: "transcricao_vazia",
+      }),
+    );
+  });
+
+  it("retoma áudio adiado de membro quando o arquivo excede 25 MB (TranscriptionTooLargeError)", async () => {
+    mocks.deriveMediaText.mockRejectedValue(new TranscriptionTooLargeError(25 * 1024 * 1024));
+
+    const res = await deriveMessageMedia(criarEvento());
+
+    expect(res).toEqual({
+      consumer_key: "media_derive_v1",
+      status: "skipped",
+      detail: "transcription_audio_too_large",
+    });
+    expect(mocks.retomarAudioAdiadoDeMembroSemTranscricao).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        motivo: "transcription_audio_too_large",
+      }),
+    );
+  });
+
+  it("retoma áudio adiado de membro na falha definitiva (último attempt), mas não em retry intermediário", async () => {
+    mocks.deriveMediaText.mockRejectedValue(new Error("provider_503"));
+
+    const retry = await deriveMessageMedia(criarEvento(0));
+    expect(retry.status).toBe("error");
+    expect(mocks.retomarAudioAdiadoDeMembroSemTranscricao).not.toHaveBeenCalled();
+
+    const terminal = await deriveMessageMedia(criarEvento(4));
+    expect(terminal.status).toBe("error");
+    expect(mocks.retomarAudioAdiadoDeMembroSemTranscricao).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        motivo: "derivacao_falhou_definitivamente",
+      }),
+    );
+  });
+
+  it("marca vídeo com derivação vazia como failed + marcador (nunca ready vazio)", async () => {
+    messageRow.type = "video";
+    messageRow.media_mime = "video/mp4";
+    messageRow.media_storage_path = "org-1/conv-1/msg-video-1.mp4";
+    mocks.deriveMediaText.mockResolvedValue("");
+
+    const res = await deriveMessageMedia(criarEvento());
+
+    expect(res).toEqual({
+      consumer_key: "media_derive_v1",
+      status: "ok",
+      detail: "video_derivacao_vazia",
+    });
+    expect(mocks.updatePatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        media_derived_status: "failed",
+        media_derived_text: MARCADOR_NAO_LIDA,
+      }),
+    );
+    expect(mocks.updatePatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ media_derived_status: "ready" }),
+    );
+    expect(mocks.retomarAudioAdiadoDeMembroSemTranscricao).not.toHaveBeenCalled();
   });
 });

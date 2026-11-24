@@ -51,22 +51,28 @@ interface Duplo {
  * escrita. `config: null` = organização que nunca ligou o aviso.
  */
 function bancoDeMentira(
-  config: { telefone_destino: string | null; destino_jid: string | null } | null,
+  config: {
+    telefone_destino: string | null;
+    destino_jid: string | null;
+    destino_modo?: string | null;
+  } | null,
+  opts: { teamMembers?: Array<{ user_id: string; role?: string; whatsapp_e164: string }> } = {},
 ): Duplo {
   const rpcs: Array<{ fn: string; args: Record<string, unknown> }> = [];
   const inserts: Array<{ tabela: string; linha: Record<string, unknown> }> = [];
 
-  const consultaVazia = () => {
+  const consultaVazia = (rows: unknown[] = []) => {
     const q: Record<string, unknown> = {
       eq: () => q,
       in: () => q,
       is: () => q,
+      not: () => q,
       neq: () => q,
       gte: () => q,
       order: () => q,
       limit: () => q,
       maybeSingle: async () => ({ data: null, error: null }),
-      then: (ok: (v: unknown) => unknown) => Promise.resolve(ok({ data: [], error: null })),
+      then: (ok: (v: unknown) => unknown) => Promise.resolve(ok({ data: rows, error: null })),
     };
     return q;
   };
@@ -87,6 +93,11 @@ function bancoDeMentira(
           select: () => ({
             eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }),
           }),
+        };
+      }
+      if (tabela === "user_organizations") {
+        return {
+          select: () => consultaVazia(opts.teamMembers ?? []),
         };
       }
       return {
@@ -205,6 +216,62 @@ describe("eco do aviso de caso para o número interno de avisos (fromMe)", () =>
     const { admin, rpcs } = bancoDeMentira(null);
 
     await dispatchWahaEvent(admin as never, sessao as never, envelope(ECO_EM_MODO_PRIVACIDADE), "req-1");
+
+    expect(contatos(rpcs)).toHaveLength(1);
+    expect(conversas(rpcs)).toHaveLength(1);
+  });
+});
+
+describe("entrada do número interno em modo fixo — repasse de messageType no WAHA", () => {
+  it.each([
+    { rotulo: "imagem", type: "image", mime: "image/jpeg" },
+    { rotulo: "sticker", type: "sticker", mime: "image/webp" },
+    { rotulo: "vídeo", type: "video", mime: "video/mp4" },
+    { rotulo: "documento", type: "document", mime: "application/pdf" },
+  ])("barra $rotulo sem legenda vindo de membro ativo no número fixo (sem criar contato/conversa)", async ({ type, mime }) => {
+    limparCacheDoNumeroInterno();
+    const { admin, rpcs, inserts } = bancoDeMentira(
+      { telefone_destino: NUMERO_DO_AVISO, destino_jid: null, destino_modo: "fixo" },
+      { teamMembers: [{ user_id: "user-1", role: "admin", whatsapp_e164: NUMERO_DO_AVISO }] },
+    );
+
+    const payload: WahaPayload = {
+      id: `false_5519999999999@c.us_MEDIA_${type}`,
+      from: "5519999999999@c.us",
+      fromMe: false,
+      type,
+      body: "",
+      hasMedia: true,
+      media: { url: "https://waha.local/files/a.bin", mimetype: mime },
+      timestamp: 1_760_000_000,
+    };
+
+    await dispatchWahaEvent(admin as never, sessao as never, envelope(payload), "req-media");
+
+    expect(contatos(rpcs)).toHaveLength(0);
+    expect(conversas(rpcs)).toHaveLength(0);
+    expect(inserts.filter((i) => i.tabela === "messages")).toHaveLength(0);
+  });
+
+  it("permite áudio (ptt) sem legenda de membro ativo no número fixo para transcrição do Maestro", async () => {
+    limparCacheDoNumeroInterno();
+    const { admin, rpcs } = bancoDeMentira(
+      { telefone_destino: NUMERO_DO_AVISO, destino_jid: null, destino_modo: "fixo" },
+      { teamMembers: [{ user_id: "user-1", role: "admin", whatsapp_e164: NUMERO_DO_AVISO }] },
+    );
+
+    const payload: WahaPayload = {
+      id: "false_5519999999999@c.us_AUDIO_1",
+      from: "5519999999999@c.us",
+      fromMe: false,
+      type: "ptt",
+      body: "",
+      hasMedia: true,
+      media: { url: "https://waha.local/files/voz.ogg", mimetype: "audio/ogg" },
+      timestamp: 1_760_000_000,
+    };
+
+    await dispatchWahaEvent(admin as never, sessao as never, envelope(payload), "req-audio");
 
     expect(contatos(rpcs)).toHaveLength(1);
     expect(conversas(rpcs)).toHaveLength(1);

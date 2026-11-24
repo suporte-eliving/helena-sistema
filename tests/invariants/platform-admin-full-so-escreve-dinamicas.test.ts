@@ -78,21 +78,27 @@ beforeAll(() => {
   `);
 });
 
-describe("0533 — support_readonly não escreve nas 9 dinâmicas de 0350/0351", () => {
-  it("catálogo: _write com _full, _read com a pura, sem _all", () => {
+describe("0533/9230 — support_readonly não escreve nas 9 dinâmicas de 0350/0351", () => {
+  it("catálogo: _insert/_update/_delete com _full, _read com a pura, sem _all nem _write", () => {
     const faltando: string[] = [];
     for (const tabela of DINAMICAS) {
-      const escrita = expressaoViva(tabela, `tenant_isolation_${tabela}_write`);
-      if (!escrita.includes("fn_is_platform_admin_full")) faltando.push(`${tabela}_write: sem _full`);
-      if (/fn_is_platform_admin\s*\(/.test(escrita)) faltando.push(`${tabela}_write: ainda aceita a pura`);
+      for (const sufixo of ["insert", "update", "delete"] as const) {
+        const escrita = expressaoViva(tabela, `tenant_isolation_${tabela}_${sufixo}`);
+        if (!escrita.includes("fn_is_platform_admin_full")) {
+          faltando.push(`${tabela}_${sufixo}: sem _full`);
+        }
+        if (/fn_is_platform_admin\s*\(/.test(escrita)) {
+          faltando.push(`${tabela}_${sufixo}: ainda aceita a pura`);
+        }
+      }
       const leitura = expressaoViva(tabela, `tenant_isolation_${tabela}_read`);
       if (!/fn_is_platform_admin\s*\(/.test(leitura)) faltando.push(`${tabela}_read: perdeu a pura`);
       const sobra = sql(
-        `select count(*) from pg_policies where schemaname = 'public' and tablename = '${tabela}' and policyname = 'tenant_isolation_${tabela}_all';`,
+        `select count(*) from pg_policies where schemaname = 'public' and tablename = '${tabela}' and policyname in ('tenant_isolation_${tabela}_all', 'tenant_isolation_${tabela}_write');`,
       );
-      if (sobra !== "0") faltando.push(`${tabela}: _all ainda existe`);
+      if (sobra !== "0") faltando.push(`${tabela}: _all ou _write ainda existe`);
     }
-    expect(faltando, "dinâmica de 0350/0351 fora do par da 0533").toEqual([]);
+    expect(faltando, "dinâmica de 0350/0351 fora do hardening 0533/9230").toEqual([]);
   });
 
   it("financial_accounts: support_readonly LÊ; UPDATE 0 como support_readonly; 1 como full", () => {

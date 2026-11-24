@@ -159,18 +159,30 @@ export interface FlywheelRunResult {
 export async function runFlywheelOnce(
   pool: pg.Pool,
   llmCfg: LlmEdgeConfig,
-  opts: { limit: number; log: Logger; janelaMs?: number },
+  opts: { limit: number; log: Logger; janelaMs?: number; signal?: AbortSignal },
 ): Promise<FlywheelRunResult> {
   const runId = crypto.randomUUID();
-  const { limit, log } = opts;
+  const { limit, log, signal } = opts;
+  if (signal?.aborted) {
+    return { runId, judged: 0, proposals: 0, followupOutcomes: [] };
+  }
   const turns = await collectRecentTurns(pool, limit, opts.janelaMs ?? null);
   log.info('flywheel: turnos reais coletados', { run_id: runId, turns: turns.length });
   let judged = 0;
   let proposals = 0;
 
   for (const turn of turns) {
+    if (signal?.aborted) {
+      log.info('flywheel: rodada interrompida por sinal de encerramento', {
+        run_id: runId,
+        judged,
+        proposals,
+      });
+      break;
+    }
     try {
       const material = await buildMaterial(pool, turn);
+      if (signal?.aborted) break;
       const optionOrder = parseInt(turn.job_id.slice(0, 8), 16) % 2 === 0 ? 'yes_first' : 'no_first';
 
       const judgedCall = await runModelCall(
@@ -182,11 +194,22 @@ export async function runFlywheelOnce(
           jobId: turn.job_id,
           purpose: 'flywheel_judge',
           messages: [{ role: 'user', content: judgePrompt(material, optionOrder) }],
+          ...(signal ? { abortSignal: signal } : {}),
         },
         { log },
       );
-      const verdict = parseJson<{ verdict: string; missing_facts?: string[] }>(judgedCall.result.text);
-      const verdictValue = ['yes', 'no', 'unknown'].includes(verdict.verdict) ? verdict.verdict : 'unknown';
+      const verdictParsed = parseJson<{ verdict?: unknown; missing_facts?: unknown }>(judgedCall.result.text);
+      const verdictObj =
+        typeof verdictParsed === 'object' && verdictParsed !== null && !Array.isArray(verdictParsed)
+          ? verdictParsed
+          : {};
+      const verdictValue =
+        typeof verdictObj.verdict === 'string' && ['yes', 'no', 'unknown'].includes(verdictObj.verdict)
+          ? verdictObj.verdict
+          : 'unknown';
+      const missingFacts = Array.isArray(verdictObj.missing_facts)
+        ? verdictObj.missing_facts.filter((f): f is string => typeof f === 'string')
+        : [];
 
       const { rowCount } = await pool.query(
         `insert into flywheel_judge_verdicts
@@ -210,6 +233,8 @@ export async function runFlywheelOnce(
       if (inserted) judged += 1;
       log.info('flywheel: veredito gravado', { job_id: turn.job_id, verdict: verdictValue, inserted });
 
+      if (signal?.aborted) break;
+
       if (verdictValue === 'no' && inserted) {
         const distilled = await runModelCall(
           pool,
@@ -219,12 +244,29 @@ export async function runFlywheelOnce(
             leadId: turn.contact_id,
             jobId: turn.job_id,
             purpose: 'flywheel_distiller',
-            messages: [{ role: 'user', content: distillerPrompt(verdict.missing_facts ?? []) }],
+            messages: [{ role: 'user', content: distillerPrompt(missingFacts) }],
+            ...(signal ? { abortSignal: signal } : {}),
           },
           { log },
         );
-        const proposal = parseJson<{ content: string; scope?: string }>(distilled.result.text);
-        const isOrg = proposal.scope?.toLowerCase().trim() === 'org';
+        const proposal = parseJson<{ content?: unknown; scope?: unknown }>(distilled.result.text);
+        const proposalContent =
+          typeof proposal === 'object' &&
+          proposal !== null &&
+          !Array.isArray(proposal) &&
+          typeof proposal.content === 'string'
+            ? proposal.content.trim()
+            : '';
+        if (!proposalContent) {
+          log.warn('flywheel: proposta do distiller descartada — content ausente ou vazio', {
+            run_id: runId,
+            organization_id: turn.organization_id,
+            job_id: turn.job_id,
+          });
+          continue;
+        }
+        const isOrg =
+          typeof proposal.scope === 'string' && proposal.scope.toLowerCase().trim() === 'org';
         await pool.query(
           `insert into flywheel_distiller_proposals
              (organization_id, run_id, dataset, type, target, content, evidence)
@@ -235,7 +277,7 @@ export async function runFlywheelOnce(
             DATASET,
             isOrg ? 'org_memory_entry' : 'playbook_bullet',
             isOrg ? 'org' : 'tenant',
-            proposal.content,
+            proposalContent,
             JSON.stringify({ trace_ids: [turn.job_id], dimension: DIMENSION, verdict_run_id: runId }),
           ],
         );
@@ -243,6 +285,14 @@ export async function runFlywheelOnce(
         log.info('flywheel: proposta do distiller gravada (gate humano pendente)', { job_id: turn.job_id });
       }
     } catch (err) {
+      if (signal?.aborted) {
+        log.info('flywheel: rodada interrompida por sinal de encerramento', {
+          run_id: runId,
+          organization_id: turn.organization_id,
+          job_id: turn.job_id,
+        });
+        break;
+      }
       log.error('flywheel: erro ao processar turno — seguindo para os demais', {
         run_id: runId,
         organization_id: turn.organization_id,
@@ -261,6 +311,7 @@ export async function runFlywheelOnce(
   const orgIds = [...new Set(turns.map((t) => t.organization_id))];
   const followupOutcomes: FlywheelRunResult['followupOutcomes'] = [];
   for (const orgId of orgIds) {
+    if (signal?.aborted) break;
     try {
       const stats = await aggregateFollowupOutcomes(pool, orgId);
       if (stats.length === 0) continue;
@@ -290,11 +341,15 @@ export async function runFlywheelLoop(
     // anterior (o `not exists` de `collectRecentTurns`), e subir o worker não
     // deve custar LLM.
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, opts.intervalMs);
-      signal.addEventListener('abort', () => {
+      const onAbort = () => {
         clearTimeout(timer);
         resolve();
-      }, { once: true });
+      };
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', onAbort);
+        resolve();
+      }, opts.intervalMs);
+      signal.addEventListener('abort', onAbort, { once: true });
     });
     if (signal.aborted) return;
     try {
@@ -304,9 +359,11 @@ export async function runFlywheelLoop(
         limit: opts.limit,
         log: opts.log,
         janelaMs: 2 * opts.intervalMs,
+        signal,
       });
       opts.log.info('flywheel: rodada agendada concluída', result as unknown as Record<string, unknown>);
     } catch (err) {
+      if (signal.aborted) return;
       opts.log.error('flywheel: rodada agendada falhou', {
         error: (err instanceof Error ? err.message : String(err)).slice(0, 200),
       });

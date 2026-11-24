@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import {
@@ -147,9 +148,14 @@ export function AbaDossieDaMarca() {
     toast.success(t("Base oficial carregada nos campos. Revise e salve para gravar."));
   };
 
+  const podeSalvar = hidratado && !consulta.isPending && !consulta.isError;
+
   const salvar = useMutation({
-    mutationFn: async (aprovar: boolean | undefined) =>
-      apiClient.put("/api/v1/marca/dossie", {
+    mutationFn: async (aprovar: boolean | undefined) => {
+      if (!hidratado || consulta.isPending || consulta.isError) {
+        throw new Error(t("Aguarde o carregamento do dossiê antes de salvar."));
+      }
+      return apiClient.put("/api/v1/marca/dossie", {
         purpose: purpose || null,
         positioning: positioning || null,
         brand_promise: brandPromise || null,
@@ -166,7 +172,8 @@ export function AbaDossieDaMarca() {
         palette_json: paleta,
         typography_json: tipografia,
         ...(aprovar !== undefined ? { approve: aprovar } : {}),
-      }),
+      });
+    },
     onSuccess: (_res, aprovar) => {
       void qc.invalidateQueries({ queryKey: ["marca", "dossie"] });
       toast.success(
@@ -177,6 +184,84 @@ export function AbaDossieDaMarca() {
     },
     onError: showApiError,
   });
+
+  const desabilitarSalvar = !podeSalvar || salvar.isPending;
+
+  const handleSalvar = (aprovar: boolean | undefined) => {
+    if (!podeSalvar || salvar.isPending) return;
+    salvar.mutate(aprovar);
+  };
+
+  if (consulta.isPending) {
+    return (
+      <div
+        className="flex max-w-4xl flex-col gap-6"
+        data-testid="aba-dossie-marca"
+        aria-busy="true"
+      >
+        <section className="rounded-lg border border-border bg-surface-elevated p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-2">
+              <Skeleton className="h-5 w-64" />
+              <Skeleton className="h-3.5 w-80" />
+            </div>
+            <Skeleton className="h-8 w-44" />
+          </div>
+          <Skeleton className="mt-3 h-2 w-full rounded-full" />
+        </section>
+
+        <section className="grid gap-4 rounded-lg border border-border bg-surface-elevated p-4 md:grid-cols-2">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div key={idx} className="space-y-2">
+              <Skeleton className="h-3.5 w-32" />
+              <Skeleton className="h-16 w-full" />
+            </div>
+          ))}
+        </section>
+
+        <p className="text-xs text-text-muted">{t("Carregando dossiê da marca…")}</p>
+      </div>
+    );
+  }
+
+  if (consulta.isError) {
+    const detalheErro =
+      consulta.error instanceof Error && consulta.error.message
+        ? consulta.error.message
+        : null;
+    return (
+      <div className="flex max-w-4xl flex-col gap-4" data-testid="aba-dossie-marca">
+        <section
+          role="alert"
+          className="flex flex-col gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm"
+        >
+          <div className="space-y-1">
+            <h2 className="font-semibold text-destructive">
+              {t("Não foi possível carregar o dossiê da marca")}
+            </h2>
+            <p className="text-xs text-text-muted">
+              {t(
+                "Para evitar a perda de dados já cadastrados, o salvamento fica bloqueado até que o dossiê seja carregado com sucesso.",
+              )}
+            </p>
+            {detalheErro && <p className="text-xs text-destructive/90">{detalheErro}</p>}
+          </div>
+          <div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={consulta.isFetching}
+              onClick={() => void consulta.refetch()}
+              data-testid="btn-tentar-novamente-dossie"
+            >
+              {t("Tentar novamente")}
+            </Button>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   const prontidao = consulta.data?.prontidao ?? {
     preenchidos: 0,
@@ -205,6 +290,7 @@ export function AbaDossieDaMarca() {
             type="button"
             variant="outline"
             size="sm"
+            disabled={desabilitarSalvar}
             onClick={carregarPresetELiving}
             data-testid="btn-preset-eliving"
           >
@@ -456,15 +542,15 @@ export function AbaDossieDaMarca() {
         <Button
           type="button"
           variant="outline"
-          disabled={salvar.isPending}
-          onClick={() => salvar.mutate(undefined)}
+          disabled={desabilitarSalvar}
+          onClick={() => handleSalvar(undefined)}
         >
           {t("Salvar rascunho")}
         </Button>
         <Button
           type="button"
-          disabled={salvar.isPending}
-          onClick={() => salvar.mutate(true)}
+          disabled={desabilitarSalvar}
+          onClick={() => handleSalvar(true)}
           data-testid="btn-aprovar-dossie"
         >
           {t("Salvar e aprovar para a IA")}
@@ -473,8 +559,8 @@ export function AbaDossieDaMarca() {
           <Button
             type="button"
             variant="ghost"
-            disabled={salvar.isPending}
-            onClick={() => salvar.mutate(false)}
+            disabled={desabilitarSalvar}
+            onClick={() => handleSalvar(false)}
           >
             {t("Pausar uso na IA")}
           </Button>

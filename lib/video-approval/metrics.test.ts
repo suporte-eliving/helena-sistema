@@ -15,7 +15,11 @@ vi.mock("@/lib/organizacao/operante", () => ({
 
 import type { MetricasPostSocialCrm } from "@/lib/channels/social/publicacao";
 
-import { extrairVideoIdDeQueryOuUtm, sincronizarMetricasVideosDaOrg } from "./metrics";
+import {
+  extrairVideoIdDeQueryOuUtm,
+  sincronizarMetricasVideosDaOrg,
+  sincronizarMetricasVideosTodasOrgs,
+} from "./metrics";
 
 const ORG_A = "11111111-1111-4111-8111-111111111111";
 const VIDEO_1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -260,5 +264,153 @@ describe("metrics.ts — extração JSONB, google_ads_click_refs sem utm, pagina
       saves_count: 8,
       leads_count: 3,
     });
+  });
+
+  it("sincronizarMetricasVideosTodasOrgs descobre todas as orgs ativas sem starvation por LIMIT 500 e exclui orgsParadas no SQL", async () => {
+    const ORG_B = "22222222-2222-4222-8222-222222222222";
+    const ORG_SUSPENDED = "33333333-3333-4333-8333-333333333333";
+    mocks.idsDeOrgsParadas.mockResolvedValue([ORG_SUSPENDED]);
+    mocks.consultarMetricasPostsSociaisCrm.mockResolvedValue(new Map());
+
+    const orgsSincronizadas: string[] = [];
+    const filtrosNotInDriveSources: string[] = [];
+
+    // Simula Org A com 600 jobs publicados (> LIMIT 500 antigo) + Org B com 1 job + Org S suspensa
+    const jobsPorOrg: Record<string, Array<Record<string, unknown>>> = {
+      [ORG_A]: Array.from({ length: 600 }, (_, i) => ({
+        id: `job_a_${i}`,
+        organization_id: ORG_A,
+        video_id: VIDEO_1,
+        platform: "instagram",
+        account_id: "ig_a",
+        content_type: "reel",
+        external_post_id: `post_a_${i}`,
+        status: "published",
+      })),
+      [ORG_B]: [
+        {
+          id: "job_b_1",
+          organization_id: ORG_B,
+          video_id: VIDEO_2,
+          platform: "instagram",
+          account_id: "ig_b",
+          content_type: "reel",
+          external_post_id: "post_b_1",
+          status: "published",
+        },
+      ],
+      [ORG_SUSPENDED]: [
+        {
+          id: "job_s_1",
+          organization_id: ORG_SUSPENDED,
+          video_id: VIDEO_1,
+          platform: "instagram",
+          account_id: "ig_s",
+          content_type: "reel",
+          external_post_id: "post_s_1",
+          status: "published",
+        },
+      ],
+    };
+
+    const driveSourcesRows = [
+      { organization_id: ORG_A },
+      { organization_id: ORG_B },
+      { organization_id: ORG_SUSPENDED },
+    ];
+
+    const db = {
+      from: (table: string) => {
+        if (table === "social_drive_sources") {
+          let excludedIds = new Set<string>();
+          const chain: Record<string, unknown> = {};
+          chain.select = () => chain;
+          chain.not = (col: string, op: string, val: string) => {
+            if (col === "organization_id" && op === "in") {
+              filtrosNotInDriveSources.push(val);
+              excludedIds = new Set(val.replace(/^\(|\)$/g, "").split(",").filter(Boolean));
+            }
+            return chain;
+          };
+          chain.order = () => chain;
+          chain.range = async (from: number, to: number) => ({
+            data: driveSourcesRows
+              .filter((r) => !excludedIds.has(r.organization_id))
+              .slice(from, to + 1),
+            error: null,
+          });
+          chain.then = (resolve: (v: unknown) => void) =>
+            resolve({
+              data: driveSourcesRows.filter((r) => !excludedIds.has(r.organization_id)),
+              error: null,
+            });
+          return chain;
+        }
+        if (table === "social_publish_jobs") {
+          let eqOrg: string | null = null;
+          let excludedIds = new Set<string>();
+          let lim = 1000;
+          const chain: Record<string, unknown> = {};
+          chain.select = () => chain;
+          chain.eq = (col: string, val: string) => {
+            if (col === "organization_id") eqOrg = val;
+            return chain;
+          };
+          chain.in = () => chain;
+          chain.not = (col: string, op: string, val: string) => {
+            if (col === "organization_id" && op === "in") {
+              excludedIds = new Set(val.replace(/^\(|\)$/g, "").split(",").filter(Boolean));
+            }
+            return chain;
+          };
+          chain.order = () => chain;
+          chain.limit = (n: number) => {
+            lim = n;
+            return chain;
+          };
+          chain.then = (resolve: (v: unknown) => void) => {
+            if (eqOrg) {
+              orgsSincronizadas.push(eqOrg);
+              resolve({ data: (jobsPorOrg[eqOrg] ?? []).slice(0, lim), error: null });
+              return;
+            }
+            const todos = [
+              ...jobsPorOrg[ORG_SUSPENDED]!,
+              ...jobsPorOrg[ORG_A]!,
+              ...jobsPorOrg[ORG_B]!,
+            ].filter((r) => !excludedIds.has(String(r.organization_id)));
+            resolve({ data: todos.slice(0, lim), error: null });
+          };
+          return chain;
+        }
+        if (table === "meta_ads_click_refs" || table === "google_ads_click_refs") {
+          const chain: Record<string, unknown> = {};
+          chain.select = () => chain;
+          chain.eq = () => chain;
+          chain.not = () => chain;
+          chain.order = () => chain;
+          chain.range = async () => ({ data: [], error: null });
+          return chain;
+        }
+        if (table === "crm_leads") {
+          const chain: Record<string, unknown> = {};
+          chain.select = () => chain;
+          chain.eq = () => chain;
+          chain.in = () => chain;
+          chain.order = () => chain;
+          chain.range = async () => ({ data: [], error: null });
+          return chain;
+        }
+        throw new Error(`Unexpected table ${table}`);
+      },
+    } as never;
+
+    const resumo = await sincronizarMetricasVideosTodasOrgs(db);
+
+    expect(resumo.orgsProcessadas).toBe(2);
+    expect(orgsSincronizadas).toContain(ORG_A);
+    expect(orgsSincronizadas).toContain(ORG_B);
+    expect(orgsSincronizadas).not.toContain(ORG_SUSPENDED);
+    expect(filtrosNotInDriveSources).toEqual([`(${ORG_SUSPENDED})`]);
   });
 });

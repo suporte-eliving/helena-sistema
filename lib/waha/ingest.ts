@@ -1189,6 +1189,7 @@ async function handleInbound(
     direction: "inbound",
     texto,
     externalId: p.id,
+    messageType: resolveMessageType(p),
   })) {
     return;
   }

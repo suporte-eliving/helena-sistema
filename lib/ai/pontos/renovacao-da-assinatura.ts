@@ -161,17 +161,22 @@ export async function renovarSeProxima(entrada: {
 /**
  * O retry ÚNICO em 401: renova uma vez e tenta de novo uma vez.
  *
+ * Quando `renovarApos401` devolve explicitamente `false` (renovação recusada
+ * ou sem token novo disponível), aborta antes da 2ª tentativa para não reenviar
+ * o mesmo token vencido. Retornos `void`/`undefined`/`true` mantêm a 2ª tentativa.
+ *
  * Se a segunda também vier 401, ela é devolvida como está — quem classifica a
  * falha (`decidirQuedaDoProvedor`) manda a chamada para a reserva. Um loop de
  * retentativas aqui gastaria a cota da assinatura para repetir o mesmo erro.
  */
 export async function chamarComRetryUnicoEm401<T>(entrada: {
   tentar: () => Promise<{ status: number; corpo: T }>;
-  renovarApos401: () => Promise<unknown>;
+  renovarApos401: () => Promise<boolean | void | unknown>;
 }): Promise<{ status: number; corpo: T; tentativas: number }> {
   const primeira = await entrada.tentar();
   if (primeira.status !== 401) return { ...primeira, tentativas: 1 };
-  await entrada.renovarApos401();
+  const deveTentarNovamente = await entrada.renovarApos401();
+  if (deveTentarNovamente === false) return { ...primeira, tentativas: 1 };
   const segunda = await entrada.tentar();
   return { ...segunda, tentativas: 2 };
 }

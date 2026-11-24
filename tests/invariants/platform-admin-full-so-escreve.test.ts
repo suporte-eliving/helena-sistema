@@ -353,7 +353,9 @@ const FATIA_2: ReadonlyArray<readonly [string, string]> = [
   ["honorarios_parcelas", "honorarios_parcelas_update"],
   ["org_guardrail_layers", "org_guardrail_layers_admin_write"],
   ["org_voice_calls", "org_voice_calls_admin_write"],
-  ["recurring_entries", "tenant_isolation_recurring_entries_write"],
+  ["recurring_entries", "tenant_isolation_recurring_entries_delete"],
+  ["recurring_entries", "tenant_isolation_recurring_entries_insert"],
+  ["recurring_entries", "tenant_isolation_recurring_entries_update"],
   ["webhook_sources", "webhook_sources_manager_write"],
 ];
 
@@ -387,7 +389,7 @@ describe("0533 — support_readonly não escreve na fatia 2 do #2115 (prioridade
     `);
   });
 
-  it("catálogo: as 36 policies de escrita vivas usam _full e não a pura", () => {
+  it("catálogo: as 38 policies de escrita vivas usam _full e não a pura", () => {
     const faltando: string[] = [];
     for (const [tabela, policy] of FATIA_2) {
       const expr = expressaoViva(tabela, policy);
@@ -403,10 +405,10 @@ describe("0533 — support_readonly não escreve na fatia 2 do #2115 (prioridade
     expect(expr).not.toContain("fn_is_platform_admin_full");
   });
 
-  it("recurring_entries: a política _all não existe mais (virou par)", () => {
+  it("recurring_entries: as políticas _all e _write não existem mais (viraram insert/update/delete)", () => {
     expect(
       sql(
-        `select count(*) from pg_policies where schemaname = 'public' and tablename = 'recurring_entries' and policyname = 'tenant_isolation_recurring_entries_all';`,
+        `select count(*) from pg_policies where schemaname = 'public' and tablename = 'recurring_entries' and policyname in ('tenant_isolation_recurring_entries_all', 'tenant_isolation_recurring_entries_write');`,
       ),
     ).toBe("0");
   });

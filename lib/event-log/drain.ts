@@ -229,6 +229,7 @@ export async function drainEventLog(
           .from("event_log")
           .select("id, organization_id, event_type, attempts")
           .eq("status", "processing")
+          .in("event_type", handledTypes)
           .lt("updated_at", limiteDePresos);
 
   // ─── E A VOLTA CONTA COMO TENTATIVA ────────────────────────────────────────

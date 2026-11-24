@@ -56,10 +56,19 @@ describe("0082 · proposta de reativação chega ao clone", () => {
       sql(`select relrowsecurity from pg_class where relname='crm_lead_reactivations'`),
     ).toBe("t");
     expect(
-      sql(`select count(*) from pg_policies
-            where tablename='crm_lead_reactivations'
-              and policyname='tenant_isolation_crm_lead_reactivations_all'`),
-    ).toBe("1");
+      sql(`select policyname from pg_policies
+            where schemaname = 'public'
+              and tablename = 'crm_lead_reactivations'
+              and permissive = 'PERMISSIVE'
+            order by 1`),
+    ).toBe(
+      [
+        "tenant_isolation_crm_lead_reactivations_delete",
+        "tenant_isolation_crm_lead_reactivations_insert",
+        "tenant_isolation_crm_lead_reactivations_read",
+        "tenant_isolation_crm_lead_reactivations_update",
+      ].join("\n"),
+    );
   });
 
   it("FORA da publicação de realtime — nenhuma tela assina proposta (#3697)", () => {

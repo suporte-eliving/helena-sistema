@@ -199,6 +199,126 @@ async function assertHarnessSchema(pool: pg.Pool): Promise<void> {
  * travado.
  */
 
+export interface MaestroTickerOptions {
+  intervalMs: number;
+  workerId: string;
+  signal: AbortSignal;
+  log: Logger;
+  limit?: number;
+  shutdownGraceMs?: number;
+  isShuttingDown?: () => boolean;
+  runMissions?: (options: {
+    limit: number;
+    workerId: string;
+    signal: AbortSignal;
+  }) => Promise<{
+    claimed: number;
+    completed: number;
+    awaitingConfirmation: number;
+    failed: number;
+  }>;
+}
+
+export interface MaestroTickerHandle {
+  isRunning: () => boolean;
+  stop: () => void;
+  drainOnShutdown: () => Promise<void>;
+}
+
+/**
+ * Timer e trava independentes (`maestroRunning`) para drenar missões pendentes
+ * do Maestro fora do `runReaperTick`, sem bloquear `reapExpiredJobs`, releitura
+ * de kill-switch ou watchdog do drain — com propagação de `AbortSignal` no
+ * desligamento gracioso.
+ */
+export function startMaestroMissionsTicker(opts: MaestroTickerOptions): MaestroTickerHandle {
+  const limit = opts.limit ?? 3;
+  const shutdownGraceMs = opts.shutdownGraceMs ?? 5_000;
+  let maestroRunning = false;
+  let activeMaestroPromise: Promise<void> | null = null;
+
+  const runMaestroTick = async (): Promise<void> => {
+    if (opts.signal.aborted || opts.isShuttingDown?.()) return;
+    try {
+      const executor =
+        opts.runMissions ??
+        (async (args: { limit: number; workerId: string; signal: AbortSignal }) => {
+          const { claimAndRunPendingMaestroMissions } = await import("@/lib/maestro/executor");
+          return (
+            claimAndRunPendingMaestroMissions as (options?: {
+              limit?: number;
+              workerId?: string;
+              signal?: AbortSignal;
+            }) => Promise<{
+              claimed: number;
+              completed: number;
+              awaitingConfirmation: number;
+              failed: number;
+            }>
+          )(args);
+        });
+      if (opts.signal.aborted || opts.isShuttingDown?.()) return;
+      const mRes = await executor({ limit, workerId: opts.workerId, signal: opts.signal });
+      if (mRes.claimed > 0) {
+        opts.log.info("missões pendentes do Maestro processadas", mRes);
+      }
+    } catch (err: unknown) {
+      if (opts.signal.aborted) return;
+      opts.log.error("drenagem de missões do Maestro falhou", { error: errMsg(err) });
+    }
+  };
+
+  const maestroTimer = setInterval(() => {
+    if (opts.isShuttingDown?.() || opts.signal.aborted || maestroRunning) {
+      if (maestroRunning && !opts.isShuttingDown?.() && !opts.signal.aborted) {
+        opts.log.warn("drenagem anterior de missões do Maestro ainda em execução — pulando tique");
+      }
+      return;
+    }
+    maestroRunning = true;
+    const tickPromise = runMaestroTick().finally(() => {
+      maestroRunning = false;
+      if (activeMaestroPromise === tickPromise) {
+        activeMaestroPromise = null;
+      }
+    });
+    activeMaestroPromise = tickPromise;
+  }, opts.intervalMs);
+
+  const stop = (): void => {
+    clearInterval(maestroTimer);
+  };
+
+  opts.signal.addEventListener("abort", stop, { once: true });
+
+  const drainOnShutdown = async (): Promise<void> => {
+    stop();
+    const current = activeMaestroPromise;
+    if (!current) return;
+    let timer: NodeJS.Timeout | undefined;
+    const settled = await Promise.race([
+      current.then(() => true as const),
+      new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), shutdownGraceMs);
+        timer.unref?.();
+      }),
+    ]);
+    clearTimeout(timer);
+    if (!settled) {
+      opts.log.warn(
+        "drenagem de missões do Maestro não encerrou após sinal — seguindo desligamento (lock expira pelo reaper)",
+        { grace_ms: shutdownGraceMs },
+      );
+    }
+  };
+
+  return {
+    isRunning: () => maestroRunning,
+    stop,
+    drainOnShutdown,
+  };
+}
+
 export async function startWorker(
   env: Env,
   handlers: Map<JobKind, JobHandler>,
@@ -247,6 +367,7 @@ export async function startWorker(
   let activeReaperPromise: Promise<void> | null = null;
   let holdsRunning = false;
   let activeHoldsPromise: Promise<void> | null = null;
+  const loopsAbort = new AbortController();
 
   const runReaperTick = async (): Promise<void> => {
     // Recarrega o comportamento da INSTALAÇÃO no ritmo do reaper: é o que faz
@@ -268,16 +389,6 @@ export async function startWorker(
           if (reaped.revived + reaped.dead > 0) log.warn("reaper devolveu jobs órfãos", reaped);
         })
         .catch((err: unknown) => log.error("reaper falhou", { error: errMsg(err) })),
-      import("@/lib/maestro/executor")
-        .then(({ claimAndRunPendingMaestroMissions }) =>
-          claimAndRunPendingMaestroMissions({ limit: 3, workerId }),
-        )
-        .then((mRes) => {
-          if (mRes.claimed > 0) log.info("missões pendentes do Maestro processadas", mRes);
-        })
-        .catch((err: unknown) =>
-          log.error("drenagem de missões do Maestro falhou", { error: errMsg(err) }),
-        ),
       sincronizarAvisoDoDrain(
         pool,
         prontidaoDoDrainDaIa().parado ? "parado" : "saudavel",
@@ -303,6 +414,19 @@ export async function startWorker(
     activeReaperPromise = tickPromise;
   }, env.QUEUE_REAPER_INTERVAL_MS);
 
+  // Missões pendentes do Maestro rodam em timer e trava próprios (`maestroRunning`)
+  // para não causar starvation no reaper/kill-switch/watchdog nem estourar o grace
+  // de shutdown do processo.
+  const maestroTicker = startMaestroMissionsTicker({
+    intervalMs: env.QUEUE_REAPER_INTERVAL_MS,
+    workerId,
+    signal: loopsAbort.signal,
+    log,
+    limit: 3,
+    shutdownGraceMs: Math.min(5_000, Math.floor(env.SHUTDOWN_GRACE_MS / 2)),
+    isShuttingDown: () => shuttingDown,
+  });
+
   // Holds de sessão/saúde: retém jobs de envio de número fora do ar (WORKING é a
   // fonte channel_sessions, mantida pelo webhook do WAHA) — ritmo do reaper serve.
   const holdsTimer = setInterval(() => {
@@ -321,8 +445,6 @@ export async function startWorker(
       });
     activeHoldsPromise = tickPromise;
   }, env.QUEUE_REAPER_INTERVAL_MS);
-
-  const loopsAbort = new AbortController();
 
   // A soneca do laço da fila (#3688). Nasce aqui porque DOIS laços a usam: o da
   // fila dorme nela, e o drain a acorda ao enfileirar um turno — mesmo worker,
@@ -616,10 +738,15 @@ export async function startWorker(
     const fim = await desligarNoPrazo({
       prazoMs: env.SHUTDOWN_GRACE_MS,
       sinal: signal,
-      emVoo: () => inFlight.size + (reaperRunning ? 1 : 0) + (holdsRunning ? 1 : 0),
+      emVoo: () =>
+        inFlight.size +
+        (reaperRunning ? 1 : 0) +
+        (holdsRunning ? 1 : 0) +
+        (maestroTicker.isRunning() ? 1 : 0),
       aoSinal: () => {
         clearInterval(reaperTimer);
         clearInterval(holdsTimer);
+        maestroTicker.stop();
         server.close();
         server.closeIdleConnections();
         loopsAbort.abort();
@@ -642,6 +769,7 @@ export async function startWorker(
           Promise.all([...inFlight]),
           activeReaperPromise ?? Promise.resolve(),
           activeHoldsPromise ?? Promise.resolve(),
+          maestroTicker.drainOnShutdown(),
         ]);
         await pool.end();
       },
@@ -731,13 +859,16 @@ export async function main(): Promise<void> {
   await startWorker(env, handlers, log);
 }
 
-// tsx roda este arquivo como entrypoint direto.
-main().catch((err: unknown) => {
-  process.stderr.write(`boot falhou: ${errMsg(err)}\n`);
-  Sentry.captureException(err);
-  // `captureException` só enfileira — sem o flush, o `process.exit` teria boa
-  // chance de matar o processo antes do envio sair (é exatamente o cenário:
-  // boot falhou, o processo já está de saída). 2s é o mesmo teto usado pelo
-  // `SHUTDOWN_GRACE_MS` default deste worker para não pendurar o exit.
-  void Sentry.flush(2000).finally(() => process.exit(1));
-});
+// tsx roda este arquivo como entrypoint direto (em testes Vitest o módulo pode
+// ser importado para exercitar helpers sem disparar o boot do processo).
+if (!process.env.VITEST) {
+  main().catch((err: unknown) => {
+    process.stderr.write(`boot falhou: ${errMsg(err)}\n`);
+    Sentry.captureException(err);
+    // `captureException` só enfileira — sem o flush, o `process.exit` teria boa
+    // chance de matar o processo antes do envio sair (é exatamente o cenário:
+    // boot falhou, o processo já está de saída). 2s é o mesmo teto usado pelo
+    // `SHUTDOWN_GRACE_MS` default deste worker para não pendurar o exit.
+    void Sentry.flush(2000).finally(() => process.exit(1));
+  });
+}

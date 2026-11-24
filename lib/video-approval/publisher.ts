@@ -1,3 +1,7 @@
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import { Readable } from "node:stream";
+
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
@@ -11,7 +15,7 @@ import { MAX_MEDIA_BYTES } from "@/lib/messaging/media/types";
 import { idsDeOrgsParadas } from "@/lib/organizacao/operante";
 
 import { construirUrlLinkRastreavel, ehUrlPublicaSegura } from "./comment-automation";
-import { baixarBufferArquivoDrive } from "./google-drive";
+import { baixarArquivoDriveParaTemporario } from "./google-drive";
 import { resolverContasDestino } from "./schedule";
 import {
   BUCKET_MIDIA_SOCIAL,
@@ -33,8 +37,115 @@ const LIMITE_PADRAO_CRON = 2;
 const LIMITE_POLLING_JOBS = 25;
 const STALE_PUBLISHING_MS = 10 * 60_000;
 const MAX_SUBMITTED_AGE_MS = 2 * 60 * 60_000;
+const MAX_CONCORRENCIA_UPLOAD_PESADO = 1;
+const MAX_FALLBACK_BUFFER_UPLOAD_BYTES = 50 * 1024 * 1024;
 
 let bucketSocialGarantido = false;
+let uploadsPesadosAtivos = 0;
+const filaEsperaUploadPesado: Array<() => void> = [];
+
+async function comTravaUploadPesado<T>(fn: () => Promise<T>): Promise<T> {
+  if (uploadsPesadosAtivos < MAX_CONCORRENCIA_UPLOAD_PESADO) {
+    uploadsPesadosAtivos += 1;
+  } else {
+    await new Promise<void>((resolve) => {
+      filaEsperaUploadPesado.push(resolve);
+    });
+  }
+  try {
+    return await fn();
+  } finally {
+    const proximo = filaEsperaUploadPesado.shift();
+    if (proximo) {
+      proximo();
+    } else {
+      uploadsPesadosAtivos -= 1;
+    }
+  }
+}
+
+function formatarListaInPostgrest(ids: ReadonlySet<string>): string {
+  return `(${[...ids].map((id) => id.trim()).filter(Boolean).join(",")})`;
+}
+
+function ehErroIncompatibilidadeStream(erro: unknown): boolean {
+  const msg = erro instanceof Error ? erro.message : String(erro ?? "");
+  return /duplex|readablestream|stream.*not supported|err_invalid_arg_type/i.test(msg);
+}
+
+async function fecharReadStream(stream: fs.ReadStream): Promise<void> {
+  if (stream.destroyed || stream.closed) return;
+  await new Promise<void>((resolve) => {
+    stream.once("close", () => resolve());
+    stream.destroy();
+  });
+}
+
+async function subirArquivoTemporarioParaStorage(
+  admin: SupabaseClient,
+  bucketAlvo: string,
+  storagePath: string,
+  filePath: string,
+  contentType: string,
+  sizeBytes: number,
+): Promise<void> {
+  const nodeStream = fs.createReadStream(filePath);
+  const webStream = Readable.toWeb(nodeStream) as unknown as ReadableStream<Uint8Array>;
+
+  try {
+    const { error: uploadErr } = await admin.storage
+      .from(bucketAlvo)
+      .upload(storagePath, webStream, {
+        contentType,
+        upsert: true,
+        duplex: "half",
+      });
+
+    if (uploadErr) {
+      if (
+        sizeBytes <= MAX_FALLBACK_BUFFER_UPLOAD_BYTES &&
+        ehErroIncompatibilidadeStream(uploadErr.message)
+      ) {
+        await fecharReadStream(nodeStream);
+        const buf = await fsp.readFile(filePath);
+        const { error: fallbackErr } = await admin.storage
+          .from(bucketAlvo)
+          .upload(storagePath, buf, {
+            contentType,
+            upsert: true,
+          });
+        if (fallbackErr) {
+          throw new Error(
+            `Falha ao subir vídeo temporário para o storage: ${fallbackErr.message}`,
+          );
+        }
+        return;
+      }
+      throw new Error(`Falha ao subir vídeo temporário para o storage: ${uploadErr.message}`);
+    }
+  } catch (erro) {
+    if (
+      sizeBytes <= MAX_FALLBACK_BUFFER_UPLOAD_BYTES &&
+      ehErroIncompatibilidadeStream(erro)
+    ) {
+      await fecharReadStream(nodeStream);
+      const buf = await fsp.readFile(filePath);
+      const { error: fallbackErr } = await admin.storage
+        .from(bucketAlvo)
+        .upload(storagePath, buf, {
+          contentType,
+          upsert: true,
+        });
+      if (fallbackErr) {
+        throw new Error(`Falha ao subir vídeo temporário para o storage: ${fallbackErr.message}`);
+      }
+      return;
+    }
+    throw erro;
+  } finally {
+    await fecharReadStream(nodeStream);
+  }
+}
 
 export async function garantirBucketMidiaSocial(admin: SupabaseClient): Promise<string> {
   if (bucketSocialGarantido) return BUCKET_MIDIA_SOCIAL;
@@ -406,35 +517,40 @@ export async function publicarVideoDaFila(
     const bucketAlvo = await garantirBucketMidiaSocial(admin);
     const limiteBytes =
       bucketAlvo === BUCKET_MIDIA_SOCIAL ? MAX_SOCIAL_VIDEO_BYTES : MAX_MEDIA_BYTES;
-    const baixado = await baixarBufferArquivoDrive(
-      admin,
-      orgId,
-      video.drive_file_id,
-      limiteBytes,
-    );
 
-    const { error: uploadErr } = await admin.storage
-      .from(bucketAlvo)
-      .upload(storagePath, baixado.buffer, {
-        contentType: baixado.contentType || "video/mp4",
-        upsert: true,
-      });
-
-    if (uploadErr) {
-      throw new Error(`Falha ao subir vídeo temporário para o storage: ${uploadErr.message}`);
-    }
-
-    const { data: signedData, error: signedErr } = await admin.storage
-      .from(bucketAlvo)
-      .createSignedUrl(storagePath, SIGNED_URL_TTL_SECONDS);
-
-    if (signedErr || !signedData?.signedUrl) {
-      throw new Error(
-        `Falha ao gerar URL assinada do vídeo: ${signedErr?.message ?? "URL vazia"}`,
+    signedUrl = await comTravaUploadPesado(async () => {
+      const arquivoTemp = await baixarArquivoDriveParaTemporario(
+        admin,
+        orgId,
+        video.drive_file_id,
+        limiteBytes,
       );
-    }
 
-    signedUrl = signedData.signedUrl;
+      try {
+        await subirArquivoTemporarioParaStorage(
+          admin,
+          bucketAlvo,
+          storagePath,
+          arquivoTemp.filePath,
+          arquivoTemp.contentType || "video/mp4",
+          arquivoTemp.sizeBytes,
+        );
+      } finally {
+        await arquivoTemp.cleanup();
+      }
+
+      const { data: signedData, error: signedErr } = await admin.storage
+        .from(bucketAlvo)
+        .createSignedUrl(storagePath, SIGNED_URL_TTL_SECONDS);
+
+      if (signedErr || !signedData?.signedUrl) {
+        throw new Error(
+          `Falha ao gerar URL assinada do vídeo: ${signedErr?.message ?? "URL vazia"}`,
+        );
+      }
+
+      return signedData.signedUrl;
+    });
   } catch (erro) {
     const mensagem =
       erro instanceof Error ? erro.message : "Falha ao preparar arquivo de vídeo para envio.";
@@ -718,6 +834,8 @@ export async function processarPublicacoesPendentes(
   const limiteTravadoIso = new Date(agora.getTime() - STALE_PUBLISHING_MS).toISOString();
   const limiteSubmittedIso = new Date(agora.getTime() - MAX_SUBMITTED_AGE_MS).toISOString();
   const orgsParadas = new Set(await idsDeOrgsParadas(admin));
+  const filtroOrgsParadas =
+    !opcoes?.orgId && orgsParadas.size > 0 ? formatarListaInPostgrest(orgsParadas) : null;
 
   const expirouSubmitted = (
     timestamps: readonly (string | null | undefined)[],
@@ -854,6 +972,8 @@ export async function processarPublicacoesPendentes(
 
   if (opcoes?.orgId) {
     queryVencidos = queryVencidos.eq("organization_id", opcoes.orgId);
+  } else if (filtroOrgsParadas) {
+    queryVencidos = queryVencidos.not("organization_id", "in", filtroOrgsParadas);
   }
 
   const { data: vencidosData, error: vencidosErr } = await queryVencidos;
@@ -880,6 +1000,8 @@ export async function processarPublicacoesPendentes(
 
     if (opcoes?.orgId) {
       queryRetries = queryRetries.eq("organization_id", opcoes.orgId);
+    } else if (filtroOrgsParadas) {
+      queryRetries = queryRetries.not("organization_id", "in", filtroOrgsParadas);
     }
 
     const { data: retriesData, error: retriesErr } = await queryRetries;
@@ -920,6 +1042,8 @@ export async function processarPublicacoesPendentes(
 
   if (opcoes?.orgId) {
     queryJobsSemPostId = queryJobsSemPostId.eq("organization_id", opcoes.orgId);
+  } else if (filtroOrgsParadas) {
+    queryJobsSemPostId = queryJobsSemPostId.not("organization_id", "in", filtroOrgsParadas);
   }
 
   const { data: jobsSemPostIdData } = await queryJobsSemPostId;
@@ -954,7 +1078,7 @@ export async function processarPublicacoesPendentes(
   }
 
   // Polling de jobs em andamento (`submitted`) com `external_post_id`.
-  let queryJobs = admin
+  const queryJobsBase = admin
     .from("social_publish_jobs")
     .select(
       "id, organization_id, video_id, platform, account_id, content_type, external_post_id, permalink, status, submitted_at, created_at, updated_at",
@@ -964,9 +1088,11 @@ export async function processarPublicacoesPendentes(
     .order("updated_at", { ascending: true })
     .limit(LIMITE_POLLING_JOBS);
 
-  if (opcoes?.orgId) {
-    queryJobs = queryJobs.eq("organization_id", opcoes.orgId);
-  }
+  const queryJobs = opcoes?.orgId
+    ? queryJobsBase.eq("organization_id", opcoes.orgId)
+    : filtroOrgsParadas
+      ? queryJobsBase.not("organization_id", "in", filtroOrgsParadas)
+      : queryJobsBase;
 
   const { data: jobsSubmittedData, error: jobsSubmittedErr } = await queryJobs;
   if (jobsSubmittedErr) {

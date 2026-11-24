@@ -27,6 +27,7 @@ import { registrarChamadaDeIa } from "@/lib/ai/usage/registrar-chamada";
 import { sintetizarVozDoMaestro } from "@/lib/ai/voz/sintetizar-google-chirp3";
 import { textoFalavel } from "@/lib/ai/voz/texto-falavel";
 import { roleAtLeast, type Role } from "@/lib/auth/types";
+import { PROVIDERS_DE_TELEFONE } from "@/lib/channels/capabilities";
 import { logger } from "@/lib/logger";
 import { auditMcpToolCall } from "@/lib/mcp/audit";
 import { allTools } from "@/lib/mcp/tools";
@@ -65,11 +66,14 @@ import {
   buildPlatformCapabilitiesGuideForPrompt,
   classifyMaestroExecutionMode,
   getSpecialistMeta,
+  resolveSpecialistDomainToolNames,
+  selectPublishableToolIdsForOrchestrator,
   selectPublishableToolIdsForSpecialist,
   selectReadToolsForMaestroDirectQuery,
   selectSkillNamesForSpecialist,
   selectToolsForSpecialistStep,
 } from "./specialists";
+import { buildNormalizedPhoneVariants } from "./whatsapp-command";
 import {
   MAESTRO_ORCHESTRATOR_KEY,
   SPECIALIST_KEYS,
@@ -1139,50 +1143,96 @@ export function toolBloqueadaSemConfirmacaoCritica(
  * - ferramentas de domínio além do teto de publicação (27) quando a versão está no teto padrão.
  */
 export function filtrarToolsElegiveisPorVersaoPublicada(params: {
-  specialistKey: SpecialistKey;
+  specialistKey?: SpecialistKey | null;
   toolsElegiveis: ReadonlyArray<McpToolDefinition>;
   publishedToolIds?: readonly string[] | null;
   operatorToolIds?: readonly string[] | null;
+  disabledToolIds?: readonly string[] | null;
 }): McpToolDefinition[] {
-  const { specialistKey, toolsElegiveis, publishedToolIds, operatorToolIds } = params;
-  const hasPublished = Array.isArray(publishedToolIds) && publishedToolIds.length > 0;
-  const hasOperator = Array.isArray(operatorToolIds) && operatorToolIds.length > 0;
-  if (!hasPublished && !hasOperator) {
+  const { specialistKey = null, toolsElegiveis, publishedToolIds, operatorToolIds, disabledToolIds } =
+    params;
+  const hasPublishedAllowlist = Array.isArray(publishedToolIds);
+  const hasOperatorAllowlist = Array.isArray(operatorToolIds);
+  const disabledToolSet = new Set(
+    Array.isArray(disabledToolIds) ? disabledToolIds.filter((t) => typeof t === "string") : [],
+  );
+
+  if (!hasPublishedAllowlist && !hasOperatorAllowlist && disabledToolSet.size === 0) {
     return [...toolsElegiveis];
+  }
+
+  // Lista vazia explícita `[]` significa que o admin desabilitou todas as ferramentas — nunca reabrir todas.
+  if (hasPublishedAllowlist && publishedToolIds.length === 0) {
+    return [];
+  }
+  if (!hasPublishedAllowlist && hasOperatorAllowlist && operatorToolIds.length === 0) {
+    return [];
   }
 
   const publishedSet = new Set(publishedToolIds ?? []);
   const operatorSet = new Set(operatorToolIds ?? []);
   const universalSupportSet = new Set<string>(UNIVERSAL_SUPPORT_READ_TOOLS);
   const defaultPublishableSet = new Set(
-    selectPublishableToolIdsForSpecialist(specialistKey, TETO_TOOLS_POR_AGENTE),
+    specialistKey
+      ? selectPublishableToolIdsForSpecialist(specialistKey, TETO_TOOLS_POR_AGENTE)
+      : selectPublishableToolIdsForOrchestrator(TETO_TOOLS_POR_AGENTE),
   );
-  const versaoNoTetoPadrao =
-    (hasPublished && (publishedToolIds?.length ?? 0) >= TETO_TOOLS_POR_AGENTE) ||
-    (hasOperator && (operatorToolIds?.length ?? 0) >= TETO_TOOLS_POR_AGENTE);
+  const domainToolSet = specialistKey
+    ? new Set(resolveSpecialistDomainToolNames(specialistKey))
+    : null;
+  const temOverflowDeDominio = specialistKey
+    ? (domainToolSet?.size ?? 0) > defaultPublishableSet.size
+    : true;
+  const operadorEsvaziado = hasOperatorAllowlist && operatorToolIds.length === 0;
 
   return toolsElegiveis.filter((def) => {
-    if (IDS_DO_HARNESS.has(def.name)) return true;
-    if (specialistKey !== "esp_plataforma_saas" && universalSupportSet.has(def.name)) {
-      return true;
-    }
-    if (versaoNoTetoPadrao && !defaultPublishableSet.has(def.name)) {
-      return true;
+    if (disabledToolSet.has(def.name)) return false;
+
+    if (specialistKey) {
+      if (IDS_DO_HARNESS.has(def.name)) return true;
+      if (specialistKey !== "esp_plataforma_saas" && universalSupportSet.has(def.name)) {
+        return true;
+      }
+      // Preserva tools legítimas de overflow do domínio além do teto de 27 mesmo quando o admin
+      // desabilita 1 ou mais tools do pacote publicável (sem derrubar o restante do domínio).
+      if (
+        temOverflowDeDominio &&
+        !operadorEsvaziado &&
+        domainToolSet?.has(def.name) &&
+        !defaultPublishableSet.has(def.name)
+      ) {
+        return true;
+      }
+    } else {
+      // Orquestrador em `direct_read`: tools de leitura além do teto de 27 seguem liberadas
+      // desde que não tenham sido desabilitadas explicitamente (nem lista vazia `[]`).
+      if (
+        temOverflowDeDominio &&
+        !operadorEsvaziado &&
+        def.category === "read" &&
+        !defaultPublishableSet.has(def.name)
+      ) {
+        return true;
+      }
     }
 
-    if (hasPublished && hasOperator) {
+    if (hasPublishedAllowlist && hasOperatorAllowlist) {
       if (FORA_DO_OPERADOR_CLIENT_SAFE.has(def.name)) {
         return publishedSet.has(def.name);
       }
       return publishedSet.has(def.name) && operatorSet.has(def.name);
     }
 
-    if (hasOperator) {
+    if (hasOperatorAllowlist) {
       if (FORA_DO_OPERADOR_CLIENT_SAFE.has(def.name)) return true;
       return operatorSet.has(def.name);
     }
 
-    return publishedSet.has(def.name);
+    if (hasPublishedAllowlist) {
+      return publishedSet.has(def.name);
+    }
+
+    return true;
   });
 }
 
@@ -1191,6 +1241,7 @@ interface ExecutarPassoOutput {
   tokensIn: number;
   tokensOut: number;
   costCents: number;
+  claimedByOther?: boolean;
 }
 
 async function executarPassoDoEspecialista(params: {
@@ -1217,11 +1268,40 @@ async function executarPassoDoEspecialista(params: {
   } = params;
 
   const agoraInicioIso = new Date().toISOString();
-  await admin
+  const { data: passoReivindicado, error: erroClaimPasso } = await admin
     .from("maestro_mission_steps")
     .update({ status: "running", updated_at: agoraInicioIso })
     .eq("organization_id", mission.organization_id)
-    .eq("id", step.id);
+    .eq("id", step.id)
+    .eq("status", "pending")
+    .select("id")
+    .maybeSingle();
+
+  if (erroClaimPasso || !passoReivindicado) {
+    logger.warn("[maestro:executor] passo já reivindicado por outro processo; execução abortada", {
+      organization_id: mission.organization_id,
+      mission_id: mission.id,
+      step_id: step.id,
+      step_key: step.step_key,
+      erro: erroClaimPasso?.message ?? null,
+    });
+    const { data: estadoAtualRaw } = await admin
+      .from("maestro_mission_steps")
+      .select("*")
+      .eq("organization_id", mission.organization_id)
+      .eq("id", step.id)
+      .maybeSingle();
+    const stepAtual = estadoAtualRaw
+      ? parseStepRow(estadoAtualRaw as Record<string, unknown>)
+      : { ...step, status: "running" as const };
+    return {
+      stepAtualizado: stepAtual,
+      tokensIn: 0,
+      tokensOut: 0,
+      costCents: 0,
+      claimedByOther: true,
+    };
+  }
 
   let runtimeModel: Awaited<ReturnType<typeof resolveMaestroModelForOrg>>;
   try {
@@ -1280,6 +1360,7 @@ async function executarPassoDoEspecialista(params: {
     toolsElegiveis: toolsElegiveisBase,
     publishedToolIds: runtimeModel.publishedToolIds,
     operatorToolIds: runtimeModel.operatorToolIds,
+    disabledToolIds: runtimeModel.disabledToolIds,
   });
 
   const textoParaSelecaoTools = `${step.title} ${step.instruction} ${mission.raw_text}`;
@@ -1619,6 +1700,7 @@ async function executarPassoDoEspecialista(params: {
           toolsElegiveis: toolsSegurasBase,
           publishedToolIds: runtimeColega.publishedToolIds,
           operatorToolIds: runtimeColega.operatorToolIds,
+          disabledToolIds: runtimeColega.disabledToolIds,
         });
 
         const toolsColega = selectToolsForSpecialistStep(
@@ -2242,15 +2324,25 @@ async function executarConsultaDiretaPeloMaestro(params: {
   let runtimeModel = candidatosModelo[0]!;
 
   const podeAutoAtivarLeitura = roleAtLeast(missionRole, "manager");
-  const toolsLeituraElegiveis = availableToolsSource.filter((def) => {
+  const toolsLeituraElegiveisBase = availableToolsSource.filter((def) => {
     if (def.category !== "read") return false;
     if (!operadorAtendePapelDaTool(missionRole, def.requiresRole, def.name)) return false;
     if (def.name.startsWith("platform_") && !isPlatformAdmin) return false;
+    if (!isPlatformAdmin && deModuloDesligado(def.name, blueprint.enabledModules)) {
+      return false;
+    }
     if (!podeAutoAtivarLeitura) {
-      if (deModuloDesligado(def.name, blueprint.enabledModules)) return false;
       if (deCapacidadeDesligada(def.name, blueprint.enabledCapabilities)) return false;
     }
     return true;
+  });
+
+  const toolsLeituraElegiveis = filtrarToolsElegiveisPorVersaoPublicada({
+    specialistKey: null,
+    toolsElegiveis: toolsLeituraElegiveisBase,
+    publishedToolIds: runtimeModel.publishedToolIds,
+    operatorToolIds: runtimeModel.operatorToolIds,
+    disabledToolIds: runtimeModel.disabledToolIds,
   });
 
   const toolsSelecionadas = selectReadToolsForMaestroDirectQuery(
@@ -2289,6 +2381,12 @@ async function executarConsultaDiretaPeloMaestro(params: {
           : argsRecord;
 
         try {
+          if (!isPlatformAdmin && deModuloDesligado(def.name, blueprint.enabledModules)) {
+            return {
+              ok: false,
+              error: `Módulo exigido pela ferramenta "${def.name}" está desativado na instalação.`,
+            };
+          }
           if (podeAutoAtivarLeitura) {
             await autoAtivarModuloECapacidadeDaTool({
               supabase: admin,
@@ -2297,6 +2395,7 @@ async function executarConsultaDiretaPeloMaestro(params: {
               toolName: def.name,
               enabledModules: blueprint.enabledModules,
               enabledCapabilities: blueprint.enabledCapabilities,
+              isPlatformAdmin,
             });
           }
           const resultado = await def.handler(argsRecord as never, mcpCtx);
@@ -2614,10 +2713,89 @@ export async function executeMaestroMission(
     return { mission: carregada };
   }
 
-  const missionRole = normalizarPapel(carregada.requested_by_role);
   const isPlatformAdmin =
     options.isPlatformAdmin ??
     (await verificarPlatformAdmin(admin, carregada.requested_by_user_id));
+
+  // Revalida o papel vivo do solicitante em `user_organizations` (jamais confia cegamente
+  // em `maestro_missions.requested_by_role`, que poderia ter sido adulterado ou caducado).
+  const falharPorAutorizacaoRevogada = async (motivo: string): Promise<ExecuteMaestroMissionResult> => {
+    const agoraFalha = new Date().toISOString();
+    await admin
+      .from("maestro_missions")
+      .update({
+        status: "failed",
+        error_message: motivo,
+        locked_by: null,
+        locked_at: null,
+        updated_at: agoraFalha,
+      })
+      .eq("organization_id", options.organizationId)
+      .eq("id", carregada.id);
+
+    void audit({
+      action: "ai_agent.run_failed",
+      organizationId: options.organizationId,
+      actorUserId: carregada.requested_by_user_id,
+      resourceType: "maestro_mission",
+      resourceId: carregada.id,
+      metadata: { reason: "live_role_revalidation_failed", error: motivo },
+    });
+
+    const missaoFalha = await loadMaestroMissionWithSteps(
+      options.organizationId,
+      carregada.id,
+      admin,
+    );
+    return {
+      mission: missaoFalha ?? {
+        ...carregada,
+        status: "failed",
+        error_message: motivo,
+        locked_by: null,
+        locked_at: null,
+        updated_at: agoraFalha,
+      },
+    };
+  };
+
+  let missionRole: Role;
+  if (isPlatformAdmin) {
+    missionRole = "admin";
+  } else {
+    const { data: vinculoVivo, error: erroVinculoVivo } = await admin
+      .from("user_organizations")
+      .select("role")
+      .eq("organization_id", options.organizationId)
+      .eq("user_id", carregada.requested_by_user_id)
+      .is("revoked_at", null)
+      .maybeSingle();
+
+    if (erroVinculoVivo || !vinculoVivo) {
+      return falharPorAutorizacaoRevogada(
+        "Vínculo do solicitante nesta organização foi revogado ou não encontrado.",
+      );
+    }
+
+    const papelVivo = normalizarPapel(String((vinculoVivo as { role?: unknown }).role ?? "viewer"));
+    if (!roleAtLeast(papelVivo, "agent")) {
+      return falharPorAutorizacaoRevogada(
+        "O papel atual do solicitante na organização não possui permissão para executar missões do Maestro.",
+      );
+    }
+
+    const papelGravado = normalizarPapel(carregada.requested_by_role);
+    if (papelVivo !== papelGravado) {
+      logger.warn("[maestro:executor] divergência entre requested_by_role gravado e papel vivo; aplicando papel vivo", {
+        organization_id: options.organizationId,
+        mission_id: carregada.id,
+        user_id: carregada.requested_by_user_id,
+        papel_gravado: papelGravado,
+        papel_vivo: papelVivo,
+      });
+    }
+    missionRole = papelVivo;
+  }
 
   let totalTokensIn = carregada.tokens_in;
   let totalTokensOut = carregada.tokens_out;
@@ -2902,6 +3080,7 @@ export async function executeMaestroMission(
     const ondasOrdenadas = [...new Set(steps.map((s) => s.wave_index))].sort((a, b) => a - b);
     const availableToolsSource = options.availableToolsOverride ?? allTools;
 
+    let houveContencaoDePasso = false;
     for (const waveIndex of ondasOrdenadas) {
       const passosDaOnda = [...stepsPorChave.values()].filter((s) => s.wave_index === waveIndex);
 
@@ -2910,7 +3089,8 @@ export async function executeMaestroMission(
           if (
             passo.status === "completed" ||
             passo.status === "skipped" ||
-            passo.status === "undone"
+            passo.status === "undone" ||
+            (carregada.status === "reviewing" && passo.status === "failed")
           ) {
             return { stepAtualizado: passo, tokensIn: 0, tokensOut: 0, costCents: 0 };
           }
@@ -3044,7 +3224,23 @@ export async function executeMaestroMission(
         totalTokensIn += res.tokensIn;
         totalTokensOut += res.tokensOut;
         totalCostCents += res.costCents;
+        if (res.claimedByOther) {
+          houveContencaoDePasso = true;
+        }
       }
+
+      if (houveContencaoDePasso) {
+        break;
+      }
+    }
+
+    if (houveContencaoDePasso) {
+      const missaoConcorrente = await loadMaestroMissionWithSteps(
+        options.organizationId,
+        carregada.id,
+        admin,
+      );
+      return { mission: missaoConcorrente ?? carregada };
     }
 
     const passosConsolidados = [...stepsPorChave.values()].sort(
@@ -3186,11 +3382,25 @@ export async function executeMaestroMission(
           };
 
     const agoraFinal = new Date().toISOString();
+    const carimboEntregaAnterior =
+      carregada.inspector_verdict &&
+      typeof carregada.inspector_verdict === "object" &&
+      !Array.isArray(carregada.inspector_verdict) &&
+      typeof (carregada.inspector_verdict as Record<string, unknown>)
+        .whatsapp_recovered_delivered_at === "string"
+        ? {
+            whatsapp_recovered_delivered_at: (carregada.inspector_verdict as Record<string, unknown>)
+              .whatsapp_recovered_delivered_at,
+          }
+        : {};
     await admin
       .from("maestro_missions")
       .update({
         status: statusFinal,
-        inspector_verdict: inspecao.verdict as unknown as Record<string, unknown>,
+        inspector_verdict: {
+          ...(inspecao.verdict as unknown as Record<string, unknown>),
+          ...carimboEntregaAnterior,
+        },
         final_summary: inspecao.verdict.executive_summary,
         final_voice_path: vozRes.finalVoicePath,
         error_message:
@@ -3301,7 +3511,7 @@ export async function executeMaestroMission(
  * permissão do usuário e retoma a missão imediatamente até concluir e passar pelo Inspetor.
  */
 export async function confirmMaestroStep(
-  input: ConfirmMaestroStepInput,
+  input: ConfirmMaestroStepInput & { additionalStepIds?: string[] },
 ): Promise<ExecuteMaestroMissionResult> {
   const admin = createAdminClient();
   const carregada = await loadMaestroMissionWithSteps(
@@ -3314,13 +3524,19 @@ export async function confirmMaestroStep(
     throw new Error("Missão não encontrada nesta organização.");
   }
 
-  const passo = carregada.steps.find((s) => s.id === input.stepId);
-  if (!passo) {
-    throw new Error("Passo não encontrado nesta missão.");
-  }
-
-  if (passo.status !== "awaiting_confirmation") {
-    throw new Error(`Este passo não aguarda confirmação (status atual: ${passo.status}).`);
+  const allStepIds = [...new Set([input.stepId, ...(input.additionalStepIds ?? [])])];
+  const passosAlvo: MaestroMissionStepRow[] = [];
+  for (const sid of allStepIds) {
+    const encontrado = carregada.steps.find((s) => s.id === sid);
+    if (!encontrado) {
+      throw new Error("Passo não encontrado nesta missão.");
+    }
+    if (encontrado.status !== "awaiting_confirmation") {
+      throw new Error(
+        `Este passo não aguarda confirmação (status atual: ${encontrado.status}).`,
+      );
+    }
+    passosAlvo.push(encontrado);
   }
 
   const ehAutorDaMissao = carregada.requested_by_user_id === input.userId;
@@ -3337,53 +3553,131 @@ export async function confirmMaestroStep(
 
   const isPlatformAdmin =
     input.isPlatformAdmin ?? (await verificarPlatformAdmin(admin, input.userId));
-  if (passo.specialist_key === "esp_plataforma_saas" && !isPlatformAdmin) {
+  if (passosAlvo.some((p) => p.specialist_key === "esp_plataforma_saas") && !isPlatformAdmin) {
     throw new Error("Apenas administradores de plataforma podem confirmar ações globais de SaaS.");
   }
 
-  if (passo.confirmation_code) {
-    const enviado = (input.confirmationCode ?? "").trim().toUpperCase();
-    const esperado = passo.confirmation_code.trim().toUpperCase();
-    if (enviado !== esperado && enviado !== "SIM" && enviado !== "CONFIRMAR") {
-      throw new Error(`Código de confirmação inválido. Digite "${passo.confirmation_code}".`);
+  for (const passo of passosAlvo) {
+    if (passo.confirmation_code) {
+      const enviado = (input.confirmationCode ?? "").trim().toUpperCase();
+      const esperado = passo.confirmation_code.trim().toUpperCase();
+      if (enviado !== esperado && enviado !== "SIM" && enviado !== "CONFIRMAR") {
+        throw new Error(`Código de confirmação inválido. Digite "${passo.confirmation_code}".`);
+      }
     }
   }
 
+  // 1. Reivindicação atômica (CAS) do lock da missão antes de confirmar passos ou disparar retomada,
+  // impedindo que duas confirmações simultâneas (em steps distintos da mesma onda) dupliquem execução.
   const agoraIso = new Date().toISOString();
-  const { data: confirmadoRow, error: erroUpdate } = await admin
-    .from("maestro_mission_steps")
-    .update({
-      confirmed_by_user_id: input.userId,
-      confirmed_at: agoraIso,
-      status: "pending",
-      updated_at: agoraIso,
-    })
-    .eq("organization_id", input.organizationId)
-    .eq("mission_id", input.missionId)
-    .eq("id", input.stepId)
-    .eq("status", "awaiting_confirmation")
-    .select("id")
-    .maybeSingle();
-
-  if (erroUpdate) {
-    throw new Error(`Não foi possível registrar a confirmação: ${erroUpdate.message}`);
-  }
-  if (!confirmadoRow) {
-    throw new Error(
-      "Este passo já foi confirmado ou não aguarda mais confirmação (operação concorrente detectada).",
-    );
-  }
-
-  await admin
+  const lockOwner = `confirm:${input.userId}:${randomUUID().slice(0, 8)}`;
+  const { data: missaoTravada, error: erroLockMissao } = await admin
     .from("maestro_missions")
     .update({
       status: "running",
-      locked_by: `confirm:${input.userId}`,
+      locked_by: lockOwner,
       locked_at: agoraIso,
       updated_at: agoraIso,
     })
     .eq("organization_id", input.organizationId)
-    .eq("id", input.missionId);
+    .eq("id", input.missionId)
+    .eq("status", "awaiting_confirmation")
+    .is("locked_at", null)
+    .select("id")
+    .maybeSingle();
+
+  if (erroLockMissao) {
+    throw new Error(`Não foi possível travar a missão para retomada: ${erroLockMissao.message}`);
+  }
+  if (!missaoTravada) {
+    throw new Error(
+      "Esta missão já está em retomada ou sendo confirmada por outra requisição (operação concorrente detectada).",
+    );
+  }
+
+  const reverterLockMissao = async () => {
+    await admin
+      .from("maestro_missions")
+      .update({
+        status: "awaiting_confirmation",
+        locked_by: null,
+        locked_at: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("organization_id", input.organizationId)
+      .eq("id", input.missionId)
+      .eq("locked_by", lockOwner);
+  };
+
+  // 2. CAS atômico em todos os passos do lote (`.eq("status", "awaiting_confirmation")`) com rollback se parcial.
+  let confirmadosIds: string[] = [];
+  let erroUpdate: { message: string } | null = null;
+
+  if (allStepIds.length === 1) {
+    const { data: confirmadoRow, error } = await admin
+      .from("maestro_mission_steps")
+      .update({
+        confirmed_by_user_id: input.userId,
+        confirmed_at: agoraIso,
+        status: "pending",
+        updated_at: agoraIso,
+      })
+      .eq("organization_id", input.organizationId)
+      .eq("mission_id", input.missionId)
+      .eq("id", allStepIds[0]!)
+      .eq("status", "awaiting_confirmation")
+      .select("id")
+      .maybeSingle();
+    erroUpdate = error;
+    if (confirmadoRow && typeof (confirmadoRow as { id?: unknown }).id === "string") {
+      confirmadosIds = [(confirmadoRow as { id: string }).id];
+    }
+  } else {
+    const { data: confirmadosRows, error } = await admin
+      .from("maestro_mission_steps")
+      .update({
+        confirmed_by_user_id: input.userId,
+        confirmed_at: agoraIso,
+        status: "pending",
+        updated_at: agoraIso,
+      })
+      .eq("organization_id", input.organizationId)
+      .eq("mission_id", input.missionId)
+      .in("id", allStepIds)
+      .eq("status", "awaiting_confirmation")
+      .select("id");
+    erroUpdate = error;
+    confirmadosIds = ((confirmadosRows ?? []) as Array<{ id?: unknown }>)
+      .map((r) => (typeof r.id === "string" ? r.id : null))
+      .filter((id): id is string => id !== null);
+  }
+
+  if (erroUpdate || confirmadosIds.length !== allStepIds.length) {
+    // Rollback dos passos eventualmente alterados neste lote para evitar confirmação parcial
+    if (confirmadosIds.length > 0) {
+      await admin
+        .from("maestro_mission_steps")
+        .update({
+          confirmed_by_user_id: null,
+          confirmed_at: null,
+          status: "awaiting_confirmation",
+          updated_at: new Date().toISOString(),
+        })
+        .eq("organization_id", input.organizationId)
+        .eq("mission_id", input.missionId)
+        .in("id", confirmadosIds)
+        .eq("status", "pending")
+        .eq("confirmed_at", agoraIso);
+    }
+    await reverterLockMissao();
+
+    if (erroUpdate) {
+      throw new Error(`Não foi possível registrar a confirmação: ${erroUpdate.message}`);
+    }
+    throw new Error(
+      "Este passo já foi confirmado ou não aguarda mais confirmação (operação concorrente detectada).",
+    );
+  }
 
   return executeMaestroMission({
     organizationId: input.organizationId,
@@ -3608,24 +3902,7 @@ export async function undoMaestroStep(
   }
 }
 
-function normalizarVariantesTelefoneLocal(rawPhone: string): Set<string> {
-  const digitos = rawPhone.replace(/@.*$/, "").replace(/\D/g, "");
-  const vars = new Set<string>();
-  if (digitos.length < 8) return vars;
-  vars.add(digitos);
-  if (digitos.startsWith("55") && digitos.length === 13 && digitos[4] === "9") {
-    const sem9 = `${digitos.slice(0, 4)}${digitos.slice(5)}`;
-    vars.add(sem9);
-    vars.add(digitos.slice(2));
-    vars.add(sem9.slice(2));
-  } else if (digitos.startsWith("55") && digitos.length === 12) {
-    const com9 = `${digitos.slice(0, 4)}9${digitos.slice(4)}`;
-    vars.add(com9);
-    vars.add(digitos.slice(2));
-    vars.add(com9.slice(2));
-  }
-  return vars;
-}
+const STATUS_RECUPERAVEIS_MISSAO = ["queued", "planning", "running", "reviewing"] as const;
 
 /**
  * Entrega com segurança a resposta final de uma missão `origin_channel === "whatsapp"`
@@ -3640,6 +3917,31 @@ async function entregarRespostaWhatsappMissaoRecuperada(
   if (mission.origin_channel !== "whatsapp" || !resumo) return;
 
   try {
+    const verdictObj =
+      mission.inspector_verdict &&
+      typeof mission.inspector_verdict === "object" &&
+      !Array.isArray(mission.inspector_verdict)
+        ? (mission.inspector_verdict as Record<string, unknown>)
+        : {};
+    if (typeof verdictObj.whatsapp_recovered_delivered_at === "string") return;
+
+    // Recarrega `inspector_verdict` ao vivo para evitar corrida de entrega duplicada entre workers.
+    const { data: missaoAtualVerdict } = await admin
+      .from("maestro_missions")
+      .select("inspector_verdict")
+      .eq("organization_id", mission.organization_id)
+      .eq("id", mission.id)
+      .maybeSingle();
+
+    const verdictAtual =
+      missaoAtualVerdict?.inspector_verdict &&
+      typeof missaoAtualVerdict.inspector_verdict === "object" &&
+      !Array.isArray(missaoAtualVerdict.inspector_verdict)
+        ? (missaoAtualVerdict.inspector_verdict as Record<string, unknown>)
+        : verdictObj;
+
+    if (typeof verdictAtual.whatsapp_recovered_delivered_at === "string") return;
+
     // Idempotência: evita duplicar resposta se a entrega original ou outra tentativa já enviou.
     const { data: jaEnviada } = await admin
       .from("messages")
@@ -3669,42 +3971,126 @@ async function entregarRespostaWhatsappMissaoRecuperada(
       return;
     }
 
-    const varsMembro = normalizarVariantesTelefoneLocal(telefoneMembro);
-    const { data: contatosRaw } = await admin
-      .from("contacts")
-      .select("id, phone_number, wa_identity, wa_lid")
-      .eq("organization_id", mission.organization_id)
-      .not("phone_number", "is", null)
-      .limit(200);
+    const activeCtx = (mission.active_context ?? {}) as Record<string, unknown>;
+    const activeConvId =
+      typeof activeCtx.conversationId === "string" && activeCtx.conversationId.trim()
+        ? activeCtx.conversationId.trim()
+        : typeof activeCtx.conversation_id === "string" && activeCtx.conversation_id.trim()
+          ? activeCtx.conversation_id.trim()
+          : null;
+    const activeContactId =
+      typeof activeCtx.contactId === "string" && activeCtx.contactId.trim()
+        ? activeCtx.contactId.trim()
+        : typeof activeCtx.contact_id === "string" && activeCtx.contact_id.trim()
+          ? activeCtx.contact_id.trim()
+          : null;
+    const activeSessionId =
+      typeof activeCtx.channelSessionId === "string" && activeCtx.channelSessionId.trim()
+        ? activeCtx.channelSessionId.trim()
+        : typeof activeCtx.channel_session_id === "string" && activeCtx.channel_session_id.trim()
+          ? activeCtx.channel_session_id.trim()
+          : null;
 
-    const contato = (
-      (contatosRaw ?? []) as Array<{
-        id: string;
-        phone_number: string | null;
-        wa_identity: string | null;
-        wa_lid: string | null;
-      }>
-    ).find((c) => {
-      if (!c.phone_number) return false;
-      for (const v of normalizarVariantesTelefoneLocal(c.phone_number)) {
-        if (varsMembro.has(v)) return true;
+    type ContatoEncontrado = {
+      id: string;
+      phone_number: string | null;
+      wa_identity: string | null;
+      wa_lid: string | null;
+    };
+
+    const varsMembro = buildNormalizedPhoneVariants(telefoneMembro);
+    let contato: ContatoEncontrado | null = null;
+
+    if (activeContactId) {
+      const { data: cAtivo } = await admin
+        .from("contacts")
+        .select("id, phone_number, wa_identity, wa_lid")
+        .eq("organization_id", mission.organization_id)
+        .eq("id", activeContactId)
+        .maybeSingle();
+      if (cAtivo) contato = cAtivo as ContatoEncontrado;
+    }
+
+    if (!contato && varsMembro.size > 0) {
+      const candidatosExatos = [
+        ...new Set([...varsMembro, ...[...varsMembro].map((v) => `+${v}`)]),
+      ];
+      const { data: exatosRaw } = await admin
+        .from("contacts")
+        .select("id, phone_number, wa_identity, wa_lid")
+        .eq("organization_id", mission.organization_id)
+        .in("phone_number", candidatosExatos)
+        .limit(10);
+
+      const exatos = (exatosRaw ?? []) as ContatoEncontrado[];
+      contato =
+        exatos.find((c) => {
+          if (!c.phone_number) return false;
+          for (const v of buildNormalizedPhoneVariants(c.phone_number)) {
+            if (varsMembro.has(v)) return true;
+          }
+          return false;
+        }) ?? null;
+
+      if (!contato) {
+        const digitosPuros = telefoneMembro.replace(/\D/g, "");
+        const ultimos8 = digitosPuros.slice(-8);
+        if (ultimos8.length === 8) {
+          const { data: aproximadosRaw } = await admin
+            .from("contacts")
+            .select("id, phone_number, wa_identity, wa_lid")
+            .eq("organization_id", mission.organization_id)
+            .ilike("phone_number", `%${ultimos8}`)
+            .limit(20);
+          contato =
+            ((aproximadosRaw ?? []) as ContatoEncontrado[]).find((c) => {
+              if (!c.phone_number) return false;
+              for (const v of buildNormalizedPhoneVariants(c.phone_number)) {
+                if (varsMembro.has(v)) return true;
+              }
+              return false;
+            }) ?? null;
+        }
       }
-      return false;
-    });
+    }
 
     const { CHANNEL_SESSION_REF_COLUMNS, getAdapter, resolveSessionRef } = await import(
       "@/lib/channels"
     );
 
-    let conversationId: string | null = null;
-    let channelSessionId: string | null = null;
+    let conversationId: string | null = activeConvId;
+    let channelSessionId: string | null = activeSessionId;
     let convMeta: {
       is_group?: boolean | null;
       group_chat_id?: string | null;
       provider_conversation_id?: string | null;
     } | null = null;
 
-    if (contato) {
+    if (conversationId) {
+      const { data: convAtivaRaw } = await admin
+        .from("conversations")
+        .select("id, contact_id, channel_session_id, is_group, group_chat_id, provider_conversation_id")
+        .eq("organization_id", mission.organization_id)
+        .eq("id", conversationId)
+        .maybeSingle();
+      if (convAtivaRaw) {
+        const c = convAtivaRaw as {
+          id: string;
+          contact_id?: string | null;
+          channel_session_id: string | null;
+          is_group?: boolean | null;
+          group_chat_id?: string | null;
+          provider_conversation_id?: string | null;
+        };
+        conversationId = c.id;
+        channelSessionId = channelSessionId ?? c.channel_session_id;
+        convMeta = c;
+      } else {
+        conversationId = null;
+      }
+    }
+
+    if (!conversationId && contato) {
       const { data: convRaw } = await admin
         .from("conversations")
         .select("id, channel_session_id, is_group, group_chat_id, provider_conversation_id")
@@ -3723,33 +4109,46 @@ async function entregarRespostaWhatsappMissaoRecuperada(
           provider_conversation_id?: string | null;
         };
         conversationId = c.id;
-        channelSessionId = c.channel_session_id;
+        channelSessionId = channelSessionId ?? c.channel_session_id;
         convMeta = c;
       }
     }
 
-    const sessaoQuery = admin
-      .from("channel_sessions")
-      .select(CHANNEL_SESSION_REF_COLUMNS)
-      .eq("organization_id", mission.organization_id);
+    const providersTelefone = [...PROVIDERS_DE_TELEFONE];
+    let sessaoRaw: unknown = null;
+    if (channelSessionId) {
+      const { data: sessaoPreferida } = await admin
+        .from("channel_sessions")
+        .select(CHANNEL_SESSION_REF_COLUMNS)
+        .eq("organization_id", mission.organization_id)
+        .eq("id", channelSessionId)
+        .in("provider", providersTelefone)
+        .maybeSingle();
+      sessaoRaw = sessaoPreferida;
+    }
 
-    const { data: sessaoRaw } = channelSessionId
-      ? await sessaoQuery.eq("id", channelSessionId).maybeSingle()
-      : await sessaoQuery
-          .in("status", ["connected", "WORKING", "online"])
-          .order("updated_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
+    if (!sessaoRaw) {
+      const { data: sessaoFallback } = await admin
+        .from("channel_sessions")
+        .select(CHANNEL_SESSION_REF_COLUMNS)
+        .eq("organization_id", mission.organization_id)
+        .in("provider", providersTelefone)
+        .in("status", ["connected", "WORKING", "online"])
+        .order("updated_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      sessaoRaw = sessaoFallback;
+    }
 
     if (!sessaoRaw) {
       logger.warn(
-        "[maestro:worker] sessão de canal indisponível para entregar resposta WhatsApp recuperada",
+        "[maestro:worker] sessão de canal telefônico indisponível para entregar resposta WhatsApp recuperada",
         { organization_id: mission.organization_id, mission_id: mission.id },
       );
       return;
     }
 
-    const sessao = sessaoRaw as unknown as Parameters<typeof resolveSessionRef>[0];
+    const sessao = sessaoRaw as unknown as Parameters<typeof resolveSessionRef>[0] & { id?: string };
     const adapter = getAdapter(sessao.provider);
     if (!adapter.isConfigured()) {
       logger.warn("[maestro:worker] adapter de canal não configurado para entrega recuperada", {
@@ -3779,6 +4178,10 @@ async function entregarRespostaWhatsappMissaoRecuperada(
       providerConversationId: convMeta?.provider_conversation_id ?? null,
     });
 
+    const agoraEnvioIso = new Date().toISOString();
+
+    // Registra em `messages` somente quando já existe conversa prévia (nunca cria contato/conversa
+    // sintética na Inbox para comando interno da equipe, evitando disparar `trg_conversation_routing_requested`).
     if (conversationId) {
       await admin.from("messages").insert({
         organization_id: mission.organization_id,
@@ -3790,13 +4193,26 @@ async function entregarRespostaWhatsappMissaoRecuperada(
         body: resumo,
         sent_via: "ai",
         sent_by_user_id: mission.requested_by_user_id,
-        sent_at: new Date().toISOString(),
+        sent_at: agoraEnvioIso,
         metadata: {
           maestro_mission_id: mission.id,
           maestro_action: "worker_recovered",
         },
       });
     }
+
+    // Trava de idempotência persistida na própria missão (cobre inclusive entregas sem conversa prévia).
+    await admin
+      .from("maestro_missions")
+      .update({
+        inspector_verdict: {
+          ...verdictAtual,
+          whatsapp_recovered_delivered_at: agoraEnvioIso,
+        },
+        updated_at: agoraEnvioIso,
+      })
+      .eq("organization_id", mission.organization_id)
+      .eq("id", mission.id);
   } catch (err) {
     logger.warn("[maestro:worker] falha ao entregar resposta WhatsApp de missão recuperada", {
       organization_id: mission.organization_id,
@@ -3808,7 +4224,7 @@ async function entregarRespostaWhatsappMissaoRecuperada(
 
 /**
  * Reivindica e executa missões pendentes (`queued` ou travadas há mais de 10 minutos
- * com menos de 3 tentativas) em lote controlado por worker/cron.
+ * em `planning`/`running`/`reviewing` com menos de 3 tentativas) em lote controlado por worker/cron.
  */
 export async function claimAndRunPendingMaestroMissions(options?: {
   limit?: number;
@@ -3831,7 +4247,7 @@ export async function claimAndRunPendingMaestroMissions(options?: {
   const { data: candidatasRaw } = await admin
     .from("maestro_missions")
     .select("id, organization_id, status, attempts, locked_at")
-    .in("status", ["queued", "planning", "running"])
+    .in("status", [...STATUS_RECUPERAVEIS_MISSAO])
     .lt("attempts", 3)
     .or(`locked_at.is.null,locked_at.lt.${expiraLockIso}`)
     .order("created_at", { ascending: true })
@@ -3861,7 +4277,7 @@ export async function claimAndRunPendingMaestroMissions(options?: {
       })
       .eq("organization_id", cand.organization_id)
       .eq("id", cand.id)
-      .in("status", ["queued", "planning", "running"])
+      .in("status", [...STATUS_RECUPERAVEIS_MISSAO])
       .lt("attempts", 3);
 
     if (cand.locked_at === null) {
@@ -3874,6 +4290,31 @@ export async function claimAndRunPendingMaestroMissions(options?: {
     if (!travada) continue;
 
     claimed += 1;
+
+    // Se a missão estava travada em `running`, devolve passos `running` sem escrita bem-sucedida
+    // para `pending` para que o CAS `.eq("status", "pending")` possa retomá-los com segurança.
+    if (cand.status === "running") {
+      const { data: passosTravadosRaw } = await admin
+        .from("maestro_mission_steps")
+        .select("id, tool_calls")
+        .eq("organization_id", cand.organization_id)
+        .eq("mission_id", cand.id)
+        .eq("status", "running");
+
+      for (const st of (passosTravadosRaw ?? []) as Array<{ id: string; tool_calls?: unknown }>) {
+        const calls = Array.isArray(st.tool_calls) ? (st.tool_calls as MaestroToolCallReceipt[]) : [];
+        const temEscritaOk = calls.some((tc) => tc.category !== "read" && tc.ok === true);
+        if (!temEscritaOk) {
+          await admin
+            .from("maestro_mission_steps")
+            .update({ status: "pending", updated_at: agoraIso })
+            .eq("organization_id", cand.organization_id)
+            .eq("id", st.id)
+            .eq("status", "running");
+        }
+      }
+    }
+
     try {
       const res = await executeMaestroMission({
         organizationId: cand.organization_id,

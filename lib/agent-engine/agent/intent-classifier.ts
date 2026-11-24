@@ -172,8 +172,9 @@ export async function classifyIntent(
         ...(input.router.classifierModel ? { model: input.router.classifierModel } : {}),
         // Sem isto, o modelo do roteador viaja para o provedor da ORG: escolher
         // um modelo OpenAI numa org configurada como Anthropic mandava o id para
-        // o lugar errado, e a classificação falhava sempre.
-        ...(input.router.classifierProvider
+        // o lugar errado, e a classificação falhava sempre. Quando `classifierModel`
+        // está ausente ("Automático"), não passamos override órfão de provedor.
+        ...(input.router.classifierModel && input.router.classifierProvider
           ? { llmOverride: { provider: input.router.classifierProvider } }
           : {}),
         messages: [

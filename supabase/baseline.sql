@@ -4106,12 +4106,7 @@ END IF; END $baseline_guard$;
 
 ALTER TABLE "public"."idempotency_keys" ENABLE ROW LEVEL SECURITY;
 
-
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'idempotency_tenant' AND polrelid = '"public"."idempotency_keys"'::regclass) THEN
-CREATE POLICY "idempotency_tenant" ON "public"."idempotency_keys" USING (("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids"))) WITH CHECK (("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")));
-END IF; END $baseline_guard$;
+-- Policy `idempotency_tenant` substituida por policies por operacao (agent+) na 9230 no fim do apendice.
 
 
 
@@ -4166,7 +4161,6 @@ DO $baseline_guard$ BEGIN
 IF NOT EXISTS (SELECT 1 FROM pg_policy
                 WHERE polname = 'nuvemshop_products_read' AND polrelid = '"public"."nuvemshop_products"'::regclass) THEN
 CREATE POLICY "nuvemshop_products_read" ON "public"."nuvemshop_products" FOR SELECT USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-CREATE POLICY "nuvemshop_products_tenant_write" ON "public"."nuvemshop_products" FOR ALL USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin_full"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin_full"()));
 END IF; END $baseline_guard$;
 
 
@@ -4180,13 +4174,7 @@ IF NOT EXISTS (SELECT 1 FROM pg_policy
 CREATE POLICY "orders_tenant_select" ON "public"."orders" FOR SELECT USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
 END IF; END $baseline_guard$;
 
-
-
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'orders_tenant_write' AND polrelid = '"public"."orders"'::regclass) THEN
-CREATE POLICY "orders_tenant_write" ON "public"."orders" USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin_full"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin_full"()));
-END IF; END $baseline_guard$;
+-- Policies `nuvemshop_products_tenant_write` e `orders_tenant_write` substituidas por policies por operacao (agent+) na 9230.
 
 
 
@@ -4254,13 +4242,7 @@ END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_isolation_ai_agent_runs_all' AND polrelid = '"public"."ai_agent_runs"'::regclass) THEN
-CREATE POLICY "tenant_isolation_ai_agent_runs_all" ON "public"."ai_agent_runs" USING (("organization_id" IN ( SELECT "fn_user_org_ids"."fn_user_org_ids"
-   FROM "public"."fn_user_org_ids"() "fn_user_org_ids"("fn_user_org_ids")))) WITH CHECK (("organization_id" IN ( SELECT "fn_user_org_ids"."fn_user_org_ids"
-   FROM "public"."fn_user_org_ids"() "fn_user_org_ids"("fn_user_org_ids"))));
-END IF; END $baseline_guard$;
+-- `tenant_isolation_ai_agent_runs_all` substituida por `_read` server-only na 9230.
 
 
 
@@ -4268,7 +4250,6 @@ DO $baseline_guard$ BEGIN
 IF NOT EXISTS (SELECT 1 FROM pg_policy
                 WHERE polname = 'tenant_isolation_ai_invocations_read' AND polrelid = '"public"."ai_invocations"'::regclass) THEN
 CREATE POLICY "tenant_isolation_ai_invocations_read" ON "public"."ai_invocations" FOR SELECT USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-CREATE POLICY "tenant_isolation_ai_invocations_write" ON "public"."ai_invocations" FOR ALL USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin_full"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin_full"()));
 END IF; END $baseline_guard$;
 
 
@@ -4286,18 +4267,9 @@ DO $baseline_guard$ BEGIN
 IF NOT EXISTS (SELECT 1 FROM pg_policy
                 WHERE polname = 'tenant_isolation_contacts_read' AND polrelid = '"public"."contacts"'::regclass) THEN
 CREATE POLICY "tenant_isolation_contacts_read" ON "public"."contacts" FOR SELECT USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-CREATE POLICY "tenant_isolation_contacts_write" ON "public"."contacts" FOR ALL USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin_full"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin_full"()));
 END IF; END $baseline_guard$;
 
-
-
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_isolation_storage_redaction_queue_all' AND polrelid = '"public"."storage_redaction_queue"'::regclass) THEN
-CREATE POLICY "tenant_isolation_storage_redaction_queue_all" ON "public"."storage_redaction_queue" USING (("organization_id" IN ( SELECT "fn_user_org_ids"."fn_user_org_ids"
-   FROM "public"."fn_user_org_ids"() "fn_user_org_ids"("fn_user_org_ids")))) WITH CHECK (("organization_id" IN ( SELECT "fn_user_org_ids"."fn_user_org_ids"
-   FROM "public"."fn_user_org_ids"() "fn_user_org_ids"("fn_user_org_ids"))));
-END IF; END $baseline_guard$;
+-- `tenant_isolation_storage_redaction_queue_all` substituida por `_read` server-only na 9230.
 
 
 
@@ -4343,7 +4315,6 @@ DO $baseline_guard$ BEGIN
 IF NOT EXISTS (SELECT 1 FROM pg_policy
                 WHERE polname = 'warmup_tenant_isolation_read' AND polrelid = '"public"."channel_session_warmup"'::regclass) THEN
 CREATE POLICY "warmup_tenant_isolation_read" ON "public"."channel_session_warmup" FOR SELECT USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-CREATE POLICY "warmup_tenant_isolation_write" ON "public"."channel_session_warmup" FOR ALL USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin_full"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin_full"()));
 END IF; END $baseline_guard$;
 
 
@@ -4610,13 +4581,11 @@ GRANT ALL ON TABLE "public"."channel_session_warmup" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."channel_sessions" TO "anon";
 GRANT ALL ON TABLE "public"."channel_sessions" TO "authenticated";
 GRANT ALL ON TABLE "public"."channel_sessions" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."contacts" TO "anon";
 GRANT ALL ON TABLE "public"."contacts" TO "authenticated";
 GRANT ALL ON TABLE "public"."contacts" TO "service_role";
 
@@ -4708,13 +4677,11 @@ GRANT ALL ON TABLE "public"."messages" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."nuvemshop_products" TO "anon";
 GRANT ALL ON TABLE "public"."nuvemshop_products" TO "authenticated";
 GRANT ALL ON TABLE "public"."nuvemshop_products" TO "service_role";
 
 
 
-GRANT ALL ON TABLE "public"."orders" TO "anon";
 GRANT ALL ON TABLE "public"."orders" TO "authenticated";
 GRANT ALL ON TABLE "public"."orders" TO "service_role";
 
@@ -9374,14 +9341,8 @@ begin
   end loop;
 end $$;
 
--- A policy ampla (só "é da organização") fica só para ai_router_decisions.
--- ai_routers e ai_router_members têm policies por papel desde a 0150, que
--- derruba a ampla delas; recriá-la aqui fazia cada update.sh (em autocommit)
--- reabrir escrita a qualquer membro da organização até aquele drop.
-drop policy if exists tenant_isolation_ai_router_decisions_all on public.ai_router_decisions;
-create policy tenant_isolation_ai_router_decisions_all on public.ai_router_decisions for all
-  using (organization_id in (select * from public.fn_user_org_ids()))
-  with check (organization_id in (select * from public.fn_user_org_ids()));
+-- A policy ampla `tenant_isolation_ai_router_decisions_all` saiu na 9230:
+-- `ai_router_decisions` e server-only (apenas `_read` no bloco 9230).
 
 -- ---- knowledge_searches: telemetria de busca de conhecimento (migration 0086) ----
 
@@ -32936,10 +32897,7 @@ create index if not exists idx_phone_numbers_active on public.phone_numbers(numb
 
 alter table public.phone_numbers enable row level security;
 
-drop policy if exists phone_numbers_isolation on public.phone_numbers;
-create policy phone_numbers_isolation on public.phone_numbers
-  using (organization_id in (select fn_user_org_ids()))
-  with check (organization_id in (select fn_user_org_ids()));
+-- `phone_numbers_isolation` substituida por policies por operacao (agent+) no bloco 9230.
 
 drop trigger if exists trg_phone_numbers_updated_at on public.phone_numbers;
 create trigger trg_phone_numbers_updated_at
@@ -43742,20 +43700,41 @@ begin
   -- cada bloco para o reaplicar (D6) converter banco provisionado pela versão
   -- antiga do corpo, e o par nasce AQUI porque a rotina 0325 só enxerga tabela
   -- com RLS DESLIGADA — estas já nascem ligadas.
+  -- RLS por operacao e papel (#1906: create policy quebrado em duas linhas; 9230: sem FOR ALL assimetrico)
   alter table public.sales enable row level security;
   revoke all on public.sales from anon;
   drop policy if exists tenant_isolation_sales_all on public.sales;
+  drop policy if exists tenant_isolation_sales_write on public.sales;
   drop policy if exists tenant_isolation_sales_read on public.sales;
   create policy tenant_isolation_sales_read
     on public.sales for select
     using (organization_id in (select public.fn_user_org_ids())
            or public.fn_is_platform_admin());
-  drop policy if exists tenant_isolation_sales_write on public.sales;
-  create policy tenant_isolation_sales_write
-    on public.sales for all
-    using (organization_id in (select public.fn_user_org_ids())
-           or public.fn_is_platform_admin_full())
+  drop policy if exists tenant_isolation_sales_insert on public.sales;
+  create policy tenant_isolation_sales_insert
+    on public.sales for insert
     with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'agent'))
+    );
+  drop policy if exists tenant_isolation_sales_update on public.sales;
+  create policy tenant_isolation_sales_update
+    on public.sales for update
+    using (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'agent'))
+    )
+    with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'agent'))
+    );
+  drop policy if exists tenant_isolation_sales_delete on public.sales;
+  create policy tenant_isolation_sales_delete
+    on public.sales for delete
+    using (
       public.fn_is_platform_admin_full()
       or (organization_id in (select public.fn_user_org_ids())
           and public.fn_role_at_least(organization_id, 'agent'))
@@ -43764,17 +43743,37 @@ begin
   alter table public.sale_items enable row level security;
   revoke all on public.sale_items from anon;
   drop policy if exists tenant_isolation_sale_items_all on public.sale_items;
+  drop policy if exists tenant_isolation_sale_items_write on public.sale_items;
   drop policy if exists tenant_isolation_sale_items_read on public.sale_items;
   create policy tenant_isolation_sale_items_read
     on public.sale_items for select
     using (organization_id in (select public.fn_user_org_ids())
            or public.fn_is_platform_admin());
-  drop policy if exists tenant_isolation_sale_items_write on public.sale_items;
-  create policy tenant_isolation_sale_items_write
-    on public.sale_items for all
-    using (organization_id in (select public.fn_user_org_ids())
-           or public.fn_is_platform_admin_full())
+  drop policy if exists tenant_isolation_sale_items_insert on public.sale_items;
+  create policy tenant_isolation_sale_items_insert
+    on public.sale_items for insert
     with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'agent'))
+    );
+  drop policy if exists tenant_isolation_sale_items_update on public.sale_items;
+  create policy tenant_isolation_sale_items_update
+    on public.sale_items for update
+    using (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'agent'))
+    )
+    with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'agent'))
+    );
+  drop policy if exists tenant_isolation_sale_items_delete on public.sale_items;
+  create policy tenant_isolation_sale_items_delete
+    on public.sale_items for delete
+    using (
       public.fn_is_platform_admin_full()
       or (organization_id in (select public.fn_user_org_ids())
           and public.fn_role_at_least(organization_id, 'agent'))
@@ -43783,17 +43782,37 @@ begin
   alter table public.commission_rules enable row level security;
   revoke all on public.commission_rules from anon;
   drop policy if exists tenant_isolation_commission_rules_all on public.commission_rules;
+  drop policy if exists tenant_isolation_commission_rules_write on public.commission_rules;
   drop policy if exists tenant_isolation_commission_rules_read on public.commission_rules;
   create policy tenant_isolation_commission_rules_read
     on public.commission_rules for select
     using (organization_id in (select public.fn_user_org_ids())
            or public.fn_is_platform_admin());
-  drop policy if exists tenant_isolation_commission_rules_write on public.commission_rules;
-  create policy tenant_isolation_commission_rules_write
-    on public.commission_rules for all
-    using (organization_id in (select public.fn_user_org_ids())
-           or public.fn_is_platform_admin_full())
+  drop policy if exists tenant_isolation_commission_rules_insert on public.commission_rules;
+  create policy tenant_isolation_commission_rules_insert
+    on public.commission_rules for insert
     with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'agent'))
+    );
+  drop policy if exists tenant_isolation_commission_rules_update on public.commission_rules;
+  create policy tenant_isolation_commission_rules_update
+    on public.commission_rules for update
+    using (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'agent'))
+    )
+    with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'agent'))
+    );
+  drop policy if exists tenant_isolation_commission_rules_delete on public.commission_rules;
+  create policy tenant_isolation_commission_rules_delete
+    on public.commission_rules for delete
+    using (
       public.fn_is_platform_admin_full()
       or (organization_id in (select public.fn_user_org_ids())
           and public.fn_role_at_least(organization_id, 'agent'))
@@ -43802,17 +43821,37 @@ begin
   alter table public.commissions enable row level security;
   revoke all on public.commissions from anon;
   drop policy if exists tenant_isolation_commissions_all on public.commissions;
+  drop policy if exists tenant_isolation_commissions_write on public.commissions;
   drop policy if exists tenant_isolation_commissions_read on public.commissions;
   create policy tenant_isolation_commissions_read
     on public.commissions for select
     using (organization_id in (select public.fn_user_org_ids())
            or public.fn_is_platform_admin());
-  drop policy if exists tenant_isolation_commissions_write on public.commissions;
-  create policy tenant_isolation_commissions_write
-    on public.commissions for all
-    using (organization_id in (select public.fn_user_org_ids())
-           or public.fn_is_platform_admin_full())
+  drop policy if exists tenant_isolation_commissions_insert on public.commissions;
+  create policy tenant_isolation_commissions_insert
+    on public.commissions for insert
     with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'agent'))
+    );
+  drop policy if exists tenant_isolation_commissions_update on public.commissions;
+  create policy tenant_isolation_commissions_update
+    on public.commissions for update
+    using (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'agent'))
+    )
+    with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'agent'))
+    );
+  drop policy if exists tenant_isolation_commissions_delete on public.commissions;
+  create policy tenant_isolation_commissions_delete
+    on public.commissions for delete
+    using (
       public.fn_is_platform_admin_full()
       or (organization_id in (select public.fn_user_org_ids())
           and public.fn_role_at_least(organization_id, 'agent'))
@@ -43821,17 +43860,37 @@ begin
   alter table public.loyalty_ledger enable row level security;
   revoke all on public.loyalty_ledger from anon;
   drop policy if exists tenant_isolation_loyalty_ledger_all on public.loyalty_ledger;
+  drop policy if exists tenant_isolation_loyalty_ledger_write on public.loyalty_ledger;
   drop policy if exists tenant_isolation_loyalty_ledger_read on public.loyalty_ledger;
   create policy tenant_isolation_loyalty_ledger_read
     on public.loyalty_ledger for select
     using (organization_id in (select public.fn_user_org_ids())
            or public.fn_is_platform_admin());
-  drop policy if exists tenant_isolation_loyalty_ledger_write on public.loyalty_ledger;
-  create policy tenant_isolation_loyalty_ledger_write
-    on public.loyalty_ledger for all
-    using (organization_id in (select public.fn_user_org_ids())
-           or public.fn_is_platform_admin_full())
+  drop policy if exists tenant_isolation_loyalty_ledger_insert on public.loyalty_ledger;
+  create policy tenant_isolation_loyalty_ledger_insert
+    on public.loyalty_ledger for insert
     with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'agent'))
+    );
+  drop policy if exists tenant_isolation_loyalty_ledger_update on public.loyalty_ledger;
+  create policy tenant_isolation_loyalty_ledger_update
+    on public.loyalty_ledger for update
+    using (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'agent'))
+    )
+    with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'agent'))
+    );
+  drop policy if exists tenant_isolation_loyalty_ledger_delete on public.loyalty_ledger;
+  create policy tenant_isolation_loyalty_ledger_delete
+    on public.loyalty_ledger for delete
+    using (
       public.fn_is_platform_admin_full()
       or (organization_id in (select public.fn_user_org_ids())
           and public.fn_role_at_least(organization_id, 'agent'))
@@ -71283,21 +71342,41 @@ begin
   comment on table public.erp_corporate_acts is
     'Atos societários e registro formal de decisões executivas como DEC-023 (escrita restrita a admin+ no módulo erp_operacoes).';
 
-  -- RLS por papel (#1906: create policy quebrado em duas linhas)
+  -- RLS por operacao e papel (#1906: create policy quebrado em duas linhas; 9230: sem FOR ALL assimetrico)
   alter table public.erp_suppliers enable row level security;
   revoke all on public.erp_suppliers from anon;
   drop policy if exists tenant_isolation_erp_suppliers_all on public.erp_suppliers;
+  drop policy if exists tenant_isolation_erp_suppliers_write on public.erp_suppliers;
   drop policy if exists tenant_isolation_erp_suppliers_read on public.erp_suppliers;
   create policy tenant_isolation_erp_suppliers_read
     on public.erp_suppliers for select
     using (organization_id in (select public.fn_user_org_ids())
            or public.fn_is_platform_admin());
-  drop policy if exists tenant_isolation_erp_suppliers_write on public.erp_suppliers;
-  create policy tenant_isolation_erp_suppliers_write
-    on public.erp_suppliers for all
-    using (organization_id in (select public.fn_user_org_ids())
-           or public.fn_is_platform_admin_full())
+  drop policy if exists tenant_isolation_erp_suppliers_insert on public.erp_suppliers;
+  create policy tenant_isolation_erp_suppliers_insert
+    on public.erp_suppliers for insert
     with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+    );
+  drop policy if exists tenant_isolation_erp_suppliers_update on public.erp_suppliers;
+  create policy tenant_isolation_erp_suppliers_update
+    on public.erp_suppliers for update
+    using (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+    )
+    with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+    );
+  drop policy if exists tenant_isolation_erp_suppliers_delete on public.erp_suppliers;
+  create policy tenant_isolation_erp_suppliers_delete
+    on public.erp_suppliers for delete
+    using (
       public.fn_is_platform_admin_full()
       or (organization_id in (select public.fn_user_org_ids())
           and public.fn_role_at_least(organization_id, 'manager'))
@@ -71306,17 +71385,37 @@ begin
   alter table public.erp_tax_obligations enable row level security;
   revoke all on public.erp_tax_obligations from anon;
   drop policy if exists tenant_isolation_erp_tax_obligations_all on public.erp_tax_obligations;
+  drop policy if exists tenant_isolation_erp_tax_obligations_write on public.erp_tax_obligations;
   drop policy if exists tenant_isolation_erp_tax_obligations_read on public.erp_tax_obligations;
   create policy tenant_isolation_erp_tax_obligations_read
     on public.erp_tax_obligations for select
     using (organization_id in (select public.fn_user_org_ids())
            or public.fn_is_platform_admin());
-  drop policy if exists tenant_isolation_erp_tax_obligations_write on public.erp_tax_obligations;
-  create policy tenant_isolation_erp_tax_obligations_write
-    on public.erp_tax_obligations for all
-    using (organization_id in (select public.fn_user_org_ids())
-           or public.fn_is_platform_admin_full())
+  drop policy if exists tenant_isolation_erp_tax_obligations_insert on public.erp_tax_obligations;
+  create policy tenant_isolation_erp_tax_obligations_insert
+    on public.erp_tax_obligations for insert
     with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+    );
+  drop policy if exists tenant_isolation_erp_tax_obligations_update on public.erp_tax_obligations;
+  create policy tenant_isolation_erp_tax_obligations_update
+    on public.erp_tax_obligations for update
+    using (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+    )
+    with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+    );
+  drop policy if exists tenant_isolation_erp_tax_obligations_delete on public.erp_tax_obligations;
+  create policy tenant_isolation_erp_tax_obligations_delete
+    on public.erp_tax_obligations for delete
+    using (
       public.fn_is_platform_admin_full()
       or (organization_id in (select public.fn_user_org_ids())
           and public.fn_role_at_least(organization_id, 'manager'))
@@ -71325,17 +71424,37 @@ begin
   alter table public.erp_contracts enable row level security;
   revoke all on public.erp_contracts from anon;
   drop policy if exists tenant_isolation_erp_contracts_all on public.erp_contracts;
+  drop policy if exists tenant_isolation_erp_contracts_write on public.erp_contracts;
   drop policy if exists tenant_isolation_erp_contracts_read on public.erp_contracts;
   create policy tenant_isolation_erp_contracts_read
     on public.erp_contracts for select
     using (organization_id in (select public.fn_user_org_ids())
            or public.fn_is_platform_admin());
-  drop policy if exists tenant_isolation_erp_contracts_write on public.erp_contracts;
-  create policy tenant_isolation_erp_contracts_write
-    on public.erp_contracts for all
-    using (organization_id in (select public.fn_user_org_ids())
-           or public.fn_is_platform_admin_full())
+  drop policy if exists tenant_isolation_erp_contracts_insert on public.erp_contracts;
+  create policy tenant_isolation_erp_contracts_insert
+    on public.erp_contracts for insert
     with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+    );
+  drop policy if exists tenant_isolation_erp_contracts_update on public.erp_contracts;
+  create policy tenant_isolation_erp_contracts_update
+    on public.erp_contracts for update
+    using (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+    )
+    with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+    );
+  drop policy if exists tenant_isolation_erp_contracts_delete on public.erp_contracts;
+  create policy tenant_isolation_erp_contracts_delete
+    on public.erp_contracts for delete
+    using (
       public.fn_is_platform_admin_full()
       or (organization_id in (select public.fn_user_org_ids())
           and public.fn_role_at_least(organization_id, 'manager'))
@@ -71344,17 +71463,37 @@ begin
   alter table public.erp_assets enable row level security;
   revoke all on public.erp_assets from anon;
   drop policy if exists tenant_isolation_erp_assets_all on public.erp_assets;
+  drop policy if exists tenant_isolation_erp_assets_write on public.erp_assets;
   drop policy if exists tenant_isolation_erp_assets_read on public.erp_assets;
   create policy tenant_isolation_erp_assets_read
     on public.erp_assets for select
     using (organization_id in (select public.fn_user_org_ids())
            or public.fn_is_platform_admin());
-  drop policy if exists tenant_isolation_erp_assets_write on public.erp_assets;
-  create policy tenant_isolation_erp_assets_write
-    on public.erp_assets for all
-    using (organization_id in (select public.fn_user_org_ids())
-           or public.fn_is_platform_admin_full())
+  drop policy if exists tenant_isolation_erp_assets_insert on public.erp_assets;
+  create policy tenant_isolation_erp_assets_insert
+    on public.erp_assets for insert
     with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+    );
+  drop policy if exists tenant_isolation_erp_assets_update on public.erp_assets;
+  create policy tenant_isolation_erp_assets_update
+    on public.erp_assets for update
+    using (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+    )
+    with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+    );
+  drop policy if exists tenant_isolation_erp_assets_delete on public.erp_assets;
+  create policy tenant_isolation_erp_assets_delete
+    on public.erp_assets for delete
+    using (
       public.fn_is_platform_admin_full()
       or (organization_id in (select public.fn_user_org_ids())
           and public.fn_role_at_least(organization_id, 'manager'))
@@ -71363,17 +71502,37 @@ begin
   alter table public.erp_deliveries enable row level security;
   revoke all on public.erp_deliveries from anon;
   drop policy if exists tenant_isolation_erp_deliveries_all on public.erp_deliveries;
+  drop policy if exists tenant_isolation_erp_deliveries_write on public.erp_deliveries;
   drop policy if exists tenant_isolation_erp_deliveries_read on public.erp_deliveries;
   create policy tenant_isolation_erp_deliveries_read
     on public.erp_deliveries for select
     using (organization_id in (select public.fn_user_org_ids())
            or public.fn_is_platform_admin());
-  drop policy if exists tenant_isolation_erp_deliveries_write on public.erp_deliveries;
-  create policy tenant_isolation_erp_deliveries_write
-    on public.erp_deliveries for all
-    using (organization_id in (select public.fn_user_org_ids())
-           or public.fn_is_platform_admin_full())
+  drop policy if exists tenant_isolation_erp_deliveries_insert on public.erp_deliveries;
+  create policy tenant_isolation_erp_deliveries_insert
+    on public.erp_deliveries for insert
     with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+    );
+  drop policy if exists tenant_isolation_erp_deliveries_update on public.erp_deliveries;
+  create policy tenant_isolation_erp_deliveries_update
+    on public.erp_deliveries for update
+    using (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+    )
+    with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'manager'))
+    );
+  drop policy if exists tenant_isolation_erp_deliveries_delete on public.erp_deliveries;
+  create policy tenant_isolation_erp_deliveries_delete
+    on public.erp_deliveries for delete
+    using (
       public.fn_is_platform_admin_full()
       or (organization_id in (select public.fn_user_org_ids())
           and public.fn_role_at_least(organization_id, 'manager'))
@@ -71382,17 +71541,37 @@ begin
   alter table public.erp_corporate_partners enable row level security;
   revoke all on public.erp_corporate_partners from anon;
   drop policy if exists tenant_isolation_erp_corporate_partners_all on public.erp_corporate_partners;
+  drop policy if exists tenant_isolation_erp_corporate_partners_write on public.erp_corporate_partners;
   drop policy if exists tenant_isolation_erp_corporate_partners_read on public.erp_corporate_partners;
   create policy tenant_isolation_erp_corporate_partners_read
     on public.erp_corporate_partners for select
     using (organization_id in (select public.fn_user_org_ids())
            or public.fn_is_platform_admin());
-  drop policy if exists tenant_isolation_erp_corporate_partners_write on public.erp_corporate_partners;
-  create policy tenant_isolation_erp_corporate_partners_write
-    on public.erp_corporate_partners for all
-    using (organization_id in (select public.fn_user_org_ids())
-           or public.fn_is_platform_admin_full())
+  drop policy if exists tenant_isolation_erp_corporate_partners_insert on public.erp_corporate_partners;
+  create policy tenant_isolation_erp_corporate_partners_insert
+    on public.erp_corporate_partners for insert
     with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'admin'))
+    );
+  drop policy if exists tenant_isolation_erp_corporate_partners_update on public.erp_corporate_partners;
+  create policy tenant_isolation_erp_corporate_partners_update
+    on public.erp_corporate_partners for update
+    using (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'admin'))
+    )
+    with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'admin'))
+    );
+  drop policy if exists tenant_isolation_erp_corporate_partners_delete on public.erp_corporate_partners;
+  create policy tenant_isolation_erp_corporate_partners_delete
+    on public.erp_corporate_partners for delete
+    using (
       public.fn_is_platform_admin_full()
       or (organization_id in (select public.fn_user_org_ids())
           and public.fn_role_at_least(organization_id, 'admin'))
@@ -71401,17 +71580,37 @@ begin
   alter table public.erp_corporate_acts enable row level security;
   revoke all on public.erp_corporate_acts from anon;
   drop policy if exists tenant_isolation_erp_corporate_acts_all on public.erp_corporate_acts;
+  drop policy if exists tenant_isolation_erp_corporate_acts_write on public.erp_corporate_acts;
   drop policy if exists tenant_isolation_erp_corporate_acts_read on public.erp_corporate_acts;
   create policy tenant_isolation_erp_corporate_acts_read
     on public.erp_corporate_acts for select
     using (organization_id in (select public.fn_user_org_ids())
            or public.fn_is_platform_admin());
-  drop policy if exists tenant_isolation_erp_corporate_acts_write on public.erp_corporate_acts;
-  create policy tenant_isolation_erp_corporate_acts_write
-    on public.erp_corporate_acts for all
-    using (organization_id in (select public.fn_user_org_ids())
-           or public.fn_is_platform_admin_full())
+  drop policy if exists tenant_isolation_erp_corporate_acts_insert on public.erp_corporate_acts;
+  create policy tenant_isolation_erp_corporate_acts_insert
+    on public.erp_corporate_acts for insert
     with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'admin'))
+    );
+  drop policy if exists tenant_isolation_erp_corporate_acts_update on public.erp_corporate_acts;
+  create policy tenant_isolation_erp_corporate_acts_update
+    on public.erp_corporate_acts for update
+    using (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'admin'))
+    )
+    with check (
+      public.fn_is_platform_admin_full()
+      or (organization_id in (select public.fn_user_org_ids())
+          and public.fn_role_at_least(organization_id, 'admin'))
+    );
+  drop policy if exists tenant_isolation_erp_corporate_acts_delete on public.erp_corporate_acts;
+  create policy tenant_isolation_erp_corporate_acts_delete
+    on public.erp_corporate_acts for delete
+    using (
       public.fn_is_platform_admin_full()
       or (organization_id in (select public.fn_user_org_ids())
           and public.fn_role_at_least(organization_id, 'admin'))
@@ -72700,8 +72899,6 @@ create policy "api_tokens_admin_write" on "public"."api_tokens" for all using (p
 drop policy if exists "nuvemshop_products_tenant" on "public"."nuvemshop_products";
 drop policy if exists "nuvemshop_products_read" on "public"."nuvemshop_products";
 create policy "nuvemshop_products_read" on "public"."nuvemshop_products" for select using ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin());
-drop policy if exists "nuvemshop_products_tenant_write" on "public"."nuvemshop_products";
-create policy "nuvemshop_products_tenant_write" on "public"."nuvemshop_products" for all using ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin_full()) with check ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin_full());
 
 drop policy if exists "platform_admin_only_incidents" on "public"."incidents";
 drop policy if exists "incidents_tenant_read" on "public"."incidents";
@@ -72712,20 +72909,14 @@ create policy "incidents_admin_write" on "public"."incidents" for all using (pub
 drop policy if exists "tenant_isolation_ai_invocations_all" on "public"."ai_invocations";
 drop policy if exists "tenant_isolation_ai_invocations_read" on "public"."ai_invocations";
 create policy "tenant_isolation_ai_invocations_read" on "public"."ai_invocations" for select using ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin());
-drop policy if exists "tenant_isolation_ai_invocations_write" on "public"."ai_invocations";
-create policy "tenant_isolation_ai_invocations_write" on "public"."ai_invocations" for all using ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin_full()) with check ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin_full());
 
 drop policy if exists "tenant_isolation_contacts_all" on "public"."contacts";
 drop policy if exists "tenant_isolation_contacts_read" on "public"."contacts";
 create policy "tenant_isolation_contacts_read" on "public"."contacts" for select using ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin());
-drop policy if exists "tenant_isolation_contacts_write" on "public"."contacts";
-create policy "tenant_isolation_contacts_write" on "public"."contacts" for all using ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin_full()) with check ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin_full());
 
 drop policy if exists "warmup_tenant_isolation_all" on "public"."channel_session_warmup";
 drop policy if exists "warmup_tenant_isolation_read" on "public"."channel_session_warmup";
 create policy "warmup_tenant_isolation_read" on "public"."channel_session_warmup" for select using ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin());
-drop policy if exists "warmup_tenant_isolation_write" on "public"."channel_session_warmup";
-create policy "warmup_tenant_isolation_write" on "public"."channel_session_warmup" for all using ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin_full()) with check ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin_full());
 
 drop policy if exists "orgs_write_platform_admin" on "public"."organizations";
 drop policy if exists "orgs_write_platform_admin" on "public"."organizations";
@@ -72747,9 +72938,8 @@ drop policy if exists "tenant_integrations_admin_write" on "public"."tenant_inte
 drop policy if exists "tenant_integrations_admin_write" on "public"."tenant_integrations";
 create policy "tenant_integrations_admin_write" on "public"."tenant_integrations" for all using (public.fn_is_platform_admin_full() or ("organization_id" in (select public.fn_user_org_ids()) and public.fn_role_at_least("organization_id",'manager'))) with check (public.fn_is_platform_admin_full() or ("organization_id" in (select public.fn_user_org_ids()) and public.fn_role_at_least("organization_id",'manager')));
 
-drop policy if exists "orders_tenant_write" on "public"."orders";
-drop policy if exists "orders_tenant_write" on "public"."orders";
-create policy "orders_tenant_write" on "public"."orders" for all using ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin_full()) with check ("organization_id" in (select public.fn_user_org_ids()) or public.fn_is_platform_admin_full());
+-- `orders_tenant_write`, `nuvemshop_products_tenant_write`, `tenant_isolation_contacts_write`,
+-- `tenant_isolation_ai_invocations_write` e `warmup_tenant_isolation_write` endurecidas no bloco 9230.
 
 drop policy if exists "user_orgs_delete" on "public"."user_organizations";
 drop policy if exists "user_orgs_delete" on "public"."user_organizations";
@@ -76428,28 +76618,7 @@ create policy "maestro_missions_select" on public.maestro_missions
     )
   );
 
-drop policy if exists "maestro_missions_insert" on public.maestro_missions;
-create policy "maestro_missions_insert" on public.maestro_missions
-  for insert to authenticated
-  with check (
-    organization_id in (select public.fn_user_org_ids())
-    and requested_by_user_id = auth.uid()
-    and public.fn_role_at_least(organization_id, 'agent')
-  );
-
-drop policy if exists "maestro_missions_update" on public.maestro_missions;
-create policy "maestro_missions_update" on public.maestro_missions
-  for update to authenticated
-  using (
-    organization_id in (select public.fn_user_org_ids())
-    and (
-      requested_by_user_id = auth.uid()
-      or public.fn_role_at_least(organization_id, 'manager')
-    )
-  )
-  with check (
-    organization_id in (select public.fn_user_org_ids())
-  );
+-- Policies de escrita direta `maestro_missions_insert/update` removidas na 9230 (server-only).
 
 drop policy if exists "maestro_mission_steps_select" on public.maestro_mission_steps;
 create policy "maestro_mission_steps_select" on public.maestro_mission_steps
@@ -76469,24 +76638,7 @@ create policy "maestro_mission_steps_select" on public.maestro_mission_steps
     )
   );
 
-drop policy if exists "maestro_mission_steps_insert" on public.maestro_mission_steps;
-create policy "maestro_mission_steps_insert" on public.maestro_mission_steps
-  for insert to authenticated
-  with check (
-    organization_id in (select public.fn_user_org_ids())
-    and public.fn_role_at_least(organization_id, 'agent')
-  );
-
-drop policy if exists "maestro_mission_steps_update" on public.maestro_mission_steps;
-create policy "maestro_mission_steps_update" on public.maestro_mission_steps
-  for update to authenticated
-  using (
-    organization_id in (select public.fn_user_org_ids())
-    and public.fn_role_at_least(organization_id, 'agent')
-  )
-  with check (
-    organization_id in (select public.fn_user_org_ids())
-  );
+-- Policies de escrita direta `maestro_mission_steps_insert/update` removidas na 9230 (server-only).
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 9226: Memória contínua multicamada e sessões multi-turno do Maestro
@@ -76570,30 +76722,7 @@ create policy "maestro_sessions_insert" on public.maestro_sessions
     and public.fn_role_at_least(organization_id, 'agent')
   );
 
-drop policy if exists "maestro_sessions_update" on public.maestro_sessions;
-create policy "maestro_sessions_update" on public.maestro_sessions
-  for update to authenticated
-  using (
-    organization_id in (select public.fn_user_org_ids())
-    and (
-      user_id = auth.uid()
-      or public.fn_role_at_least(organization_id, 'manager')
-    )
-  )
-  with check (
-    organization_id in (select public.fn_user_org_ids())
-  );
-
-drop policy if exists "maestro_sessions_delete" on public.maestro_sessions;
-create policy "maestro_sessions_delete" on public.maestro_sessions
-  for delete to authenticated
-  using (
-    organization_id in (select public.fn_user_org_ids())
-    and (
-      user_id = auth.uid()
-      or public.fn_role_at_least(organization_id, 'manager')
-    )
-  );
+-- `maestro_sessions_update` e `maestro_sessions_delete` definidas na versao endurecida no bloco 9230.
 
 drop policy if exists "maestro_operator_memories_select" on public.maestro_operator_memories;
 create policy "maestro_operator_memories_select" on public.maestro_operator_memories
@@ -76783,23 +76912,7 @@ create policy "tenant_isolation_social_drive_sources_read" on public.social_driv
       and public.fn_role_at_least(organization_id, 'agent')
     )
   );
-drop policy if exists "tenant_isolation_social_drive_sources_write" on public.social_drive_sources;
-create policy "tenant_isolation_social_drive_sources_write" on public.social_drive_sources
-  for all to authenticated
-  using (
-    (select public.fn_is_platform_admin_full())
-    or (
-      organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'agent')
-    )
-  )
-  with check (
-    (select public.fn_is_platform_admin_full())
-    or (
-      organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'agent')
-    )
-  );
+-- `tenant_isolation_social_drive_sources_write` removida na 9230 (server-only).
 
 drop policy if exists "tenant_isolation_social_video_queue_all" on public.social_video_queue;
 drop policy if exists "tenant_isolation_social_video_queue_read" on public.social_video_queue;
@@ -77077,23 +77190,7 @@ create policy "tenant_isolation_payment_webhook_endpoints_read" on public.paymen
       and public.fn_role_at_least(organization_id, 'manager')
     )
   );
-drop policy if exists "tenant_isolation_payment_webhook_endpoints_write" on public.payment_webhook_endpoints;
-create policy "tenant_isolation_payment_webhook_endpoints_write" on public.payment_webhook_endpoints
-  for all to authenticated
-  using (
-    (select public.fn_is_platform_admin_full())
-    or (
-      organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'manager')
-    )
-  )
-  with check (
-    (select public.fn_is_platform_admin_full())
-    or (
-      organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'manager')
-    )
-  );
+-- `tenant_isolation_payment_webhook_endpoints_write` removida na 9230 (server-only).
 
 drop policy if exists "tenant_isolation_payment_webhook_receipts_all" on public.payment_webhook_receipts;
 drop policy if exists "tenant_isolation_payment_webhook_receipts_read" on public.payment_webhook_receipts;
@@ -77106,25 +77203,520 @@ create policy "tenant_isolation_payment_webhook_receipts_read" on public.payment
       and public.fn_role_at_least(organization_id, 'manager')
     )
   );
-drop policy if exists "tenant_isolation_payment_webhook_receipts_write" on public.payment_webhook_receipts;
-create policy "tenant_isolation_payment_webhook_receipts_write" on public.payment_webhook_receipts
-  for all to authenticated
+-- `tenant_isolation_payment_webhook_receipts_write` removida na 9230 (server-only).
+
+-- ---- Hardening RLS/ACL: Maestro, Financeiro/ERP, colunas sensiveis e 18 tabelas tenant-aware (migration 9230) ----
+-- Espelho integral da migration 9230 (exceto fn_financeiro_provisionar e fn_erp_operacoes_provisionar,
+-- atualizadas in-place acima para preservar a fronteira das tabelas provisionadas no baseline).
+
+do $grants_maestro_9230$
+begin
+  revoke all on public.maestro_missions from anon, authenticated, service_role;
+  grant select on public.maestro_missions to authenticated;
+  grant select, insert, update, delete on public.maestro_missions to service_role;
+
+  revoke all on public.maestro_mission_steps from anon, authenticated, service_role;
+  grant select on public.maestro_mission_steps to authenticated;
+  grant select, insert, update, delete on public.maestro_mission_steps to service_role;
+end $grants_maestro_9230$;
+
+drop policy if exists "maestro_missions_insert" on public.maestro_missions;
+drop policy if exists "maestro_missions_update" on public.maestro_missions;
+drop policy if exists "maestro_mission_steps_insert" on public.maestro_mission_steps;
+drop policy if exists "maestro_mission_steps_update" on public.maestro_mission_steps;
+
+drop policy if exists "maestro_sessions_update" on public.maestro_sessions;
+create policy "maestro_sessions_update" on public.maestro_sessions
+  for update to authenticated
   using (
-    (select public.fn_is_platform_admin_full())
-    or (
-      organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'manager')
+    organization_id in (select public.fn_user_org_ids())
+    and (
+      (user_id = auth.uid() and public.fn_role_at_least(organization_id, 'agent'))
+      or public.fn_role_at_least(organization_id, 'manager')
     )
   )
   with check (
-    (select public.fn_is_platform_admin_full())
-    or (
-      organization_id in (select public.fn_user_org_ids())
-      and public.fn_role_at_least(organization_id, 'manager')
+    organization_id in (select public.fn_user_org_ids())
+    and user_id = auth.uid()
+    and public.fn_role_at_least(organization_id, 'agent')
+  );
+
+drop policy if exists "maestro_sessions_delete" on public.maestro_sessions;
+create policy "maestro_sessions_delete" on public.maestro_sessions
+  for delete to authenticated
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    and (
+      (user_id = auth.uid() and public.fn_role_at_least(organization_id, 'agent'))
+      or public.fn_role_at_least(organization_id, 'manager')
     )
   );
 
--- ---- travas do modo somente leitura do suporte nas tabelas novas (migration 9229) ----
+create or replace function public.fn_lancamento_pago_e_imutavel()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if tg_op = 'DELETE' then
+    if old.paid_at is not null or old.status = 'paid' then
+      raise exception 'lancamento_pago_imutavel'
+        using errcode = '42501',
+              hint = 'Um lançamento já pago não pode ser apagado. Estorne com um contra-lançamento.';
+    end if;
+    return old;
+  end if;
+
+  if (old.paid_at is not null or old.status = 'paid') and (
+       new.amount_cents is distinct from old.amount_cents
+    or new.account_id   is distinct from old.account_id
+    or new.direction    is distinct from old.direction
+    or new.entry_date   is distinct from old.entry_date
+  ) then
+    raise exception 'lancamento_pago_imutavel'
+      using errcode = '42501',
+            hint = 'Um lançamento já pago não muda de valor, conta, direção ou data. Estorne com um contra-lançamento.';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists trg_financial_entries_imutavel on public.financial_entries;
+create trigger trg_financial_entries_imutavel
+  before update or delete on public.financial_entries
+  for each row execute function public.fn_lancamento_pago_e_imutavel();
+
+do $split_nucleo_fin_9230$
+declare
+  v_item record;
+begin
+  for v_item in
+    select * from (values
+      ('account_plans',      'manager'),
+      ('financial_accounts', 'manager'),
+      ('payment_methods',    'manager'),
+      ('recurring_entries',  'manager'),
+      ('financial_entries',  'agent')
+    ) as t(tabela, papel)
+  loop
+    execute format('drop policy if exists tenant_isolation_%I_all on public.%I', v_item.tabela, v_item.tabela);
+    execute format('drop policy if exists tenant_isolation_%I_write on public.%I', v_item.tabela, v_item.tabela);
+
+    execute format('drop policy if exists tenant_isolation_%I_insert on public.%I', v_item.tabela, v_item.tabela);
+    execute format(
+      'create policy tenant_isolation_%I_insert on public.%I for insert with check (public.fn_is_platform_admin_full() or (organization_id in (select public.fn_user_org_ids()) and public.fn_role_at_least(organization_id, %L)))',
+      v_item.tabela, v_item.tabela, v_item.papel
+    );
+
+    execute format('drop policy if exists tenant_isolation_%I_update on public.%I', v_item.tabela, v_item.tabela);
+    execute format(
+      'create policy tenant_isolation_%I_update on public.%I for update using (public.fn_is_platform_admin_full() or (organization_id in (select public.fn_user_org_ids()) and public.fn_role_at_least(organization_id, %L))) with check (public.fn_is_platform_admin_full() or (organization_id in (select public.fn_user_org_ids()) and public.fn_role_at_least(organization_id, %L)))',
+      v_item.tabela, v_item.tabela, v_item.papel, v_item.papel
+    );
+
+    execute format('drop policy if exists tenant_isolation_%I_delete on public.%I', v_item.tabela, v_item.tabela);
+    execute format(
+      'create policy tenant_isolation_%I_delete on public.%I for delete using (public.fn_is_platform_admin_full() or (organization_id in (select public.fn_user_org_ids()) and public.fn_role_at_least(organization_id, %L)))',
+      v_item.tabela, v_item.tabela, v_item.papel
+    );
+  end loop;
+end $split_nucleo_fin_9230$;
+
+do $split_modulos_9230$
+declare
+  v_item record;
+begin
+  for v_item in
+    select * from (values
+      ('sales',                  'agent'),
+      ('sale_items',             'agent'),
+      ('commission_rules',       'agent'),
+      ('commissions',            'agent'),
+      ('loyalty_ledger',         'agent'),
+      ('erp_suppliers',          'manager'),
+      ('erp_tax_obligations',    'manager'),
+      ('erp_contracts',          'manager'),
+      ('erp_assets',             'manager'),
+      ('erp_deliveries',         'manager'),
+      ('erp_corporate_partners', 'admin'),
+      ('erp_corporate_acts',     'admin')
+    ) as t(tabela, papel)
+  loop
+    if to_regclass(format('public.%I', v_item.tabela)) is null then
+      continue;
+    end if;
+
+    execute format('drop policy if exists tenant_isolation_%I_all on public.%I', v_item.tabela, v_item.tabela);
+    execute format('drop policy if exists tenant_isolation_%I_write on public.%I', v_item.tabela, v_item.tabela);
+
+    execute format('drop policy if exists tenant_isolation_%I_insert on public.%I', v_item.tabela, v_item.tabela);
+    execute format(
+      'create policy tenant_isolation_%I_insert on public.%I for insert with check (public.fn_is_platform_admin_full() or (organization_id in (select public.fn_user_org_ids()) and public.fn_role_at_least(organization_id, %L)))',
+      v_item.tabela, v_item.tabela, v_item.papel
+    );
+
+    execute format('drop policy if exists tenant_isolation_%I_update on public.%I', v_item.tabela, v_item.tabela);
+    execute format(
+      'create policy tenant_isolation_%I_update on public.%I for update using (public.fn_is_platform_admin_full() or (organization_id in (select public.fn_user_org_ids()) and public.fn_role_at_least(organization_id, %L))) with check (public.fn_is_platform_admin_full() or (organization_id in (select public.fn_user_org_ids()) and public.fn_role_at_least(organization_id, %L)))',
+      v_item.tabela, v_item.tabela, v_item.papel, v_item.papel
+    );
+
+    execute format('drop policy if exists tenant_isolation_%I_delete on public.%I', v_item.tabela, v_item.tabela);
+    execute format(
+      'create policy tenant_isolation_%I_delete on public.%I for delete using (public.fn_is_platform_admin_full() or (organization_id in (select public.fn_user_org_ids()) and public.fn_role_at_least(organization_id, %L)))',
+      v_item.tabela, v_item.tabela, v_item.papel
+    );
+  end loop;
+end $split_modulos_9230$;
+
+do $grants_p1_8_9230$
+begin
+  revoke all on public.social_drive_sources from anon, authenticated, service_role;
+  grant select (
+    id, organization_id, connected_by_user_id, account_email, token_expires_at,
+    scopes, root_folder_id, root_folder_name, status, daily_limit, timezone,
+    publish_slots, interleave_characters, default_targets, character_targets,
+    default_tiktok_options, last_sync_at, last_sync_error, created_at, updated_at,
+    default_cover_timestamp_ms, auto_append_tracking_link, low_queue_alert_threshold,
+    last_low_queue_alert_at
+  ) on public.social_drive_sources to authenticated;
+  grant select, insert, update, delete on public.social_drive_sources to service_role;
+
+  revoke all on public.payment_webhook_endpoints from anon, authenticated, service_role;
+  grant select (
+    id, organization_id, name, gateway_provider, account_id, account_plan_id,
+    pipeline_id, won_stage_id, send_welcome_whatsapp, welcome_template,
+    is_active, events_processed, last_event_at, created_at, updated_at
+  ) on public.payment_webhook_endpoints to authenticated;
+  grant select, insert, update, delete on public.payment_webhook_endpoints to service_role;
+
+  revoke all on public.payment_webhook_receipts from anon, authenticated, service_role;
+  grant select on public.payment_webhook_receipts to authenticated;
+  grant select, insert, update, delete on public.payment_webhook_receipts to service_role;
+
+  revoke all on public.channel_sessions from anon, authenticated, service_role;
+  grant insert, update, delete on public.channel_sessions to authenticated;
+  grant select (
+    id, organization_id, waha_session_name, engine, status, status_reason,
+    phone_number, display_name, last_health_check_at, last_status_change_at,
+    consecutive_health_fails, daily_message_limit, warmup_started_at,
+    warmup_completed_at, is_warmup_complete, metadata, created_at, updated_at,
+    created_by, provider, meta_phone_number_id, meta_waba_id, zernio_account_id,
+    wacalls_session_id, wacalls_jid, wacalls_paired_at, datafy_phone_number_id,
+    datafy_waba_id, archived_at, meta_webhook_override_uri,
+    meta_webhook_override_erro, meta_webhook_override_em, zernio_profile_id,
+    zernio_webhook_id, zernio_credencial_da_instalacao
+  ) on public.channel_sessions to authenticated;
+  grant select, insert, update, delete on public.channel_sessions to service_role;
+end $grants_p1_8_9230$;
+
+drop policy if exists "tenant_isolation_social_drive_sources_write" on public.social_drive_sources;
+drop policy if exists "tenant_isolation_payment_webhook_endpoints_write" on public.payment_webhook_endpoints;
+drop policy if exists "tenant_isolation_payment_webhook_receipts_write" on public.payment_webhook_receipts;
+
+do $grants_p1_9_server_only_9230$
+declare
+  v_tabela text;
+begin
+  foreach v_tabela in array array[
+    'ai_agent_runs',
+    'ai_invocations',
+    'ai_router_decisions',
+    'channel_session_warmup',
+    'storage_redaction_queue'
+  ]
+  loop
+    execute format('revoke all on public.%I from anon, authenticated, service_role', v_tabela);
+    execute format('grant select on public.%I to authenticated', v_tabela);
+    execute format('grant select, insert, update, delete on public.%I to service_role', v_tabela);
+  end loop;
+end $grants_p1_9_server_only_9230$;
+
+drop policy if exists tenant_isolation_ai_agent_runs_all on public.ai_agent_runs;
+drop policy if exists tenant_isolation_ai_agent_runs_read on public.ai_agent_runs;
+create policy tenant_isolation_ai_agent_runs_read on public.ai_agent_runs
+  for select
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    or public.fn_is_platform_admin()
+  );
+
+drop policy if exists tenant_isolation_ai_invocations_write on public.ai_invocations;
+
+drop policy if exists tenant_isolation_ai_router_decisions_all on public.ai_router_decisions;
+drop policy if exists tenant_isolation_ai_router_decisions_read on public.ai_router_decisions;
+create policy tenant_isolation_ai_router_decisions_read on public.ai_router_decisions
+  for select
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    or public.fn_is_platform_admin()
+  );
+
+drop policy if exists warmup_tenant_isolation_write on public.channel_session_warmup;
+
+drop policy if exists tenant_isolation_storage_redaction_queue_all on public.storage_redaction_queue;
+drop policy if exists tenant_isolation_storage_redaction_queue_read on public.storage_redaction_queue;
+create policy tenant_isolation_storage_redaction_queue_read on public.storage_redaction_queue
+  for select
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    or public.fn_is_platform_admin()
+  );
+
+revoke all on public.contacts from anon;
+drop policy if exists tenant_isolation_contacts_write on public.contacts;
+drop policy if exists tenant_isolation_contacts_insert on public.contacts;
+create policy tenant_isolation_contacts_insert on public.contacts
+  for insert
+  with check (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  );
+drop policy if exists tenant_isolation_contacts_update on public.contacts;
+create policy tenant_isolation_contacts_update on public.contacts
+  for update
+  using (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  )
+  with check (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  );
+drop policy if exists tenant_isolation_contacts_delete on public.contacts;
+create policy tenant_isolation_contacts_delete on public.contacts
+  for delete
+  using (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  );
+
+revoke all on public.orders from anon;
+drop policy if exists orders_tenant_write on public.orders;
+drop policy if exists orders_tenant_insert on public.orders;
+create policy orders_tenant_insert on public.orders
+  for insert
+  with check (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  );
+drop policy if exists orders_tenant_update on public.orders;
+create policy orders_tenant_update on public.orders
+  for update
+  using (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  )
+  with check (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  );
+drop policy if exists orders_tenant_delete on public.orders;
+create policy orders_tenant_delete on public.orders
+  for delete
+  using (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  );
+
+revoke all on public.nuvemshop_products from anon;
+drop policy if exists nuvemshop_products_tenant_write on public.nuvemshop_products;
+drop policy if exists nuvemshop_products_tenant_insert on public.nuvemshop_products;
+create policy nuvemshop_products_tenant_insert on public.nuvemshop_products
+  for insert
+  with check (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  );
+drop policy if exists nuvemshop_products_tenant_update on public.nuvemshop_products;
+create policy nuvemshop_products_tenant_update on public.nuvemshop_products
+  for update
+  using (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  )
+  with check (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  );
+drop policy if exists nuvemshop_products_tenant_delete on public.nuvemshop_products;
+create policy nuvemshop_products_tenant_delete on public.nuvemshop_products
+  for delete
+  using (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  );
+
+do $split_operacionais_9230$
+declare
+  v_tabela text;
+begin
+  foreach v_tabela in array array[
+    'meta_templates',
+    'demandas',
+    'demanda_conversas',
+    'crm_lead_scores',
+    'crm_lead_risk_states',
+    'crm_lead_reactivations',
+    'contact_field_proposals',
+    'knowledge_searches'
+  ]
+  loop
+    execute format('revoke all on public.%I from anon', v_tabela);
+    execute format('drop policy if exists tenant_isolation_%I_all on public.%I', v_tabela, v_tabela);
+    execute format('drop policy if exists tenant_isolation_%I_read on public.%I', v_tabela, v_tabela);
+    execute format(
+      'create policy tenant_isolation_%I_read on public.%I for select using (organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin())',
+      v_tabela, v_tabela
+    );
+    execute format('drop policy if exists tenant_isolation_%I_insert on public.%I', v_tabela, v_tabela);
+    execute format(
+      'create policy tenant_isolation_%I_insert on public.%I for insert with check (public.fn_is_platform_admin_full() or (organization_id in (select public.fn_user_org_ids()) and public.fn_role_at_least(organization_id, ''agent'')))',
+      v_tabela, v_tabela
+    );
+    execute format('drop policy if exists tenant_isolation_%I_update on public.%I', v_tabela, v_tabela);
+    execute format(
+      'create policy tenant_isolation_%I_update on public.%I for update using (public.fn_is_platform_admin_full() or (organization_id in (select public.fn_user_org_ids()) and public.fn_role_at_least(organization_id, ''agent''))) with check (public.fn_is_platform_admin_full() or (organization_id in (select public.fn_user_org_ids()) and public.fn_role_at_least(organization_id, ''agent'')))',
+      v_tabela, v_tabela
+    );
+    execute format('drop policy if exists tenant_isolation_%I_delete on public.%I', v_tabela, v_tabela);
+    execute format(
+      'create policy tenant_isolation_%I_delete on public.%I for delete using (public.fn_is_platform_admin_full() or (organization_id in (select public.fn_user_org_ids()) and public.fn_role_at_least(organization_id, ''agent'')))',
+      v_tabela, v_tabela
+    );
+  end loop;
+end $split_operacionais_9230$;
+
+revoke all on public.phone_numbers from anon;
+drop policy if exists phone_numbers_isolation on public.phone_numbers;
+drop policy if exists phone_numbers_read on public.phone_numbers;
+create policy phone_numbers_read on public.phone_numbers
+  for select
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    or public.fn_is_platform_admin()
+  );
+drop policy if exists phone_numbers_insert on public.phone_numbers;
+create policy phone_numbers_insert on public.phone_numbers
+  for insert
+  with check (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  );
+drop policy if exists phone_numbers_update on public.phone_numbers;
+create policy phone_numbers_update on public.phone_numbers
+  for update
+  using (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  )
+  with check (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  );
+drop policy if exists phone_numbers_delete on public.phone_numbers;
+create policy phone_numbers_delete on public.phone_numbers
+  for delete
+  using (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  );
+
+revoke all on public.idempotency_keys from anon;
+drop policy if exists idempotency_tenant on public.idempotency_keys;
+drop policy if exists idempotency_keys_read on public.idempotency_keys;
+create policy idempotency_keys_read on public.idempotency_keys
+  for select
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    or public.fn_is_platform_admin()
+  );
+drop policy if exists idempotency_keys_insert on public.idempotency_keys;
+create policy idempotency_keys_insert on public.idempotency_keys
+  for insert
+  with check (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  );
+drop policy if exists idempotency_keys_update on public.idempotency_keys;
+create policy idempotency_keys_update on public.idempotency_keys
+  for update
+  using (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  )
+  with check (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  );
+drop policy if exists idempotency_keys_delete on public.idempotency_keys;
+create policy idempotency_keys_delete on public.idempotency_keys
+  for delete
+  using (
+    public.fn_is_platform_admin_full()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'agent')
+    )
+  );
+
+-- ---- travas do modo somente leitura do suporte nas tabelas novas (migrations 9229 e 9230) ----
 do $f$ begin perform public.fn_aplicar_travas_de_suporte(); end $f$;
 
 notify pgrst, 'reload schema';

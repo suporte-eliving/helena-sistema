@@ -20,8 +20,16 @@ const FRAME_COUNT = 4;
 const FRAME_SCALE = "512:-1";
 /** Prazo rígido de cada processo ffmpeg (alinha com `voice-transcode.ts`). */
 export const FFMPEG_TIMEOUT_MS = 30_000;
+/** Janela breve após SIGKILL para aguardar `close` antes de limpar o diretório temporário (EBUSY no Windows). */
+export const FFMPEG_KILL_GRACE_MS = 1_000;
 /** Teto de retenção do stderr do ffmpeg em memória (só a cauda importa). */
 export const FFMPEG_STDERR_MAX_CHARS = 500;
+
+const FFMPEG_CLOSE_PROMISE = Symbol("ffmpeg_close_promise");
+
+interface ErrorWithClosePromise extends Error {
+  [FFMPEG_CLOSE_PROMISE]?: Promise<void>;
+}
 
 /**
  * Só os contêineres de vídeo que chegam pelos canais, lidos só do arquivo local:
@@ -43,6 +51,7 @@ export interface VideoDeriveDeps {
 
 export interface RunFfmpegOptions {
   timeoutMs?: number;
+  killGraceMs?: number;
   spawnImpl?: typeof spawn;
 }
 
@@ -52,6 +61,7 @@ export function defaultRunFfmpeg(
   options: RunFfmpegOptions = {},
 ): Promise<void> {
   const timeoutMs = options.timeoutMs ?? FFMPEG_TIMEOUT_MS;
+  const killGraceMs = options.killGraceMs ?? FFMPEG_KILL_GRACE_MS;
   const spawnFn = options.spawnImpl ?? spawn;
 
   return new Promise((resolve, reject) => {
@@ -68,12 +78,27 @@ export function defaultRunFfmpeg(
     };
 
     const timer = setTimeout(() => {
-      try {
-        proc.kill("SIGKILL");
-      } catch {
-        // O processo já pode ter saído entre o disparo do timer e o SIGKILL.
-      }
-      finish(new Error(`ffmpeg_timeout: excedeu ${timeoutMs}ms`));
+      let closeSettled = false;
+      const waitForClose = new Promise<void>((resolveClose) => {
+        const done = () => {
+          if (closeSettled) return;
+          closeSettled = true;
+          clearTimeout(graceTimer);
+          resolveClose();
+        };
+        const graceTimer = setTimeout(done, killGraceMs);
+        graceTimer.unref?.();
+        proc.once("close", done);
+        try {
+          proc.kill("SIGKILL");
+        } catch {
+          // O processo já pode ter saído entre o disparo do timer e o SIGKILL.
+          done();
+        }
+      });
+      const timeoutErr: ErrorWithClosePromise = new Error(`ffmpeg_timeout: excedeu ${timeoutMs}ms`);
+      timeoutErr[FFMPEG_CLOSE_PROMISE] = waitForClose;
+      finish(timeoutErr);
     }, timeoutMs);
 
     proc.stderr?.on("data", (d: Buffer | string) => {
@@ -116,50 +141,92 @@ function classifyFatalFfmpegError(err: unknown): FatalFfmpegKind | null {
 export async function deriveVideoText(buffer: Buffer, deps: VideoDeriveDeps): Promise<string> {
   const run = deps.runFfmpeg ?? defaultRunFfmpeg;
   const dir = await mkdtemp(join(tmpdir(), "vid-derive-"));
+  const pendingClosePromises: Promise<void>[] = [];
+  const collectClosePromise = (err: unknown) => {
+    if (typeof err === "object" && err !== null && FFMPEG_CLOSE_PROMISE in err) {
+      const p = (err as ErrorWithClosePromise)[FFMPEG_CLOSE_PROMISE];
+      if (p) pendingClosePromises.push(p);
+    }
+  };
+
   try {
     await writeFile(join(dir, "in.mp4"), buffer);
 
     // 1) faixa de áudio → ogg/opus mono 16k (ideal p/ Whisper). Pode falhar se sem áudio.
     let transcript = "";
     let audioFatal: { kind: FatalFfmpegKind; cause: Error } | null = null;
+    let audioApiError: Error | null = null;
+    let audioFfmpegOk = false;
     try {
       await run([...ENTRADA_DE_VIDEO, "-i", "in.mp4", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "libopus", "audio.ogg"], dir);
-      const audio = await readFile(join(dir, "audio.ogg"));
-      if (audio.byteLength > 0) transcript = await deps.transcriber.transcribe(audio, "audio/ogg");
+      audioFfmpegOk = true;
     } catch (err) {
-      transcript = "";
+      collectClosePromise(err);
       const kind = classifyFatalFfmpegError(err);
       if (kind) {
         audioFatal = { kind, cause: err instanceof Error ? err : new Error(String(err)) };
       }
     }
 
+    // Curto-circuito imediato: se o binário `ffmpeg` está indisponível / falhou
+    // no spawn, não gasta uma 2ª chamada fadada ao mesmo erro.
+    if (audioFatal?.kind === "unavailable") {
+      const detail = audioFatal.cause.message.startsWith("ffmpeg_unavailable:")
+        ? audioFatal.cause.message
+        : `ffmpeg_unavailable: ${audioFatal.cause.message}`;
+      throw new Error(detail, { cause: audioFatal.cause });
+    }
+
+    if (audioFfmpegOk) {
+      let audio: Buffer | null = null;
+      try {
+        audio = await readFile(join(dir, "audio.ogg"));
+      } catch {
+        audio = null;
+      }
+      if (audio && audio.byteLength > 0) {
+        try {
+          transcript = await deps.transcriber.transcribe(audio, "audio/ogg");
+        } catch (err) {
+          transcript = "";
+          audioApiError = err instanceof Error ? err : new Error(String(err));
+        }
+      }
+    }
+
     // 2) N frames distribuídos ao longo do vídeo → jpg.
     let frameDescriptions: string[] = [];
     let frameFatal: { kind: FatalFfmpegKind; cause: Error } | null = null;
+    const frameApiErrors: Error[] = [];
+    let framesFfmpegOk = false;
     try {
       await run(
         [...ENTRADA_DE_VIDEO, "-i", "in.mp4", "-vf", `thumbnail,scale=${FRAME_SCALE}`, "-frames:v", String(FRAME_COUNT), "frame-%02d.jpg"],
         dir,
       );
+      framesFfmpegOk = true;
+    } catch (err) {
+      collectClosePromise(err);
+      const kind = classifyFatalFfmpegError(err);
+      if (kind) {
+        frameFatal = { kind, cause: err instanceof Error ? err : new Error(String(err)) };
+      }
+    }
+
+    if (framesFfmpegOk) {
       const files = (await readdir(dir)).filter((f) => f.startsWith("frame-")).sort();
       const described = await Promise.all(
         files.map(async (f) => {
           const bytes = await readFile(join(dir, f));
           try {
             return await deps.describeImage(bytes, "image/jpeg");
-          } catch {
+          } catch (err) {
+            frameApiErrors.push(err instanceof Error ? err : new Error(String(err)));
             return "";
           }
         }),
       );
       frameDescriptions = described.filter((d) => d.trim() !== "");
-    } catch (err) {
-      frameDescriptions = [];
-      const kind = classifyFatalFfmpegError(err);
-      if (kind) {
-        frameFatal = { kind, cause: err instanceof Error ? err : new Error(String(err)) };
-      }
     }
 
     const parts: string[] = [];
@@ -169,11 +236,9 @@ export async function deriveVideoText(buffer: Buffer, deps: VideoDeriveDeps): Pr
 
     if (parts.length === 0) {
       const fatal =
-        audioFatal?.kind === "unavailable"
-          ? audioFatal
-          : frameFatal?.kind === "unavailable"
-            ? frameFatal
-            : (audioFatal ?? frameFatal);
+        frameFatal?.kind === "unavailable"
+          ? frameFatal
+          : (audioFatal ?? frameFatal);
       if (fatal) {
         const code = fatal.kind === "unavailable" ? "ffmpeg_unavailable" : "ffmpeg_timeout";
         const detail = fatal.cause.message.startsWith(`${code}:`)
@@ -181,10 +246,22 @@ export async function deriveVideoText(buffer: Buffer, deps: VideoDeriveDeps): Pr
           : `${code}: ${fatal.cause.message}`;
         throw new Error(detail, { cause: fatal.cause });
       }
+      const frameApiError = frameApiErrors[0] ?? null;
+      const apiErr = audioApiError ?? frameApiError;
+      if (apiErr) {
+        const causas = [
+          audioApiError ? `áudio: ${audioApiError.message}` : null,
+          frameApiError ? `visão: ${frameApiError.message}` : null,
+        ].filter(Boolean);
+        throw new Error(`video_derive_api_failed: ${causas.join("; ")}`, { cause: apiErr });
+      }
     }
 
     return parts.join("\n\n");
   } finally {
+    if (pendingClosePromises.length > 0) {
+      await Promise.allSettled(pendingClosePromises);
+    }
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
 }

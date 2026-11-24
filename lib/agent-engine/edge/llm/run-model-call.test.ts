@@ -33,7 +33,12 @@ import { generateText, streamText, type ModelMessage } from "ai";
 import { costCents } from "@/lib/agent-engine/edge/llm/pricing";
 import { runModelCall } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { toolPartsAsText } from "@/lib/agent-engine/agent/prune-tool-results";
-import { lerLoginCodexRenovandoSeProxima } from "@/lib/ai/credenciais/login-codex";
+import { sincronizarAvisoDaAssinatura } from "@/lib/ai/credenciais/aviso-da-assinatura";
+import {
+  lerLoginCodex,
+  lerLoginCodexRenovandoSeProxima,
+  renovarAssinaturaNoTurno,
+} from "@/lib/ai/credenciais/login-codex";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 // O SDK nunca é alcançado de verdade: o ramo da assinatura consome o stream e o
@@ -46,9 +51,13 @@ vi.mock("ai", () => ({
   tool: (t: unknown) => t,
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
+vi.mock("@/lib/ai/credenciais/aviso-da-assinatura", () => ({
+  sincronizarAvisoDaAssinatura: vi.fn(async () => "aberto"),
+}));
 vi.mock("@/lib/ai/credenciais/login-codex", () => ({
   // #3371, fatia 4: o seam passou a renovar no 401 — o dublê do módulo tem de
   // cobrir o símbolo novo, senão o import das duas funções quebra o teste.
+  lerLoginCodex: vi.fn(async () => null),
   renovarAssinaturaNoTurno: vi.fn(),
   lerLoginCodexRenovandoSeProxima: vi.fn(async () => ({
     access_token: "token-de-assinatura-de-teste",
@@ -503,5 +512,144 @@ describe("o custo gravado na OpenRouter é o que ela cobrou (T8)", () => {
     expect(resultado.costCents).toBeCloseTo(tabela!, 6);
     const concluida = log.info.mock.calls.find(([msg]) => msg === "llm: chamada concluída")?.[1];
     expect(concluida).not.toHaveProperty("custo_origem");
+  });
+});
+
+describe("retry 401 da assinatura em em_curso e falha (P1 #12)", () => {
+  function erro401Assinatura(): Error {
+    return Object.assign(new Error("Provided authentication token is expired"), {
+      statusCode: 401,
+      name: "AI_APICallError",
+    });
+  }
+
+  function respostaOkStream() {
+    return {
+      text: Promise.resolve("ok-renovado"),
+      usage: Promise.resolve({
+        inputTokens: 10,
+        outputTokens: 5,
+        totalTokens: 15,
+        inputTokenDetails: { cacheReadTokens: 0, cacheWriteTokens: 0 },
+      }),
+      response: Promise.resolve({ id: "resp-401", modelId: "gpt-5.6-luna" }),
+      steps: Promise.resolve([]),
+      responseMessages: Promise.resolve([]),
+      toolCalls: Promise.resolve([]),
+      finishReason: Promise.resolve("stop"),
+    };
+  }
+
+  function roteiroStream(passos: Array<"401" | "ok">) {
+    let idx = 0;
+    const erro = erro401Assinatura();
+    vi.mocked(streamText).mockImplementation(((opcoes: { onError?: (a: { error: unknown }) => void }) => {
+      const passo = passos[idx] ?? "ok";
+      idx += 1;
+      if (passo === "401") {
+        opcoes.onError?.({ error: erro });
+        return { ...respostaOkStream(), text: Promise.reject(erro) } as never;
+      }
+      return respostaOkStream() as never;
+    }) as never);
+  }
+
+  it("quando renovarAssinaturaNoTurno retorna em_curso e lerLoginCodex traz access_token novo, atualiza apiKey e faz a 2ª chamada", async () => {
+    vi.mocked(streamText).mockReset();
+    vi.mocked(renovarAssinaturaNoTurno).mockReset();
+    vi.mocked(lerLoginCodex).mockReset();
+    vi.mocked(sincronizarAvisoDaAssinatura).mockClear();
+
+    roteiroStream(["401", "ok"]);
+    vi.mocked(renovarAssinaturaNoTurno).mockResolvedValue({ ok: false, motivo: "em_curso" });
+    vi.mocked(lerLoginCodex).mockResolvedValue({
+      access_token: "token-renovado-por-outro-worker",
+      refresh_token: "rt-2",
+      client_id: "c1",
+      scopes: ["chatgpt.tokens.use.direct"],
+      expires_at: Date.now() + 3_600_000,
+    });
+
+    const tokensUsados: string[] = [];
+    const { pool } = poolDaAssinatura();
+    const res = await runModelCall(
+      pool,
+      { cacheTtl: "1h" },
+      { tenantId: ORG, purpose: "agent_turn", messages: [{ role: "user", content: "oi" }] },
+      {
+        registry: {
+          "openai-assinatura": (apiKey: string) => {
+            tokensUsados.push(apiKey);
+            return { specificationVersion: "v3", provider: "openai-assinatura", modelId: "gpt-5.6-luna" };
+          },
+        } as never,
+      },
+    );
+
+    expect(res.result.text).toBe("ok-renovado");
+    expect(vi.mocked(lerLoginCodex)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(streamText)).toHaveBeenCalledTimes(2);
+    expect(tokensUsados).toEqual(["token-de-assinatura-de-teste", "token-renovado-por-outro-worker"]);
+    expect(vi.mocked(sincronizarAvisoDaAssinatura)).not.toHaveBeenCalled();
+  });
+
+  it("quando renovarAssinaturaNoTurno retorna em_curso e lerLoginCodex devolve o MESMO token vencido, aborta sem disparar 2ª chamada", async () => {
+    vi.mocked(streamText).mockReset();
+    vi.mocked(renovarAssinaturaNoTurno).mockReset();
+    vi.mocked(lerLoginCodex).mockReset();
+    vi.mocked(sincronizarAvisoDaAssinatura).mockClear();
+
+    roteiroStream(["401", "401"]);
+    vi.mocked(renovarAssinaturaNoTurno).mockResolvedValue({ ok: false, motivo: "em_curso" });
+    vi.mocked(lerLoginCodex).mockResolvedValue({
+      access_token: "token-de-assinatura-de-teste",
+      refresh_token: "rt-1",
+      client_id: "c1",
+      scopes: ["chatgpt.tokens.use.direct"],
+      expires_at: Date.now() + 60_000,
+    });
+
+    const { pool } = poolDaAssinatura();
+    await expect(
+      runModelCall(
+        pool,
+        { cacheTtl: "1h" },
+        { tenantId: ORG, purpose: "agent_turn", messages: [{ role: "user", content: "oi" }] },
+        { registry },
+      ),
+    ).rejects.toThrow("Provided authentication token is expired");
+
+    expect(vi.mocked(lerLoginCodex)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(streamText)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(sincronizarAvisoDaAssinatura)).not.toHaveBeenCalled();
+  });
+
+  it("quando renovarAssinaturaNoTurno retorna falha ou nao_encontrada, aborta sem disparar 2ª chamada com token vencido e abre aviso na Central", async () => {
+    for (const retorno of [
+      { ok: false as const, motivo: "falha" as const, motivoDetalhe: "refresh_token_revoked" },
+      { ok: false as const, motivo: "nao_encontrada" as const },
+    ]) {
+      vi.mocked(streamText).mockReset();
+      vi.mocked(renovarAssinaturaNoTurno).mockReset();
+      vi.mocked(lerLoginCodex).mockReset();
+      vi.mocked(sincronizarAvisoDaAssinatura).mockClear();
+
+      roteiroStream(["401", "401"]);
+      vi.mocked(renovarAssinaturaNoTurno).mockResolvedValue(retorno);
+
+      const { pool } = poolDaAssinatura();
+      await expect(
+        runModelCall(
+          pool,
+          { cacheTtl: "1h" },
+          { tenantId: ORG, purpose: "agent_turn", messages: [{ role: "user", content: "oi" }] },
+          { registry },
+        ),
+      ).rejects.toThrow("Provided authentication token is expired");
+
+      expect(vi.mocked(streamText)).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(lerLoginCodex)).not.toHaveBeenCalled();
+      expect(vi.mocked(sincronizarAvisoDaAssinatura)).toHaveBeenCalledTimes(1);
+    }
   });
 });

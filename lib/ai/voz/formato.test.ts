@@ -13,6 +13,8 @@ describe("formato da nota de voz do agente", () => {
   it("o retry lê o formato do caminho", () => {
     expect(mimeDoCaminhoDeVoz("org/conv/voz-agente-j-1.ogg")).toBe("audio/ogg;codecs=opus");
     expect(mimeDoCaminhoDeVoz("org/conv/voz-agente-j-1.OGG")).toBe("audio/ogg;codecs=opus");
+    expect(mimeDoCaminhoDeVoz("org/conv/voz-agente-j-1.wav")).toBe("audio/wav");
+    expect(mimeDoCaminhoDeVoz("org/conv/voz-agente-j-1.WAV")).toBe("audio/wav");
     expect(mimeDoCaminhoDeVoz("org/conv/voz-agente-j-1.mp3")).toBe("audio/mpeg");
   });
 

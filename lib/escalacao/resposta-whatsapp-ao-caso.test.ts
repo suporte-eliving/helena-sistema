@@ -45,15 +45,27 @@ describe("consumirComResultado — modo fixo com áudio e sessão ativa do Maest
     limparCacheDoNumeroInterno();
   });
 
-  function criarDbFixo(opts: { hasActiveMaestroSession?: boolean; isTeamMember?: boolean }) {
+  function criarDbFixo(opts: {
+    hasActiveMaestroSession?: boolean;
+    hasPendingConfirmationMission?: boolean;
+    isTeamMember?: boolean;
+    memberRole?: string;
+    onMissionFilter?: (col: string, val: unknown) => void;
+  }) {
     const rpc = vi.fn(async () => ({ data: "accepted", error: null }));
     const from = vi.fn((table: string) => {
       const builder: Record<string, unknown> = {};
       builder.select = () => builder;
-      builder.eq = () => builder;
+      builder.eq = (col: string, val: unknown) => {
+        if (table === "maestro_missions") opts.onMissionFilter?.(col, val);
+        return builder;
+      };
       builder.is = () => builder;
       builder.not = () => builder;
-      builder.gte = () => builder;
+      builder.gte = (col: string, val: unknown) => {
+        if (table === "maestro_missions") opts.onMissionFilter?.(col, val);
+        return builder;
+      };
       builder.order = () => builder;
       builder.limit = () => builder;
       builder.maybeSingle = async () => {
@@ -88,12 +100,27 @@ describe("consumirComResultado — modo fixo com áudio e sessão ativa do Maest
             error: null,
           };
         }
+        if (table === "maestro_missions" && opts.hasPendingConfirmationMission) {
+          return {
+            data: { id: "55555555-5555-4555-8555-555555555555" },
+            error: null,
+          };
+        }
         return { data: null, error: null };
       };
       builder.then = (resolve: (v: unknown) => unknown) => {
         if (table === "user_organizations") {
           return Promise.resolve({
-            data: opts.isTeamMember === false ? [] : [{ user_id: USER_ID, whatsapp_e164: TEAM_PHONE }],
+            data:
+              opts.isTeamMember === false
+                ? []
+                : [
+                    {
+                      user_id: USER_ID,
+                      role: opts.memberRole ?? "admin",
+                      whatsapp_e164: TEAM_PHONE,
+                    },
+                  ],
             error: null,
           }).then(resolve);
         }
@@ -105,7 +132,7 @@ describe("consumirComResultado — modo fixo com áudio e sessão ativa do Maest
     return { db: { rpc, from } as unknown as SupabaseClient, rpc };
   }
 
-  it("não engole áudio sem texto (texto: null) vindo de membro ativo da equipe em modo fixo", async () => {
+  it("não engole áudio sem texto (texto: null, messageType: audio) vindo de membro ativo da equipe em modo fixo", async () => {
     const { db } = criarDbFixo({ isTeamMember: true, hasActiveMaestroSession: false });
 
     const res = await consumirComResultado(db, {
@@ -115,10 +142,34 @@ describe("consumirComResultado — modo fixo com áudio e sessão ativa do Maest
       direction: "inbound",
       texto: null,
       externalId: "msg-audio-1",
+      messageType: "audio",
     });
 
     expect(res).toEqual({ consumed: false, result: null });
   });
+
+  it.each(["image", "sticker", "video", "document", undefined])(
+    "consome mídia não-áudio sem legenda (%s) de membro ativo em modo fixo mesmo com sessão ou confirmação pendente",
+    async (messageType) => {
+      const { db } = criarDbFixo({
+        isTeamMember: true,
+        hasActiveMaestroSession: true,
+        hasPendingConfirmationMission: true,
+      });
+
+      const res = await consumirComResultado(db, {
+        organizationId: ORG,
+        channelSessionId: SESSION,
+        identidade: { kind: "phone", phone: TEAM_PHONE, lid: null },
+        direction: "inbound",
+        texto: null,
+        externalId: `msg-media-${String(messageType)}`,
+        messageType,
+      });
+
+      expect(res).toEqual({ consumed: true, result: null });
+    },
+  );
 
   it("não engole continuação em texto sem prefixo quando membro ativo tem sessão recente do Maestro em modo fixo", async () => {
     const { db } = criarDbFixo({ isTeamMember: true, hasActiveMaestroSession: true });
@@ -130,13 +181,69 @@ describe("consumirComResultado — modo fixo com áudio e sessão ativa do Maest
       direction: "inbound",
       texto: "e os de amanhã?",
       externalId: "msg-followup-1",
+      messageType: "text",
     });
 
     expect(res).toEqual({ consumed: false, result: null });
   });
 
-  it("continua consumindo texto solto em modo fixo quando membro NÃO possui sessão ativa do Maestro", async () => {
-    const { db } = criarDbFixo({ isTeamMember: true, hasActiveMaestroSession: false });
+  it("libera código customizado em modo fixo quando existe missão awaiting_confirmation (<2h) sem sessão recente", async () => {
+    const filtros: Array<[string, unknown]> = [];
+    const { db } = criarDbFixo({
+      isTeamMember: true,
+      memberRole: "agent",
+      hasActiveMaestroSession: false,
+      hasPendingConfirmationMission: true,
+      onMissionFilter: (col, val) => filtros.push([col, val]),
+    });
+
+    const res = await consumirComResultado(db, {
+      organizationId: ORG,
+      channelSessionId: SESSION,
+      identidade: { kind: "phone", phone: TEAM_PHONE, lid: null },
+      direction: "inbound",
+      texto: "APROVAR-42",
+      externalId: "msg-custom-code-1",
+      messageType: "text",
+    });
+
+    expect(res).toEqual({ consumed: false, result: null });
+    expect(filtros).toContainEqual(["status", "awaiting_confirmation"]);
+    expect(filtros).toContainEqual(["requested_by_user_id", USER_ID]);
+    expect(filtros.some(([col]) => col === "updated_at")).toBe(true);
+  });
+
+  it("libera código customizado para manager/admin sem restringir a requested_by_user_id", async () => {
+    const filtros: Array<[string, unknown]> = [];
+    const { db } = criarDbFixo({
+      isTeamMember: true,
+      memberRole: "manager",
+      hasActiveMaestroSession: false,
+      hasPendingConfirmationMission: true,
+      onMissionFilter: (col, val) => filtros.push([col, val]),
+    });
+
+    const res = await consumirComResultado(db, {
+      organizationId: ORG,
+      channelSessionId: SESSION,
+      identidade: { kind: "phone", phone: TEAM_PHONE, lid: null },
+      direction: "inbound",
+      texto: "CONFIRMAR-LOTE-9",
+      externalId: "msg-custom-code-2",
+      messageType: "text",
+    });
+
+    expect(res).toEqual({ consumed: false, result: null });
+    expect(filtros).toContainEqual(["status", "awaiting_confirmation"]);
+    expect(filtros.some(([col]) => col === "requested_by_user_id")).toBe(false);
+  });
+
+  it("continua consumindo texto solto em modo fixo quando membro NÃO possui sessão ativa nem confirmação pendente", async () => {
+    const { db } = criarDbFixo({
+      isTeamMember: true,
+      hasActiveMaestroSession: false,
+      hasPendingConfirmationMission: false,
+    });
 
     const res = await consumirComResultado(db, {
       organizationId: ORG,
@@ -145,6 +252,7 @@ describe("consumirComResultado — modo fixo com áudio e sessão ativa do Maest
       direction: "inbound",
       texto: "ok obrigado",
       externalId: "msg-plain-1",
+      messageType: "text",
     });
 
     expect(res).toEqual({ consumed: true, result: null });

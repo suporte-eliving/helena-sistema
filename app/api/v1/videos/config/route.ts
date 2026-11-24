@@ -6,7 +6,12 @@ import { origemLocalDosCabecalhos } from "@/lib/agenda/google/config";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
-import { listarContasPublicacaoCrm, type EstadoContasPublicacaoCrm } from "@/lib/channels/social/publicacao";
+import { SocialError } from "@/lib/channels/social/client";
+import {
+  listarContasPublicacaoCrm,
+  validarContasPublicacaoDaOrg,
+  type EstadoContasPublicacaoCrm,
+} from "@/lib/channels/social/publicacao";
 import { mascara } from "@/lib/escalacao/aviso-ao-suporte";
 import { limparCacheDoNumeroInterno } from "@/lib/escalacao/numero-interno-de-aviso";
 import { requireSupportWrite } from "@/lib/impersonate/support";
@@ -234,6 +239,40 @@ export async function PUT(req: NextRequest) {
   }
 
   const admin = createAdminClient();
+
+  const alvosParaValidar: VideoTargetAccount[] = [
+    ...(data.defaultTargets ?? []),
+    ...Object.values(data.characterTargets ?? {}).flat(),
+  ];
+  if (alvosParaValidar.length > 0) {
+    try {
+      await validarContasPublicacaoDaOrg(admin, authz.org.orgId, alvosParaValidar);
+    } catch (erro) {
+      if (erro instanceof SocialError) {
+        if (erro.status === 403) {
+          return fail("forbidden_tenant", erro.message, 403, { requestId });
+        }
+        if (erro.status === 422 || erro.status === 400) {
+          return fail("validation_failed", erro.message, 422, { requestId });
+        }
+        if (erro.status === 429) {
+          return fail("rate_limited", erro.message, 429, { requestId });
+        }
+        return fail("upstream_unavailable", erro.message, 502, { requestId });
+      }
+      logger.error("video_approval.config: erro ao validar contas sociais", {
+        requestId,
+        organizationId: authz.org.orgId,
+        error: erro instanceof Error ? erro.message : String(erro),
+      });
+      return fail(
+        "upstream_unavailable",
+        "Não foi possível validar as contas sociais desta organização.",
+        502,
+        { requestId },
+      );
+    }
+  }
 
   if (data.userWhatsappE164 !== undefined) {
     const rawTel = (data.userWhatsappE164 ?? "").trim();

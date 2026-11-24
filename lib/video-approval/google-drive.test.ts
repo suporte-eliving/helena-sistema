@@ -10,10 +10,15 @@ vi.mock("@/lib/webhooks/secrets", () => ({
   encryptWebhookSecret: mocks.encryptWebhookSecret,
 }));
 
+import { access } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
 import { MediaTooLargeError } from "@/lib/messaging/media/types";
 
 import {
   VideoTooLargeError,
+  baixarArquivoDriveParaTemporario,
   baixarBufferArquivoDrive,
   resolverTransporteDriveMaton,
   sincronizarPastaDrive,
@@ -340,5 +345,253 @@ describe("google-drive.ts — isolamento Maton multi-tenant, paginação >1000 v
       expect((err as Error).message).toContain("150 MB");
       return true;
     });
+  });
+
+  it("faz streaming do vídeo para arquivo temporário em os.tmpdir(), valida limite por chunks e apaga em cleanup/erro", async () => {
+    const db = {
+      from: (table: string) => {
+        if (table === "social_drive_sources") {
+          return {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: {
+                    id: "src_1",
+                    status: "connected",
+                    oauth_access_token_encrypted: "enc_tok",
+                    oauth_refresh_token_encrypted: null,
+                    token_expires_at: "2099-01-01T00:00:00Z",
+                  },
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        throw new Error(`Unexpected table ${table}`);
+      },
+    } as never;
+
+    // Caso 1: streaming bem-sucedido grava em os.tmpdir() e cleanup() remove o arquivo
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("chunk-1-"));
+            controller.enqueue(new TextEncoder().encode("chunk-2"));
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "content-type": "video/mp4" },
+        });
+      }),
+    );
+
+    const temp = await baixarArquivoDriveParaTemporario(db, ORG_A, "file_ok", 1024);
+    expect(path.dirname(temp.filePath)).toBe(os.tmpdir());
+    expect(temp.sizeBytes).toBe(15);
+    expect(temp.contentType).toBe("video/mp4");
+    await expect(access(temp.filePath)).resolves.toBeUndefined();
+    await temp.cleanup();
+    await expect(access(temp.filePath)).rejects.toThrow();
+
+    // Caso 2: stream sem Content-Length que excede maxBytes lança VideoTooLargeError e não vaza arquivo
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array(60));
+            controller.enqueue(new Uint8Array(60));
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "content-type": "video/mp4" },
+        });
+      }),
+    );
+
+    await expect(
+      baixarArquivoDriveParaTemporario(db, ORG_A, "file_over", 100),
+    ).rejects.toBeInstanceOf(VideoTooLargeError);
+  });
+
+  it("pula UPDATE no-op em vídeos inalterados, limita concorrência de downloads e faz upsert incremental em lotes", async () => {
+    const updatesRecebidos: string[] = [];
+    const lotesUpsert: number[] = [];
+    let downloadsEmVoo = 0;
+    let picoDownloadsEmVoo = 0;
+
+    // 2 existentes: 1 totalmente inalterado e 1 com md5 alterado
+    const existentes = [
+      {
+        id: "vid_same",
+        drive_file_id: "drive_same",
+        drive_file_name: "VID-SAME.mp4",
+        drive_md5: "md5_same",
+        drive_web_view_link: "https://drive.google.com/file/d/drive_same",
+        drive_thumbnail_link: "https://lh3.example.com/same.jpg",
+        size_bytes: 5000,
+        drive_srt_file_id: "srt_same",
+        drive_caption_file_id: "txt_same",
+        character_name: "Geral",
+        status: "approved",
+        caption_instagram: "Legenda já salva",
+        caption_tiktok: "Legenda já salva",
+        srt_content: "1\n00:00:00,000 --> 00:00:01,000\nOi",
+      },
+      {
+        id: "vid_changed",
+        drive_file_id: "drive_changed",
+        drive_file_name: "VID-CHANGED.mp4",
+        drive_md5: "md5_old",
+        drive_web_view_link: "https://drive.google.com/file/d/drive_changed",
+        drive_thumbnail_link: "https://lh3.example.com/changed.jpg",
+        size_bytes: 5000,
+        drive_srt_file_id: null,
+        drive_caption_file_id: null,
+        character_name: "Geral",
+        status: "approved",
+        caption_instagram: "Ok",
+        caption_tiktok: "Ok",
+        srt_content: null,
+      },
+    ];
+
+    // 65 novos vídeos com arquivos .txt e .srt para testar concorrência <= 8 e upsert incremental (< 65 por lote)
+    const arquivosDrive: Array<Record<string, unknown>> = [
+      {
+        id: "drive_same",
+        name: "VID-SAME.mp4",
+        mimeType: "video/mp4",
+        size: "5000",
+        md5Checksum: "md5_same",
+        webViewLink: "https://drive.google.com/file/d/drive_same",
+        thumbnailLink: "https://lh3.example.com/same.jpg",
+      },
+      { id: "srt_same", name: "VID-SAME.srt", mimeType: "text/plain", size: "40" },
+      { id: "txt_same", name: "VID-SAME_legenda_post.txt", mimeType: "text/plain", size: "40" },
+      {
+        id: "drive_changed",
+        name: "VID-CHANGED.mp4",
+        mimeType: "video/mp4",
+        size: "5000",
+        md5Checksum: "md5_new",
+        webViewLink: "https://drive.google.com/file/d/drive_changed",
+        thumbnailLink: "https://lh3.example.com/changed.jpg",
+      },
+    ];
+    for (let i = 0; i < 65; i += 1) {
+      arquivosDrive.push(
+        { id: `new_vid_${i}`, name: `VID-NEW-${i}.mp4`, mimeType: "video/mp4", size: "1024" },
+        { id: `new_txt_${i}`, name: `VID-NEW-${i}_legenda_post.txt`, mimeType: "text/plain", size: "20" },
+        { id: `new_srt_${i}`, name: `VID-NEW-${i}.srt`, mimeType: "text/plain", size: "20" },
+      );
+    }
+
+    const db = {
+      from: (table: string) => {
+        if (table === "social_drive_sources") {
+          return {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: {
+                    id: "src_1",
+                    root_folder_id: "root_folder_123456",
+                    status: "connected",
+                    oauth_access_token_encrypted: "enc_tok",
+                    oauth_refresh_token_encrypted: "enc_ref",
+                    token_expires_at: "2099-01-01T00:00:00Z",
+                    default_cover_timestamp_ms: 1800,
+                  },
+                  error: null,
+                }),
+              }),
+            }),
+            update: () => ({ eq: async () => ({ error: null }) }),
+          };
+        }
+        if (table === "social_video_queue") {
+          return {
+            select: () => ({
+              eq: () => ({
+                order: () => ({
+                  order: () => ({
+                    range: async (from: number) => ({
+                      data: from === 0 ? existentes : [],
+                      error: null,
+                    }),
+                  }),
+                }),
+              }),
+            }),
+            update: () => ({
+              eq: (_col: string, val: string) => ({
+                eq: async () => {
+                  updatesRecebidos.push(val);
+                  return { error: null };
+                },
+              }),
+            }),
+            upsert: (rows: Array<Record<string, unknown>>) => {
+              lotesUpsert.push(rows.length);
+              return {
+                select: async () => ({ data: rows.map((_, idx) => ({ id: `ins_${idx}` })), error: null }),
+              };
+            },
+          };
+        }
+        if (table === "ad_tracking_links") {
+          return {
+            select: () => ({
+              eq: () => ({ eq: async () => ({ data: [], error: null }) }),
+            }),
+          };
+        }
+        throw new Error(`Unexpected table ${table}`);
+      },
+    } as never;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("alt=media")) {
+          downloadsEmVoo += 1;
+          picoDownloadsEmVoo = Math.max(picoDownloadsEmVoo, downloadsEmVoo);
+          await new Promise((r) => setTimeout(r, 5));
+          downloadsEmVoo -= 1;
+          return new Response("Legenda teste", {
+            status: 200,
+            headers: { "content-type": "text/plain" },
+          });
+        }
+        return new Response(JSON.stringify({ files: arquivosDrive }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }),
+    );
+
+    const res = await sincronizarPastaDrive(db, ORG_A);
+
+    expect(res.encontrados).toBe(67);
+    expect(res.inseridos).toBe(65);
+    expect(res.atualizados).toBe(1);
+    // Vídeo inalterado (`vid_same`) NÃO recebeu UPDATE no-op; apenas `vid_changed` recebeu UPDATE
+    expect(updatesRecebidos).toEqual(["vid_changed"]);
+    // Concorrência de downloads auxiliares limitada a <= 8 (e > 1 para provar paralelismo real)
+    expect(picoDownloadsEmVoo).toBeGreaterThan(1);
+    expect(picoDownloadsEmVoo).toBeLessThanOrEqual(8);
+    // Upserts gravados incrementalmente em lotes <= 50 (e não 1 único lote de 65)
+    expect(lotesUpsert.length).toBeGreaterThanOrEqual(2);
+    expect(Math.max(...lotesUpsert)).toBeLessThanOrEqual(50);
+    expect(lotesUpsert.reduce((a, b) => a + b, 0)).toBe(65);
   });
 });

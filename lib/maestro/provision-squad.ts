@@ -35,9 +35,11 @@ import { PROVEDOR_DE_RESERVA_DA_ASSINATURA } from "@/lib/ai/pontos/reserva-da-as
 import { buildModel, chaveDePlataforma } from "@/lib/ai/runtime/agent";
 import { logger } from "@/lib/logger";
 import { VALID_TOOL_IDS } from "@/lib/mcp/tools/catalog";
+import { TETO_TOOLS_POR_AGENTE } from "@/lib/mcp/tools/selecao-por-pacote";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import {
+  FORA_DO_OPERADOR_CLIENT_SAFE,
   MAESTRO_COMPANION_SPECIALISTS,
   MAESTRO_ORCHESTRATOR_META,
   MAESTRO_SPECIALISTS,
@@ -109,11 +111,14 @@ export async function verificarPlatformAdmin(
   if (!userId || userId.trim() === "") return false;
   const { data } = await admin
     .from("platform_admins")
-    .select("user_id")
+    .select("user_id, scope")
     .eq("user_id", userId)
+    .eq("scope", "full")
     .is("revoked_at", null)
     .maybeSingle();
-  return Boolean(data);
+  if (!data) return false;
+  const scope = (data as { scope?: string }).scope;
+  return scope === undefined || scope === "full";
 }
 
 /**
@@ -331,6 +336,144 @@ async function provisionarAgenteIndividual(params: {
   let createdAgent = false;
   let publishedVersionIdAtual: string | null = existente?.published_version_id ?? null;
 
+  const cfgExistente =
+    existente?.config && typeof existente.config === "object" && !Array.isArray(existente.config)
+      ? (existente.config as Record<string, unknown>)
+      : {};
+  const desabilitadasConfig = Array.isArray(cfgExistente.maestro_disabled_tool_ids)
+    ? cfgExistente.maestro_disabled_tool_ids.filter(
+        (t): t is string => typeof t === "string" && t.length > 0,
+      )
+    : [];
+  const baselineConfig = Array.isArray(cfgExistente.maestro_provisioned_tool_ids)
+    ? cfgExistente.maestro_provisioned_tool_ids.filter(
+        (t): t is string => typeof t === "string" && t.length > 0,
+      )
+    : [];
+
+  type VersaoAtualRow = {
+    id: string;
+    status: string;
+    provider: string;
+    model: string;
+    credential_id: string | null;
+    system_prompt: string | null;
+    pipeline_ids: string[] | null;
+    knowledge_source_ids: string[] | null;
+    tool_ids: string[] | null;
+    skill_names: string[] | null;
+    operator_enabled: boolean | null;
+    operator_tool_ids: string[] | null;
+    handoff_tool_enabled: boolean | null;
+    cases_enabled: boolean | null;
+    voz_enabled: boolean | null;
+    image_vision_enabled: boolean | null;
+    proposal_ai_draft_enabled: boolean | null;
+    multimodal_input: boolean | null;
+    followup: { enabled?: boolean; flow_pointer_ids?: string[] } | null;
+  };
+
+  let verAtual: VersaoAtualRow | null = null;
+  if (existente && publishedVersionIdAtual) {
+    const { data: verAtualRaw } = await admin
+      .from("ai_agent_versions")
+      .select(
+        "id, status, provider, model, credential_id, system_prompt, pipeline_ids, knowledge_source_ids, tool_ids, skill_names, operator_enabled, operator_tool_ids, handoff_tool_enabled, cases_enabled, voz_enabled, image_vision_enabled, proposal_ai_draft_enabled, multimodal_input, followup",
+      )
+      .eq("organization_id", organizationId)
+      .eq("agent_id", existente.id)
+      .eq("id", publishedVersionIdAtual)
+      .maybeSingle();
+    if (verAtualRaw) {
+      verAtual = verAtualRaw as VersaoAtualRow;
+    }
+  }
+
+  // Preserva remoções explícitas (e lista vazia `[]`) feitas pelo admin na versão publicada
+  // ao sincronizar o esquadrão, evitando reativar ferramentas desativadas.
+  let effectiveToolIds: string[];
+  let effectiveOperatorToolIds: string[];
+  let desabilitadasEfetivas: string[];
+
+  if (verAtual && verAtual.status === "published" && Array.isArray(verAtual.tool_ids)) {
+    const baselineTools = baselineConfig.length > 0 ? baselineConfig : spec.toolIds;
+    const baselineSet = new Set(baselineTools);
+    const vToolIds = verAtual.tool_ids;
+    const vToolSet = new Set(vToolIds);
+
+    const desabilitadasSet = new Set<string>([
+      ...desabilitadasConfig,
+      ...baselineTools.filter((t) => !vToolSet.has(t)),
+    ]);
+    for (const ativa of vToolIds) {
+      desabilitadasSet.delete(ativa);
+    }
+    desabilitadasEfetivas = [...desabilitadasSet];
+
+    if (vToolIds.length === 0) {
+      effectiveToolIds = [];
+    } else {
+      const combinadas = [...vToolIds];
+      for (const nova of spec.toolIds) {
+        if (combinadas.length >= TETO_TOOLS_POR_AGENTE) break;
+        if (!vToolSet.has(nova) && !baselineSet.has(nova) && !desabilitadasSet.has(nova)) {
+          combinadas.push(nova);
+        }
+      }
+      effectiveToolIds = combinadas;
+    }
+
+    if (!Array.isArray(verAtual.operator_tool_ids)) {
+      effectiveOperatorToolIds = effectiveToolIds.filter(
+        (t) => !FORA_DO_OPERADOR_CLIENT_SAFE.has(t),
+      );
+    } else if (verAtual.operator_tool_ids.length === 0) {
+      effectiveOperatorToolIds = [];
+    } else {
+      const baselineOpSet = new Set(
+        baselineTools.filter((t) => !FORA_DO_OPERADOR_CLIENT_SAFE.has(t)),
+      );
+      const vOpFiltered = verAtual.operator_tool_ids.filter(
+        (t) => !FORA_DO_OPERADOR_CLIENT_SAFE.has(t),
+      );
+      const vOpSet = new Set(vOpFiltered);
+      const opRemovidas = new Set<string>([
+        ...desabilitadasSet,
+        ...[...baselineOpSet].filter((t) => !vOpSet.has(t)),
+      ]);
+      for (const ativa of vOpFiltered) {
+        opRemovidas.delete(ativa);
+      }
+      const combinadasOp = [...vOpFiltered];
+      for (const nova of spec.operatorToolIds) {
+        if (combinadasOp.length >= TETO_TOOLS_POR_AGENTE) break;
+        if (
+          !FORA_DO_OPERADOR_CLIENT_SAFE.has(nova) &&
+          !vOpSet.has(nova) &&
+          !baselineOpSet.has(nova) &&
+          !opRemovidas.has(nova) &&
+          !desabilitadasSet.has(nova)
+        ) {
+          combinadasOp.push(nova);
+        }
+      }
+      effectiveOperatorToolIds = combinadasOp;
+    }
+  } else {
+    const desabSet = new Set(desabilitadasConfig);
+    desabilitadasEfetivas = [...desabSet];
+    effectiveToolIds = spec.toolIds.filter((t) => !desabSet.has(t));
+    effectiveOperatorToolIds = spec.operatorToolIds.filter(
+      (t) => !desabSet.has(t) && !FORA_DO_OPERADOR_CLIENT_SAFE.has(t),
+    );
+  }
+
+  const configComRastroTools: Record<string, unknown> = {
+    ...configAlvo,
+    maestro_disabled_tool_ids: desabilitadasEfetivas,
+    maestro_provisioned_tool_ids: spec.toolIds,
+  };
+
   if (!existente) {
     const { data: criado, error: erroAgente } = await admin
       .from("ai_agents")
@@ -347,7 +490,7 @@ async function provisionarAgenteIndividual(params: {
         archived_at: null,
         paused_at: null,
         created_by: userId,
-        config: configAlvo,
+        config: configComRastroTools,
       })
       .select("id, published_version_id")
       .single();
@@ -378,10 +521,10 @@ async function provisionarAgenteIndividual(params: {
     });
   } else {
     agentId = existente.id;
-    const configMesclado: Record<string, unknown> =
-      existente.config && typeof existente.config === "object" && !Array.isArray(existente.config)
-        ? { ...(existente.config as Record<string, unknown>), ...configAlvo }
-        : configAlvo;
+    const configMesclado: Record<string, unknown> = {
+      ...cfgExistente,
+      ...configComRastroTools,
+    };
 
     const { error: erroUpdate } = await admin
       .from("ai_agents")
@@ -406,88 +549,55 @@ async function provisionarAgenteIndividual(params: {
     }
   }
 
-  // Verifica se já existe versão publicada idêntica (mesmo provider, model e credential_id)
-  if (publishedVersionIdAtual) {
-    const { data: verAtual } = await admin
-      .from("ai_agent_versions")
-      .select(
-        "id, status, provider, model, credential_id, system_prompt, pipeline_ids, knowledge_source_ids, tool_ids, skill_names, operator_enabled, operator_tool_ids, handoff_tool_enabled, cases_enabled, voz_enabled, image_vision_enabled, proposal_ai_draft_enabled, multimodal_input, followup",
-      )
-      .eq("organization_id", organizationId)
-      .eq("agent_id", agentId)
-      .eq("id", publishedVersionIdAtual)
-      .maybeSingle();
+  // Verifica se já existe versão publicada idêntica (mesmo provider, model, credential_id e escopo efetivo)
+  if (verAtual) {
+    const v = verAtual;
+    if (
+      v.status === "published" &&
+      v.provider === provider &&
+      v.model === bareModel &&
+      (v.credential_id ?? null) === (credentialId ?? null)
+    ) {
+      // Versões publicadas (`ai_agent_versions.status = 'published'`) são imutáveis
+      // por trigger no Postgres. Se o escopo já é idêntico, reusamos a versão sem escrita;
+      // caso contrário, deixamos o fluxo criar uma nova versão publicada preservando remoções do admin.
+      const skillsMesmas =
+        v.skill_names === null && spec.skillNames === null
+          ? true
+          : v.skill_names !== null &&
+            spec.skillNames !== null &&
+            listasIguais(v.skill_names, spec.skillNames);
+      const precisaSincronizarEscopo =
+        (v.system_prompt ?? "") !== spec.systemPrompt ||
+        !listasIguais(v.pipeline_ids ?? [], pipelineIds) ||
+        !listasIguais(v.knowledge_source_ids ?? [], knowledgeSourceIds) ||
+        !listasIguais(v.tool_ids ?? [], effectiveToolIds) ||
+        !skillsMesmas ||
+        v.operator_enabled !== true ||
+        !listasIguais(v.operator_tool_ids ?? [], effectiveOperatorToolIds) ||
+        v.handoff_tool_enabled !== true ||
+        v.cases_enabled !== true ||
+        v.voz_enabled !== true ||
+        v.image_vision_enabled !== true ||
+        v.proposal_ai_draft_enabled !== true ||
+        v.multimodal_input !== true ||
+        v.followup?.enabled !== true ||
+        !listasIguais(v.followup?.flow_pointer_ids ?? [], followupFlowPointerIds);
 
-    if (verAtual) {
-      const v = verAtual as {
-        id: string;
-        status: string;
-        provider: string;
-        model: string;
-        credential_id: string | null;
-        system_prompt: string | null;
-        pipeline_ids: string[] | null;
-        knowledge_source_ids: string[] | null;
-        tool_ids: string[] | null;
-        skill_names: string[] | null;
-        operator_enabled: boolean | null;
-        operator_tool_ids: string[] | null;
-        handoff_tool_enabled: boolean | null;
-        cases_enabled: boolean | null;
-        voz_enabled: boolean | null;
-        image_vision_enabled: boolean | null;
-        proposal_ai_draft_enabled: boolean | null;
-        multimodal_input: boolean | null;
-        followup: { enabled?: boolean; flow_pointer_ids?: string[] } | null;
-      };
-
-      if (
-        v.status === "published" &&
-        v.provider === provider &&
-        v.model === bareModel &&
-        (v.credential_id ?? null) === (credentialId ?? null)
-      ) {
-        // Versões publicadas (`ai_agent_versions.status = 'published'`) são imutáveis
-        // por trigger no Postgres. Se o escopo já é idêntico, reusamos a versão sem escrita;
-        // caso contrário, deixamos o fluxo criar uma nova versão publicada e marcar a anterior como `superseded`.
-        const skillsMesmas =
-          v.skill_names === null && spec.skillNames === null
-            ? true
-            : v.skill_names !== null &&
-              spec.skillNames !== null &&
-              listasIguais(v.skill_names, spec.skillNames);
-        const precisaSincronizarEscopo =
-          (v.system_prompt ?? "") !== spec.systemPrompt ||
-          !listasIguais(v.pipeline_ids ?? [], pipelineIds) ||
-          !listasIguais(v.knowledge_source_ids ?? [], knowledgeSourceIds) ||
-          !listasIguais(v.tool_ids ?? [], spec.toolIds) ||
-          !skillsMesmas ||
-          v.operator_enabled !== true ||
-          !listasIguais(v.operator_tool_ids ?? [], spec.operatorToolIds) ||
-          v.handoff_tool_enabled !== true ||
-          v.cases_enabled !== true ||
-          v.voz_enabled !== true ||
-          v.image_vision_enabled !== true ||
-          v.proposal_ai_draft_enabled !== true ||
-          v.multimodal_input !== true ||
-          v.followup?.enabled !== true ||
-          !listasIguais(v.followup?.flow_pointer_ids ?? [], followupFlowPointerIds);
-
-        if (!precisaSincronizarEscopo) {
-          return {
-            agentId,
-            versionId: v.id,
-            role: spec.role,
-            specialistKey: spec.specialistKey,
-            name: spec.name,
-            provider,
-            model: bareModel,
-            credentialId,
-            toolCount: spec.toolIds.length,
-            reusedVersion: true,
-            createdAgent,
-          };
-        }
+      if (!precisaSincronizarEscopo) {
+        return {
+          agentId,
+          versionId: v.id,
+          role: spec.role,
+          specialistKey: spec.specialistKey,
+          name: spec.name,
+          provider,
+          model: bareModel,
+          credentialId,
+          toolCount: effectiveToolIds.length,
+          reusedVersion: true,
+          createdAgent,
+        };
       }
     }
   }
@@ -532,7 +642,7 @@ async function provisionarAgenteIndividual(params: {
       provider: provider,
       model: bareModel,
       credential_id: credentialId,
-      tool_ids: spec.toolIds,
+      tool_ids: effectiveToolIds,
       trigger_config: {
         events: ["message"],
         filters: {
@@ -574,7 +684,7 @@ async function provisionarAgenteIndividual(params: {
       voz_quando: "espelhar",
       operator_enabled: true,
       operator_model: null,
-      operator_tool_ids: spec.operatorToolIds,
+      operator_tool_ids: effectiveOperatorToolIds,
       pipeline_ids: pipelineIds,
       knowledge_source_ids: knowledgeSourceIds,
       skill_names: spec.skillNames,
@@ -635,7 +745,7 @@ async function provisionarAgenteIndividual(params: {
     provider,
     model: bareModel,
     credentialId,
-    toolCount: spec.toolIds.length,
+    toolCount: effectiveToolIds.length,
     reusedVersion: false,
     createdAgent,
   };
@@ -1035,6 +1145,7 @@ export interface ResolvedMaestroRuntimeModel {
   systemPromptOverride: string | null;
   publishedToolIds: string[] | null;
   operatorToolIds?: string[] | null;
+  disabledToolIds?: string[] | null;
   skillNames: string[] | null;
   pipelineIds: string[] | null;
   maxSteps: number;
@@ -1464,6 +1575,18 @@ export async function resolveMaestroModelForOrg(params: {
             ? bare
             : modeloPadraoParaPonto(chaveRes.effectiveProvider, pointId, preferOrchestratorAgent);
 
+          const cfgEscolhido =
+            agenteEscolhido.config &&
+            typeof agenteEscolhido.config === "object" &&
+            !Array.isArray(agenteEscolhido.config)
+              ? (agenteEscolhido.config as Record<string, unknown>)
+              : {};
+          const disabledToolsConfig = Array.isArray(cfgEscolhido.maestro_disabled_tool_ids)
+            ? cfgEscolhido.maestro_disabled_tool_ids.filter(
+                (t): t is string => typeof t === "string" && t.length > 0,
+              )
+            : null;
+
           return {
             model: resolverLinguagemDoMaestro(
               chaveRes.effectiveProvider,
@@ -1481,6 +1604,7 @@ export async function resolveMaestroModelForOrg(params: {
             operatorToolIds: Array.isArray(ver.operator_tool_ids)
               ? ver.operator_tool_ids.filter((t) => VALID_TOOL_IDS.includes(t))
               : null,
+            disabledToolIds: disabledToolsConfig,
             skillNames: ver.skill_names ?? null,
             pipelineIds: ver.pipeline_ids ?? null,
             maxSteps: ver.max_steps && ver.max_steps > 0 ? Math.min(ver.max_steps, 15) : 12,
@@ -1672,6 +1796,7 @@ export async function resolveMaestroModelCandidatesForOrg(params: {
       systemPromptOverride: primario.systemPromptOverride,
       publishedToolIds: primario.publishedToolIds,
       operatorToolIds: primario.operatorToolIds ?? null,
+      disabledToolIds: primario.disabledToolIds ?? null,
       skillNames: primario.skillNames,
       pipelineIds: primario.pipelineIds,
       maxSteps: primario.maxSteps,

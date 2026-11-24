@@ -25,7 +25,7 @@ import { z } from 'zod';
 import { PROVEDOR_POR_ASSINATURA } from '@/lib/ai/pontos/provedores';
 import { chamarComRetryUnicoEm401 } from '@/lib/ai/pontos/renovacao-da-assinatura';
 import { sincronizarAvisoDaAssinatura } from '@/lib/ai/credenciais/aviso-da-assinatura';
-import { renovarAssinaturaNoTurno } from '@/lib/ai/credenciais/login-codex';
+import * as loginCodex from '@/lib/ai/credenciais/login-codex';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { PONTO_POR_ID } from '@/lib/ai/pontos/registro';
 // O par (provedor, modelo) é a mesma régua em TODOS os caminhos de execução:
@@ -40,6 +40,7 @@ import type { Logger } from '../../obs/logger';
 import { decidirParaOSeam, marcarEconomicoQueFalhou } from './binding-do-ponto';
 import type { DecisaoDeBinding } from '@/lib/ai/pontos/resolver';
 import {
+  lerConfigBaseLlmDaOrg,
   resolveOrgLlmConfig,
   temChaveDeReserva,
   type LlmEdgeConfig,
@@ -913,15 +914,18 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
   const registry = deps.registry ?? createDefaultRegistry({ deepseekThinking: cfg.deepseekThinking });
   const purpose = input.purpose ?? 'agent_turn';
 
-  // A config da org é lida ANTES da decisão porque o resolvedor precisa dela
-  // como último degrau da precedência (o padrão, quando ninguém mais opinou).
-  const padrao = await resolveOrgLlmConfig(db, cfg, input.tenantId, input.llmOverride);
+  // Lê apenas `organizations.settings->'llm'` (e o atalho de orçamento) ANTES da
+  // decisão, sem resolver credencial e sem sobrescrever o provedor padrão da org
+  // com `input.llmOverride.provider`. Assim, pontos com binding válido em outro
+  // provedor não falham em `LlmNotConfiguredError` no provedor padrão, e o degrau
+  // `padrao_da_organizacao` conserva `(provider, defaultModel)` reais da org.
+  const padraoDaOrg = await lerConfigBaseLlmDaOrg(db, input.tenantId);
 
   // O painel de provedores entra AQUI, e é o que faz `purpose` deixar de ser
   // só um rótulo de custo e virar decisão. Sem binding configurado, `decisao`
   // reproduz exatamente o comportamento anterior — a origem volta como
   // 'variavel_de_ambiente' ou 'padrao_da_organizacao'.
-  const decisao = input.reservaDeFormato ? decisaoDaReservaDeFormato(input, purpose, padrao) : await decidirParaOSeam(db, {
+  const decisao = input.reservaDeFormato ? decisaoDaReservaDeFormato(input, purpose, padraoDaOrg) : await decidirParaOSeam(db, {
     organizationId: input.tenantId,
     purpose,
     modeloDoCallSite: input.model,
@@ -929,36 +933,28 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       input.llmOverride === undefined
         ? null
         : {
-          provider: input.llmOverride.provider ?? padrao.provider,
+          provider: input.llmOverride.provider ?? padraoDaOrg.provider,
           credentialId: input.llmOverride.credentialId ?? null,
           model: input.model,
         },
-    padraoDaOrganizacao: { provider: padrao.provider, defaultModel: padrao.defaultModel },
-    modelosHabilitados: padrao.enabledModels,
+    padraoDaOrganizacao: { provider: padraoDaOrg.provider, defaultModel: padraoDaOrg.defaultModel },
+    modelosHabilitados: padraoDaOrg.enabledModels,
   }, deps.log ? { log: deps.log } : {});
 
-  // Só re-resolve a credencial quando a decisão aponta para OUTRA que não a já
-  // carregada — decifrar duas vezes a mesma chave é custo puro no caminho
-  // quente, e cada decifragem é mais um instante com plaintext em memória.
-  //
-  // A condição olha para o QUE FOI DECIDIDO, nunca para o rótulo da origem. Ela
-  // já foi `decisao.origem === 'binding' && (…)`, e amarrar a correção a um
-  // rótulo é o que permite decisão e execução divergirem: qualquer ramo que
-  // devolvesse um provider fora do já resolvido saía com a chave do outro —
-  // silenciosamente, porque `factory` usa `config.provider` e não
-  // `decisao.provider`. `padrao` foi resolvido com `input.llmOverride`, então
-  // comparar contra ele é comparar contra o que de fato está carregado.
-  const credencialJaCarregada = input.llmOverride?.credentialId ?? null;
-  const precisaOutraCredencial =
-    decisao.provider !== padrao.provider ||
-    (decisao.credentialId !== null && decisao.credentialId !== credencialJaCarregada);
-
-  let config = precisaOutraCredencial
-    ? await resolveOrgLlmConfig(db, cfg, input.tenantId, {
+  // A credencial só é resolvida DEPOIS da decisão, para o par exato
+  // `(decisao.provider, decisao.credentialId)`. Se `decisao.credentialId === null`,
+  // resolve a credencial padrão do provedor escolhido e nunca herda
+  // `llmOverride.credentialId` indevidamente.
+  let config = await resolveOrgLlmConfig(
+    db,
+    cfg,
+    input.tenantId,
+    {
       provider: decisao.provider,
       credentialId: decisao.credentialId,
-    })
-    : padrao;
+    },
+    padraoDaOrg,
+  );
 
   const modeloDecidido = decisao.modelId;
   if (modeloDecidido === null || modeloDecidido === undefined) {
@@ -1303,21 +1299,47 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
         }
       },
       renovarApos401: async () => {
-        const r = await renovarAssinaturaNoTurno({
-          admin: createAdminClient(),
+        const admin = createAdminClient();
+        const r = await loginCodex.renovarAssinaturaNoTurno({
+          admin,
           orgId: input.tenantId,
         });
         if (r.ok) {
-          if (r.tokens?.access_token) {
-            cfgAtual = { ...cfgAtual, apiKey: r.tokens.access_token };
+          const novoToken = r.tokens?.access_token;
+          if (!novoToken || novoToken === cfgAtual.apiKey) {
+            return false;
           }
+          cfgAtual = { ...cfgAtual, apiKey: novoToken };
           deps.log?.warn('llm: a assinatura respondeu 401 — login renovado no meio do turno', {
             organization_id: input.tenantId,
             purpose,
             provider: cfgAtual.provider,
             model,
           });
-          return;
+          return true;
+        }
+        if (r.motivo === 'em_curso') {
+          const relido =
+            typeof loginCodex.lerLoginCodex === 'function'
+              ? await loginCodex.lerLoginCodex({ admin, orgId: input.tenantId })
+              : null;
+          if (relido?.access_token && relido.access_token !== cfgAtual.apiKey) {
+            cfgAtual = { ...cfgAtual, apiKey: relido.access_token };
+            deps.log?.warn('llm: a assinatura respondeu 401 — token atualizado por renovação concorrente', {
+              organization_id: input.tenantId,
+              purpose,
+              provider: cfgAtual.provider,
+              model,
+            });
+            return true;
+          }
+          deps.log?.warn('llm: a assinatura respondeu 401 com renovação em curso sem token novo — abortando 2ª tentativa', {
+            organization_id: input.tenantId,
+            purpose,
+            provider: cfgAtual.provider,
+            model,
+          });
+          return false;
         }
         const motivo = r.motivoDetalhe ? `${r.motivo}:${r.motivoDetalhe}` : r.motivo;
         // Só recusa de LOGIN vira aviso de conta desconectada. `em_curso` (outro
@@ -1333,6 +1355,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
           model,
           motivo,
         });
+        return false;
       },
     });
     if (corpo.ok) {

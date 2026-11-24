@@ -335,7 +335,10 @@ export async function DELETE(
   if (await mfaEmDivida()) return fail("mfa_required", "Confirme a verificação em duas etapas.", 403, { requestId });
 
   const supabase = await createClient();
-  const { data: session } = await supabase
+  // Lê via admin client (após requireRole("admin") + mfaEmDivida, cercado por
+  // organization_id da sessão) porque `meta_token_encrypted` tem SELECT revogado
+  // de `authenticated` em `channel_sessions` (hardening de colunas sensíveis).
+  const { data: session } = await createAdminClient()
     .from("channel_sessions")
     .select(
       "id, provider, waha_session_name, display_name, phone_number, meta_phone_number_id, meta_token_encrypted, zernio_credencial_da_instalacao",

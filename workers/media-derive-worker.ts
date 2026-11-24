@@ -247,6 +247,39 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
       .filter("body", "isdistinct", MENSAGEM_REDIGIDA);
   };
 
+  // Áudio inbound de membro ativo da equipe teve seus efeitos pós-entrada
+  // adiados na ingestão enquanto aguardava transcrição. Nos desfechos terminais
+  // sem texto aproveitável, retomamos `aplicarEfeitosPosEntradaSemMaestro`
+  // (exceto número interno em modo `fixo`) para que atendimento normal nunca se perca.
+  const retomarAudioAdiado = async (motivo: string): Promise<void> => {
+    if (
+      msg.type !== "audio" ||
+      msg.direction !== "inbound" ||
+      msg.sent_via === "user" ||
+      !msg.conversation_id
+    ) {
+      return;
+    }
+    try {
+      const { retomarAudioAdiadoDeMembroSemTranscricao } = await import(
+        "@/lib/channels/pos-entrada"
+      );
+      await retomarAudioAdiadoDeMembroSemTranscricao(admin, {
+        organizationId: msg.organization_id,
+        conversationId: msg.conversation_id,
+        messageId: msg.id,
+        motivo,
+      });
+    } catch (retomarErr) {
+      logger.warn("[media-derive] falha ao retomar efeitos pós-entrada de áudio adiado", {
+        organization_id: msg.organization_id,
+        message_id: msg.id,
+        motivo,
+        detail: retomarErr instanceof Error ? retomarErr.message.slice(0, 160) : "desconhecido",
+      });
+    }
+  };
+
   try {
     const dl = await admin.storage.from("whatsapp-media").download(msg.media_storage_path);
     if (dl.error || !dl.data) throw new Error(`storage_download_failed: ${dl.error?.message ?? "no_data"}`);
@@ -427,6 +460,7 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
         decisao.motivo,
         "Cadastre a chave do provedor de conversa da organização (Provedores de IA) ou a chave OpenAI que transcreve — depois disso a próxima nota de voz volta a virar texto.",
       );
+      await retomarAudioAdiado("transcricao_indisponivel");
       return { consumer_key, status: "ok", detail: `transcricao_indisponivel: ${decisao.origem}` };
     }
 
@@ -466,17 +500,28 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
     // `media_derived_text=''`: o turno seguia sem a mensagem, o operador via
     // "pronto" no painel e ninguém sabia por quê. Silêncio pro cliente com
     // status de sucesso é pior que o nulo — era o mesmo defeito de olhar.
-    if (msg.type === "audio" && !text.trim()) {
+    if ((msg.type === "audio" || msg.type === "video") && !text.trim()) {
       const motivo =
-        `o modelo devolveu a transcrição do áudio vazia (${decisao.origem}: ${decisao.motivo})`;
+        msg.type === "video"
+          ? "não foi possível extrair transcrição nem descrição de quadros do vídeo"
+          : `o modelo devolveu a transcrição do áudio vazia (${decisao.origem}: ${decisao.motivo})`;
       await markFailed(motivo);
       await avisarMidiaNaoLida(
         msg.organization_id,
         rotuloDoTipo,
         motivo,
-        "O provedor respondeu sem texto. Confira o modelo em Provedores de IA: se ele aceita áudio mas devolve vazio, troque por outro modelo com capacidade audio.",
+        msg.type === "video"
+          ? "O vídeo não produziu texto nem descrição visual. Confira o formato do arquivo e os modelos de transcrição e visão em Provedores de IA."
+          : "O provedor respondeu sem texto. Confira o modelo em Provedores de IA: se ele aceita áudio mas devolve vazio, troque por outro modelo com capacidade audio.",
       );
-      return { consumer_key, status: "ok", detail: "transcricao_vazia" };
+      if (msg.type === "audio") {
+        await retomarAudioAdiado("transcricao_vazia");
+      }
+      return {
+        consumer_key,
+        status: "ok",
+        detail: msg.type === "video" ? "video_derivacao_vazia" : "transcricao_vazia",
+      };
     }
 
     // ─── LGPD: nunca gravar transcrição em mensagem já redigida (#1991) ────
@@ -576,6 +621,7 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
         msg.organization_id, rotuloDoTipo, motivo,
         "Envie um áudio menor, de até 25 MB, para que o conteúdo possa ser transcrito.",
       );
+      await retomarAudioAdiado("transcription_audio_too_large");
       return { consumer_key, status: "skipped", detail: "transcription_audio_too_large" };
     }
     const detail = err instanceof Error ? err.message : String(err);
@@ -624,6 +670,7 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
         "O conteúdo do arquivo não chegou ao agente. Da próxima mensagem em diante ele sabe que houve um arquivo que não deu para ler, e responde avisando em vez de supor o que estava nele.",
         detail.slice(0, 200),
       );
+      await retomarAudioAdiado("derivacao_falhou_definitivamente");
     }
     return { consumer_key, status: "error", detail };
   }

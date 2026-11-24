@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   casarOrigemPorHorario: vi.fn(async () => undefined),
   acelerarFollowupDoInbound: vi.fn(async () => undefined),
   drenarEventosDoInbound: vi.fn(async () => undefined),
+  ehContatoDoNumeroInterno: vi.fn(async () => false),
   tryHandleTeamWhatsappMaestroCommand: vi.fn(),
   uploadDeVoz: vi.fn(async () => "org-1/conv-1/voz-agente-m1-1.ogg"),
   adapterSend: vi.fn(async () => ({ externalId: "ext-out-1" })),
@@ -32,7 +33,7 @@ vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 vi.mock("@/lib/escalacao/numero-interno-de-aviso", () => ({
-  ehContatoDoNumeroInterno: vi.fn(async () => false),
+  ehContatoDoNumeroInterno: mocks.ehContatoDoNumeroInterno,
 }));
 vi.mock("@/lib/contacts/contato-pessoal", () => ({
   lerPessoalDoContato: vi.fn(async () => ({ pessoal: false, erro: null })),
@@ -65,6 +66,7 @@ vi.mock("@/lib/maestro/whatsapp-command", async (orig) => {
 
 import {
   aplicarEfeitosPosEntrada,
+  retomarAudioAdiadoDeMembroSemTranscricao,
   tentarComandoMaestroPorAudioTranscrito,
   type EntradaDeMensagem,
 } from "./pos-entrada";
@@ -210,6 +212,7 @@ const ENTRADA_BASE: EntradaDeMensagem = {
 describe("lib/channels/pos-entrada — anti-dupla-execução de áudio da equipe e MIME de voz do Maestro", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.ehContatoDoNumeroInterno.mockResolvedValue(false);
   });
 
   it("adia abertura de lead e despacho do bot de cliente quando membro ativo da equipe envia áudio sem texto", async () => {
@@ -370,5 +373,78 @@ describe("lib/channels/pos-entrada — anti-dupla-execução de áudio da equipe
       media_storage_path: "org-1/conv-1/voz-agente-m1-1.ogg",
       media_mime: "audio/ogg;codecs=opus",
     });
+  });
+
+  it("retoma efeitos pós-entrada quando transcrição de áudio de membro falha/vem vazia fora do número interno fixo", async () => {
+    const { admin, rpcCalls } = criarAdminMock({
+      contactPhone: TEAM_PHONE,
+      teamPhones: [TEAM_PHONE],
+    });
+
+    const retomado = await retomarAudioAdiadoDeMembroSemTranscricao(admin, {
+      organizationId: ORG_ID,
+      conversationId: CONV_ID,
+      messageId: MSG_ID,
+      motivo: "transcricao_indisponivel",
+    });
+
+    expect(retomado).toBe(true);
+    expect(mocks.garantirLeadDaConversa).toHaveBeenCalledTimes(1);
+    expect(rpcCalls.map((c) => c.args.p_event_type)).toContain("ai_agent.dispatch_requested");
+  });
+
+  it("não retoma efeitos pós-entrada sem transcrição quando o contato é número interno em modo fixo", async () => {
+    mocks.ehContatoDoNumeroInterno.mockResolvedValue(true);
+    const { admin, rpcCalls } = criarAdminMock({
+      contactPhone: TEAM_PHONE,
+      teamPhones: [TEAM_PHONE],
+    });
+
+    const retomado = await retomarAudioAdiadoDeMembroSemTranscricao(admin, {
+      organizationId: ORG_ID,
+      conversationId: CONV_ID,
+      messageId: MSG_ID,
+      motivo: "transcricao_vazia",
+    });
+
+    expect(retomado).toBe(false);
+    expect(mocks.garantirLeadDaConversa).not.toHaveBeenCalled();
+    expect(rpcCalls.map((c) => c.args.p_event_type)).not.toContain("ai_agent.dispatch_requested");
+  });
+
+  it("não duplica efeitos pós-entrada sem transcrição para cliente comum (não membro da equipe)", async () => {
+    const { admin, rpcCalls } = criarAdminMock({
+      contactPhone: CUSTOMER_PHONE,
+      teamPhones: [TEAM_PHONE],
+    });
+
+    const retomado = await retomarAudioAdiadoDeMembroSemTranscricao(admin, {
+      organizationId: ORG_ID,
+      conversationId: CONV_ID,
+      messageId: MSG_ID,
+      motivo: "derivacao_falhou_definitivamente",
+    });
+
+    expect(retomado).toBe(false);
+    expect(mocks.garantirLeadDaConversa).not.toHaveBeenCalled();
+    expect(rpcCalls.map((c) => c.args.p_event_type)).not.toContain("ai_agent.dispatch_requested");
+  });
+
+  it("tentarComandoMaestroPorAudioTranscrito com transcrição vazia retoma efeitos pós-entrada de membro fora do modo fixo", async () => {
+    const { admin, rpcCalls } = criarAdminMock({
+      contactPhone: TEAM_PHONE,
+      teamPhones: [TEAM_PHONE],
+    });
+
+    const tratado = await tentarComandoMaestroPorAudioTranscrito(admin, {
+      organizationId: ORG_ID,
+      conversationId: CONV_ID,
+      messageId: MSG_ID,
+      transcricao: "   ",
+    });
+
+    expect(tratado).toBe(false);
+    expect(mocks.garantirLeadDaConversa).toHaveBeenCalledTimes(1);
+    expect(rpcCalls.map((c) => c.args.p_event_type)).toContain("ai_agent.dispatch_requested");
   });
 });

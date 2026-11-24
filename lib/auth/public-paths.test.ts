@@ -127,4 +127,10 @@ describe("isPublicPath", () => {
   it("e não libera nenhum sub-path dela de carona", () => {
     expect(isPublicPath("/account-suspended/qualquer")).toBe(false);
   });
+
+  it("libera exatamente o tunnelRoute do Sentry (/monitoring) sem dar carona a sub-paths", () => {
+    expect(isPublicPath("/monitoring")).toBe(true);
+    expect(isPublicPath("/monitoring/extra")).toBe(false);
+    expect(isPublicPath("/monitoring-painel")).toBe(false);
+  });
 });

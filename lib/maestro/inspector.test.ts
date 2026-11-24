@@ -212,4 +212,109 @@ describe("inspector — auditoria determinística endurecida e restrição do Fa
     expect(mockRunGenerateObject).toHaveBeenCalledTimes(1);
     expect(resMulti.verdict.score).toBe(96);
   });
+
+  it("exige leitura bem-sucedida (category='read' && ok=true) na Camada 1 para aceitar impedimento sem escrita", () => {
+    const passoComEscritaFalha = criarPasso({
+      step_key: "escrita_falhou_sem_leitura",
+      tool_calls: [
+        {
+          tool_name: "crm_update_lead",
+          category: "write",
+          args: { lead_id: "44444444-4444-4444-8444-444444444444" },
+          ok: false,
+          result_preview: null,
+          error_message: "Erro de validação",
+          duration_ms: 12,
+          executed_at: new Date().toISOString(),
+        },
+      ],
+      summary: "Não pude executar a alteração solicitada devido a um impedimento.",
+    });
+
+    const auditEscritaFalha = runDeterministicReceiptAudit([passoComEscritaFalha]);
+    expect(auditEscritaFalha.deterministicPassed).toBe(false);
+    expect(auditEscritaFalha.missingReceiptSteps).toContain("escrita_falhou_sem_leitura");
+
+    const passoComLeituraFalha = criarPasso({
+      step_key: "leitura_falhou",
+      tool_calls: [
+        {
+          tool_name: "crm_get_lead",
+          category: "read",
+          args: { lead_id: "44444444-4444-4444-8444-444444444444" },
+          ok: false,
+          result_preview: null,
+          error_message: "Timeout",
+          duration_ms: 12,
+          executed_at: new Date().toISOString(),
+        },
+      ],
+      summary: "O registro já existe na base; nenhuma alteração adicional necessária.",
+    });
+
+    const auditLeituraFalha = runDeterministicReceiptAudit([passoComLeituraFalha]);
+    expect(auditLeituraFalha.deterministicPassed).toBe(false);
+    expect(auditLeituraFalha.missingReceiptSteps).toContain("leitura_falhou");
+  });
+
+  it("bloqueia Fast-Path quando passo mutante teve 0 escritas (forçando Camada 2) e detecta composições com vírgula, listas, além disso e em seguida", async () => {
+    // 1) Passo mutante com 1 leitura ok:true e 0 escritas alegando impedimento -> NÃO pode passar pelo Fast-Path!
+    const passoImpedimentoSemEscrita = criarPasso({
+      summary: "O registro já existe na base; nenhuma alteração adicional necessária.",
+    });
+
+    const resImpedimento = await inspectMissionExecution({
+      organizationId: "33333333-3333-4333-8333-333333333333",
+      rawText: "Cadastre o cliente João",
+      steps: [passoImpedimentoSemEscrita],
+      supabase: {} as never,
+    });
+    expect(mockRunGenerateObject).toHaveBeenCalledTimes(1);
+    expect(resImpedimento.verdict.score).toBe(96);
+
+    // 2) Composições adicionais: vírgula entre ações, lista numerada, bullets, além disso, em seguida
+    const passoComEscrita = criarPasso({
+      tool_calls: [
+        {
+          tool_name: "crm_create_contact",
+          category: "write",
+          args: { name: "João" },
+          ok: true,
+          result_preview: { id: "55555555-5555-4555-8555-555555555555" },
+          duration_ms: 18,
+          executed_at: new Date().toISOString(),
+        },
+      ],
+      summary: "Contato João cadastrado com sucesso na organização.",
+    });
+
+    const compostosExtras = [
+      "Cadastre o contato João, agende reunião amanhã",
+      "1. Cadastre o contato João\n2. Envie a proposta",
+      "- Cadastre o contato João\n- Crie a tarefa de retorno",
+      "Cadastre o contato João. Além disso atualize o funil",
+      "Cadastre o contato João. Em seguida envie o orçamento",
+    ];
+    for (const rawText of compostosExtras) {
+      mockRunGenerateObject.mockClear();
+      await inspectMissionExecution({
+        organizationId: "33333333-3333-4333-8333-333333333333",
+        rawText,
+        steps: [passoComEscrita],
+        supabase: {} as never,
+      });
+      expect(mockRunGenerateObject, `Deveria acionar Camada 2 para: "${rawText}"`).toHaveBeenCalledTimes(1);
+    }
+
+    // 3) Vírgula decimal em valor monetário (R$ 100,00) NÃO bloqueia Fast-Path de ação simples
+    mockRunGenerateObject.mockClear();
+    const resDecimal = await inspectMissionExecution({
+      organizationId: "33333333-3333-4333-8333-333333333333",
+      rawText: "Lance despesa de R$ 100,00 de internet",
+      steps: [passoComEscrita],
+      supabase: {} as never,
+    });
+    expect(mockRunGenerateObject).not.toHaveBeenCalled();
+    expect(resDecimal.verdict.score).toBe(100);
+  });
 });

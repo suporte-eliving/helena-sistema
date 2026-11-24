@@ -122,25 +122,88 @@ export async function POST(req: NextRequest) {
   const admin = createAdminClient();
   const orgId = authz.org.orgId;
 
-  const { data: contaValida } = await admin
-    .from("financial_accounts")
-    .select("id")
-    .eq("organization_id", orgId)
-    .eq("id", input.accountId)
-    .maybeSingle();
+  const [contaRes, planoRes, pipelineRes, stageRes] = await Promise.all([
+    admin
+      .from("financial_accounts")
+      .select("id")
+      .eq("organization_id", orgId)
+      .eq("id", input.accountId)
+      .maybeSingle(),
+    input.accountPlanId
+      ? admin
+          .from("account_plans")
+          .select("id")
+          .eq("organization_id", orgId)
+          .eq("id", input.accountPlanId)
+          .maybeSingle()
+      : Promise.resolve({ data: { id: "skipped" }, error: null }),
+    input.pipelineId
+      ? admin
+          .from("crm_pipelines")
+          .select("id")
+          .eq("organization_id", orgId)
+          .eq("id", input.pipelineId)
+          .maybeSingle()
+      : Promise.resolve({ data: { id: "skipped" }, error: null }),
+    input.wonStageId
+      ? admin
+          .from("crm_stages")
+          .select("id, pipeline_id")
+          .eq("organization_id", orgId)
+          .eq("id", input.wonStageId)
+          .maybeSingle()
+      : Promise.resolve({ data: { id: "skipped", pipeline_id: null }, error: null }),
+  ]);
 
-  if (!contaValida) {
+  if (!contaRes.data) {
     return fail("validation_failed", "Conta financeira inválida para esta organização.", 422, {
       requestId,
     });
+  }
+  if (input.accountPlanId && !planoRes.data) {
+    return fail("validation_failed", "Plano de contas inválido para esta organização.", 422, {
+      requestId,
+    });
+  }
+  if (input.pipelineId && !pipelineRes.data) {
+    return fail("validation_failed", "Funil inválido para esta organização.", 422, {
+      requestId,
+    });
+  }
+  if (input.wonStageId) {
+    const stage = stageRes.data as { id: string; pipeline_id: string | null } | null;
+    if (!stage) {
+      return fail("validation_failed", "Etapa de ganho inválida para esta organização.", 422, {
+        requestId,
+      });
+    }
+    if (input.pipelineId && stage.pipeline_id !== input.pipelineId) {
+      return fail(
+        "validation_failed",
+        "Etapa de ganho não pertence ao funil selecionado.",
+        422,
+        { requestId },
+      );
+    }
   }
 
   let secretEncrypted: string | null | undefined;
   if (input.secret !== undefined) {
     const trimmed = input.secret.trim();
-    secretEncrypted = trimmed
-      ? await encryptWebhookSecret(admin, trimmed)
-      : null;
+    if (trimmed) {
+      const encrypted = await encryptWebhookSecret(admin, trimmed);
+      if (!encrypted) {
+        return fail(
+          "encryption_unavailable",
+          "Não foi possível criptografar o segredo do webhook. Configure a chave de criptografia antes de salvar.",
+          422,
+          { requestId },
+        );
+      }
+      secretEncrypted = encrypted;
+    } else {
+      secretEncrypted = null;
+    }
   }
 
   const nowIso = new Date().toISOString();

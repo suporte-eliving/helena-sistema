@@ -9,6 +9,7 @@ import { z } from "zod";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { escreveComoPlatformAdmin } from "@/lib/auth/types";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import {
@@ -123,6 +124,7 @@ export async function POST(req: NextRequest) {
     const provisioned = await provisionMaestroSquad({
       organizationId: authz.org.orgId,
       userId: authz.user.id,
+      isPlatformAdmin: escreveComoPlatformAdmin(authz.user),
       preferredProvider: parsed.data.preferred_provider,
       preferredModel: parsed.data.preferred_model,
       preferredCredentialId: parsed.data.preferred_credential_id,

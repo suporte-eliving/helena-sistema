@@ -210,6 +210,11 @@ export const PUBLIC_PATHS: RegExp[] = [
   /^\/api\/v1\/ai\/routers\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
   /^\/api\/v1\/ai\/routers\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/members$/i,
   /^\/api\/v1\/ai\/routers\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/test$/i,
+  // Tunnel do Sentry configurado em `next.config.ts` (`tunnelRoute: "/monitoring"`).
+  // A telemetria client-side envia envelopes via POST sem exigir sessão (também
+  // excluído no `config.matcher` de `proxy.ts`). Âncora `$` de propósito: nenhum
+  // sub-path futuro nasce público de carona.
+  /^\/monitoring$/,
   /^\/_next\//,
   /^\/favicon\.ico$/,
   // O ícone da aba (`app/icon.tsx`), que o `<head>` de TODA página pede —

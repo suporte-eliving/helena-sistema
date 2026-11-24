@@ -225,6 +225,7 @@ export async function ingestMetaInbound(
       direction: "inbound",
       texto: e.text,
       externalId: e.externalId,
+      messageType: e.type,
     })
   ) {
     return { status: "ignored", reason: "numero_interno_de_aviso" };

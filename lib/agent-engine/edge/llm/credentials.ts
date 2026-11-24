@@ -302,12 +302,24 @@ export interface LlmResolveOverride {
   credentialId?: string | null;
 }
 
-export async function resolveOrgLlmConfig(
+/**
+ * Config base da organização (`organizations.settings->'llm'` + atalho de
+ * `ai_budgets`), sem resolver credencial nem aplicar override de provedor.
+ * Permite ao seam decidir binding/precedência antes de carregar a chave.
+ */
+export interface ConfigBaseLlmDaOrg {
+  provider: string;
+  defaultModel: string | null;
+  params: Record<string, unknown>;
+  enabledModels: string[];
+  orcamento: OrcamentoDaOrg;
+  orcamentoIndisponivelPorque: string | null;
+}
+
+export async function lerConfigBaseLlmDaOrg(
   db: pg.Pool,
-  cfg: LlmEdgeConfig,
   organizationId: string,
-  override?: LlmResolveOverride,
-): Promise<OrgLlmConfig> {
+): Promise<ConfigBaseLlmDaOrg> {
   // ⚠️ O RESOLVEDOR NUNCA LANÇA POR SCHEMA DESATUALIZADO.
   //
   // `hostgator-setup-kit/update.sh` aplica o baseline com `|| true` e SEM
@@ -335,7 +347,6 @@ export async function resolveOrgLlmConfig(
   }
   const linha = rows[0];
   const settings = llmSettingsSchema.parse(linha?.llm ?? {});
-  const provider = override?.provider ?? settings.provider;
 
   // Organização sem linha em `ai_budgets` cai aqui com tudo nulo, e o
   // normalizador resolve `modo` para 'off'. NULO É SEMPRE A RESPOSTA MAIS
@@ -349,6 +360,26 @@ export async function resolveOrgLlmConfig(
           efetivoEm: linha?.efetivo_em ?? null,
           limiarPct: Number(linha?.limiar_pct ?? LIMIAR_PADRAO_PCT),
         };
+
+  return {
+    provider: settings.provider,
+    defaultModel: settings.default_model ?? null,
+    params: settings.params,
+    enabledModels: settings.enabled_models,
+    orcamento,
+    orcamentoIndisponivelPorque,
+  };
+}
+
+export async function resolveOrgLlmConfig(
+  db: pg.Pool,
+  cfg: LlmEdgeConfig,
+  organizationId: string,
+  override?: LlmResolveOverride,
+  configBase?: ConfigBaseLlmDaOrg,
+): Promise<OrgLlmConfig> {
+  const base = configBase ?? (await lerConfigBaseLlmDaOrg(db, organizationId));
+  const provider = override?.provider ?? base.provider;
 
   // ═══ A ASSINATURA NÃO TEM CHAVE — E CAI SOZINHA NA QUE TEM (#1639) ═══
   //
@@ -377,22 +408,28 @@ export async function resolveOrgLlmConfig(
         apiKey: tokens.access_token,
         baseUrl: null,
         origemDaChave: 'credencial_da_organizacao',
-        defaultModel: settings.default_model ?? null,
-        params: settings.params,
-        enabledModels: settings.enabled_models,
-        orcamento,
-        orcamentoIndisponivelPorque,
+        defaultModel: base.defaultModel,
+        params: base.params,
+        enabledModels: base.enabledModels,
+        orcamento: base.orcamento,
+        orcamentoIndisponivelPorque: base.orcamentoIndisponivelPorque,
       };
     }
-    return resolveOrgLlmConfig(db, cfg, organizationId, {
-      ...override,
-      provider: PROVEDOR_DE_RESERVA_DA_ASSINATURA,
-      // A reserva é a chave da EMPRESA (ou a da instalação), nunca a linha do
-      // login: `credentialId` apontando para ela tentaria decifrar o JSON dos
-      // tokens como chave de API — a recusa que a 04x/1672 já tem por outra
-      // porta, repetida aqui por não haver porta única.
-      credentialId: null,
-    });
+    return resolveOrgLlmConfig(
+      db,
+      cfg,
+      organizationId,
+      {
+        ...override,
+        provider: PROVEDOR_DE_RESERVA_DA_ASSINATURA,
+        // A reserva é a chave da EMPRESA (ou a da instalação), nunca a linha do
+        // login: `credentialId` apontando para ela tentaria decifrar o JSON dos
+        // tokens como chave de API — a recusa que a 04x/1672 já tem por outra
+        // porta, repetida aqui por não haver porta única.
+        credentialId: null,
+      },
+      base,
+    );
   }
 
   // Credencial: a ESCOLHIDA na versão publicada quando houver (ainda exigindo
@@ -487,11 +524,11 @@ export async function resolveOrgLlmConfig(
     apiKey,
     baseUrl,
     origemDaChave,
-    defaultModel: settings.default_model ?? null,
-    params: settings.params,
-    enabledModels: settings.enabled_models,
-    orcamento,
-    orcamentoIndisponivelPorque,
+    defaultModel: base.defaultModel,
+    params: base.params,
+    enabledModels: base.enabledModels,
+    orcamento: base.orcamento,
+    orcamentoIndisponivelPorque: base.orcamentoIndisponivelPorque,
   };
 }
 

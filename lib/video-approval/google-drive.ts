@@ -1,3 +1,9 @@
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
@@ -46,7 +52,8 @@ const MAX_SRT_BYTES = 64 * 1024;
 const MAX_PAGINAS_DRIVE = 20;
 const PAGE_SIZE_FILA_EXISTENTE = 1000;
 const MAX_PAGINAS_FILA_EXISTENTE = 50;
-const BATCH_UPSERT_FILA = 200;
+const BATCH_UPSERT_FILA = 30;
+const CONCORRENCIA_DOWNLOAD_TEXTO_DRIVE = 8;
 
 export class VideoTooLargeError extends MediaTooLargeError {
   readonly maxBytes: number;
@@ -89,6 +96,14 @@ interface DriveFileEntry {
 interface ExistingQueueRow {
   id: string;
   drive_file_id: string;
+  drive_file_name?: string | null;
+  drive_md5?: string | null;
+  drive_web_view_link?: string | null;
+  drive_thumbnail_link?: string | null;
+  size_bytes?: number | string | null;
+  drive_srt_file_id?: string | null;
+  drive_caption_file_id?: string | null;
+  character_name?: string | null;
   status: string;
   caption_instagram: string;
   caption_tiktok: string;
@@ -113,6 +128,13 @@ export interface BufferArquivoDrive {
   buffer: Buffer;
   contentType: string;
   sizeBytes: number;
+}
+
+export interface ArquivoTemporarioDrive {
+  filePath: string;
+  contentType: string;
+  sizeBytes: number;
+  cleanup: () => Promise<void>;
 }
 
 /**
@@ -727,6 +749,66 @@ function parseSizeBytes(size?: string): number | null {
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
 }
 
+function normalizarSizeBytesExistente(size?: number | string | null): number | null {
+  if (typeof size === "number") {
+    return Number.isFinite(size) && size >= 0 ? Math.floor(size) : null;
+  }
+  if (typeof size === "string") {
+    return parseSizeBytes(size);
+  }
+  return null;
+}
+
+function criarLimitadorConcorrencia(maxConcorrencia: number) {
+  const limite = Math.max(1, Math.floor(maxConcorrencia));
+  let ativos = 0;
+  const fila: Array<() => void> = [];
+
+  return async function executarLimitado<T>(fn: () => Promise<T>): Promise<T> {
+    if (ativos < limite) {
+      ativos += 1;
+    } else {
+      await new Promise<void>((resolve) => {
+        fila.push(resolve);
+      });
+    }
+    try {
+      return await fn();
+    } finally {
+      const proximo = fila.shift();
+      if (proximo) {
+        proximo();
+      } else {
+        ativos -= 1;
+      }
+    }
+  };
+}
+
+async function executarComConcorrencia<T, R>(
+  itens: readonly T[],
+  limite: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  if (itens.length === 0) return [];
+  const resultados = new Array<R>(itens.length);
+  let proximoIndice = 0;
+  const qtdWorkers = Math.min(Math.max(1, Math.floor(limite)), itens.length);
+
+  await Promise.all(
+    Array.from({ length: qtdWorkers }, async () => {
+      while (true) {
+        const indice = proximoIndice;
+        proximoIndice += 1;
+        if (indice >= itens.length) break;
+        resultados[indice] = await worker(itens[indice]!);
+      }
+    }),
+  );
+
+  return resultados;
+}
+
 async function carregarFilaExistentePaginada(
   admin: SupabaseClient,
   orgId: string,
@@ -737,7 +819,9 @@ async function carregarFilaExistentePaginada(
     const to = from + PAGE_SIZE_FILA_EXISTENTE - 1;
     const { data, error } = await admin
       .from("social_video_queue")
-      .select("id, drive_file_id, status, caption_instagram, caption_tiktok, srt_content")
+      .select(
+        "id, drive_file_id, drive_file_name, drive_md5, drive_web_view_link, drive_thumbnail_link, size_bytes, drive_srt_file_id, drive_caption_file_id, character_name, status, caption_instagram, caption_tiktok, srt_content",
+      )
       .eq("organization_id", orgId)
       .order("created_at", { ascending: true })
       .order("id", { ascending: true })
@@ -865,29 +949,158 @@ export async function sincronizarPastaDrive(
 
     let inseridos = 0;
     let atualizados = 0;
-    const novosRegistros: Record<string, unknown>[] = [];
+    const limitarDownloadTexto = criarLimitadorConcorrencia(CONCORRENCIA_DOWNLOAD_TEXTO_DRIVE);
+    const baixarTextoLimitado = (fileId: string, maxBytes: number) =>
+      limitarDownloadTexto(() => baixarTextoDrive(transporte, fileId, maxBytes));
+
+    const gruposNovos: GrupoMidiaDrive[] = [];
+    const gruposExistentesComAcao: Array<{
+      grupo: GrupoMidiaDrive;
+      existente: ExistingQueueRow;
+      sizeBytes: number | null;
+      captionSize: number | null;
+      srtSize: number | null;
+      metadadosAlterados: boolean;
+      precisaBaixarLegenda: boolean;
+      precisaBaixarSrt: boolean;
+    }> = [];
 
     for (const grupo of todosGrupos) {
       const existente = existentesPorFileId.get(grupo.video.id);
+      if (!existente) {
+        gruposNovos.push(grupo);
+        continue;
+      }
+
       const sizeBytes = parseSizeBytes(grupo.video.size);
       const captionSize = parseSizeBytes(grupo.caption?.size);
       const srtSize = parseSizeBytes(grupo.srt?.size);
 
-      if (!existente) {
-        const legenda =
-          grupo.caption && (captionSize === null || captionSize <= MAX_CAPTION_BYTES)
-            ? ((await baixarTextoDrive(transporte, grupo.caption.id, MAX_CAPTION_BYTES)) ?? "")
-            : "";
+      const metadadosAlterados =
+        (existente.drive_file_name ?? null) !== grupo.video.name ||
+        (existente.drive_md5 ?? null) !== (grupo.video.md5Checksum ?? null) ||
+        (existente.drive_web_view_link ?? null) !== (grupo.video.webViewLink ?? null) ||
+        (existente.drive_thumbnail_link ?? null) !== (grupo.video.thumbnailLink ?? null) ||
+        normalizarSizeBytesExistente(existente.size_bytes) !== sizeBytes ||
+        (existente.drive_srt_file_id ?? null) !== (grupo.srt?.id ?? null) ||
+        (existente.drive_caption_file_id ?? null) !== (grupo.caption?.id ?? null);
 
-        const srt =
-          grupo.srt && (srtSize === null || srtSize <= MAX_SRT_BYTES)
-            ? await baixarTextoDrive(transporte, grupo.srt.id, MAX_SRT_BYTES)
-            : null;
+      const precisaBaixarLegenda =
+        existente.status === "pending_approval" &&
+        !existente.caption_instagram.trim() &&
+        !existente.caption_tiktok.trim() &&
+        Boolean(grupo.caption) &&
+        (captionSize === null || captionSize <= MAX_CAPTION_BYTES);
 
-        novosRegistros.push({
-          organization_id: orgId,
-          source_id: fonte.id,
-          drive_file_id: grupo.video.id,
+      const precisaBaixarSrt =
+        existente.status === "pending_approval" &&
+        !existente.srt_content &&
+        Boolean(grupo.srt) &&
+        (srtSize === null || srtSize <= MAX_SRT_BYTES);
+
+      // Pula vídeos existentes completamente inalterados sem disparar UPDATE no-op.
+      if (!metadadosAlterados && !precisaBaixarLegenda && !precisaBaixarSrt) {
+        continue;
+      }
+
+      gruposExistentesComAcao.push({
+        grupo,
+        existente,
+        sizeBytes,
+        captionSize,
+        srtSize,
+        metadadosAlterados,
+        precisaBaixarLegenda,
+        precisaBaixarSrt,
+      });
+    }
+
+    // Persiste vídeos novos incrementalmente por lote (30) com downloads .txt/.srt em concorrência limitada (<= 8).
+    for (let i = 0; i < gruposNovos.length; i += BATCH_UPSERT_FILA) {
+      const loteGrupos = gruposNovos.slice(i, i + BATCH_UPSERT_FILA);
+      const loteRegistros = await executarComConcorrencia(
+        loteGrupos,
+        CONCORRENCIA_DOWNLOAD_TEXTO_DRIVE,
+        async (grupo) => {
+          const sizeBytes = parseSizeBytes(grupo.video.size);
+          const captionSize = parseSizeBytes(grupo.caption?.size);
+          const srtSize = parseSizeBytes(grupo.srt?.size);
+
+          const [legendaBruta, srt] = await Promise.all([
+            grupo.caption && (captionSize === null || captionSize <= MAX_CAPTION_BYTES)
+              ? baixarTextoLimitado(grupo.caption.id, MAX_CAPTION_BYTES)
+              : Promise.resolve(null),
+            grupo.srt && (srtSize === null || srtSize <= MAX_SRT_BYTES)
+              ? baixarTextoLimitado(grupo.srt.id, MAX_SRT_BYTES)
+              : Promise.resolve(null),
+          ]);
+          const legenda = legendaBruta ?? "";
+
+          return {
+            organization_id: orgId,
+            source_id: fonte.id,
+            drive_file_id: grupo.video.id,
+            drive_file_name: grupo.video.name,
+            drive_md5: grupo.video.md5Checksum ?? null,
+            drive_web_view_link: grupo.video.webViewLink ?? null,
+            drive_thumbnail_link: grupo.video.thumbnailLink ?? null,
+            size_bytes: sizeBytes,
+            drive_srt_file_id: grupo.srt?.id ?? null,
+            drive_caption_file_id: grupo.caption?.id ?? null,
+            character_name: grupo.characterName,
+            title: derivarTitulo(legenda, grupo.video.name),
+            caption_instagram: legenda.slice(0, 2200),
+            caption_tiktok: legenda.slice(0, 2200),
+            srt_content: srt,
+            cover_timestamp_ms: coverPadraoMs,
+            tracking_link_id: escolherTrackingLinkParaPersonagem(grupo.characterName),
+            status: "pending_approval",
+            updated_at: agoraIso,
+          } as Record<string, unknown>;
+        },
+      );
+
+      const { data: insertedRows, error: upsertErr } = await admin
+        .from("social_video_queue")
+        .upsert(loteRegistros, {
+          onConflict: "organization_id,drive_file_id",
+          ignoreDuplicates: true,
+        })
+        .select("id");
+
+      if (upsertErr) {
+        throw new Error(`Falha ao gravar novos vídeos na fila: ${upsertErr.message}`);
+      }
+      inseridos += insertedRows?.length ?? loteRegistros.length;
+    }
+
+    // Atualiza apenas vídeos existentes que tiveram alteração real de metadados ou preenchimento de legenda/SRT.
+    await executarComConcorrencia(
+      gruposExistentesComAcao,
+      CONCORRENCIA_DOWNLOAD_TEXTO_DRIVE,
+      async ({
+        grupo,
+        existente,
+        sizeBytes,
+        metadadosAlterados,
+        precisaBaixarLegenda,
+        precisaBaixarSrt,
+      }) => {
+        const [legenda, srt] = await Promise.all([
+          precisaBaixarLegenda && grupo.caption
+            ? baixarTextoLimitado(grupo.caption.id, MAX_CAPTION_BYTES)
+            : Promise.resolve(null),
+          precisaBaixarSrt && grupo.srt
+            ? baixarTextoLimitado(grupo.srt.id, MAX_SRT_BYTES)
+            : Promise.resolve(null),
+        ]);
+
+        if (!metadadosAlterados && !legenda && !srt) {
+          return;
+        }
+
+        // Atualiza apenas metadados do Drive para não sobrescrever vídeos já decididos/editados.
+        const patch: Record<string, unknown> = {
           drive_file_name: grupo.video.name,
           drive_md5: grupo.video.md5Checksum ?? null,
           drive_web_view_link: grupo.video.webViewLink ?? null,
@@ -895,89 +1108,34 @@ export async function sincronizarPastaDrive(
           size_bytes: sizeBytes,
           drive_srt_file_id: grupo.srt?.id ?? null,
           drive_caption_file_id: grupo.caption?.id ?? null,
-          character_name: grupo.characterName,
-          title: derivarTitulo(legenda, grupo.video.name),
-          caption_instagram: legenda.slice(0, 2200),
-          caption_tiktok: legenda.slice(0, 2200),
-          srt_content: srt,
-          cover_timestamp_ms: coverPadraoMs,
-          tracking_link_id: escolherTrackingLinkParaPersonagem(grupo.characterName),
-          status: "pending_approval",
           updated_at: agoraIso,
-        });
-        continue;
-      }
+        };
 
-      // Atualiza apenas metadados do Drive para não sobrescrever vídeos já decididos/editados.
-      const patch: Record<string, unknown> = {
-        drive_file_name: grupo.video.name,
-        drive_md5: grupo.video.md5Checksum ?? null,
-        drive_web_view_link: grupo.video.webViewLink ?? null,
-        drive_thumbnail_link: grupo.video.thumbnailLink ?? null,
-        size_bytes: sizeBytes,
-        drive_srt_file_id: grupo.srt?.id ?? null,
-        drive_caption_file_id: grupo.caption?.id ?? null,
-        updated_at: agoraIso,
-      };
-
-      // Só preenche legenda/SRT se ainda estiverem vazios e o item ainda aguarda aprovação.
-      if (existente.status === "pending_approval") {
-        const semLegenda =
-          !existente.caption_instagram.trim() && !existente.caption_tiktok.trim();
-        if (
-          semLegenda &&
-          grupo.caption &&
-          (captionSize === null || captionSize <= MAX_CAPTION_BYTES)
-        ) {
-          const legenda = await baixarTextoDrive(transporte, grupo.caption.id, MAX_CAPTION_BYTES);
-          if (legenda) {
-            patch.caption_instagram = legenda.slice(0, 2200);
-            patch.caption_tiktok = legenda.slice(0, 2200);
-          }
+        if (legenda) {
+          patch.caption_instagram = legenda.slice(0, 2200);
+          patch.caption_tiktok = legenda.slice(0, 2200);
+        }
+        if (srt) {
+          patch.srt_content = srt;
         }
 
-        if (!existente.srt_content && grupo.srt && (srtSize === null || srtSize <= MAX_SRT_BYTES)) {
-          const srt = await baixarTextoDrive(transporte, grupo.srt.id, MAX_SRT_BYTES);
-          if (srt) {
-            patch.srt_content = srt;
-          }
-        }
-      }
-
-      const { error: updErr } = await admin
-        .from("social_video_queue")
-        .update(patch)
-        .eq("id", existente.id)
-        .eq("organization_id", orgId);
-
-      if (updErr) {
-        logger.warn("[video-approval-drive] falha ao atualizar metadados de vídeo existente", {
-          orgId,
-          videoId: existente.id,
-          error: updErr.message,
-        });
-      } else {
-        atualizados += 1;
-      }
-    }
-
-    if (novosRegistros.length > 0) {
-      for (let i = 0; i < novosRegistros.length; i += BATCH_UPSERT_FILA) {
-        const lote = novosRegistros.slice(i, i + BATCH_UPSERT_FILA);
-        const { data: insertedRows, error: upsertErr } = await admin
+        const { error: updErr } = await admin
           .from("social_video_queue")
-          .upsert(lote, {
-            onConflict: "organization_id,drive_file_id",
-            ignoreDuplicates: true,
-          })
-          .select("id");
+          .update(patch)
+          .eq("id", existente.id)
+          .eq("organization_id", orgId);
 
-        if (upsertErr) {
-          throw new Error(`Falha ao gravar novos vídeos na fila: ${upsertErr.message}`);
+        if (updErr) {
+          logger.warn("[video-approval-drive] falha ao atualizar metadados de vídeo existente", {
+            orgId,
+            videoId: existente.id,
+            error: updErr.message,
+          });
+        } else {
+          atualizados += 1;
         }
-        inseridos += insertedRows?.length ?? lote.length;
-      }
-    }
+      },
+    );
 
     await admin
       .from("social_drive_sources")
@@ -1066,5 +1224,137 @@ export async function baixarBufferArquivoDrive(
     buffer,
     contentType,
     sizeBytes: buffer.byteLength,
+  };
+}
+
+async function escreverStreamEmArquivoLimitado(
+  resposta: Response,
+  filePath: string,
+  maxBytes: number,
+): Promise<number> {
+  const contentLength = Number(resposta.headers.get("content-length") ?? "");
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    await resposta.body?.cancel().catch(() => undefined);
+    throw new VideoTooLargeError(maxBytes);
+  }
+
+  if (!resposta.body) {
+    const arr = await resposta.arrayBuffer();
+    if (arr.byteLength > maxBytes) {
+      throw new VideoTooLargeError(maxBytes);
+    }
+    await fsp.writeFile(filePath, Buffer.from(arr));
+    return arr.byteLength;
+  }
+
+  const reader = resposta.body.getReader();
+  const ws = fs.createWriteStream(filePath, { flags: "wx" });
+  let writeError: Error | null = null;
+  ws.on("error", (err) => {
+    writeError = err;
+  });
+
+  const fecharStream = (destruir: boolean) =>
+    new Promise<void>((resolve, reject) => {
+      if (ws.closed) {
+        resolve();
+        return;
+      }
+      ws.once("close", () => resolve());
+      if (destruir) {
+        ws.destroy();
+      } else {
+        ws.once("error", (err) => reject(err));
+        ws.end();
+      }
+    });
+
+  let total = 0;
+  try {
+    while (true) {
+      if (writeError) throw writeError;
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new VideoTooLargeError(maxBytes);
+      }
+
+      const ok = ws.write(value);
+      if (!ok) {
+        await new Promise<void>((resolve, reject) => {
+          const onDrain = () => {
+            ws.off("error", onErr);
+            resolve();
+          };
+          const onErr = (err: Error) => {
+            ws.off("drain", onDrain);
+            reject(err);
+          };
+          ws.once("drain", onDrain);
+          ws.once("error", onErr);
+        });
+      }
+    }
+
+    if (writeError) throw writeError;
+    await fecharStream(false);
+    return total;
+  } catch (err) {
+    await reader.cancel().catch(() => undefined);
+    await fecharStream(true).catch(() => undefined);
+    await fsp.unlink(filePath).catch(() => undefined);
+    throw err;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/**
+ * Baixa um vídeo grande do Google Drive via streaming direto para arquivo temporário
+ * em `os.tmpdir()`, aplicando o limite de bytes (`MAX_SOCIAL_VIDEO_BYTES`) sem duplicar
+ * buffers em RAM. O chamador deve sempre chamar `cleanup()` em `finally`.
+ */
+export async function baixarArquivoDriveParaTemporario(
+  admin: SupabaseClient,
+  orgId: string,
+  driveFileId: string,
+  maxBytes: number = MAX_SOCIAL_VIDEO_BYTES,
+): Promise<ArquivoTemporarioDrive> {
+  const transporte = await resolverTransporteDrive(admin, orgId);
+  const url = `${transporte.filesBaseUrl}/${encodeURIComponent(driveFileId)}?alt=media&supportsAllDrives=true`;
+
+  const resposta = await fetch(url, {
+    headers: transporte.headers,
+    signal: AbortSignal.timeout(120_000),
+    cache: "no-store",
+  });
+
+  if (!resposta.ok) {
+    const corpo = await resposta.text().catch(() => "");
+    throw new Error(
+      `Falha ao baixar vídeo do Google Drive (HTTP ${resposta.status})${corpo ? `: ${corpo.slice(0, 200)}` : "."}`,
+    );
+  }
+
+  const filePath = path.join(os.tmpdir(), `helena-social-video-${randomUUID()}.tmp`);
+  const sizeBytes = await escreverStreamEmArquivoLimitado(resposta, filePath, maxBytes);
+  const contentType = resposta.headers.get("content-type")?.split(";")[0]?.trim() || "video/mp4";
+
+  let cleaned = false;
+  const cleanup = async (): Promise<void> => {
+    if (cleaned) return;
+    cleaned = true;
+    await fsp.unlink(filePath).catch(() => undefined);
+  };
+
+  return {
+    filePath,
+    contentType,
+    sizeBytes,
+    cleanup,
   };
 }

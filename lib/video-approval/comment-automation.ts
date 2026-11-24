@@ -15,6 +15,7 @@ const MAX_JOBS_POR_RODADA = 20;
 const MAX_COMENTARIOS_POR_POST = 40;
 const MAX_COMENTARIOS_PROCESSADOS_POR_RODADA = 60;
 const MAX_PAGINAS_COMENTARIOS = 3;
+const CHUNK_COMENTARIOS_DISPATCH = 100;
 
 export function ehUrlPublicaSegura(url: string): boolean {
   const limpa = url.trim();
@@ -372,26 +373,36 @@ export async function processarAutomacaoComentariosSociais(
           .eq("organization_id", orgId)
           .eq("id", job.id);
 
-        const candidatos = comentarios
-          .filter((c) => !c.isOwnReply && c.commentId && c.text.trim().length > 0)
+        const comentariosValidos = comentarios.filter(
+          (c) => !c.isOwnReply && c.commentId && c.text.trim().length > 0,
+        );
+
+        comentariosLidos += comentariosValidos.length;
+        if (comentariosValidos.length === 0) continue;
+
+        const jaProcessados = new Set<string>();
+        const commentIds = comentariosValidos.map((c) => c.commentId);
+        for (let i = 0; i < commentIds.length; i += CHUNK_COMENTARIOS_DISPATCH) {
+          const chunkIds = commentIds.slice(i, i + CHUNK_COMENTARIOS_DISPATCH);
+          const { data: jaProcessadosData } = await admin
+            .from("social_comment_dispatches")
+            .select("external_comment_id")
+            .eq("organization_id", orgId)
+            .eq("platform", job.platform)
+            .in("external_comment_id", chunkIds);
+
+          for (const row of (jaProcessadosData ?? []) as Array<{ external_comment_id: string }>) {
+            if (row.external_comment_id) {
+              jaProcessados.add(row.external_comment_id);
+            }
+          }
+        }
+
+        const candidatos = comentariosValidos
+          .filter((c) => !jaProcessados.has(c.commentId))
           .slice(0, MAX_COMENTARIOS_POR_POST);
 
-        comentariosLidos += candidatos.length;
         if (candidatos.length === 0) continue;
-
-        const commentIds = candidatos.map((c) => c.commentId);
-        const { data: jaProcessadosData } = await admin
-          .from("social_comment_dispatches")
-          .select("external_comment_id")
-          .eq("organization_id", orgId)
-          .eq("platform", job.platform)
-          .in("external_comment_id", commentIds);
-
-        const jaProcessados = new Set(
-          ((jaProcessadosData ?? []) as Array<{ external_comment_id: string }>).map(
-            (r) => r.external_comment_id,
-          ),
-        );
 
         const videoMeta = videosMap.get(job.video_id) ?? null;
 

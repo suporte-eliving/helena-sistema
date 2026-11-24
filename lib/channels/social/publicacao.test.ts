@@ -23,10 +23,14 @@ vi.mock("@/lib/webhooks/secrets", () => ({
 
 import {
   consultarMetricasPostsSociaisCrm,
+  enviarDmPrivadaDeComentarioCrm,
   listarComentariosPostSocialCrm,
   listarContasPublicacaoCrm,
   publicarMidiaCanaisSociaisCrm,
+  responderComentarioPostSocialCrm,
+  validarContasPublicacaoDaOrg,
 } from "./publicacao";
+import { SocialError } from "./client";
 
 const ORG_A = "11111111-1111-4111-8111-111111111111";
 const ORG_B = "22222222-2222-4222-8222-222222222222";
@@ -212,6 +216,23 @@ describe("publicacao.ts — isolamento multi-tenant Zernio, alinhamento de IDs e
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
+        if (url.includes("/v1/accounts?profileId=prof_a")) {
+          return new Response(
+            JSON.stringify({
+              accounts: [
+                {
+                  _id: "ig_1",
+                  platform: "instagram",
+                  username: "org_a_ig",
+                  displayName: "Org A",
+                  isActive: true,
+                  profileId: "prof_a",
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
         if (url.endsWith("/v1/posts") && init?.method === "POST") {
           postCount += 1;
           const body = JSON.parse(String(init.body)) as {
@@ -305,6 +326,23 @@ describe("publicacao.ts — isolamento multi-tenant Zernio, alinhamento de IDs e
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
+        if (url.includes("/v1/accounts?profileId=prof_a")) {
+          return new Response(
+            JSON.stringify({
+              accounts: [
+                {
+                  _id: "ig_acc_1",
+                  platform: "instagram",
+                  username: "marca.oficial",
+                  displayName: "Marca Oficial",
+                  isActive: true,
+                  profileId: "prof_a",
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
         urlsChamadas.push(url);
         if (!url.includes("cursor=")) {
           return new Response(
@@ -353,5 +391,166 @@ describe("publicacao.ts — isolamento multi-tenant Zernio, alinhamento de IDs e
     expect(comentarios.find((c) => c.commentId === "c3")?.isOwnReply).toBe(true);
     expect(comentarios.find((c) => c.commentId === "c4")?.isOwnReply).toBe(false);
     expect(comentarios.find((c) => c.commentId === "c5")?.isOwnReply).toBe(false);
+  });
+
+  it("bloqueia IDOR cross-tenant (403) em accountId fora do profileId da org na publicação, comentários e DM", async () => {
+    mocks.readSocialIntegration.mockResolvedValue({
+      key: "sk_shared_install",
+      profileId: "prof_org_b",
+    });
+
+    const urlsChamadas: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        urlsChamadas.push(url);
+        if (url.includes("/v1/accounts?profileId=prof_org_b")) {
+          return new Response(
+            JSON.stringify({
+              accounts: [
+                {
+                  _id: "acc_org_b",
+                  platform: "instagram",
+                  username: "orgb",
+                  displayName: "Org B",
+                  isActive: true,
+                  profileId: "prof_org_b",
+                },
+                {
+                  // Mesmo que o provedor vazasse outra conta na lista, listSocialAccounts filtra por profileId
+                  _id: "acc_org_a",
+                  platform: "instagram",
+                  username: "orga",
+                  displayName: "Org A",
+                  isActive: true,
+                  profileId: "prof_org_a",
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+
+    // Publicação com accountId da Org A deve falhar com 403 sem nunca chamar POST /v1/posts
+    await expect(
+      publicarMidiaCanaisSociaisCrm({} as never, ORG_B, {
+        content: "Invasão",
+        mediaItems: [{ type: "video", url: "https://cdn.example.com/v.mp4" }],
+        targets: [{ platform: "instagram", accountId: "acc_org_a" }],
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+
+    // Leitura/resposta de comentários e DM privada com accountId da Org A também devem falhar com 403
+    await expect(
+      listarComentariosPostSocialCrm({} as never, ORG_B, {
+        postId: "post_a",
+        accountId: "acc_org_a",
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+
+    await expect(
+      responderComentarioPostSocialCrm({} as never, ORG_B, {
+        postId: "post_a",
+        accountId: "acc_org_a",
+        commentId: "c_1",
+        message: "oi",
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+
+    await expect(
+      enviarDmPrivadaDeComentarioCrm({} as never, ORG_B, {
+        postId: "post_a",
+        accountId: "acc_org_a",
+        commentId: "c_1",
+        message: "dm",
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+
+    // Helper exportado valida posse e plataforma
+    await expect(
+      validarContasPublicacaoDaOrg({} as never, ORG_B, [
+        { platform: "instagram", accountId: "acc_org_b" },
+      ]),
+    ).resolves.toBeUndefined();
+
+    await expect(
+      validarContasPublicacaoDaOrg({} as never, ORG_B, [
+        { platform: "instagram", accountId: "acc_org_a" },
+      ]),
+    ).rejects.toSatisfy((err: unknown) => err instanceof SocialError && err.status === 403);
+
+    await expect(
+      validarContasPublicacaoDaOrg({} as never, ORG_B, [
+        { platform: "tiktok", accountId: "acc_org_b" },
+      ]),
+    ).rejects.toSatisfy((err: unknown) => err instanceof SocialError && err.status === 422);
+
+    expect(urlsChamadas.some((u) => u.includes("/v1/posts"))).toBe(false);
+    expect(urlsChamadas.some((u) => u.includes("/v1/inbox/comments"))).toBe(false);
+  });
+
+  it("consulta marketing_provider_connections quando chaveDaInstalacao existe mas não possui perfil da org", async () => {
+    mocks.chaveDaInstalacao.mockResolvedValue("sk_install_global");
+    mocks.decryptWebhookSecret.mockResolvedValue("sk_mkt_org_b");
+
+    const { db } = criarDbMarketing({
+      connections: [
+        {
+          id: "conn-mkt-b",
+          credential_encrypted: "enc_mkt_b",
+          scope_mode: "selected",
+          allowed_organization_ids: [ORG_B],
+        },
+      ],
+      destinationsByOrg: {
+        [ORG_B]: [{ remote_connection_ref: "prof_mkt_b", metadata: {} }],
+      },
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const auth = new Headers(init?.headers).get("authorization");
+        if (url.endsWith("/v1/profiles") && auth === "Bearer sk_install_global") {
+          return new Response(
+            JSON.stringify({
+              profiles: [{ _id: "prof_outra", name: `Outra · ${ORG_A}` }],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/v1/accounts?profileId=prof_mkt_b") && auth === "Bearer sk_mkt_org_b") {
+          return new Response(
+            JSON.stringify({
+              accounts: [
+                {
+                  _id: "acc_mkt_b",
+                  platform: "instagram",
+                  username: "eliving.oficial",
+                  displayName: "eLiving",
+                  isActive: true,
+                  profileId: "prof_mkt_b",
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response("Not Found", { status: 404 });
+      }),
+    );
+
+    const estadoB = await listarContasPublicacaoCrm(db, ORG_B);
+    expect(estadoB.configured).toBe(true);
+    expect(estadoB.profileId).toBe("prof_mkt_b");
+    expect(estadoB.accounts.map((a) => a.accountId)).toEqual(["acc_mkt_b"]);
   });
 });

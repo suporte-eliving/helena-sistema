@@ -48,7 +48,10 @@ export function extensaoDoFormato(formato: FormatoDaVoz): "ogg" | "mp3" {
  * é o caminho. Era `audio/mpeg` fixo — certo enquanto só existia mp3.
  */
 export function mimeDoCaminhoDeVoz(caminho: string): string {
-  return caminho.toLowerCase().endsWith(".ogg") ? MIME_DA_NOTA_DE_VOZ_OPUS : "audio/mpeg";
+  const baixo = caminho.toLowerCase();
+  if (baixo.endsWith(".ogg")) return MIME_DA_NOTA_DE_VOZ_OPUS;
+  if (baixo.endsWith(".wav")) return "audio/wav";
+  return "audio/mpeg";
 }
 
 /** Os 4 primeiros bytes de todo arquivo OGG. */

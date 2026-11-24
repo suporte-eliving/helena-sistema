@@ -1,10 +1,19 @@
+import { access, writeFile, unlink } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   publicarMidiaCanaisSociaisCrm: vi.fn(),
   consultarStatusPostCrm: vi.fn(),
+  listarContasPublicacaoCrm: vi.fn(),
+  validarContasPublicacaoDaOrg: vi.fn(),
   baixarBufferArquivoDrive: vi.fn(),
+  baixarArquivoDriveParaTemporario: vi.fn(),
+  configuracaoOAuthDrive: vi.fn(),
+  temDriveConectadoViaMaton: vi.fn(),
   idsDeOrgsParadas: vi.fn(),
   dispararAlertaOperacionalParaEquipe: vi.fn(),
   requireRole: vi.fn(),
@@ -16,10 +25,16 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/channels/social/publicacao", () => ({
   publicarMidiaCanaisSociaisCrm: mocks.publicarMidiaCanaisSociaisCrm,
   consultarStatusPostCrm: mocks.consultarStatusPostCrm,
+  listarContasPublicacaoCrm: mocks.listarContasPublicacaoCrm,
+  validarContasPublicacaoDaOrg: mocks.validarContasPublicacaoDaOrg,
 }));
 
 vi.mock("./google-drive", () => ({
+  CAMINHO_CALLBACK_DRIVE: "/api/v1/videos/drive/callback",
   baixarBufferArquivoDrive: mocks.baixarBufferArquivoDrive,
+  baixarArquivoDriveParaTemporario: mocks.baixarArquivoDriveParaTemporario,
+  configuracaoOAuthDrive: mocks.configuracaoOAuthDrive,
+  temDriveConectadoViaMaton: mocks.temDriveConectadoViaMaton,
 }));
 
 vi.mock("@/lib/organizacao/operante", () => ({
@@ -46,9 +61,11 @@ vi.mock("@/lib/audit", () => ({
   audit: mocks.audit,
 }));
 
+import { SocialError } from "@/lib/channels/social/client";
 import { PATCH as patchVideo } from "@/app/api/v1/videos/[id]/route";
 import { POST as approveVideo } from "@/app/api/v1/videos/[id]/approve/route";
 import { POST as bulkApproveVideos } from "@/app/api/v1/videos/bulk-approve/route";
+import { PUT as putConfig } from "@/app/api/v1/videos/config/route";
 
 import { processarPublicacoesPendentes, publicarVideoDaFila } from "./publisher";
 
@@ -74,6 +91,23 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
       contentType: "video/mp4",
       sizeBytes: 8,
     });
+    mocks.baixarArquivoDriveParaTemporario.mockImplementation(async () => {
+      const filePath = path.join(
+        os.tmpdir(),
+        `helena-test-video-${Date.now()}-${Math.random().toString(16).slice(2)}.tmp`,
+      );
+      await writeFile(filePath, Buffer.from("mp4bytes"));
+      return {
+        filePath,
+        contentType: "video/mp4",
+        sizeBytes: 8,
+        cleanup: async () => {
+          await unlink(filePath).catch(() => undefined);
+        },
+      };
+    });
+    mocks.validarContasPublicacaoDaOrg.mockResolvedValue(undefined);
+    mocks.temDriveConectadoViaMaton.mockResolvedValue(false);
     mocks.publicarMidiaCanaisSociaisCrm.mockResolvedValue({
       ok: true,
       postId: "post_root_1",
@@ -452,6 +486,342 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
     expect(removedPaths).toContain(`${ORG_A}/video-approval/${VIDEO_1}.mp4`);
     expect(removedPaths).toContain(`${ORG_A}/video-approval/${VIDEO_2}.mp4`);
   });
+
+  it("exclui orgsParadas no SQL em queryVencidos, queryRetries, queryJobsSemPostId e queryJobs para evitar starvation global", async () => {
+    const ORG_SUSPENDED = "99999999-9999-4999-8999-999999999991";
+    mocks.idsDeOrgsParadas.mockResolvedValue([ORG_SUSPENDED]);
+
+    const filtrosNotInAplicados: Array<{ tabela: string; valor: string }> = [];
+    const videosVencidosBanco = [
+      ...Array.from({ length: 5 }, (_, i) => ({
+        id: `vid_susp_${i}`,
+        organization_id: ORG_SUSPENDED,
+      })),
+      { id: VIDEO_1, organization_id: ORG_A },
+    ];
+
+    const db = {
+      storage: {
+        getBucket: async () => ({ data: { id: "social-media" }, error: null }),
+        from: () => ({
+          upload: async () => ({ error: null }),
+          createSignedUrl: async () => ({
+            data: { signedUrl: "https://storage.example.com/signed.mp4" },
+            error: null,
+          }),
+          remove: async () => ({ error: null }),
+        }),
+      },
+      from: (table: string) => {
+        if (table === "social_video_queue") {
+          return {
+            select: (cols: string) => {
+              if (cols.includes("drive_file_id")) {
+                return {
+                  eq: () => ({
+                    eq: () => ({
+                      maybeSingle: async () => ({
+                        data: {
+                          id: VIDEO_1,
+                          organization_id: ORG_A,
+                          drive_file_id: "drive_1",
+                          drive_file_name: "v1.mp4",
+                          character_name: "Ana",
+                          title: "Vídeo Org A",
+                          caption_instagram: "Legenda",
+                          caption_tiktok: "Legenda",
+                          status: "scheduled",
+                          publish_mode: "auto_grid",
+                          target_accounts: [
+                            { platform: "facebook", accountId: "fb_1", contentType: "reel" },
+                          ],
+                          tiktok_options: {},
+                          cover_timestamp_ms: 1800,
+                          tracking_link_id: null,
+                          scheduled_for: new Date(Date.now() - 60_000).toISOString(),
+                          retry_count: 0,
+                          next_retry_at: null,
+                        },
+                        error: null,
+                      }),
+                    }),
+                  }),
+                };
+              }
+              let excludedIds = new Set<string>();
+              let lim = 20;
+              let isVencidos = false;
+              let isRetries = false;
+              const chain: Record<string, unknown> = {};
+              chain.in = (col: string, vals: string[]) => {
+                if (col === "status" && vals.includes("scheduled")) isVencidos = true;
+                return chain;
+              };
+              chain.eq = (col: string, val: string) => {
+                if (col === "status" && val === "failed") isRetries = true;
+                return chain;
+              };
+              chain.or = () => chain;
+              chain.lt = () => chain;
+              chain.lte = () => chain;
+              chain.order = () => chain;
+              chain.limit = (n: number) => {
+                lim = n;
+                return chain;
+              };
+              chain.not = (col: string, op: string, val: string) => {
+                if (col === "organization_id" && op === "in") {
+                  filtrosNotInAplicados.push({
+                    tabela: isRetries ? "social_video_queue:retries" : "social_video_queue:vencidos",
+                    valor: val,
+                  });
+                  excludedIds = new Set(val.replace(/^\(|\)$/g, "").split(",").filter(Boolean));
+                }
+                return chain;
+              };
+              chain.then = (resolve: (v: unknown) => void) => {
+                if (isVencidos) {
+                  const filtrados = videosVencidosBanco
+                    .filter((v) => !excludedIds.has(v.organization_id))
+                    .slice(0, lim);
+                  resolve({ data: filtrados, error: null });
+                  return;
+                }
+                resolve({ data: [], error: null });
+              };
+              return chain;
+            },
+            update: () => ({
+              eq: () => ({
+                eq: () => ({
+                  in: () => ({
+                    select: () => ({
+                      maybeSingle: async () => ({ data: { id: VIDEO_1 }, error: null }),
+                    }),
+                  }),
+                  then: (resolve: (v: unknown) => void) => resolve({ error: null }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "social_drive_sources") {
+          const chain: Record<string, unknown> = {};
+          chain.select = () => chain;
+          chain.eq = () => ({
+            maybeSingle: async () => ({
+              data: {
+                default_targets: [],
+                character_targets: {},
+                default_tiktok_options: {},
+                default_cover_timestamp_ms: 1800,
+                auto_append_tracking_link: false,
+              },
+              error: null,
+            }),
+          });
+          chain.gt = () => chain;
+          chain.not = () => chain;
+          chain.then = (resolve: (v: unknown) => void) => resolve({ data: [], error: null });
+          return chain;
+        }
+        if (table === "social_publish_jobs") {
+          let jobSelectForVideo = 0;
+          return {
+            upsert: async () => ({ error: null }),
+            select: (cols: string) => {
+              if (cols.includes("external_post_id, permalink, error_message")) {
+                jobSelectForVideo += 1;
+                return {
+                  eq: () => ({
+                    eq: async () => ({
+                      data:
+                        jobSelectForVideo === 1
+                          ? [
+                              {
+                                id: "job_fb",
+                                organization_id: ORG_A,
+                                video_id: VIDEO_1,
+                                platform: "facebook",
+                                account_id: "fb_1",
+                                content_type: "reel",
+                                status: "queued",
+                                attempts: 0,
+                              },
+                            ]
+                          : [{ status: "published", error_message: null }],
+                      error: null,
+                    }),
+                  }),
+                };
+              }
+              if (cols === "status, error_message") {
+                return {
+                  eq: () => ({
+                    eq: async () => ({
+                      data: [{ status: "published", error_message: null }],
+                      error: null,
+                    }),
+                  }),
+                };
+              }
+              const isOrfaos = cols.includes("submitted_at, created_at, updated_at") && !cols.includes("platform");
+              const chain: Record<string, unknown> = {};
+              chain.eq = () => chain;
+              chain.is = () => chain;
+              chain.lte = () => chain;
+              chain.order = () => chain;
+              chain.limit = () => chain;
+              chain.not = (col: string, op: string, val: string) => {
+                if (col === "organization_id" && op === "in") {
+                  filtrosNotInAplicados.push({
+                    tabela: isOrfaos ? "social_publish_jobs:sem_post_id" : "social_publish_jobs:polling",
+                    valor: val,
+                  });
+                }
+                return chain;
+              };
+              chain.then = (resolve: (v: unknown) => void) => resolve({ data: [], error: null });
+              return chain;
+            },
+            update: () => {
+              const chain: Record<string, unknown> = {};
+              chain.eq = () => chain;
+              chain.then = (resolve: (v: unknown) => void) => resolve({ error: null });
+              return chain;
+            },
+          };
+        }
+        throw new Error(`Unexpected table ${table}`);
+      },
+    } as never;
+
+    const resumo = await processarPublicacoesPendentes(db, { limite: 5 });
+
+    // Org A NÃO sofreu starvation apesar de 5 vídeos vencidos da ORG_SUSPENDED
+    expect(resumo.processados).toBe(1);
+    expect(resumo.publicados).toBe(1);
+    expect(filtrosNotInAplicados).toEqual([
+      { tabela: "social_video_queue:vencidos", valor: `(${ORG_SUSPENDED})` },
+      { tabela: "social_video_queue:retries", valor: `(${ORG_SUSPENDED})` },
+      { tabela: "social_publish_jobs:sem_post_id", valor: `(${ORG_SUSPENDED})` },
+      { tabela: "social_publish_jobs:polling", valor: `(${ORG_SUSPENDED})` },
+    ]);
+  });
+
+  it("faz upload via streaming com duplex='half', limpa arquivo temporário em erro e serializa uploads pesados pelo semáforo", async () => {
+    const tempFilesCriados: string[] = [];
+    const corposUpload: unknown[] = [];
+    const opcoesUpload: Array<Record<string, unknown>> = [];
+    let uploadsAtivos = 0;
+    let picoUploadsAtivos = 0;
+
+    mocks.baixarArquivoDriveParaTemporario.mockImplementation(async () => {
+      const filePath = path.join(
+        os.tmpdir(),
+        `helena-stream-test-${Date.now()}-${Math.random().toString(16).slice(2)}.tmp`,
+      );
+      await writeFile(filePath, Buffer.from("conteudo-stream-mp4"));
+      tempFilesCriados.push(filePath);
+      return {
+        filePath,
+        contentType: "video/mp4",
+        sizeBytes: 19,
+        cleanup: async () => {
+          await unlink(filePath).catch(() => undefined);
+        },
+      };
+    });
+
+    const criarDbUpload = (opts: { falharUpload?: boolean; atrasoMs?: number }) => {
+      const base = criarDbPublicacao({ trackingEnabled: false }) as unknown as {
+        from: (t: string) => unknown;
+        storage: Record<string, unknown>;
+      };
+      return {
+        from: (table: string) => {
+          if (table === "social_publish_jobs") {
+            return {
+              upsert: async () => ({ error: null }),
+              select: (cols: string) => ({
+                eq: () => ({
+                  eq: async () => ({
+                    data:
+                      cols === "status, error_message"
+                        ? [{ status: "published", error_message: null }]
+                        : [
+                            {
+                              id: "job_fb",
+                              organization_id: ORG_A,
+                              video_id: VIDEO_1,
+                              platform: "facebook",
+                              account_id: "fb_1",
+                              content_type: "reel",
+                              status: "queued",
+                              attempts: 0,
+                            },
+                          ],
+                    error: null,
+                  }),
+                }),
+              }),
+              update: () => {
+                const chain: Record<string, unknown> = {};
+                chain.eq = () => chain;
+                chain.then = (resolve: (v: unknown) => void) => resolve({ error: null });
+                return chain;
+              },
+            };
+          }
+          return base.from(table);
+        },
+        storage: {
+          getBucket: async () => ({ data: { id: "social-media" }, error: null }),
+          from: () => ({
+            upload: async (_path: string, body: unknown, options?: Record<string, unknown>) => {
+              uploadsAtivos += 1;
+              picoUploadsAtivos = Math.max(picoUploadsAtivos, uploadsAtivos);
+              corposUpload.push(body);
+              opcoesUpload.push(options ?? {});
+              if (opts.atrasoMs) {
+                await new Promise((r) => setTimeout(r, opts.atrasoMs));
+              }
+              uploadsAtivos -= 1;
+              if (opts.falharUpload) {
+                return { error: { message: "storage falhou" } };
+              }
+              return { error: null };
+            },
+            createSignedUrl: async () => ({
+              data: { signedUrl: "https://storage.example.com/signed.mp4" },
+              error: null,
+            }),
+            remove: async () => ({ error: null }),
+          }),
+        },
+      } as never;
+    };
+
+    // Duas publicações concorrentes no mesmo processo devem ser serializadas (pico === 1)
+    const [r1, r2] = await Promise.all([
+      publicarVideoDaFila(criarDbUpload({ atrasoMs: 30 }), ORG_A, VIDEO_1),
+      publicarVideoDaFila(criarDbUpload({ atrasoMs: 30 }), ORG_A, VIDEO_1),
+    ]);
+
+    expect(r1.ok).toBe(true);
+    expect(r2.ok).toBe(true);
+    expect(picoUploadsAtivos).toBe(1);
+    expect(corposUpload[0]).toBeInstanceOf(ReadableStream);
+    expect(opcoesUpload[0]?.duplex).toBe("half");
+
+    // Em falha no upload ao Storage, o arquivo temporário em disco DEVE ser apagado no finally
+    const rFail = await publicarVideoDaFila(criarDbUpload({ falharUpload: true }), ORG_A, VIDEO_1);
+    expect(rFail.ok).toBe(false);
+    expect(tempFilesCriados).toHaveLength(3);
+    for (const filePath of tempFilesCriados) {
+      await expect(access(filePath)).rejects.toThrow();
+    }
+  });
 });
 
 describe("API Routes — proteção IDOR em trackingLinkId e limite diário incluindo publicados de hoje", () => {
@@ -465,6 +835,8 @@ describe("API Routes — proteção IDOR em trackingLinkId e limite diário incl
       org: { orgId: ORG_A, role: "admin" },
     });
     mocks.audit.mockResolvedValue(undefined);
+    mocks.validarContasPublicacaoDaOrg.mockResolvedValue(undefined);
+    mocks.temDriveConectadoViaMaton.mockResolvedValue(false);
   });
 
   afterEach(() => {
@@ -692,5 +1064,276 @@ describe("API Routes — proteção IDOR em trackingLinkId e limite diário incl
     const bulkRes = await bulkApproveVideos(bulkReq);
     expect(bulkRes.status).toBe(200);
     expect(savedScheduledForBulk).toEqual(["2026-11-21T12:00:00.000Z"]);
+  });
+
+  it("bloqueia IDOR cross-tenant (403) em accountId nas 4 rotas de escrita (config, [id], approve, bulk-approve)", async () => {
+    mocks.validarContasPublicacaoDaOrg.mockRejectedValue(
+      new SocialError("Uma ou mais contas sociais informadas não pertencem a esta organização.", 403),
+    );
+
+    const escritasBanco: string[] = [];
+    const db = {
+      from: (table: string) => {
+        if (table === "social_drive_sources") {
+          return {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: {
+                    daily_limit: 4,
+                    timezone: "America/Sao_Paulo",
+                    publish_slots: ["09:00"],
+                    default_targets: [],
+                    character_targets: {},
+                  },
+                  error: null,
+                }),
+              }),
+            }),
+            upsert: () => {
+              escritasBanco.push("social_drive_sources:upsert");
+              return { select: () => ({ single: async () => ({ data: { id: "s1" }, error: null }) }) };
+            },
+          };
+        }
+        if (table === "social_video_queue") {
+          return {
+            select: (cols: string) => {
+              if (cols === "*") {
+                return {
+                  eq: () => ({
+                    eq: () => ({
+                      maybeSingle: async () => ({
+                        data: {
+                          id: VIDEO_1,
+                          organization_id: ORG_A,
+                          title: "Vídeo 1",
+                          character_name: "Ana",
+                          status: "pending_approval",
+                          target_accounts: [],
+                        },
+                        error: null,
+                      }),
+                    }),
+                    in: () => ({
+                      in: () => ({
+                        order: async () => ({
+                          data: [
+                            {
+                              id: VIDEO_1,
+                              organization_id: ORG_A,
+                              title: "Vídeo 1",
+                              character_name: "Ana",
+                              status: "pending_approval",
+                              target_accounts: [],
+                            },
+                          ],
+                          error: null,
+                        }),
+                      }),
+                    }),
+                  }),
+                };
+              }
+              const chain: Record<string, unknown> = {};
+              chain.eq = () => chain;
+              chain.in = () => chain;
+              chain.or = () => chain;
+              chain.neq = () => chain;
+              chain.then = (resolve: (v: unknown) => void) => resolve({ data: [], error: null });
+              return chain;
+            },
+            update: () => {
+              escritasBanco.push("social_video_queue:update");
+              return {
+                eq: () => ({
+                  eq: () => ({
+                    select: () => ({
+                      maybeSingle: async () => ({ data: { id: VIDEO_1 }, error: null }),
+                      single: async () => ({ data: { id: VIDEO_1 }, error: null }),
+                    }),
+                    then: (resolve: (v: unknown) => void) => resolve({ error: null }),
+                  }),
+                }),
+              };
+            },
+          };
+        }
+        throw new Error(`Unexpected table ${table}`);
+      },
+    };
+    mocks.createAdminClient.mockReturnValue(db);
+
+    const contaAlheia = [{ platform: "instagram", accountId: "acc_org_estrangeira" }];
+
+    // 1. PUT /api/v1/videos/config (defaultTargets)
+    const configRes = await putConfig(
+      new NextRequest("https://app.helena.com.br/api/v1/videos/config", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ defaultTargets: contaAlheia }),
+      }),
+    );
+    expect(configRes.status).toBe(403);
+
+    // 1b. PUT /api/v1/videos/config (characterTargets)
+    const configCharRes = await putConfig(
+      new NextRequest("https://app.helena.com.br/api/v1/videos/config", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ characterTargets: { Ana: contaAlheia } }),
+      }),
+    );
+    expect(configCharRes.status).toBe(403);
+
+    // 2. PATCH /api/v1/videos/[id]
+    const patchRes = await patchVideo(
+      new NextRequest(`https://app.helena.com.br/api/v1/videos/${VIDEO_1}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ targetAccounts: contaAlheia }),
+      }),
+      { params: Promise.resolve({ id: VIDEO_1 }) },
+    );
+    expect(patchRes.status).toBe(403);
+
+    // 3. POST /api/v1/videos/[id]/approve
+    const approveRes = await approveVideo(
+      new NextRequest(`https://app.helena.com.br/api/v1/videos/${VIDEO_1}/approve`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode: "auto_grid", targetAccounts: contaAlheia }),
+      }),
+      { params: Promise.resolve({ id: VIDEO_1 }) },
+    );
+    expect(approveRes.status).toBe(403);
+
+    // 4. POST /api/v1/videos/bulk-approve
+    const bulkRes = await bulkApproveVideos(
+      new NextRequest("https://app.helena.com.br/api/v1/videos/bulk-approve", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          videoIds: [VIDEO_1],
+          mode: "auto_grid",
+          targetAccounts: contaAlheia,
+        }),
+      }),
+    );
+    expect(bulkRes.status).toBe(403);
+
+    // Nenhuma escrita no banco ou publicação ocorreu
+    expect(escritasBanco).toEqual([]);
+    expect(mocks.publicarMidiaCanaisSociaisCrm).not.toHaveBeenCalled();
+  });
+
+  it("bulk-approve reseta retry_count/next_retry_at ao reaprovar failed e grava cover_timestamp_ms quando informado", async () => {
+    const patchesGravados: Array<Record<string, unknown>> = [];
+
+    const db = {
+      from: (table: string) => {
+        if (table === "social_drive_sources") {
+          return {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: {
+                    daily_limit: 4,
+                    timezone: "America/Sao_Paulo",
+                    publish_slots: ["09:00", "14:00"],
+                    interleave_characters: false,
+                    default_targets: [{ platform: "instagram", accountId: "ig_1" }],
+                    character_targets: {},
+                  },
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "social_video_queue") {
+          return {
+            select: (cols: string) => {
+              if (cols === "*") {
+                return {
+                  eq: () => ({
+                    in: () => ({
+                      in: () => ({
+                        order: async () => ({
+                          data: [
+                            {
+                              id: VIDEO_1,
+                              organization_id: ORG_A,
+                              title: "Vídeo Failed",
+                              character_name: "Ana",
+                              status: "failed",
+                              retry_count: 3,
+                              next_retry_at: null,
+                              target_accounts: [{ platform: "instagram", accountId: "ig_1" }],
+                            },
+                          ],
+                          error: null,
+                        }),
+                      }),
+                    }),
+                  }),
+                };
+              }
+              const chain: Record<string, unknown> = {};
+              chain.eq = () => chain;
+              chain.in = () => chain;
+              chain.or = () => chain;
+              chain.then = (resolve: (v: unknown) => void) => resolve({ data: [], error: null });
+              return chain;
+            },
+            update: (patch: Record<string, unknown>) => ({
+              eq: () => ({
+                eq: async () => {
+                  patchesGravados.push(patch);
+                  return { error: null };
+                },
+              }),
+            }),
+          };
+        }
+        throw new Error(`Unexpected table ${table}`);
+      },
+    };
+    mocks.createAdminClient.mockReturnValue(db);
+
+    const resComCapa = await bulkApproveVideos(
+      new NextRequest("https://app.helena.com.br/api/v1/videos/bulk-approve", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          videoIds: [VIDEO_1],
+          mode: "auto_grid",
+          coverTimestampMs: 4200,
+        }),
+      }),
+    );
+    expect(resComCapa.status).toBe(200);
+    expect(patchesGravados[0]).toMatchObject({
+      retry_count: 0,
+      next_retry_at: null,
+      cover_timestamp_ms: 4200,
+    });
+
+    const resSemCapa = await bulkApproveVideos(
+      new NextRequest("https://app.helena.com.br/api/v1/videos/bulk-approve", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          videoIds: [VIDEO_1],
+          mode: "auto_grid",
+        }),
+      }),
+    );
+    expect(resSemCapa.status).toBe(200);
+    expect(patchesGravados[1]).toMatchObject({
+      retry_count: 0,
+      next_retry_at: null,
+    });
+    expect("cover_timestamp_ms" in (patchesGravados[1] ?? {})).toBe(false);
   });
 });

@@ -49,10 +49,19 @@ describe("0078 · estado de risco chega ao clone", () => {
       sql(`select relrowsecurity from pg_class where relname = 'crm_lead_risk_states'`),
     ).toBe("t");
     expect(
-      sql(`select count(*) from pg_policies
-            where tablename = 'crm_lead_risk_states'
-              and policyname = 'tenant_isolation_crm_lead_risk_states_all'`),
-    ).toBe("1");
+      sql(`select policyname from pg_policies
+            where schemaname = 'public'
+              and tablename = 'crm_lead_risk_states'
+              and permissive = 'PERMISSIVE'
+            order by 1`),
+    ).toBe(
+      [
+        "tenant_isolation_crm_lead_risk_states_delete",
+        "tenant_isolation_crm_lead_risk_states_insert",
+        "tenant_isolation_crm_lead_risk_states_read",
+        "tenant_isolation_crm_lead_risk_states_update",
+      ].join("\n"),
+    );
   });
 
   it("FORA da publicação de realtime — sem consumidor, não paga decodificação (#3697)", () => {

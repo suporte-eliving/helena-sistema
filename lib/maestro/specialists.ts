@@ -1974,7 +1974,7 @@ const SAUDACAO_DIRETA_RE =
  * para não desviar consultas legítimas do `direct_read`.
  */
 const COMANDO_IMPERATIVO_ESCRITA_RE =
-  /(?:(?<!\b(?:a|da|na|pela|de|minha|nossa|sua|essa|esta|aquela|uma)\s+)\b(?:agenda|marca)\b|(?<!\b(?:a|da|na|em|de|uma|essa|esta)\s+)\b(?:pausa|troca)\b|\b(?:crie|cria|cadastre|cadastra|adicione|adiciona|inclua|inclui|lance|lanca|registre|registra|mova|move|altere|altera|atualize|atualiza|edite|edita|mude|muda|troque|agende|remarque|remarca|reagende|reagenda|marque|cancele|cancela|confirme|confirma|exclua|exclui|apague|apaga|delete|deleta|remova|remove|arquive|arquiva|desative|desativa|inative|inativa|ative|ativa|ligue|liga|desligue|desliga|habilite|habilita|desabilite|desabilita|envie|envia|mande|manda|dispare|dispara|responda|responde|atribua|atribui|transfira|transfere|pause|retome|retoma|feche|fecha|abre|abra|conclui|conclua|vincula|vincule|encerre|encerra|liquide|liquida|pague|cobre|cobra|de\s+baixa|da\s+baixa|estorne|estorna|convide|convida|revogue|revoga|aplique|aplica|programe|programa|configure|configura|desbloqueie|desbloqueia|bloqueie|bloqueia|salve|salva|anote|anota|grave|grava|lembre|guarde|rascunhe|rascunha|faca|faz|monte|monta|elabore|elabora|emita|emite|publique|publica|produza|produz|gere|gera|aprova|aprove|aprovar|rejeita|rejeite|rejeitar|reprova|reprove|reprovar|libera|libere|liberar|coloca|coloque|poe|ponha|passa|passe|gastei|paguei|recebi|vendi|comprei|faturei|prepare\s+uma?\s+proposta|inicie\s+(?:uma\s+)?conversa)\b)/i;
+  /(?:(?<!\b(?:a|da|na|pela|de|minha|nossa|sua|essa|esta|aquela|uma)\s+)\b(?:agenda|marca|escala)\b|(?<!\b(?:a|da|na|em|de|uma|essa|esta)\s+)\b(?:pausa|troca)\b|(?<!\b(?:o|do|no|um|esse|este|aquele|qual|que|de)\s+)\b(?:ajuste|clone)\b|\b(?:crie|cria|cadastre|cadastra|adicione|adiciona|inclua|inclui|lance|lanca|registre|registra|mova|move|altere|altera|atualize|atualiza|edite|edita|mude|muda|troque|agende|remarque|remarca|reagende|reagenda|marque|desmarque|desmarca|cancele|cancela|confirme|confirma|exclua|exclui|apague|apaga|delete|deleta|remova|remove|arquive|arquiva|desarquive|desarquiva|desative|desativa|inative|inativa|ative|ativa|reative|reativa|ligue|liga|desligue|desliga|habilite|habilita|desabilite|desabilita|envie|envia|reenvie|reenvia|mande|manda|dispare|dispara|responda|responde|atribua|atribui|transfira|transfere|pause|retome|retoma|feche|fecha|abre|abra|reabra|reabre|conclui|conclua|vincula|vincule|desvincula|desvincule|encerre|encerra|liquide|liquida|pague|cobre|cobra|de\s+baixa|da\s+baixa|baixe|estorne|estorna|convide|convida|revogue|revoga|aplique|aplica|programe|programa|configure|configura|desbloqueie|desbloqueia|bloqueie|bloqueia|salve|salva|anote|anota|grave|grava|lembre|guarde|rascunhe|rascunha|faca|faz|monte|monta|elabore|elabora|emita|emite|publique|publica|produza|produz|gere|gera|aprova|aprove|aprovar|rejeita|rejeite|rejeitar|reprova|reprove|reprovar|libera|libere|liberar|coloca|coloque|poe|ponha|passa|passe|defina|define|redefina|redefine|reanexe|reanexa|duplique|duplica|clona|adie|adia|suspenda|suspende|resolva|resolve|escale|ajusta|reinicie|reinicia|rotule|rotula|etiquete|etiqueta|priorize|prioriza|preencha|preenche|corrija|corrige|substitua|substitui|limpe|limpa|zere|zera|despache|despacha|notifique|notifica|avise|avisa|gastei|paguei|recebi|vendi|comprei|faturei|prepare\s+uma?\s+proposta|inicie\s+(?:uma\s+)?conversa)\b)/i;
 
 /**
  * Infinitivos de ação de escrita quando usados como comando (no início do pedido,
@@ -1982,8 +1982,13 @@ const COMANDO_IMPERATIVO_ESCRITA_RE =
  * ou encadeados numa segunda oração coordenada ", e criar..."), ignorando usos
  * preposicionados/nominais de filtro ("para pagar", "a pagar", "esperando responder").
  */
-const INFINITIVO_ACAO_ESCRITA =
-  "(?:criar|cadastrar|adicionar|incluir|lancar|registrar|mover|alterar|atualizar|editar|mudar|trocar|agendar|remarcar|reagendar|marcar|cancelar|confirmar|excluir|apagar|deletar|remover|arquivar|desativar|inativar|ativar|ligar|desligar|habilitar|desabilitar|enviar|mandar|disparar|responder|atribuir|transferir|pausar|retomar|fechar|abrir|concluir|vincular|encerrar|liquidar|pagar|cobrar|dar\\s+baixa|estornar|convidar|revogar|aplicar|programar|configurar|desbloquear|bloquear|salvar|anotar|gravar|lembrar|guardar|rascunhar|fazer|montar|elaborar|emitir|publicar|produzir|gerar|preparar|aprovar|rejeitar|reprovar|liberar|colocar|por|passar|iniciar\\s+conversa)";
+const INFINITIVO_ACAO_ESCRITA_BASE =
+  "(?:criar|cadastrar|adicionar|incluir|lancar|registrar|mover|alterar|atualizar|editar|mudar|trocar|agendar|remarcar|reagendar|marcar|desmarcar|cancelar|confirmar|excluir|apagar|deletar|remover|arquivar|desarquivar|desativar|inativar|ativar|reativar|ligar|desligar|habilitar|desabilitar|enviar|reenviar|mandar|disparar|responder|atribuir|transferir|pausar|retomar|fechar|abrir|reabrir|concluir|vincular|desvincular|encerrar|liquidar|pagar|cobrar|dar\\s+baixa|baixar|estornar|convidar|revogar|aplicar|programar|configurar|desbloquear|bloquear|salvar|anotar|gravar|lembrar|guardar|rascunhar|fazer|montar|elaborar|emitir|publicar|produzir|gerar|preparar|aprovar|rejeitar|reprovar|liberar|colocar|passar|definir|redefinir|reanexar|duplicar|clonar|adiar|suspender|resolver|escalar|ajustar|reiniciar|rotular|etiquetar|priorizar|preencher|corrigir|substituir|limpar|zerar|despachar|notificar|avisar|iniciar\\s+(?:uma?\\s+)?conversa)";
+
+const INFINITIVO_ACAO_ESCRITA = `(?:${INFINITIVO_ACAO_ESCRITA_BASE}|por)`;
+
+const MODIFICADORES_POS_MODAL =
+  "(?:(?:me|nos|lhe|lhes|te|se|ja|tambem|logo|agora|aqui|ai|por\\s+favor|favor|so|apenas|pfv)\\s+){0,3}";
 
 const COMANDO_INFINITIVO_NO_INICIO_RE = new RegExp(
   `^(?:por\\s+favor[,\\s]+|favor\\s+|maestro[,:\\s]+)*${INFINITIVO_ACAO_ESCRITA}\\b`,
@@ -1991,7 +1996,12 @@ const COMANDO_INFINITIVO_NO_INICIO_RE = new RegExp(
 );
 
 const COMANDO_MODAL_MAIS_INFINITIVO_RE = new RegExp(
-  `\\b(?:quero|queremos|preciso|precisamos|vamos|pode|poderia|consegue|conseguiria|tem\\s+como|da\\s+para|daria\\s+para|favor|por\\s+favor|tente|procure\\s+ja|ja\\s+pode|me\\s+ajude?\\s+a|ajude?\\s+a)\\s+${INFINITIVO_ACAO_ESCRITA}\\b`,
+  `\\b(?:quero|queremos|preciso|precisamos|vamos|pode|poderia|consegue|conseguiria|tem\\s+como|da\\s+para|daria\\s+para|favor|por\\s+favor|tente|procure\\s+ja|ja\\s+pode|me\\s+ajude?\\s+a|ajude?\\s+a)\\s+${MODIFICADORES_POS_MODAL}${INFINITIVO_ACAO_ESCRITA_BASE}\\b`,
+  "i",
+);
+
+const COMANDO_INFINITIVO_COORDENADO_RE = new RegExp(
+  `(?:[,;]\\s*(?:e\\s+|depois\\s+|em\\s+seguida\\s+|tambem\\s+|alem\\s+disso\\s+)?|\\b(?:(?<!\\b(?:a|para)\\s+receber\\s+)e|depois|em\\s+seguida|entao)\\s+)(?:(?:ja|tambem|logo|me|nos|favor|por\\s+favor)\\s+){0,2}${INFINITIVO_ACAO_ESCRITA_BASE}\\b`,
   "i",
 );
 
@@ -2023,6 +2033,7 @@ export function classifyMaestroExecutionMode(rawText: string): MaestroExecutionM
     COMANDO_IMPERATIVO_ESCRITA_RE.test(semAcento) ||
     COMANDO_INFINITIVO_NO_INICIO_RE.test(semAcento) ||
     COMANDO_MODAL_MAIS_INFINITIVO_RE.test(semAcento) ||
+    COMANDO_INFINITIVO_COORDENADO_RE.test(semAcento) ||
     PEDIDO_SUBSTANTIVO_ACAO_RE.test(semAcento)
   ) {
     return "delegated_dag";
