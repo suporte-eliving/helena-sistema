@@ -49,6 +49,7 @@ import {
   produtoCreateSchema,
   produtoPatchSchema,
 } from "@/lib/schemas/produtos";
+import { encryptWebhookSecret } from "@/lib/webhooks/secrets";
 
 const DATA_ISO_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -2650,6 +2651,120 @@ export const crmManageFinancialAccountsAndBudgets: McpToolDefinition<
     const { actorUserId, actorApiTokenId } = atorDoContexto(ctx);
 
     if (input.entity === "payment_webhook") {
+      if (!input.id && !input.account_id) {
+        return { error: "Informe account_id (ex.: conta PagSeguro) para criar um payment_webhook." };
+      }
+
+      let atualEndpoint: {
+        id: string;
+        pipeline_id: string | null;
+        won_stage_id: string | null;
+      } | null = null;
+
+      if (input.id) {
+        const { data: existente, error: errExistente } = await ctx.supabase
+          .from("payment_webhook_endpoints")
+          .select("id, pipeline_id, won_stage_id")
+          .eq("organization_id", ctx.organizationId)
+          .eq("id", input.id)
+          .maybeSingle();
+        if (errExistente || !existente) {
+          return { error: errExistente?.message ?? "Endpoint de webhook financeiro não encontrado." };
+        }
+        atualEndpoint = existente as {
+          id: string;
+          pipeline_id: string | null;
+          won_stage_id: string | null;
+        };
+      }
+
+      const pipelineIdEfetivo =
+        input.pipeline_id !== undefined
+          ? input.pipeline_id
+          : (atualEndpoint?.pipeline_id ?? null);
+      const wonStageIdEfetivo =
+        input.won_stage_id !== undefined
+          ? input.won_stage_id
+          : (atualEndpoint?.won_stage_id ?? null);
+
+      const [contaRes, planoRes, pipelineRes, stageRes] = await Promise.all([
+        typeof input.account_id === "string"
+          ? ctx.supabase
+              .from("financial_accounts")
+              .select("id")
+              .eq("organization_id", ctx.organizationId)
+              .eq("id", input.account_id)
+              .maybeSingle()
+          : Promise.resolve({ data: { id: "skipped" }, error: null }),
+        typeof input.account_plan_id === "string"
+          ? ctx.supabase
+              .from("account_plans")
+              .select("id")
+              .eq("organization_id", ctx.organizationId)
+              .eq("id", input.account_plan_id)
+              .maybeSingle()
+          : Promise.resolve({ data: { id: "skipped" }, error: null }),
+        typeof input.pipeline_id === "string"
+          ? ctx.supabase
+              .from("crm_pipelines")
+              .select("id")
+              .eq("organization_id", ctx.organizationId)
+              .eq("id", input.pipeline_id)
+              .maybeSingle()
+          : Promise.resolve({ data: { id: "skipped" }, error: null }),
+        typeof wonStageIdEfetivo === "string"
+          ? ctx.supabase
+              .from("crm_stages")
+              .select("id, pipeline_id")
+              .eq("organization_id", ctx.organizationId)
+              .eq("id", wonStageIdEfetivo)
+              .maybeSingle()
+          : Promise.resolve({ data: { id: "skipped", pipeline_id: null }, error: null }),
+      ]);
+
+      if (typeof input.account_id === "string" && !contaRes.data) {
+        return { error: "Conta financeira inválida para esta organização." };
+      }
+      if (typeof input.account_plan_id === "string" && !planoRes.data) {
+        return { error: "Plano de contas inválido para esta organização." };
+      }
+      if (typeof input.pipeline_id === "string" && !pipelineRes.data) {
+        return { error: "Funil inválido para esta organização." };
+      }
+      if (typeof wonStageIdEfetivo === "string") {
+        const stage = stageRes.data as { id: string; pipeline_id: string | null } | null;
+        if (!stage) {
+          return { error: "Etapa de ganho inválida para esta organização." };
+        }
+        if (pipelineIdEfetivo && stage.pipeline_id !== pipelineIdEfetivo) {
+          return { error: "Etapa de ganho não pertence ao funil selecionado." };
+        }
+      }
+
+      let secretEncrypted: string | null | undefined;
+      const rawSecret = (input as { secret?: unknown }).secret;
+      if (rawSecret !== undefined) {
+        if (rawSecret === null) {
+          secretEncrypted = null;
+        } else if (typeof rawSecret === "string") {
+          const trimmed = rawSecret.trim();
+          if (trimmed) {
+            const encrypted = await encryptWebhookSecret(ctx.supabase, trimmed);
+            if (!encrypted) {
+              return {
+                error:
+                  "Não foi possível criptografar o segredo do webhook. Configure a chave de criptografia antes de salvar.",
+              };
+            }
+            secretEncrypted = encrypted;
+          } else {
+            secretEncrypted = null;
+          }
+        } else {
+          return { error: "Segredo do webhook inválido." };
+        }
+      }
+
       const { randomBytes } = await import("node:crypto");
       const agoraIso = new Date().toISOString();
       const appBase = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(
@@ -2672,6 +2787,7 @@ export const crmManageFinancialAccountsAndBudgets: McpToolDefinition<
         }
         if (input.welcome_template !== undefined) patch.welcome_template = input.welcome_template;
         if (input.is_active !== undefined) patch.is_active = input.is_active;
+        if (secretEncrypted !== undefined) patch.secret_encrypted = secretEncrypted || null;
 
         const { data: atualizado, error: errUp } = await ctx.supabase
           .from("payment_webhook_endpoints")
@@ -2720,6 +2836,7 @@ export const crmManageFinancialAccountsAndBudgets: McpToolDefinition<
           name: input.name ?? `${prov.toUpperCase()} — Recebimentos`,
           gateway_provider: prov,
           path_token: token,
+          secret_encrypted: secretEncrypted || null,
           account_id: input.account_id,
           account_plan_id: input.account_plan_id ?? null,
           pipeline_id: input.pipeline_id ?? null,

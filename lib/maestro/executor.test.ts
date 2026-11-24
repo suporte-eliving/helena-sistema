@@ -1596,4 +1596,121 @@ describe("executor — hardening de obediência, atomicidade, failover e propaga
     });
     expect(mockChannelSend).toHaveBeenCalledTimes(1);
   });
+
+  it("pula step paralelo já failed sem falso claimedByOther ao confirmar step crítico ou recuperar missão running", async () => {
+    mockResolveModelForOrg.mockResolvedValue({
+      model: { modelId: "mock" },
+      provider: "openai",
+      modelId: "gpt-6.1-terra",
+      agentId: null,
+      systemPromptOverride: null,
+      publishedToolIds: null,
+      operatorToolIds: null,
+      skillNames: null,
+      pipelineIds: null,
+      maxSteps: 6,
+    });
+
+    // 1) confirmMaestroStep quando outro ramo independente já está `failed`
+    const stepFalhoRamoA = baseStep({
+      id: STEP_1_ID,
+      step_key: "ramo_a_falho",
+      wave_index: 0,
+      risk_level: "seguro",
+      status: "failed",
+      error_message: "Falha anterior no ramo A",
+    });
+    const stepCriticoRamoB = baseStep({
+      id: STEP_2_ID,
+      step_key: "ramo_b_critico",
+      wave_index: 1,
+      depends_on: [],
+      specialist_key: "esp_atendimento",
+      risk_level: "critico",
+      status: "awaiting_confirmation",
+      confirmation_code: "SIM",
+      confirmed_at: null,
+    });
+
+    const dbConfirm = createInMemorySupabase({
+      missions: [baseMission({ status: "awaiting_confirmation", locked_by: null, locked_at: null })],
+      steps: [stepFalhoRamoA, stepCriticoRamoB],
+    });
+    mockCreateAdminClient.mockReturnValue(dbConfirm.client);
+
+    mockRunGenerateText.mockResolvedValueOnce({
+      text: "Ramo B executado após confirmação.",
+      totalUsage: { inputTokens: 10, outputTokens: 5 },
+      steps: [],
+    });
+
+    const confirmRes = await confirmMaestroStep({
+      organizationId: ORG_ID,
+      missionId: MISSION_ID,
+      stepId: STEP_2_ID,
+      userId: USER_ID,
+      userRole: "manager",
+      confirmationCode: "SIM",
+    });
+
+    expect(mockRunGenerateText).toHaveBeenCalledTimes(1);
+    expect(mockInspectMission).toHaveBeenCalledTimes(1);
+    expect(confirmRes.mission.status).toBe("partial");
+    expect(confirmRes.mission.locked_at).toBeNull();
+    expect(dbConfirm.state.steps.find((s) => s.id === STEP_1_ID)?.status).toBe("failed");
+    expect(dbConfirm.state.steps.find((s) => s.id === STEP_2_ID)?.status).toBe("completed");
+
+    // 2) claimAndRunPendingMaestroMissions recuperando missão `running` com um step `failed` e outro `running` sem escrita
+    mockInspectMission.mockClear();
+    mockRunGenerateText.mockClear();
+    mockRunGenerateText.mockResolvedValueOnce({
+      text: "Ramo B recuperado com sucesso.",
+      totalUsage: { inputTokens: 8, outputTokens: 4 },
+      steps: [],
+    });
+
+    const dbRecover = createInMemorySupabase({
+      missions: [
+        baseMission({
+          status: "running",
+          attempts: 1,
+          locked_by: "worker-antigo",
+          locked_at: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
+        }),
+      ],
+      steps: [
+        baseStep({
+          id: STEP_1_ID,
+          step_key: "ramo_a_falho",
+          wave_index: 0,
+          risk_level: "seguro",
+          status: "failed",
+          error_message: "Erro prévio",
+        }),
+        baseStep({
+          id: STEP_2_ID,
+          step_key: "ramo_b_travado",
+          wave_index: 0,
+          risk_level: "seguro",
+          status: "running",
+          tool_calls: [],
+        }),
+      ],
+    });
+    mockCreateAdminClient.mockReturnValue(dbRecover.client);
+
+    const recoverRes = await claimAndRunPendingMaestroMissions({
+      limit: 5,
+      workerId: "worker-recover-failed-sibling",
+    });
+
+    expect(recoverRes.claimed).toBe(1);
+    expect(recoverRes.completed).toBe(1);
+    expect(mockRunGenerateText).toHaveBeenCalledTimes(1);
+    expect(mockInspectMission).toHaveBeenCalledTimes(1);
+    expect(dbRecover.state.missions[0]?.status).toBe("partial");
+    expect(dbRecover.state.missions[0]?.locked_at).toBeNull();
+    expect(dbRecover.state.steps.find((s) => s.id === STEP_1_ID)?.status).toBe("failed");
+    expect(dbRecover.state.steps.find((s) => s.id === STEP_2_ID)?.status).toBe("completed");
+  });
 });

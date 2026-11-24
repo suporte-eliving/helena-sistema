@@ -97,6 +97,28 @@ interface MessageRow {
  */
 const ENVIADO_POR_PESSOA: ReadonlySet<string> = new Set(["user", "external_device"]);
 
+async function organizacaoTemMembroComWhatsapp(
+  admin: ReturnType<typeof createAdminClient>,
+  organizationId: string,
+): Promise<boolean> {
+  try {
+    const { data, error } = await admin
+      .from("user_organizations")
+      .select("whatsapp_e164")
+      .eq("organization_id", organizationId)
+      .is("revoked_at", null)
+      .not("whatsapp_e164", "is", null)
+      .neq("whatsapp_e164", "")
+      .limit(1)
+      .maybeSingle();
+    if (error) return true;
+    const raw = (data as { whatsapp_e164?: unknown } | null)?.whatsapp_e164;
+    return typeof raw === "string" && raw.trim() !== "";
+  } catch {
+    return true;
+  }
+}
+
 export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> {
   const consumer_key = MEDIA_DERIVE_CONSUMER_KEY;
   const messageId = (row.payload.message_id as string | undefined) ?? row.entity_id;
@@ -548,16 +570,19 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
       return { consumer_key, status: "skipped", detail: "message_redacted" };
     }
     // Para áudio de entrada, avalia primeiro se a transcrição é um comando de voz do
-    // Maestro vindo da equipe: quando tratado pelo Maestro, NÃO aciona a retomada de
-    // handoff técnico nem a cascata de pedidos do atendimento externo (evita resposta
-    // duplicada do bot de cliente).
-    const ehAudioInboundDeTerceiro =
+    // Maestro vindo da equipe (inclusive `sent_via === "external_device"` do aparelho conectado):
+    // quando tratado pelo Maestro, NÃO aciona a retomada de handoff técnico nem a cascata
+    // de pedidos do atendimento externo (evita resposta duplicada do bot de cliente).
+    const ehAudioInboundParaMaestro =
       msg.type === "audio" &&
       msg.direction === "inbound" &&
-      !ENVIADO_POR_PESSOA.has(msg.sent_via ?? "") &&
+      msg.sent_via !== "user" &&
       text.trim() !== "";
 
-    if (ehAudioInboundDeTerceiro) {
+    if (
+      ehAudioInboundParaMaestro &&
+      (await organizacaoTemMembroComWhatsapp(admin, msg.organization_id))
+    ) {
       const { tentarComandoMaestroPorAudioTranscrito } = await import("@/lib/channels/pos-entrada");
       const tratadoPeloMaestro = await tentarComandoMaestroPorAudioTranscrito(admin, {
         organizationId: msg.organization_id,
@@ -569,6 +594,12 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
         return { consumer_key, status: "ok" };
       }
     }
+
+    const ehAudioInboundDeTerceiro =
+      msg.type === "audio" &&
+      msg.direction === "inbound" &&
+      !ENVIADO_POR_PESSOA.has(msg.sent_via ?? "") &&
+      text.trim() !== "";
 
     // #2210 — o texto chegou. Se o turno já tiver rodado SEM ele e tiver
     // passado a conversa para humano por "não há transcrição de texto", é aqui

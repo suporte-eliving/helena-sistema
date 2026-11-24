@@ -3090,7 +3090,7 @@ export async function executeMaestroMission(
             passo.status === "completed" ||
             passo.status === "skipped" ||
             passo.status === "undone" ||
-            (carregada.status === "reviewing" && passo.status === "failed")
+            passo.status === "failed"
           ) {
             return { stepAtualizado: passo, tokensIn: 0, tokensOut: 0, costCents: 0 };
           }
@@ -3101,9 +3101,6 @@ export async function executeMaestroMission(
             (tc) => tc.category !== "read" && tc.ok === true,
           );
           if (jaTemEscritaComSucesso && passo.status !== "awaiting_confirmation") {
-            if (passo.status === "failed") {
-              return { stepAtualizado: passo, tokensIn: 0, tokensOut: 0, costCents: 0 };
-            }
             const agoraRecuperado = new Date().toISOString();
             const resumoRecuperado =
               passo.summary?.trim() ||

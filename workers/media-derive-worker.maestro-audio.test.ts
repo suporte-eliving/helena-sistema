@@ -45,7 +45,9 @@ vi.mock("@/lib/supabase/admin", () => ({
           ? messageRow
           : table === "ai_agent_versions"
             ? { id: "ver-1" }
-            : null;
+            : table === "user_organizations"
+              ? { whatsapp_e164: "+5511999999999" }
+              : null;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const terminais: any = {
         maybeSingle: async () => ({ data: linha, error: null }),
@@ -279,5 +281,76 @@ describe("workers/media-derive-worker — anti-dupla-execução de comando de vo
       expect.objectContaining({ media_derived_status: "ready" }),
     );
     expect(mocks.retomarAudioAdiadoDeMembroSemTranscricao).not.toHaveBeenCalled();
+  });
+
+  it("aciona tentarComandoMaestroPorAudioTranscrito para áudio inbound com sent_via='external_device', sem acionar avaliarPedidosFalados", async () => {
+    messageRow.sent_via = "external_device";
+
+    // 1) Quando é comando de voz do Maestro: trata e retorna cedo
+    mocks.tentarComandoMaestroPorAudioTranscrito.mockResolvedValueOnce(true);
+    const resComando = await deriveMessageMedia(criarEvento());
+
+    expect(resComando).toEqual({ consumer_key: "media_derive_v1", status: "ok" });
+    expect(mocks.tentarComandoMaestroPorAudioTranscrito).toHaveBeenCalledTimes(1);
+    expect(mocks.tentarComandoMaestroPorAudioTranscrito).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        organizationId: "org-1",
+        conversationId: "conv-1",
+        messageId: "msg-audio-1",
+        transcricao: "Maestro aprova 5 vídeos",
+      }),
+    );
+    expect(mocks.reagirAConclusaoDeDerivacao).not.toHaveBeenCalled();
+    expect(mocks.avaliarPedidosFalados).not.toHaveBeenCalled();
+
+    // 2) Quando NÃO é comando do Maestro (retorna false, ex.: retomando áudio adiado de membro):
+    // segue para reagirAConclusaoDeDerivacao, mas mantém avaliarPedidosFalados bloqueado para external_device
+    vi.clearAllMocks();
+    messageRow.media_derived_status = null;
+    messageRow.sent_via = "external_device";
+    mocks.download.mockResolvedValue({
+      data: new Blob([new Uint8Array([1, 2, 3, 4])]),
+      error: null,
+    });
+    mocks.deriveMediaText.mockResolvedValue("não quero mais receber mensagem nenhuma de vocês");
+    mocks.lerPessoalDaConversa.mockResolvedValue({ pessoal: false, erro: null });
+    mocks.decidirTranscricao.mockResolvedValue({
+      origem: "openai_da_organizacao",
+      motivo: "ok",
+      anuncio: { provider: "openai", modelId: "whisper-1" },
+      transcriber: { transcribe: vi.fn(async () => "texto") },
+    });
+    mocks.tentarComandoMaestroPorAudioTranscrito.mockResolvedValueOnce(false);
+
+    const resNormal = await deriveMessageMedia(criarEvento());
+
+    expect(resNormal).toEqual({ consumer_key: "media_derive_v1", status: "ok" });
+    expect(mocks.tentarComandoMaestroPorAudioTranscrito).toHaveBeenCalledTimes(1);
+    expect(mocks.reagirAConclusaoDeDerivacao).toHaveBeenCalledTimes(1);
+    expect(mocks.avaliarPedidosFalados).not.toHaveBeenCalled();
+
+    // 3) Controle: áudio enviado pelo painel (sent_via='user') não aciona nem Maestro nem pedidos falados
+    vi.clearAllMocks();
+    messageRow.media_derived_status = null;
+    messageRow.sent_via = "user";
+    mocks.download.mockResolvedValue({
+      data: new Blob([new Uint8Array([1, 2, 3, 4])]),
+      error: null,
+    });
+    mocks.deriveMediaText.mockResolvedValue("Maestro aprova 5 vídeos");
+    mocks.lerPessoalDaConversa.mockResolvedValue({ pessoal: false, erro: null });
+    mocks.decidirTranscricao.mockResolvedValue({
+      origem: "openai_da_organizacao",
+      motivo: "ok",
+      anuncio: { provider: "openai", modelId: "whisper-1" },
+      transcriber: { transcribe: vi.fn(async () => "texto") },
+    });
+
+    const resPainel = await deriveMessageMedia(criarEvento());
+
+    expect(resPainel).toEqual({ consumer_key: "media_derive_v1", status: "ok" });
+    expect(mocks.tentarComandoMaestroPorAudioTranscrito).not.toHaveBeenCalled();
+    expect(mocks.avaliarPedidosFalados).not.toHaveBeenCalled();
   });
 });

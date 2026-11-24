@@ -51,9 +51,11 @@ import { NextRequest } from "next/server";
 
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 
@@ -144,6 +146,7 @@ function db(
     auth: { getUser: async () => ({ data: { user: { id: USER } }, error: null }) },
   };
   vi.mocked(createClient).mockResolvedValue(cliente as never);
+  vi.mocked(createAdminClient).mockReturnValue(cliente as never);
   return cliente;
 }
 
