@@ -183,6 +183,10 @@ CRONS="
 # publicação automática a cada 2 min respeitando grade diária (1..10/dia) e idempotência.
 */10 * * * *|150|api/v1/cron/social-drive-sync
 */2 * * * *|240|api/v1/cron/social-publish
+# RÉGUA DIÁRIA DE VENCIMENTOS (integração NewLauncher / assinaturas).
+# Move cards abertos para a etapa de vencimento correspondente e abre tarefa
+# quando um crédito entra em Vence Hoje / 3 dias ou Vencido.
+17 6 * * *|60|api/v1/cron/newlauncher-due-stages
 */3 * * * *|60|api/v1/cron/social-comments-automation
 */30 * * * *|60|api/v1/cron/social-metrics-sync
 15 */4 * * *|60|api/v1/cron/ai-credentials-health

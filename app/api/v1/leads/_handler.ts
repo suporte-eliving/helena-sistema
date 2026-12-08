@@ -61,6 +61,8 @@ import { ehCorrecaoDeMovimentoDaIa } from "@/lib/leads/correcao-humana";
 import { ocultarProvaMetaNaResposta, removerProvaMetaLeadSubmitted } from "@/lib/leads/prova-meta-lead-submitted";
 import { ehRecusaDaVisibilidadeDoFunil } from "@/lib/leads/recusa-da-visibilidade";
 import { posicaoDeEntradaNaEtapa } from "@/lib/kanban/entrada-na-etapa";
+import { logger } from "@/lib/logger";
+import { syncLeadToNewLauncher } from "@/lib/newlauncher/sync-outbound";
 
 type SB = SupabaseClient;
 
@@ -936,6 +938,18 @@ export async function createLeadHandler(
     },
   });
 
+  void syncLeadToNewLauncher({
+    organizationId: ctx.organization_id,
+    leadId: (lead as { id: string }).id,
+    event: "lead.created",
+  }).catch((err) => {
+    logger.warn("[newlauncher.hook] falha no sync outbound após lead.created", {
+      organizationId: ctx.organization_id,
+      leadId: (lead as { id: string }).id,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  });
+
   return ocultarProvaMetaNaResposta(lead as Record<string, unknown>);
 }
 
@@ -1301,6 +1315,18 @@ export async function updateLeadHandler(
       // Omitido quando vazio: editar SÓ texto grava a mesma linha de antes.
       ...(Object.keys(valores).length > 0 ? { valores } : {}),
     },
+  });
+
+  void syncLeadToNewLauncher({
+    organizationId: existing.organization_id,
+    leadId,
+    event: "lead.updated",
+  }).catch((err) => {
+    logger.warn("[newlauncher.hook] falha no sync outbound após lead.updated", {
+      organizationId: existing.organization_id,
+      leadId,
+      error: err instanceof Error ? err.message : String(err),
+    });
   });
 
   return ocultarProvaMetaNaResposta((fresh ?? updated) as Record<string, unknown>);
@@ -1730,6 +1756,24 @@ export async function moveLeadHandler(
       position_in_stage: position,
       ...(input.reason ? { reason: input.reason } : {}),
     },
+  });
+
+  const outboundMoveEvent = stage.is_lost
+    ? "lead.cancelled"
+    : stage.is_won
+      ? "lead.paid"
+      : "lead.updated";
+  void syncLeadToNewLauncher({
+    organizationId: lead.organization_id,
+    leadId,
+    event: outboundMoveEvent,
+  }).catch((err) => {
+    logger.warn("[newlauncher.hook] falha no sync outbound após lead.moved", {
+      organizationId: lead.organization_id,
+      leadId,
+      event: outboundMoveEvent,
+      error: err instanceof Error ? err.message : String(err),
+    });
   });
 
   return ocultarProvaMetaNaResposta(finalLead);

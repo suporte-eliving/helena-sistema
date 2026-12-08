@@ -1,0 +1,362 @@
+/**
+ * Persistência de configuração da integração NewLauncher em
+ * `organizations.settings.newlauncher_sync`.
+ *
+ * Mantém zero mudança de colunas no schema e preserva 100% das demais chaves
+ * existentes em `organizations.settings`.
+ */
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import type { Json } from "@/lib/database.types";
+import { encryptNewLauncherSecret } from "@/lib/newlauncher/crypto";
+import type { NewLauncherConfigPatchInput } from "@/lib/newlauncher/protocol";
+
+export interface NewLauncherSyncConfigStored {
+  enabled: boolean;
+  base_url: string | null;
+  tenant_slug: string | null;
+  pipeline_id: string | null;
+  sync_inbound: boolean;
+  sync_outbound: boolean;
+  auto_move_stage: boolean;
+  complete_tasks_on_paid: boolean;
+  /** Padrão `false`: a Launcher/VPN é serviço auxiliar e não trava a TV sem escolha explícita. */
+  lock_tv_on_cancel: boolean;
+  webhook_path_token: string | null;
+  shared_secret_enc: string | null;
+  shared_secret_last4: string | null;
+  last_sync_at: string | null;
+  last_sync_status: "ok" | "error" | null;
+  last_sync_error: string | null;
+  last_sync_direction: "inbound" | "outbound" | null;
+  updated_at: string | null;
+}
+
+export interface NewLauncherSyncConfigPublic {
+  enabled: boolean;
+  base_url: string | null;
+  tenant_slug: string | null;
+  pipeline_id: string | null;
+  sync_inbound: boolean;
+  sync_outbound: boolean;
+  auto_move_stage: boolean;
+  complete_tasks_on_paid: boolean;
+  lock_tv_on_cancel: boolean;
+  webhook_path_token: string | null;
+  has_shared_secret: boolean;
+  shared_secret_last4: string | null;
+  last_sync_at: string | null;
+  last_sync_status: "ok" | "error" | null;
+  last_sync_error: string | null;
+  last_sync_direction: "inbound" | "outbound" | null;
+  updated_at: string | null;
+}
+
+export interface NewLauncherSyncTelemetry {
+  last_sync_at?: string;
+  last_sync_status: "ok" | "error";
+  last_sync_error: string | null;
+  last_sync_direction: "inbound" | "outbound";
+}
+
+const DEFAULT_CONFIG: NewLauncherSyncConfigStored = {
+  enabled: false,
+  base_url: null,
+  tenant_slug: null,
+  pipeline_id: null,
+  sync_inbound: true,
+  sync_outbound: true,
+  auto_move_stage: true,
+  complete_tasks_on_paid: true,
+  lock_tv_on_cancel: false,
+  webhook_path_token: null,
+  shared_secret_enc: null,
+  shared_secret_last4: null,
+  last_sync_at: null,
+  last_sync_status: null,
+  last_sync_error: null,
+  last_sync_direction: null,
+  updated_at: null,
+};
+
+function asPlainObject(value: unknown): Record<string, unknown> {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  return {};
+}
+
+export function parseStoredNewLauncherConfig(rawSettings: unknown): NewLauncherSyncConfigStored {
+  const settingsObj = asPlainObject(rawSettings);
+  const raw = asPlainObject(settingsObj.newlauncher_sync);
+  return {
+    enabled: typeof raw.enabled === "boolean" ? raw.enabled : DEFAULT_CONFIG.enabled,
+    base_url:
+      typeof raw.base_url === "string" && raw.base_url.trim()
+        ? raw.base_url.trim().replace(/\/+$/, "")
+        : null,
+    tenant_slug:
+      typeof raw.tenant_slug === "string" && raw.tenant_slug.trim() ? raw.tenant_slug.trim() : null,
+    pipeline_id:
+      typeof raw.pipeline_id === "string" && raw.pipeline_id.trim() ? raw.pipeline_id.trim() : null,
+    sync_inbound:
+      typeof raw.sync_inbound === "boolean" ? raw.sync_inbound : DEFAULT_CONFIG.sync_inbound,
+    sync_outbound:
+      typeof raw.sync_outbound === "boolean" ? raw.sync_outbound : DEFAULT_CONFIG.sync_outbound,
+    auto_move_stage:
+      typeof raw.auto_move_stage === "boolean"
+        ? raw.auto_move_stage
+        : DEFAULT_CONFIG.auto_move_stage,
+    complete_tasks_on_paid:
+      typeof raw.complete_tasks_on_paid === "boolean"
+        ? raw.complete_tasks_on_paid
+        : DEFAULT_CONFIG.complete_tasks_on_paid,
+    lock_tv_on_cancel:
+      typeof raw.lock_tv_on_cancel === "boolean"
+        ? raw.lock_tv_on_cancel
+        : DEFAULT_CONFIG.lock_tv_on_cancel,
+    webhook_path_token:
+      typeof raw.webhook_path_token === "string" && raw.webhook_path_token.trim()
+        ? raw.webhook_path_token.trim()
+        : null,
+    shared_secret_enc:
+      typeof raw.shared_secret_enc === "string" && raw.shared_secret_enc.trim()
+        ? raw.shared_secret_enc.trim()
+        : null,
+    shared_secret_last4:
+      typeof raw.shared_secret_last4 === "string" && raw.shared_secret_last4.trim()
+        ? raw.shared_secret_last4.trim()
+        : null,
+    last_sync_at: typeof raw.last_sync_at === "string" ? raw.last_sync_at : null,
+    last_sync_status:
+      raw.last_sync_status === "ok" || raw.last_sync_status === "error"
+        ? raw.last_sync_status
+        : null,
+    last_sync_error: typeof raw.last_sync_error === "string" ? raw.last_sync_error : null,
+    last_sync_direction:
+      raw.last_sync_direction === "inbound" || raw.last_sync_direction === "outbound"
+        ? raw.last_sync_direction
+        : null,
+    updated_at: typeof raw.updated_at === "string" ? raw.updated_at : null,
+  };
+}
+
+/** Remove `shared_secret_enc` antes de devolver para a API/UI. */
+export function toPublicNewLauncherConfig(
+  stored: NewLauncherSyncConfigStored,
+): NewLauncherSyncConfigPublic {
+  return {
+    enabled: stored.enabled,
+    base_url: stored.base_url,
+    tenant_slug: stored.tenant_slug,
+    pipeline_id: stored.pipeline_id,
+    sync_inbound: stored.sync_inbound,
+    sync_outbound: stored.sync_outbound,
+    auto_move_stage: stored.auto_move_stage,
+    complete_tasks_on_paid: stored.complete_tasks_on_paid,
+    lock_tv_on_cancel: stored.lock_tv_on_cancel,
+    webhook_path_token: stored.webhook_path_token,
+    has_shared_secret: Boolean(stored.shared_secret_enc),
+    shared_secret_last4: stored.shared_secret_last4,
+    last_sync_at: stored.last_sync_at,
+    last_sync_status: stored.last_sync_status,
+    last_sync_error: stored.last_sync_error,
+    last_sync_direction: stored.last_sync_direction,
+    updated_at: stored.updated_at,
+  };
+}
+
+export async function getNewLauncherConfig(
+  admin: SupabaseClient,
+  organizationId: string,
+): Promise<NewLauncherSyncConfigStored | null> {
+  const { data, error } = await admin
+    .from("organizations")
+    .select("settings")
+    .eq("id", organizationId)
+    .maybeSingle();
+
+  if (error || !data) return null;
+  return parseStoredNewLauncherConfig((data as { settings?: unknown }).settings);
+}
+
+export interface SaveNewLauncherConfigResult {
+  config: NewLauncherSyncConfigStored;
+  generated_secret: string | null;
+}
+
+/**
+ * Salva configuração da integração mesclando dentro de `organizations.settings`
+ * sem sobrescrever nenhuma outra chave da organização.
+ */
+export async function saveNewLauncherConfig(
+  admin: SupabaseClient,
+  organizationId: string,
+  patch: NewLauncherConfigPatchInput,
+): Promise<SaveNewLauncherConfigResult> {
+  const { data: orgRow, error: selErr } = await admin
+    .from("organizations")
+    .select("settings")
+    .eq("id", organizationId)
+    .maybeSingle();
+
+  if (selErr || !orgRow) {
+    throw new Error(selErr?.message ?? "Organização não encontrada.");
+  }
+
+  const currentSettings = asPlainObject((orgRow as { settings?: unknown }).settings);
+  const current = parseStoredNewLauncherConfig(currentSettings);
+
+  let webhookToken = current.webhook_path_token;
+  if (!webhookToken || patch.regenerate_token) {
+    webhookToken = randomBytes(24).toString("hex");
+  }
+
+  let secretEnc = current.shared_secret_enc;
+  let secretLast4 = current.shared_secret_last4;
+  let generatedSecret: string | null = null;
+
+  let plaintextSecret: string | null = null;
+  if (patch.generate_secret) {
+    generatedSecret = randomBytes(32).toString("hex");
+    plaintextSecret = generatedSecret;
+  } else if (typeof patch.shared_secret === "string" && patch.shared_secret.trim()) {
+    plaintextSecret = patch.shared_secret.trim();
+  }
+
+  if (plaintextSecret) {
+    const encrypted = await encryptNewLauncherSecret(admin, plaintextSecret);
+    if (!encrypted) {
+      throw new Error(
+        "Cifra indisponível neste ambiente: não foi possível proteger o segredo compartilhado.",
+      );
+    }
+    secretEnc = encrypted;
+    secretLast4 = plaintextSecret.slice(-4);
+  }
+
+  const normalizedBaseUrl =
+    patch.base_url === undefined
+      ? current.base_url
+      : patch.base_url === null || patch.base_url.trim() === ""
+        ? null
+        : patch.base_url.trim().replace(/\/+$/, "");
+
+  const normalizedSlug =
+    patch.tenant_slug === undefined
+      ? current.tenant_slug
+      : patch.tenant_slug === null || patch.tenant_slug.trim() === ""
+        ? null
+        : patch.tenant_slug.trim();
+
+  const nextConfig: NewLauncherSyncConfigStored = {
+    enabled: patch.enabled ?? current.enabled,
+    base_url: normalizedBaseUrl,
+    tenant_slug: normalizedSlug,
+    pipeline_id: patch.pipeline_id === undefined ? current.pipeline_id : patch.pipeline_id,
+    sync_inbound: patch.sync_inbound ?? current.sync_inbound,
+    sync_outbound: patch.sync_outbound ?? current.sync_outbound,
+    auto_move_stage: patch.auto_move_stage ?? current.auto_move_stage,
+    complete_tasks_on_paid: patch.complete_tasks_on_paid ?? current.complete_tasks_on_paid,
+    lock_tv_on_cancel: patch.lock_tv_on_cancel ?? current.lock_tv_on_cancel,
+    webhook_path_token: webhookToken,
+    shared_secret_enc: secretEnc,
+    shared_secret_last4: secretLast4,
+    last_sync_at: current.last_sync_at,
+    last_sync_status: current.last_sync_status,
+    last_sync_error: current.last_sync_error,
+    last_sync_direction: current.last_sync_direction,
+    updated_at: new Date().toISOString(),
+  };
+
+  const mergedSettings: Record<string, unknown> = {
+    ...currentSettings,
+    newlauncher_sync: nextConfig,
+  };
+
+  const { error: updErr } = await admin
+    .from("organizations")
+    .update({ settings: mergedSettings as Json })
+    .eq("id", organizationId);
+
+  if (updErr) {
+    throw new Error(updErr.message);
+  }
+
+  return { config: nextConfig, generated_secret: generatedSecret };
+}
+
+function safeTokenEquals(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+/**
+ * Resolve organização a partir do `webhook_path_token` (fonte confiável, nunca do body).
+ * Rejeita tokens fora do formato hex esperado e confirma igualdade em tempo constante.
+ */
+export async function findOrgByNewLauncherWebhookToken(
+  admin: SupabaseClient,
+  pathToken: string,
+): Promise<{ organizationId: string; config: NewLauncherSyncConfigStored } | null> {
+  const clean = pathToken.trim();
+  if (!/^[a-f0-9]{24,128}$/i.test(clean)) return null;
+
+  const { data, error } = await admin
+    .from("organizations")
+    .select("id, settings")
+    .filter("settings->newlauncher_sync->>webhook_path_token", "eq", clean)
+    .limit(2);
+
+  if (error || !data || !Array.isArray(data) || data.length !== 1) {
+    return null;
+  }
+
+  const row = data[0] as { id: string; settings?: unknown };
+  const config = parseStoredNewLauncherConfig(row.settings);
+  if (!config.webhook_path_token || !safeTokenEquals(config.webhook_path_token, clean)) {
+    return null;
+  }
+
+  return { organizationId: row.id, config };
+}
+
+/** Atualiza telemetria de última sincronização preservando demais chaves de `settings`. */
+export async function updateNewLauncherSyncTelemetry(
+  admin: SupabaseClient,
+  organizationId: string,
+  telemetry: NewLauncherSyncTelemetry,
+): Promise<void> {
+  const { data: orgRow, error: selErr } = await admin
+    .from("organizations")
+    .select("settings")
+    .eq("id", organizationId)
+    .maybeSingle();
+
+  if (selErr || !orgRow) return;
+
+  const currentSettings = asPlainObject((orgRow as { settings?: unknown }).settings);
+  const current = parseStoredNewLauncherConfig(currentSettings);
+  const nextConfig: NewLauncherSyncConfigStored = {
+    ...current,
+    last_sync_at: telemetry.last_sync_at ?? new Date().toISOString(),
+    last_sync_status: telemetry.last_sync_status,
+    last_sync_error: telemetry.last_sync_error,
+    last_sync_direction: telemetry.last_sync_direction,
+  };
+
+  const mergedSettings: Record<string, unknown> = {
+    ...currentSettings,
+    newlauncher_sync: nextConfig,
+  };
+
+  await admin
+    .from("organizations")
+    .update({
+      settings: mergedSettings as unknown as Json,
+    })
+    .eq("id", organizationId);
+}

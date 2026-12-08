@@ -785,6 +785,17 @@ export const NAV_CATALOG = [
     healthDot: true,
   },
   {
+    // Integração bidirecional NewLauncher (Launcher/VPN auxiliar ↔ CRM de assinaturas).
+    href: "/app/integrations/newlauncher",
+    label: "NewLauncher (VPN / TV)",
+    description:
+      "Sincronização em tempo real entre assinaturas de TV no CRM e a Launcher/VPN auxiliar (vencimentos, credenciais, baixa PIX e dispositivos).",
+    icon: "PlugsConnected",
+    group: "canais",
+    section: "Canais e integrações",
+    minRole: "admin",
+  },
+  {
     // Não tinha link nenhum no app inteiro: só se chegava digitando a URL.
     href: "/app/integrations/nuvemshop",
     label: "Nuvemshop",

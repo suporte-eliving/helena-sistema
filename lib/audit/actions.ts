@@ -1514,6 +1514,11 @@ export const AUDIT_ACTIONS = [
   "financeiro.payment_webhook_saved",
   "financeiro.payment_webhook_deleted",
   "financeiro.payment_webhook_settled",
+  // Integração bidirecional NewLauncher (Launcher/VPN auxiliar ↔ CRM de assinaturas)
+  "newlauncher.config_updated",
+  "newlauncher.sync_inbound",
+  "newlauncher.sync_batch_pushed",
+  "newlauncher.webhook_invalid_signature",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

@@ -1,0 +1,130 @@
+/**
+ * Hub de integrações da organização ativa.
+ *
+ * Exibe os conectores nativos disponíveis (NewLauncher VPN/TV e Nuvemshop) com
+ * o estado atual da empresa logada e link direto para cada tela de configuração.
+ */
+import Link from "next/link";
+
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { loadAuthUser, resolveActiveOrg } from "@/lib/auth/server";
+import { getNewLauncherConfig } from "@/lib/newlauncher/config";
+import { isConfigured as isNuvemshopConfigured } from "@/lib/nuvemshop/config";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { ArrowRight, PlugsConnected, Storefront } from "@/lib/ui/icons";
+
+export const dynamic = "force-dynamic";
+
+async function loadNuvemshopStatus(orgId: string): Promise<string | null> {
+  const admin = createAdminClient();
+  const { data } = await admin
+    .from("tenant_integrations")
+    .select("status")
+    .eq("organization_id", orgId)
+    .eq("provider", "nuvemshop")
+    .maybeSingle();
+  return (data as { status?: string } | null)?.status ?? null;
+}
+
+export default async function IntegrationsIndexPage() {
+  const user = await loadAuthUser();
+  const activeOrg = user ? await resolveActiveOrg(user) : null;
+
+  const admin = createAdminClient();
+  const [newLauncherConfig, nuvemshopStatus] = activeOrg
+    ? await Promise.all([
+        getNewLauncherConfig(admin, activeOrg.orgId),
+        isNuvemshopConfigured() ? loadNuvemshopStatus(activeOrg.orgId) : Promise.resolve(null),
+      ])
+    : [null, null];
+
+  const newLauncherActive = Boolean(newLauncherConfig?.enabled);
+  const nuvemshopConnected = Boolean(nuvemshopStatus && nuvemshopStatus !== "disconnected");
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-6">
+      <header className="space-y-1">
+        <h1 className="text-2xl font-semibold tracking-tight text-text">Integrações</h1>
+        <p className="text-sm text-muted-foreground">
+          Conecte serviços externos de forma isolada para{" "}
+          <span className="font-medium text-text">{activeOrg?.name ?? "sua organização"}</span>.
+        </p>
+      </header>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <Link
+          href="/app/integrations/newlauncher"
+          className="group block rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Card className="h-full transition-colors duration-150 ease-out group-hover:border-border-strong">
+            <CardHeader className="flex flex-row items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="shrink-0 rounded-md border border-border bg-surface-elevated p-2.5">
+                  <PlugsConnected
+                    size={22}
+                    weight="duotone"
+                    aria-hidden="true"
+                    className="text-muted-foreground"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <CardTitle className="text-base">NewLauncher (VPN / TV)</CardTitle>
+                  <CardDescription>
+                    Sincronização bidirecional entre assinaturas de TV no CRM e a Launcher/VPN auxiliar.
+                  </CardDescription>
+                </div>
+              </div>
+              <Badge variant={newLauncherActive ? "default" : "secondary"}>
+                {newLauncherActive ? "Ativa" : "Inativa"}
+              </Badge>
+            </CardHeader>
+            <CardContent className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>Vencimentos, baixa PIX, dispositivos e alertas SOS</span>
+              <span className="inline-flex items-center gap-1 font-medium text-text">
+                Configurar
+                <ArrowRight size={14} aria-hidden="true" />
+              </span>
+            </CardContent>
+          </Card>
+        </Link>
+
+        <Link
+          href="/app/integrations/nuvemshop"
+          className="group block rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Card className="h-full transition-colors duration-150 ease-out group-hover:border-border-strong">
+            <CardHeader className="flex flex-row items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="shrink-0 rounded-md border border-border bg-surface-elevated p-2.5">
+                  <Storefront
+                    size={22}
+                    weight="duotone"
+                    aria-hidden="true"
+                    className="text-muted-foreground"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <CardTitle className="text-base">Nuvemshop</CardTitle>
+                  <CardDescription>
+                    Sincroniza pedidos, produtos e clientes da sua loja via OAuth e webhooks.
+                  </CardDescription>
+                </div>
+              </div>
+              <Badge variant={nuvemshopConnected ? "default" : "secondary"}>
+                {nuvemshopConnected ? "Conectada" : "Desconectada"}
+              </Badge>
+            </CardHeader>
+            <CardContent className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>Pedidos, catálogo e histórico de compra no funil</span>
+              <span className="inline-flex items-center gap-1 font-medium text-text">
+                Configurar
+                <ArrowRight size={14} aria-hidden="true" />
+              </span>
+            </CardContent>
+          </Card>
+        </Link>
+      </div>
+    </div>
+  );
+}

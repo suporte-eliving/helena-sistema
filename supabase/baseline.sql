@@ -71811,6 +71811,41 @@ grant execute on function public.fn_erp_obrigacao_provisionar_ou_pagar(uuid, uui
 
 notify pgrst, 'reload schema';
 
+-- ---- Hardening RLS/ACL (9230): primeira metade — fn_lancamento_pago_e_imutavel ----
+-- A PRIMEIRA metade do espelho da 9230. Fica ACIMA da VARREDURA anon (logo
+-- abaixo) porque recria `fn_lancamento_pago_e_imutavel()` e nenhuma função
+-- pode ser criada depois da varredura (`tests/unit/varredura-anon-e-o-ultimo-bloco.test.ts`).
+-- A tabela `public.financial_entries` já nasceu no bloco do módulo financeiro
+-- acima; o gatilho (`before update or delete`) e o restante das policies da
+-- 9230 ficam na segunda metade, no fim do arquivo.
+create or replace function public.fn_lancamento_pago_e_imutavel()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if tg_op = 'DELETE' then
+    if old.paid_at is not null or old.status = 'paid' then
+      raise exception 'lancamento_pago_imutavel'
+        using errcode = '42501',
+              hint = 'Um lançamento já pago não pode ser apagado. Estorne com um contra-lançamento.';
+    end if;
+    return old;
+  end if;
+
+  if (old.paid_at is not null or old.status = 'paid') and (
+       new.amount_cents is distinct from old.amount_cents
+    or new.account_id   is distinct from old.account_id
+    or new.direction    is distinct from old.direction
+    or new.entry_date   is distinct from old.entry_date
+  ) then
+    raise exception 'lancamento_pago_imutavel'
+      using errcode = '42501',
+            hint = 'Um lançamento já pago não muda de valor, conta, direção ou data. Estorne com um contra-lançamento.';
+  end if;
+  return new;
+end $$;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
@@ -77207,7 +77242,8 @@ create policy "tenant_isolation_payment_webhook_receipts_read" on public.payment
 
 -- ---- Hardening RLS/ACL: Maestro, Financeiro/ERP, colunas sensiveis e 18 tabelas tenant-aware (migration 9230) ----
 -- Espelho integral da migration 9230 (exceto fn_financeiro_provisionar e fn_erp_operacoes_provisionar,
--- atualizadas in-place acima para preservar a fronteira das tabelas provisionadas no baseline).
+-- atualizadas in-place acima para preservar a fronteira das tabelas provisionadas no baseline, e
+-- fn_lancamento_pago_e_imutavel, posicionada na primeira metade acima da VARREDURA anon).
 
 do $grants_maestro_9230$
 begin
@@ -77252,34 +77288,9 @@ create policy "maestro_sessions_delete" on public.maestro_sessions
     )
   );
 
-create or replace function public.fn_lancamento_pago_e_imutavel()
-returns trigger
-language plpgsql
-set search_path = ''
-as $$
-begin
-  if tg_op = 'DELETE' then
-    if old.paid_at is not null or old.status = 'paid' then
-      raise exception 'lancamento_pago_imutavel'
-        using errcode = '42501',
-              hint = 'Um lançamento já pago não pode ser apagado. Estorne com um contra-lançamento.';
-    end if;
-    return old;
-  end if;
-
-  if (old.paid_at is not null or old.status = 'paid') and (
-       new.amount_cents is distinct from old.amount_cents
-    or new.account_id   is distinct from old.account_id
-    or new.direction    is distinct from old.direction
-    or new.entry_date   is distinct from old.entry_date
-  ) then
-    raise exception 'lancamento_pago_imutavel'
-      using errcode = '42501',
-            hint = 'Um lançamento já pago não muda de valor, conta, direção ou data. Estorne com um contra-lançamento.';
-  end if;
-  return new;
-end $$;
-
+-- `public.fn_lancamento_pago_e_imutavel()` foi redefinida na primeira metade da 9230
+-- (acima da VARREDURA anon, que proíbe criar função depois dela). Aqui o gatilho
+-- passa a cobrir também DELETE.
 drop trigger if exists trg_financial_entries_imutavel on public.financial_entries;
 create trigger trg_financial_entries_imutavel
   before update or delete on public.financial_entries
@@ -77718,5 +77729,10 @@ create policy idempotency_keys_delete on public.idempotency_keys
 
 -- ---- travas do modo somente leitura do suporte nas tabelas novas (migrations 9229 e 9230) ----
 do $f$ begin perform public.fn_aplicar_travas_de_suporte(); end $f$;
+
+-- ---- índice parcial para lookup da integração bidirecional NewLauncher (migration 9231) ----
+create unique index if not exists idx_organizations_newlauncher_webhook_token
+  on public.organizations ((settings->'newlauncher_sync'->>'webhook_path_token'))
+  where (settings->'newlauncher_sync'->>'webhook_path_token') is not null;
 
 notify pgrst, 'reload schema';

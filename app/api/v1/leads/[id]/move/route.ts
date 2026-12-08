@@ -34,6 +34,8 @@ import {
   validaCamposExigidos,
 } from "@/lib/leads/campos-exigidos";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { logger } from "@/lib/logger";
+import { syncLeadToNewLauncher } from "@/lib/newlauncher/sync-outbound";
 
 export const dynamic = "force-dynamic";
 
@@ -349,6 +351,24 @@ export async function POST(
       to_stage_id: input.stage_id,
       position_in_stage: input.position_in_stage,
     },
+  });
+
+  const outboundMoveEvent = stage.is_lost
+    ? "lead.cancelled"
+    : stage.is_won
+      ? "lead.paid"
+      : "lead.updated";
+  void syncLeadToNewLauncher({
+    organizationId: lead.organization_id,
+    leadId,
+    event: outboundMoveEvent,
+  }).catch((err) => {
+    logger.warn("[newlauncher.hook] falha no sync outbound após move no quadro", {
+      organizationId: lead.organization_id,
+      leadId,
+      event: outboundMoveEvent,
+      error: err instanceof Error ? err.message : String(err),
+    });
   });
 
   return ok(ocultarProvaMetaNaResposta(finalLead as Record<string, unknown>), { requestId });

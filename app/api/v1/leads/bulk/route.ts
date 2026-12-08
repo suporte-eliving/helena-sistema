@@ -39,6 +39,8 @@ import { createClient } from "@/lib/supabase/server";
 import { observeServiceOrigin } from "@/lib/atendimento/origem";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { logger } from "@/lib/logger";
+import { syncLeadToNewLauncher } from "@/lib/newlauncher/sync-outbound";
 
 export const dynamic = "force-dynamic";
 
@@ -473,6 +475,25 @@ export async function POST(req: NextRequest): Promise<Response> {
             }),
         ),
       );
+      const outboundMoveEvent = etapaDeDestino.is_lost
+        ? "lead.cancelled"
+        : etapaDeDestino.is_won
+          ? "lead.paid"
+          : "lead.updated";
+      for (const row of movidos) {
+        void syncLeadToNewLauncher({
+          organizationId,
+          leadId: row.lead_id,
+          event: outboundMoveEvent,
+        }).catch((err) => {
+          logger.warn("[newlauncher.hook] falha no sync outbound após movimento em lote", {
+            organizationId,
+            leadId: row.lead_id,
+            event: outboundMoveEvent,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        });
+      }
       break;
     }
     case "assign": {

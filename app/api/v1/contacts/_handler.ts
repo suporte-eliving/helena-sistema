@@ -47,6 +47,7 @@ import {
   recusasDePadrao,
 } from "@/lib/leads/padrao-do-campo";
 import { testaComPrazo } from "@/lib/leads/padrao-do-campo-no-servidor";
+import { syncContactLeadsToNewLauncher } from "@/lib/newlauncher/sync-outbound";
 
 type SB = SupabaseClient;
 
@@ -1017,6 +1018,21 @@ export async function patchContactHandler(
     requestId: ctx.requestId,
     metadata: { ...a.metadataActor, fields, ...sensiveis },
   });
+
+  const contatoSyncRelevanteMudou =
+    (patch.name !== undefined && patch.name !== antes.name) ||
+    (patch.phone_number !== undefined && patch.phone_number !== antes.phone_number) ||
+    (patch.email !== undefined && patch.email !== antes.email);
+
+  if (contatoSyncRelevanteMudou) {
+    void syncContactLeadsToNewLauncher(contact.organization_id, contact.id).catch((err) => {
+      logger.warn("[newlauncher.hook] falha no sync outbound após edição de contato", {
+        organizationId: contact.organization_id,
+        contactId: contact.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+  }
 
   return contact;
 }

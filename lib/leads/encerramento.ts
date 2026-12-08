@@ -35,9 +35,12 @@ import {
   validaCamposExigidos,
 } from "@/lib/leads/campos-exigidos";
 import {
+  MOTIVO_DA_TRANSFERENCIA,
   razaoDaPerdaNaTimeline,
   recusaDeMotivoDaPerdaPeloBanco,
 } from "@/lib/leads/motivo-da-perda";
+import { logger } from "@/lib/logger";
+import { syncLeadToNewLauncher } from "@/lib/newlauncher/sync-outbound";
 
 /** Como a demanda terminou. Não há terceira: encerrar é ganhar ou perder. */
 export type DesfechoDaDemanda = "won" | "lost";
@@ -350,6 +353,26 @@ export async function encerraDemanda(
         : {}),
     },
   });
+
+  // Transferência de funil (`moved_to_another_pipeline`) fecha a origem apenas
+  // por convenção de schema, sem significar cancelamento da assinatura.
+  const ehTransferenciaDeFunil =
+    input.desfecho === "lost" && input.motivo === MOTIVO_DA_TRANSFERENCIA;
+  if (!ehTransferenciaDeFunil) {
+    const outboundEvent = input.desfecho === "won" ? "lead.paid" : "lead.cancelled";
+    void syncLeadToNewLauncher({
+      organizationId: ctx.organization_id,
+      leadId: input.leadId,
+      event: outboundEvent,
+    }).catch((err) => {
+      logger.warn("[newlauncher.hook] falha no sync outbound após encerramento de demanda", {
+        organizationId: ctx.organization_id,
+        leadId: input.leadId,
+        event: outboundEvent,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+  }
 
   return { lead: finalLead, jaEstava: false };
 }
