@@ -1775,7 +1775,18 @@ async function handleOutboundFromUserPhone(
     }
   }
 
-  await markConversation(admin, session.organization_id, conversationId, "outbound", previewFromMessage(p), now);
+  // Horário real da mensagem (`p.timestamp`), nunca `now`: quando o canal
+  // reconecta após uma queda e reentrega mensagens `fromMe` antigas pelo
+  // webhook, carimbar com `now` jogava conversas de dias atrás para o topo da
+  // Inbox na frente das conversas atuais.
+  await markConversation(
+    admin,
+    session.organization_id,
+    conversationId,
+    "outbound",
+    previewFromMessage(p),
+    dataDoTimestamp(p.timestamp, now),
+  );
 
   // ── CONTROLE DO AUTOMÁTICO NESTA CONVERSA ─────────────────────────────────
   //

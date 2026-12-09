@@ -260,6 +260,26 @@ describe("mensagem digitada no celular do dono (fromMe)", () => {
     expect(contato, "o contato do cliente nem foi criado").toBeDefined();
     expect(contato!.args.p_notify, "outbound batizou o cliente com o nome do operador").toBeNull();
   });
+
+  it("carimba a conversa com o horário real do payload (`p.timestamp`), nunca com `now`", async () => {
+    // Sintoma real após reconexão do canal: mensagens `fromMe` antigas cuspidas
+    // pelo transporte carimbavam `last_message_at = now` e jogavam conversas
+    // velhas no topo da Inbox na frente das mensagens atuais.
+    const { admin, rpcs } = bancoDeMentira();
+    const horarioAntigoSec = 1_733_000_000; // 2024-11-30T20:53:20.000Z
+
+    await dispatchWahaEvent(
+      admin as never,
+      SESSION as never,
+      envelope({ ...CELULAR_NOWEB, timestamp: horarioAntigoSec }),
+      "req-1",
+    );
+
+    const carimbo = rpcs.find((c) => c.fn === "fn_mark_conversation_message");
+    expect(carimbo, "o carimbo da conversa não foi chamado").toBeDefined();
+    expect(carimbo!.args.p_direction).toBe("outbound");
+    expect(carimbo!.args.p_at).toBe(new Date(horarioAntigoSec * 1000).toISOString());
+  });
 });
 
 describe("controles — o que tem que continuar sendo descartado", () => {

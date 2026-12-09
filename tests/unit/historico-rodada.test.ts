@@ -179,7 +179,15 @@ function bancoDeMentira() {
           maybeSingle: async () => {
             const id = filtros.find(([c]) => c === "id")?.[1] as string | undefined;
             const linha = id ? conversations.get(id) : undefined;
-            return { data: linha ? { last_outbound_at: (linha.last_outbound_at as string | undefined) ?? null } : null, error: null };
+            return {
+              data: linha
+                ? {
+                    last_outbound_at: (linha.last_outbound_at as string | undefined) ?? null,
+                    last_message_at: (linha.last_message_at as string | undefined) ?? null,
+                  }
+                : null,
+              error: null,
+            };
           },
         };
         return { select: () => q };
@@ -902,7 +910,38 @@ describe("rodarUmaRodada: escopo, janela e origem da queda (Spec 32)", () => {
       }),
     );
     expect(espioes.posEntrada).not.toHaveBeenCalled();
+    // Enviadas novas (A2 e B2) carimbam a conversa para a frente na Inbox, sem chamar efeitos de entrada.
+    expect(espioes.marcar).toHaveBeenCalledTimes(2);
+    expect(espioes.marcar).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        organizationId: ORG,
+        direction: "outbound",
+        at: iso(agora - 2 * DIA),
+        preview: "olá",
+      }),
+    );
     // Sabotagem: chamar também para fromMe, ou para as já existentes, faz a contagem passar de 1.
+  });
+
+  it("origem da queda: saída recuperada NÃO sobrescreve carimbo mais recente já chegado ao vivo", async () => {
+    const db = bancoDeMentira();
+    db.conversations.set("cv-1", {
+      id: "cv-1",
+      organization_id: ORG,
+      contact_id: "ct-1",
+      channel_session_id: SESSAO,
+      last_message_at: iso(agora - DIA),
+    });
+    canal.mensagens = {
+      [TEL]: [
+        { id: `true_${TEL}_A2`, from: "5511999999999@c.us", to: TEL, fromMe: true, body: "olá antiga", timestamp: agora - 2 * DIA },
+      ],
+    };
+    novaImportacao(db, { origem: "queda", dias: null, desde: iso(agora - 5 * DIA), ate: iso(agora + DIA) });
+    await rodarUmaRodada(db.admin as never, IMP, SEM_TETO);
+
+    expect(espioes.marcar).not.toHaveBeenCalled();
   });
 
   it("origem manual nunca chama os efeitos da queda, nem avisa a Central", async () => {

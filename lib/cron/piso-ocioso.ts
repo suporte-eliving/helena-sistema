@@ -119,11 +119,13 @@ const TETO_DA_LEITURA_MS = 2_000;
  * - `campaigns`: `scheduled` é a fila que o worker promove para `running`.
  * - `historico` (a rota anda a importação de histórico E as recuperações de queda
  *   do número, Spec 32): importação `rodando` ou `aguardando` (a recuperação nasce
- *   `aguardando`); saída de `WORKING` nos últimos 8 dias no `event_log` (7 de olhar
- *   para trás + 1 de folga, as constantes de `lib/channels/historico/quedas.ts`) —
- *   é o que abre uma recuperação; e aviso aberto da queda, que a rota fecha quando o
- *   cliente é respondido. O predicado é mais LARGO que o trabalho (uma queda já
- *   recuperada mantém a rota ligada por 8 dias): o lado seguro, como o do push.
+ *   `aguardando`); saída ou volta de `WORKING` nos últimos 8 dias no `event_log`
+ *   (7 de `OLHAR_PARA_TRAS_MS` + 1 de folga, de `lib/channels/historico/quedas.ts`
+ *   — olhar também `to_status = 'WORKING'` garante que uma queda longa, saída há
+ *   mais de 8 dias que voltou agora, acorde a recuperação); e aviso aberto da
+ *   queda, que a rota fecha quando o cliente é respondido. O predicado é mais
+ *   LARGO que o trabalho (uma queda já recuperada mantém a rota ligada por 8 dias):
+ *   o lado seguro, como o do push.
  * - `calendar_connections`: só conexão saudável sincroniza; `google_calendar` é
  *   o único valor que o CHECK da coluna aceita. Vale para o SYNC, que filtra
  *   `healthy` na rota.
@@ -201,7 +203,10 @@ select
     or exists (
       select 1 from event_log
        where event_type = 'channel_session.status_changed'
-         and payload ->> 'from_status' = 'WORKING'
+         and (
+           payload ->> 'from_status' = 'WORKING'
+           or payload ->> 'to_status' = 'WORKING'
+         )
          and created_at > now() - interval '8 days'
     )
     or exists (

@@ -49,6 +49,16 @@ export const DURACAO_MINIMA_MS = 5 * 60_000;
 export const MARGEM_ANTES_MS = 10 * 60_000;
 /** Queda cuja volta é mais antiga que isto não é recuperada sozinha. */
 export const OLHAR_PARA_TRAS_MS = 7 * 24 * 3_600_000;
+/**
+ * Horizonte de busca dos eventos de SAÍDA no `event_log`.
+ *
+ * Uma conexão pode ficar fora do ar por mais de 7 dias e voltar hoje: se
+ * lêssemos `event_log` só desde `OLHAR_PARA_TRAS_MS + 24h`, o evento de saída
+ * ficaria de fora e a queda nunca seria fechada nem recuperada. A trava que
+ * decide se a queda é recente demais ou antiga demais segue sendo `queda.voltaEm`
+ * contra `OLHAR_PARA_TRAS_MS` (7 dias).
+ */
+export const JANELA_DE_SAIDA_MS = 30 * 24 * 3_600_000;
 /** Sem conseguir ler o número por este tempo, a importação é cancelada. */
 export const TETO_PARA_CONFIRMAR_NUMERO_MS = 60 * 60_000;
 
@@ -147,7 +157,7 @@ function voltouHa(voltaEm: Date, agora: Date, janelaMs: number): boolean {
  */
 export async function abrirRecuperacoesDasQuedas(admin: SupabaseClient, agora: Date): Promise<{ criadas: number }> {
   let criadas = 0;
-  const desde = new Date(agora.getTime() - OLHAR_PARA_TRAS_MS - 24 * 3_600_000).toISOString();
+  const desde = new Date(agora.getTime() - JANELA_DE_SAIDA_MS).toISOString();
   for (const organizationId of await organizacoesOperantes(admin)) {
     try {
       criadas += await abrirDaOrganizacao(admin, organizationId, desde, agora);

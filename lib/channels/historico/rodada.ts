@@ -103,6 +103,8 @@ import {
   aplicarEfeitosDaRecuperacao,
   type EntradaDaRecuperacao,
 } from "@/lib/channels/pos-entrada";
+import { marcarConversaComMensagem } from "@/lib/channels/marcar-conversa";
+import { logger } from "@/lib/logger";
 
 export interface TetoDaRodada {
   conversas: number;
@@ -340,10 +342,14 @@ export async function rodarUmaRodada(
   };
 
   /**
-   * Por mensagem NOVA da queda (Spec 32 §3): a recebida chama só os efeitos de "o
-   * cliente respondeu"; a enviada pelo aparelho não tem efeito. Nas duas, a conversa
-   * guarda a mais nova, para o aviso do fim (§2). Só o que esta rodada gravou chega
-   * aqui: a página refeita não reaplica nada (a mensagem já é "própria" e fica de fora).
+   * Por mensagem NOVA da queda (Spec 32 §3): a recebida chama os efeitos de "o
+   * cliente respondeu" (opt-out, campanha, follow-up e carimbo da conversa); a
+   * enviada pelo aparelho não dispara efeitos de entrada, mas carimba a conversa
+   * para a frente (`last_message_at`, prévia, `last_outbound_at`, zera espera)
+   * quando for mais recente que o carimbo atual — sem sobrescrever nada que já
+   * chegou ao vivo depois da volta. Nas duas, a conversa guarda a mais nova, para
+   * o aviso do fim (§2). Só o que esta rodada gravou chega aqui: a página refeita
+   * não reaplica nada (a mensagem já é "própria" e fica de fora).
    */
   const registrarRecuperadas = async (
     alvo: { contactId: string; conversationId: string },
@@ -368,6 +374,32 @@ export async function rodarUmaRodada(
           previa: g.previa,
         };
         await aplicarEfeitosDaRecuperacao(admin, entrada);
+      } else {
+        try {
+          const { data: conversa } = await admin
+            .from("conversations")
+            .select("last_message_at")
+            .eq("organization_id", imp.organization_id)
+            .eq("id", alvo.conversationId)
+            .maybeSingle();
+          const ultima = (conversa as { last_message_at?: string | null } | null)?.last_message_at;
+          if (!ultima || Date.parse(g.linha.sent_at) >= Date.parse(ultima)) {
+            await marcarConversaComMensagem(admin, {
+              organizationId: imp.organization_id,
+              conversationId: alvo.conversationId,
+              direction: "outbound",
+              preview: g.previa,
+              at: g.linha.sent_at,
+              canal: "waha",
+            });
+          }
+        } catch (err) {
+          logger.warn("[historico-rodada] carimbo da saída recuperada falhou", {
+            organization_id: imp.organization_id,
+            conversation_id: alvo.conversationId,
+            detail: err instanceof Error ? err.message.slice(0, 160) : "desconhecido",
+          });
+        }
       }
       const atual = tocadas[alvo.conversationId];
       if (!atual || g.linha.sent_at >= atual.em) {
