@@ -28,8 +28,15 @@ vi.mock("@/lib/waha/client", () => ({
   getWahaClient: () => (h.waha ? { getVerifiedSession: h.verificar } : null),
 }));
 
-const { abrirRecuperacoesDasQuedas, prepararRecuperacoesAguardando, quedasDosEventos, DURACAO_MINIMA_MS, MARGEM_ANTES_MS, OLHAR_PARA_TRAS_MS } =
-  await import("@/lib/channels/historico/quedas");
+const {
+  abrirRecuperacoesDasQuedas,
+  prepararRecuperacoesAguardando,
+  quedasDosEventos,
+  DURACAO_MINIMA_MS,
+  JANELA_DE_SAIDA_MS,
+  MARGEM_ANTES_MS,
+  OLHAR_PARA_TRAS_MS,
+} = await import("@/lib/channels/historico/quedas");
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const OUTRA = "33333333-3333-4333-8333-333333333333";
@@ -246,6 +253,24 @@ describe("abrirRecuperacoesDasQuedas (Spec 32, item 2)", () => {
     ];
     expect((await abrirRecuperacoesDasQuedas(admin() as never, AGORA)).criadas).toBe(0);
     expect(importacoes()).toHaveLength(0);
+  });
+
+  it("queda longa (saída há 10 dias, volta há 1 hora) abre recuperação normalmente", async () => {
+    // Caso real: conexão ficou 8+ dias derrubada (ex.: versão WA desatualizada) e
+    // voltou hoje. A volta é recente (< 7 dias), mas o evento de saída tem > 8 dias;
+    // antes de JANELA_DE_SAIDA_MS (30 dias), o evento de saída ficava fora da busca.
+    h.tabelas.event_log = [
+      evento("ev-saida-longa", minutos(10 * 24 * 60), "WORKING", "FAILED"),
+      evento("ev-volta-hoje", minutos(60), "STOPPED", "WORKING"),
+    ];
+    const r = await abrirRecuperacoesDasQuedas(admin() as never, AGORA);
+    expect(JANELA_DE_SAIDA_MS).toBe(30 * 24 * 3_600_000);
+    expect(r).toEqual({ criadas: 1 });
+    expect(importacoes()[0]).toMatchObject({
+      evento_de_saida_id: "ev-saida-longa",
+      origem: "queda",
+      status: "aguardando",
+    });
   });
 
   it("'Guardar o histórico' desligado: não cria importação, avisa só se a volta foi nos últimos 10 min", async () => {

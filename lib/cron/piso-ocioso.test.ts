@@ -62,6 +62,7 @@ describe("portão do piso ocioso", () => {
     expect(sql).toContain("importacoes_de_historico where status in ('rodando', 'aguardando')");
     expect(sql).toContain("event_type = 'channel_session.status_changed'");
     expect(sql).toContain("payload ->> 'from_status' = 'WORKING'");
+    expect(sql).toContain("payload ->> 'to_status' = 'WORKING'");
     expect(sql).toContain("kind in ('recuperacao_da_queda', 'cliente_sem_resposta_na_queda')");
   });
 
