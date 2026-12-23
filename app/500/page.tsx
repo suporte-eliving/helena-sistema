@@ -32,16 +32,18 @@ export default async function InternalErrorPage() {
 
   return (
     <IdiomaProvider locale={idioma}>
-      <main className="flex min-h-screen items-center justify-center p-8">
-        <Card className="w-full max-w-md p-8 text-center">
-          <h1 className="text-2xl font-semibold">{traduzir("500 — Erro interno", idioma)}</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
+      <main className="flex min-h-dvh items-center justify-center bg-bg p-6 sm:p-8">
+        <Card className="w-full max-w-md p-8 text-center shadow-md">
+          <h1 className="text-2xl font-semibold tracking-tight text-text">
+            {traduzir("500 — Erro interno", idioma)}
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-text-muted">
             {traduzir(
               "Algo quebrou do nosso lado. Já registramos o ocorrido; tente de novo em instantes.",
               idioma,
             )}
           </p>
-          <div className="mt-6 flex justify-center gap-2">
+          <div className="mt-6 flex flex-wrap justify-center gap-2.5">
             <Button asChild>
               <Link href="/">{traduzir("Voltar", idioma)}</Link>
             </Button>

@@ -94,10 +94,10 @@ export function FormularioDeComportamento({
           )}
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="flex items-start justify-between gap-4 rounded-lg border p-4">
-          <div className="space-y-1">
-            <Label htmlFor="orcamento-de-ia" className="text-base">
+      <CardContent className="divide-y divide-border pt-0">
+        <div className="flex flex-col gap-3 py-4 first:pt-0 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 flex-1 space-y-1">
+            <Label htmlFor="orcamento-de-ia" className="text-sm font-medium">
               {t("Proteção de gasto de IA")}
             </Label>
             <p className="text-sm text-muted-foreground">
@@ -111,7 +111,7 @@ export function FormularioDeComportamento({
             onValueChange={(v) => trocar("orcamento_de_ia", v as ChaveDeOrcamentoDaInstalacao)}
             disabled={pendente}
           >
-            <SelectTrigger id="orcamento-de-ia" className="w-[200px]" aria-label={t("Proteção de gasto de IA")}>
+            <SelectTrigger id="orcamento-de-ia" className="w-full shrink-0 sm:w-[220px]" aria-label={t("Proteção de gasto de IA")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -122,9 +122,9 @@ export function FormularioDeComportamento({
           </Select>
         </div>
 
-        <div className="flex items-start justify-between gap-4 rounded-lg border p-4">
-          <div className="space-y-1">
-            <Label htmlFor="assinatura-do-webhook" className="text-base">
+        <div className="flex items-start justify-between gap-4 py-4">
+          <div className="min-w-0 flex-1 space-y-1">
+            <Label htmlFor="assinatura-do-webhook" className="text-sm font-medium">
               {t("Exigir assinatura nas entregas do canal")}
             </Label>
             <p className="text-sm text-muted-foreground">
@@ -133,7 +133,7 @@ export function FormularioDeComportamento({
               )}
             </p>
             {assinatura && (
-              <div className="space-y-1 text-sm" data-testid="assinatura-das-entregas">
+              <div className="space-y-1 text-sm tabular-nums" data-testid="assinatura-das-entregas">
                 {assinatura.assinadas === null ? (
                   <p className="text-muted-foreground">
                     {t("Nenhuma entrega do WhatsApp na última semana para conferir a assinatura.")}
@@ -161,7 +161,7 @@ export function FormularioDeComportamento({
                   </p>
                 )}
                 {assinatura.assinadas === true && !valores.exigir_assinatura_no_webhook && (
-                  <p className="font-medium" role="status">
+                  <p className="font-medium text-success-fg" role="status">
                     {t("Pode ligar: o WhatsApp já assina.")}
                   </p>
                 )}
@@ -177,9 +177,9 @@ export function FormularioDeComportamento({
           />
         </div>
 
-        <div className="flex items-start justify-between gap-4 rounded-lg border p-4">
-          <div className="space-y-1">
-            <Label htmlFor="divulgacao-de-pagamento" className="text-base">
+        <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 flex-1 space-y-1">
+            <Label htmlFor="divulgacao-de-pagamento" className="text-sm font-medium">
               {t("Divulgação de pagamento no atendimento")}
             </Label>
             <p className="text-sm text-muted-foreground">
@@ -197,7 +197,7 @@ export function FormularioDeComportamento({
           >
             <SelectTrigger
               id="divulgacao-de-pagamento"
-              className="w-[200px]"
+              className="w-full shrink-0 sm:w-[220px]"
               aria-label={t("Divulgação de pagamento no atendimento")}
             >
               <SelectValue />
@@ -209,9 +209,9 @@ export function FormularioDeComportamento({
           </Select>
         </div>
 
-        <div className="flex items-start justify-between gap-4 rounded-lg border p-4">
-          <div className="space-y-1">
-            <Label htmlFor="promessa-semantica" className="text-base">
+        <div className="flex items-start justify-between gap-4 py-4 last:pb-0">
+          <div className="min-w-0 flex-1 space-y-1">
+            <Label htmlFor="promessa-semantica" className="text-sm font-medium">
               {t("Conferência de promessa antes de enviar")}
             </Label>
             <p className="text-sm text-muted-foreground">
@@ -230,7 +230,7 @@ export function FormularioDeComportamento({
         </div>
 
         {erro && (
-          <p className="text-sm text-destructive" role="alert">
+          <p className="pt-4 text-sm text-error-fg" role="alert">
             {erro}
           </p>
         )}
@@ -499,11 +499,11 @@ export function FormularioDeModulos({
           )}
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="divide-y divide-border pt-0">
         {MODULOS_NA_TELA.filter((m) => !escondidos.includes(m.modulo)).map((m) => (
-          <div key={m.modulo} className="flex items-start justify-between gap-4 rounded-lg border p-4">
-            <div className="space-y-1">
-              <Label htmlFor={m.id} className="text-base">
+          <div key={m.modulo} className="flex items-start justify-between gap-4 py-4 first:pt-0 last:pb-0">
+            <div className="min-w-0 flex-1 space-y-1">
+              <Label htmlFor={m.id} className="text-sm font-medium">
                 {t(m.rotulo)}
               </Label>
               <p className="text-sm text-muted-foreground">{t(m.descricao)}</p>
@@ -519,7 +519,7 @@ export function FormularioDeModulos({
                 painelEm={m.painelEm}
               />
               {m.modulo === "cobranca" && estado.has("cobranca") && suspensasPorCobranca !== 0 && (
-                <p className="text-sm text-warning-fg">
+                <p className="text-sm text-warning-fg tabular-nums">
                   {suspensasPorCobranca === null
                     ? t("Não deu para contar as empresas suspensas por falta de pagamento. Desligar libera todas.")
                     : `${t("Empresas suspensas por falta de pagamento que serão liberadas ao desligar:")} ${suspensasPorCobranca}`}
@@ -537,7 +537,7 @@ export function FormularioDeModulos({
         ))}
 
         {erro && (
-          <p className="text-sm text-destructive" role="alert">
+          <p className="pt-4 text-sm text-error-fg" role="alert">
             {erro}
           </p>
         )}

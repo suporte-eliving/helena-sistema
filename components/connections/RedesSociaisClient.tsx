@@ -288,7 +288,7 @@ export function RedesSociaisClient() {
                 <Label htmlFor="social-profile">{t("Perfil da empresa")}</Label>
                 <select
                   id="social-profile"
-                  className="w-full rounded-md border bg-background p-2"
+                  className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   value={profile}
                   onChange={(e) => setProfile(e.target.value)}
                 >
@@ -322,7 +322,7 @@ export function RedesSociaisClient() {
               <Label htmlFor="social-network">{t("Conectar uma rede")}</Label>
               <select
                 id="social-network"
-                className="w-full rounded-md border bg-background p-2"
+                className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 value={platform}
                 onChange={(e) => setPlatform(e.target.value)}
               >
@@ -347,24 +347,26 @@ export function RedesSociaisClient() {
           </Card>
           <div className="grid gap-4 xl:grid-cols-2">
             {state.accounts.map((account) => (
-              <Card key={account.id} className="flex flex-col gap-3 p-4">
+              <Card key={account.id} className="flex flex-col gap-3 p-5">
                 <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-muted-foreground">
                       {state.networks.find((n) => n.id === account.platform)?.label ??
                         account.platform}
                     </p>
-                    <h3 className="font-semibold">{nomeInterno(account) || account.username}</h3>
+                    <h3 className="truncate font-semibold text-text">{nomeInterno(account) || account.username}</h3>
                     {nomeInterno(account) && nomeInterno(account) !== account.username && (
-                      <p className="text-xs text-muted-foreground">{account.username}</p>
+                      <p className="truncate text-xs text-muted-foreground">{account.username}</p>
                     )}
                   </div>
-                  <Badge variant={account.active ? "secondary" : "outline"}>
-                    {account.active ? t("Vinculada") : t("Reconectar")}
-                  </Badge>
-                  {account.channel && canalDesativado(account.channel.metadata) && (
-                    <Badge variant="neutral">{t("Pausado")}</Badge>
-                  )}
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                    <Badge variant={account.active ? "secondary" : "outline"}>
+                      {account.active ? t("Vinculada") : t("Reconectar")}
+                    </Badge>
+                    {account.channel && canalDesativado(account.channel.metadata) && (
+                      <Badge variant="neutral">{t("Pausado")}</Badge>
+                    )}
+                  </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {account.channel && (

@@ -55,10 +55,10 @@ export default async function AiUsagePage({ searchParams }: PageProps) {
   const idioma = user.idioma;
 
   return (
-    <div className="flex h-full flex-col gap-6 p-6">
-      <header>
+    <div className="flex h-full min-w-0 flex-col gap-6 md:p-2">
+      <header className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">{traduzir("Uso de IA", idioma)}</h1>
-        <p className="text-sm text-muted-foreground">
+        <p className="max-w-3xl text-sm text-muted-foreground">
           {traduzir(
             "Quanto a inteligência artificial custou, quantas vezes foi chamada, quantos turnos o agente fez, quanto demora uma chamada e quantas vezes precisou chamar uma pessoa — nos últimos 30 dias.",
             idioma,

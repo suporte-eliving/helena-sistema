@@ -379,13 +379,13 @@ export default async function MaestroPage({
   const idioma = user.idioma;
 
   return (
-    <div className="flex h-full flex-col gap-6 p-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
+    <div className="mx-auto flex h-full w-full max-w-[1400px] flex-col gap-5">
+      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-border/80 pb-4">
+        <div className="min-w-0 space-y-1">
+          <h1 className="text-2xl font-semibold tracking-tight text-text [text-wrap:balance]">
             {traduzir("Maestro & Esquadrão Autônomo", idioma)}
           </h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="max-w-[68ch] text-sm leading-relaxed text-muted-foreground">
             {traduzir(
               "Comande operações completas por texto ou voz com delegação em ondas, revisão do Inspetor e reversão segura.",
               idioma,

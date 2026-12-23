@@ -8,6 +8,8 @@
  * catálogo e tipos compartilhados, nunca clients de banco ou módulos `server-only`.
  */
 import { PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
+import { tagDeIdioma } from "@/lib/i18n/datas";
+import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
 import { TOOL_CATALOG, VALID_TOOL_IDS, catalogEntry } from "@/lib/mcp/tools/catalog";
 import { IDS_DO_HARNESS } from "@/lib/mcp/tools/ferramentas-do-harness";
 import { TETO_TOOLS_POR_AGENTE } from "@/lib/mcp/tools/selecao-por-pacote";
@@ -2355,6 +2357,7 @@ function somarDiasIso(dataIso: string, dias: number): string {
 export function buildMaestroTemporalContextBlock(
   timezone = "America/Sao_Paulo",
   now: Date = new Date(),
+  idioma: Idioma = IDIOMA_PADRAO,
 ): string {
   const fusoSeguro = timezone || "America/Sao_Paulo";
   let hojeIso = now.toISOString().slice(0, 10);
@@ -2379,7 +2382,7 @@ export function buildMaestroTemporalContextBlock(
     if (ano && mes && dia) hojeIso = `${ano}-${mes}-${dia}`;
     if (hora && min) horaMinuto = `${hora === "24" ? "00" : hora}:${min}`;
 
-    diaSemanaNome = new Intl.DateTimeFormat("pt-BR", {
+    diaSemanaNome = new Intl.DateTimeFormat(tagDeIdioma(idioma), {
       timeZone: fusoSeguro,
       weekday: "long",
     }).format(now);

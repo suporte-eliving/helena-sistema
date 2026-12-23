@@ -23,10 +23,10 @@ export function AdminSidePanel({ data }: Props) {
   const { contact, organization } = data;
 
   return (
-    <aside className="flex h-full w-[320px] shrink-0 flex-col gap-6 overflow-y-auto border-l border-border bg-muted/20 px-4 py-4">
+    <aside className="hidden h-full w-[300px] shrink-0 flex-col gap-6 overflow-y-auto border-l border-border bg-surface-elevated/35 px-4 py-4 xl:flex">
       {/* ── Contact info ── */}
       <section>
-        <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <h3 className="mb-2 text-xs font-semibold text-muted-foreground">
           Contato
         </h3>
         {contact ? (
@@ -39,7 +39,7 @@ export function AdminSidePanel({ data }: Props) {
               )}
             </div>
             {contact.phone_number && (
-              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <div className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
                 <Phone size={12} weight="duotone" aria-hidden />
                 {phoneForDisplay(contact.phone_number)}
               </div>
@@ -48,7 +48,7 @@ export function AdminSidePanel({ data }: Props) {
               <div className="text-xs text-muted-foreground">{maskEmail(contact.email)}</div>
             )}
             {contact.is_blocked && (
-              <span className="inline-block rounded-md bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive">
+              <span className="inline-block w-fit rounded-md bg-error-bg px-2 py-0.5 text-xs font-medium text-error-fg">
                 Bloqueado
               </span>
             )}
@@ -59,8 +59,8 @@ export function AdminSidePanel({ data }: Props) {
       </section>
 
       {/* ── Tenant info ── */}
-      <section>
-        <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+      <section className="border-t border-border pt-4">
+        <h3 className="mb-2 text-xs font-semibold text-muted-foreground">
           Tenant
         </h3>
         {organization ? (
@@ -77,7 +77,7 @@ export function AdminSidePanel({ data }: Props) {
             </div>
             <Link
               href={`/admin/tenants/${organization.id}`}
-              className="inline-flex items-center gap-1 text-xs font-medium text-primary underline-offset-2 hover:underline"
+              className="inline-flex w-fit items-center gap-1 rounded-sm text-xs font-medium text-accent underline-offset-2 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               Abrir tenant <ArrowRight size={12} aria-hidden />
             </Link>

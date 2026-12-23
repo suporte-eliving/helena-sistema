@@ -359,12 +359,12 @@ function FormularioDoAviso({ estado }: { estado: EstadoDaTelaDoAvisoDeAgendament
           {salvar.isPending ? t("Salvando…") : t("Salvar")}
         </Button>
         <Button variant="outline" onClick={() => void mandarTeste()} disabled={!jaSalvo || testar.isPending}>
-          <PaperPlaneTilt className="mr-2 h-4 w-4" />
+          <PaperPlaneTilt className="mr-2 h-4 w-4" aria-hidden />
           {testar.isPending ? t("Enviando…") : t("Enviar teste")}
         </Button>
         {testar.data?.enviado || testar.data?.grupo?.enviado ? (
-          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" data-testid="teste-enviado-para">
-            <CheckCircle className="h-4 w-4" weight="duotone" />
+          <span className="inline-flex items-center gap-1 text-xs tabular-nums text-muted-foreground" data-testid="teste-enviado-para">
+            <CheckCircle className="h-4 w-4" weight="duotone" aria-hidden />
             {[
               testar.data.enviado ? `${t("Enviado para")} ${testar.data.destinoMascarado ?? ""}` : null,
               testar.data.grupo?.enviado
@@ -419,7 +419,7 @@ function EntregasDoAviso({ estado }: { estado: EstadoDaTelaDoAvisoDeAgendamento 
               <li key={e.id} className="flex flex-col gap-0.5 py-2 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-medium">{titulo}</span>
-                  <span className="text-xs text-muted-foreground">
+                  <span className="text-xs tabular-nums text-muted-foreground">
                     {dataEHora(quando, estado.fuso)}
                   </span>
                 </div>

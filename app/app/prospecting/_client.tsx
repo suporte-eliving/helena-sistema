@@ -107,7 +107,8 @@ const labels: Record<string, string> = {
   replied: "Respondeu",
   qualified: "Qualificado",
 };
-const selectClass = "h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
+const selectClass =
+  "h-10 w-full rounded-md border border-input bg-surface px-3 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 const emptyConfig: CampaignConfig = {
   agent_id: "",
   channel_session_id: "",
@@ -720,16 +721,15 @@ export function ProspectingClient() {
     if (excluiu) setConfirmandoExclusao(false);
   }
   return (
-    <main className="mx-auto flex w-full max-w-7xl flex-col gap-6 p-4 md:p-8">
-      <header className="flex flex-wrap items-start justify-between gap-4">
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">CRM</p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight">{t("Prospecção")}</h1>
-          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
+          <h1 className="text-2xl font-semibold tracking-tight text-text">{t("Prospecção")}</h1>
+          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
             {t("Encontre empresas, aborde aos poucos e acompanhe quem avança na conversa.")}
           </p>
         </div>
-        <Button variant="outline" onClick={() => setSettings((s) => !s)}>
+        <Button variant="outline" onClick={() => setSettings((s) => !s)} className="self-start sm:self-auto">
           {t("Configurar busca")}
         </Button>
       </header>
@@ -909,7 +909,7 @@ export function ProspectingClient() {
                   aria-selected={aba === id}
                   aria-controls={`prospecting-painel-${id}`}
                   onClick={() => setAba(id)}
-                  className={`flex-1 rounded-md px-2 py-1.5 ${aba === id ? "bg-background font-medium shadow-sm" : "text-muted-foreground"}`}
+                  className={`flex-1 rounded-md px-2 py-1.5 transition-[background-color,color,box-shadow] duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${aba === id ? "bg-surface font-medium text-text shadow-xs" : "text-muted-foreground hover:text-text"}`}
                 >
                   {rotulo}
                 </button>
@@ -986,7 +986,7 @@ export function ProspectingClient() {
                     value={limit}
                     onChange={(e) => setLimit(Number(e.target.value))}
                     required
-                    className="mt-1"
+                    className="mt-1 tabular-nums"
                   />
                 </div>
                 <div>
@@ -1000,7 +1000,7 @@ export function ProspectingClient() {
                     value={budget}
                     onChange={(e) => setBudget(Number(e.target.value))}
                     required
-                    className="mt-1"
+                    className="mt-1 tabular-nums"
                   />
                 </div>
               </div>
@@ -1186,10 +1186,10 @@ export function ProspectingClient() {
                   key={c.id}
                   type="button"
                   onClick={() => abrirCampanha(c.id)}
-                  className={`w-full rounded-lg border p-3 text-left ${campaign?.id === c.id ? "border-primary bg-primary/5" : "bg-card"}`}
+                  className={`w-full rounded-lg border p-3 text-left transition-[background-color,border-color] duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${campaign?.id === c.id ? "border-primary bg-primary/5" : "border-border bg-card hover:border-border-strong"}`}
                 >
-                  <span className="block text-sm font-medium">{c.name}</span>
-                  <span className="mt-1 block text-xs text-muted-foreground">
+                  <span className="block truncate text-sm font-medium text-text">{c.name}</span>
+                  <span className="mt-1 block text-xs text-muted-foreground tabular-nums">
                     {ehImportada(c.search?.origem) && <>{t("Planilha")} · </>}
                     {t(labels[c.status] ?? c.status)} · {c.result_count} {t("empresas")}
                   </span>
@@ -1214,8 +1214,8 @@ export function ProspectingClient() {
               <Card className="@container p-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-xl font-semibold">{campaign.name}</h2>
-                    <p className="mt-1 text-sm text-muted-foreground">
+                    <h2 className="text-xl font-semibold text-text">{campaign.name}</h2>
+                    <p className="mt-1 text-sm text-muted-foreground tabular-nums">
                       {ehImportada(campaign.search?.origem)
                         ? t("Planilha")
                         : t(labels[campaign.search_status] ?? campaign.search_status)}
@@ -1262,7 +1262,7 @@ export function ProspectingClient() {
                   ))}
                 </div>
                 {campaign.skipped_count > 0 && (
-                  <p className="mt-3 text-xs text-muted-foreground">
+                  <p className="mt-3 text-xs text-muted-foreground tabular-nums">
                     {campaign.skipped_count}{" "}
                     {t("resultados repetidos ou indisponíveis foram desconsiderados.")}
                   </p>
@@ -1270,7 +1270,7 @@ export function ProspectingClient() {
                 {configCompleta && (
                   <>
                     <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-                      <p className="text-sm text-muted-foreground">
+                      <p className="text-sm text-muted-foreground tabular-nums">
                         {t("Ritmo:")} {configCompleta.daily_limit}{" "}
                         {t("abordagens em 24 horas, com pelo menos")}{" "}
                         {configCompleta.interval_minutes} {t("minutos entre elas.")}
@@ -1334,7 +1334,7 @@ export function ProspectingClient() {
                               onChange={(e) =>
                                 setRitmo({ ...ritmo, daily_limit: Number(e.target.value) })
                               }
-                              className="mt-1"
+                              className="mt-1 tabular-nums"
                             />
                           </div>
                           <div>
@@ -1351,7 +1351,7 @@ export function ProspectingClient() {
                               onChange={(e) =>
                                 setRitmo({ ...ritmo, interval_minutes: Number(e.target.value) })
                               }
-                              className="mt-1"
+                              className="mt-1 tabular-nums"
                             />
                           </div>
                         </div>
@@ -1426,7 +1426,7 @@ export function ProspectingClient() {
                         {!manual && config.agent_id && (
                           <section
                             aria-label={t("Agente selecionado")}
-                            className="space-y-2 rounded-xl border bg-muted/20 p-4 text-sm"
+                            className="space-y-2 rounded-lg bg-surface-elevated/60 p-4 text-sm"
                           >
                             <p className="font-semibold">
                               {agents.find((agent) => agent.id === config.agent_id)?.name ??
@@ -1676,7 +1676,7 @@ export function ProspectingClient() {
                                 required
                                 value={config.daily_limit}
                                 onChange={(e) => update("daily_limit", Number(e.target.value))}
-                                className="mt-1"
+                                className="mt-1 tabular-nums"
                               />
                             </div>
                             <div>
@@ -1691,7 +1691,7 @@ export function ProspectingClient() {
                                 required
                                 value={config.interval_minutes}
                                 onChange={(e) => update("interval_minutes", Number(e.target.value))}
-                                className="mt-1"
+                                className="mt-1 tabular-nums"
                               />
                             </div>
                           </div>
@@ -1826,13 +1826,13 @@ export function ProspectingClient() {
                   <div className="border-b p-5">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
-                        <h2 className="text-lg font-semibold">{t("3. Acompanhar resultados")}</h2>
+                        <h2 className="text-lg font-semibold text-text">{t("3. Acompanhar resultados")}</h2>
                         <p className="text-sm text-muted-foreground">
                           {t(
                             "Encontrado é diferente de qualificado. A qualificação depende do que for confirmado na conversa.",
                           )}
                         </p>
-                        <p className="mt-1 text-xs text-muted-foreground">
+                        <p className="mt-1 text-xs text-muted-foreground tabular-nums">
                           {opcoes.avaliarSite ? (
                             <>
                               {t("Sites verificados:")} {sitesVerificados} {t("de")} {marcadas.length}
@@ -1862,11 +1862,11 @@ export function ProspectingClient() {
                           )}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex shrink-0 items-center gap-2">
                         <Label htmlFor="prospecting-ordenar">{t("Ordenar")}</Label>
                         <select
                           id="prospecting-ordenar"
-                          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                          className="h-9 rounded-md border border-input bg-surface px-3 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                           value={ordenar}
                           disabled={busy}
                           onChange={(e) => setOrdenar(e.target.value as "" | "score")}
@@ -1875,8 +1875,9 @@ export function ProspectingClient() {
                           <option value="score">{t("Score")}</option>
                         </select>
                       </div>
-                      {canSelect && (
-                        <div className="flex flex-wrap items-center gap-2">
+                    </div>
+                    {canSelect && (
+                      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
                           <span className="text-xs text-muted-foreground">
                             {noRascunho
                               ? t(
@@ -2008,9 +2009,8 @@ export function ProspectingClient() {
                               )}
                             </span>
                           )}
-                        </div>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
@@ -2044,7 +2044,7 @@ export function ProspectingClient() {
                       </thead>
                       <tbody>
                         {visiveis.map((c) => (
-                          <tr key={c.id} className="border-b last:border-0">
+                          <tr key={c.id} className="border-b transition-colors duration-150 ease-out last:border-0 hover:bg-surface-elevated/50">
                             {canSelect && (
                               <td className="p-4 align-top">
                                 {marcavel(c) && (
@@ -2059,11 +2059,11 @@ export function ProspectingClient() {
                               </td>
                             )}
                             <td className="p-4 align-top">
-                              <p className="font-medium">{c.data.name}</p>
+                              <p className="font-medium text-text">{c.data.name}</p>
                               <p className="mt-1 text-xs text-muted-foreground">
                                 {c.data.category}
                               </p>
-                              <p className="mt-1 text-xs">{c.data.phone ?? t("Sem telefone")}</p>
+                              <p className="mt-1 text-xs tabular-nums">{c.data.phone ?? t("Sem telefone")}</p>
                               {c.data.phone && c.data.whatsapp?.existe === true && (
                                 <p className="mt-1 text-xs text-muted-foreground">
                                   {t("Tem WhatsApp")}
@@ -2077,7 +2077,7 @@ export function ProspectingClient() {
                               <p className="text-xs text-muted-foreground">{c.data.address}</p>
                               {safePublicLink(c.data.website) && (
                                 <a
-                                  className="mt-1 block underline"
+                                  className="mt-1 block rounded-sm underline underline-offset-4 transition-colors duration-150 ease-out hover:text-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                                   href={safePublicLink(c.data.website)}
                                   target="_blank"
                                   rel="noreferrer"
@@ -2085,7 +2085,7 @@ export function ProspectingClient() {
                                   {t("Site da empresa")}
                                 </a>
                               )}
-                              <p className="mt-1 text-xs text-muted-foreground">
+                              <p className="mt-1 text-xs text-muted-foreground tabular-nums">
                                 {c.data.rating ?? "—"} ★ · {c.data.reviews ?? 0} {t("avaliações")}
                               </p>
                               {c.data.emails.map((email) => (
@@ -2155,6 +2155,6 @@ export function ProspectingClient() {
           )}
         </div>
       </div>
-    </main>
+    </div>
   );
 }

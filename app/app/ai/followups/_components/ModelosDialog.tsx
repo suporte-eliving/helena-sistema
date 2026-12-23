@@ -152,7 +152,7 @@ export function ModelosDialog({ open, onOpenChange, nomesExistentes }: Props) {
                   {jaInstalado && <Badge variant="success">{t("Já instalado")}</Badge>}
                 </div>
 
-                <dl className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-text-muted">
+                <dl className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-text-muted tabular-nums">
                   <div className="flex items-center gap-1.5">
                     <PaperPlaneTilt size={13} aria-hidden />
                     <dt className="sr-only">{t("Mensagens")}</dt>

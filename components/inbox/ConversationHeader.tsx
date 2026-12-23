@@ -307,7 +307,7 @@ export function ConversationHeader({
     // fileira que rola na horizontal — a mesma régua de não esconder ação, sem
     // pagar em altura. `py-2` pelo mesmo motivo: cada pixel de altura ali é
     // tirado da conversa.
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-background px-3 py-2 md:gap-3 md:px-4 md:py-3">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface px-3 py-2 md:gap-3 md:px-4 md:py-3">
       {/* FAIXA DA CARTEIRA (#2591, regra 2): "este cliente pertence à carteira de
           A". `w-full` a põe numa linha própria acima da identidade, sem disputar
           espaço com a barra de ações — a faixa só existe quando o dono é OUTRA
@@ -319,7 +319,7 @@ export function ConversationHeader({
         <div className="flex min-w-0 items-center gap-1.5">
           <ChannelLogo channel={conversation.channel_sessions} size={20} />
           <h2 className="min-w-0 truncate text-sm font-semibold" title={displayName}>{displayName}</h2>
-          <Badge variant="outline" className="h-4 shrink-0 px-1.5 text-[10px]">
+          <Badge variant="outline" className="h-5 shrink-0 px-2 text-[11px]">
             {t(STATUS_LABEL[status] ?? status)}
           </Badge>
           {/* Ao lado do estado, não escondido num painel: a pergunta "dá para
@@ -347,7 +347,7 @@ export function ConversationHeader({
           {rotuloCanal && (
             <Badge
               variant="outline"
-              className="h-4 min-w-0 max-w-[9rem] truncate px-1.5 text-[10px]"
+              className="h-5 min-w-0 max-w-[9rem] truncate px-2 text-[11px]"
               title={`${t("Entrou por")} ${rotuloCanal}`}
               data-testid="canal-da-conversa"
             >
@@ -375,7 +375,7 @@ export function ConversationHeader({
         {phone && (
           // No celular o telefone sai: cada linha do cabeçalho é altura tirada
           // do fio, e o número continua na Ficha.
-          <p className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-xs text-muted-foreground max-md:hidden">
+          <p className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-xs tabular-nums text-muted-foreground max-md:hidden">
             <Phone size={11} weight="regular" aria-hidden /> {phone}
           </p>
         )}
@@ -717,7 +717,7 @@ export function ConversationHeader({
             a mesma cara de uma conversa normal. O testid é contrato:
             `escalacao-ciclo.spec.ts` o clica. */}
         {motivo !== null && (
-          <Badge variant="outline" className="h-4 w-fit max-w-full truncate px-1.5 text-[10px]"
+          <Badge variant="outline" className="h-5 w-fit max-w-full truncate px-2 text-[11px]"
             title={t(ROTULO_DO_MOTIVO[motivo])} data-testid="badge-atendimento-humano">
             {t(ROTULO_DO_MOTIVO[motivo])}
           </Badge>

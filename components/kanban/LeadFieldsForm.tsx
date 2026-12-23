@@ -213,7 +213,7 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
           <Textarea id="description" rows={3} {...form.register("description")} />
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-2">
             {/* O rótulo segue a moeda do NEGÓCIO (a organização é a reserva):
                   `R$` em duro mentia para quem opera em euro. */}
@@ -222,11 +222,13 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
               id="valueReais"
               inputMode="decimal"
               placeholder="0,00"
+              className="tabular-nums"
+              aria-invalid={Boolean(form.formState.errors.valueReais) || undefined}
               {...form.register("valueReais")}
             />
             <EcoDoValor control={form.control} moeda={moedaDoValor} />
             {form.formState.errors.valueReais && (
-              <p className="text-xs text-error-fg">
+              <p role="alert" className="text-xs text-error-fg">
                 {t(form.formState.errors.valueReais.message ?? "")}
               </p>
             )}
@@ -236,6 +238,7 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
             <Input
               id="expected_close_date"
               type="date"
+              className="tabular-nums"
               {...form.register("expected_close_date")}
             />
           </div>
@@ -245,7 +248,7 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
             diálogo do funil, com a mesma leitura — quem edita o negócio da
             conversa não deveria precisar abrir o quadro para corrigir o
             contrato. */}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="valorRecorrenteReais">
               {t("Valor recorrente (mensal)")} ({simboloDaMoeda(moedaDoValor)})
@@ -254,6 +257,8 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
               id="valorRecorrenteReais"
               inputMode="decimal"
               placeholder="0,00"
+              className="tabular-nums"
+              aria-invalid={Boolean(form.formState.errors.valorRecorrenteReais) || undefined}
               {...form.register("valorRecorrenteReais")}
             />
             <EcoDoValor
@@ -262,7 +267,7 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
               campo="valorRecorrenteReais"
             />
             {form.formState.errors.valorRecorrenteReais && (
-              <p className="text-xs text-error-fg">
+              <p role="alert" className="text-xs text-error-fg">
                 {form.formState.errors.valorRecorrenteReais.message}
               </p>
             )}
@@ -273,10 +278,12 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
               id="recorrenciaMeses"
               inputMode="numeric"
               placeholder={t("sem prazo")}
+              className="tabular-nums"
+              aria-invalid={Boolean(form.formState.errors.recorrenciaMeses) || undefined}
               {...form.register("recorrenciaMeses")}
             />
             {form.formState.errors.recorrenciaMeses && (
-              <p className="text-xs text-error-fg">
+              <p role="alert" className="text-xs text-error-fg">
                 {form.formState.errors.recorrenciaMeses.message}
               </p>
             )}

@@ -134,7 +134,7 @@ export function AgentPreview({
       )}
       {result && (
         <div
-          className="space-y-3 rounded-xl border bg-muted/30 p-4 text-sm"
+          className="space-y-3 rounded-lg bg-surface-elevated/60 p-4 text-sm"
           aria-label={t("Resultado da simulação")}
         >
           <p className="font-medium">{t("Resposta de teste")}</p>
@@ -150,7 +150,7 @@ export function AgentPreview({
             <p
               key={`${item.code}:${index}`}
               role="status"
-              className="text-amber-700 dark:text-amber-400"
+              className="text-warning-fg"
             >
               {item.message}
             </p>

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { EntrarComGoogle } from "@/components/auth/EntrarComGoogle";
 import { LoginForm } from "@/components/auth/LoginForm";
 import { verifyInviteToken } from "@/lib/auth/invite-token";
+import { marcaEhADoProduto } from "@/lib/branding";
 import { marcaDaSaida } from "@/lib/branding/saida";
 import { createClient } from "@/lib/supabase/server";
 import { idiomaDoVisitante } from "@/lib/i18n/idiomaAnonimo";
@@ -33,12 +34,18 @@ export default async function LoginPage({
   );
   const t = (texto: string) => traduzir(texto, idioma);
   const marca = await marcaDaSaida(null);
+  const mostrarNomeSobTitulo = !marcaEhADoProduto({
+    name: marca.nome,
+    logoUrl: marca.logoUrl,
+  });
 
   return (
     <div className="space-y-6">
       <div className="space-y-1.5 text-center">
-        <h1 className="text-2xl font-semibold tracking-tight">{t("Entrar")}</h1>
-        <p className="text-sm text-muted-foreground">{marca.nome}</p>
+        <h1 className="text-2xl font-semibold tracking-tight text-text">{t("Entrar")}</h1>
+        {mostrarNomeSobTitulo ? (
+          <p className="text-sm text-text-muted">{marca.nome}</p>
+        ) : null}
       </div>
       {reset === "success" && (
         <div
@@ -146,24 +153,38 @@ export default async function LoginPage({
       )}
       <LoginForm next={next} email={convite?.email} />
       <EntrarComGoogle next={next} />
-      <div className="space-y-2 text-center text-sm">
+      <div className="space-y-2.5 text-center text-sm">
         <p>
           <Link
             href="/login/forgot"
-            className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
+            className="text-text-muted underline underline-offset-4 transition-colors duration-fast ease-out hover:text-text"
           >
             {t("Esqueci minha senha")}
           </Link>
         </p>
-        <p className="text-muted-foreground">
+        <p className="text-text-muted">
           {t("Não tem conta?")}{" "}
           <Link
             href={convite && invite ? `/signup?invite=${encodeURIComponent(invite)}` : "/signup"}
-            className="font-medium text-foreground underline underline-offset-4"
+            className="font-medium text-text underline underline-offset-4 transition-colors duration-fast ease-out hover:text-accent"
           >
             {t("Criar conta")}
           </Link>
         </p>
+        <nav className="flex items-center justify-center gap-4 border-t border-border/70 pt-3 text-xs text-text-muted">
+          <Link
+            href="/legal/privacy"
+            className="underline-offset-4 transition-colors duration-fast ease-out hover:text-text hover:underline"
+          >
+            {t("Política de Privacidade")}
+          </Link>
+          <Link
+            href="/legal/terms"
+            className="underline-offset-4 transition-colors duration-fast ease-out hover:text-text hover:underline"
+          >
+            {t("Termos de Uso")}
+          </Link>
+        </nav>
       </div>
     </div>
   );

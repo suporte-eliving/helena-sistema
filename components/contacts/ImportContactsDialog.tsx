@@ -86,12 +86,12 @@ export function ImportContactsDialog({ open, onOpenChange }: Props) {
                   onChange={(e) => setFile(e.target.files?.[0] ?? null)}
                 />
                 {file && (
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs tabular-nums text-muted-foreground">
                     {file.name} · {(file.size / 1024).toFixed(1)} KB
                   </p>
                 )}
               </div>
-              <DialogFooter>
+              <DialogFooter className="gap-2">
                 <Button
                   type="button"
                   variant="ghost"
@@ -108,28 +108,28 @@ export function ImportContactsDialog({ open, onOpenChange }: Props) {
           )}
 
           {resumo && (
-            <div className="space-y-3">
-              <div className="flex flex-wrap gap-2 text-sm">
-                <span className="rounded-md bg-surface px-2 py-1">
+            <div role="status" className="space-y-3">
+              <div className="flex flex-wrap gap-2 text-sm tabular-nums">
+                <span className="rounded-md bg-surface-elevated px-2.5 py-1 text-text-muted">
                   {resumo.total_linhas} {t("linha(s) lidas")}
                 </span>
-                <span className="rounded-md px-2 py-1 font-medium">
+                <span className="rounded-md bg-success-bg px-2.5 py-1 font-medium text-success-fg">
                   {resumo.imported} {t("importado(s)")}
                 </span>
                 {resumo.skipped_duplicates > 0 && (
-                  <span className="rounded-md bg-surface px-2 py-1">
+                  <span className="rounded-md bg-surface-elevated px-2.5 py-1 text-text-muted">
                     {resumo.skipped_duplicates} {t("já existente(s)")}
                   </span>
                 )}
                 {resumo.errors.length > 0 && (
-                  <span className="rounded-md px-2 py-1 font-medium">
+                  <span className="rounded-md bg-error-bg px-2.5 py-1 font-medium text-error-fg">
                     {resumo.errors.length} {t("com erro")}
                   </span>
                 )}
               </div>
 
               {resumo.errors.length > 0 && (
-                <div className="max-h-48 space-y-1 overflow-y-auto rounded-md border border-border p-2 text-sm">
+                <div className="max-h-48 space-y-1 overflow-y-auto rounded-md border border-border p-2.5 text-sm">
                   {resumo.errors.map((err) => (
                     <p key={err.linha}>
                       {t("Linha")} {err.linha}: {err.motivo}
@@ -138,7 +138,7 @@ export function ImportContactsDialog({ open, onOpenChange }: Props) {
                 </div>
               )}
 
-              <DialogFooter>
+              <DialogFooter className="gap-2">
                 <Button type="button" variant="ghost" onClick={reset}>
                   {t("Importar outro arquivo")}
                 </Button>

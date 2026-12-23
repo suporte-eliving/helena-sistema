@@ -140,17 +140,17 @@ export function SecaoDoDossie({
       data-recolhida={recolhida ? "sim" : "nao"}
       className={cn("border-b border-border py-3", className)}
     >
-      <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-text-muted">
+      <h3 className="mb-2 text-xs font-semibold text-text-muted">
         <button
           type="button"
           onClick={() => aoAlternar(id)}
           aria-expanded={!recolhida}
-          className="flex w-full items-center gap-2 text-left hover:text-text"
+          className="flex w-full items-center gap-2 rounded-xs text-left transition-colors duration-fast ease-out hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span>{titulo}</span>
           {/* Mesmo sinal da timeline: `+` fechado, `−` aberto. O `aria-expanded`
               é quem fala a verdade para quem não vê o sinal. */}
-          <span aria-hidden className="ml-auto text-[10px]">
+          <span aria-hidden className="ml-auto text-xs font-medium text-text-subtle">
             {recolhida ? "+" : "−"}
           </span>
         </button>

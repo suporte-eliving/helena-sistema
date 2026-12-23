@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { useT } from "@/hooks/i18n/useT";
 import { useOrganizationTransition } from "./OrganizationTransitionProvider";
-import { CaretDown, Storefront } from "@/lib/ui/icons";
+import { CaretDown, Check, Storefront } from "@/lib/ui/icons";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { useUser, useActiveOrg } from "@/hooks/auth/AuthProvider";
 import {
@@ -67,16 +67,16 @@ export function TenantSwitcher() {
           variant="ghost"
           size="sm"
           disabled={isPending || !!user.support}
-          className="gap-2"
+          className="gap-2 font-medium text-text hover:bg-surface-elevated"
           aria-label={`${t("Organização")}: ${active?.name ?? t("Selecionar org")}`}
           title={user.support ? "Saia do acompanhamento para trocar de organização" : undefined}
           data-testid="tenant-switcher"
         >
-          <Storefront size={16} weight="duotone" aria-hidden />
-          <span className="hidden max-w-[160px] truncate md:inline">
+          <Storefront size={16} weight="duotone" className="shrink-0 text-accent" aria-hidden />
+          <span className="hidden max-w-[170px] truncate text-[13px] md:inline">
             {active?.name ?? "Selecionar org"}
           </span>
-          <CaretDown size={12} aria-hidden className="hidden md:inline" />
+          <CaretDown size={12} aria-hidden className="hidden shrink-0 text-text-muted md:inline" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="min-w-[220px]">
@@ -88,7 +88,9 @@ export function TenantSwitcher() {
             className="flex items-center justify-between"
           >
             <span className="truncate">{org.organization_name}</span>
-            {active?.orgId === org.organization_id && <span className="text-xs text-muted-foreground">✓</span>}
+            {active?.orgId === org.organization_id && (
+              <Check size={14} weight="bold" className="shrink-0 text-accent" aria-hidden />
+            )}
           </DropdownMenuItem>
         ))}
         { (user.is_platform_admin ||

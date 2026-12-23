@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
+import { Button } from "@/components/ui/button";
 import { useUser } from "@/hooks/auth/AuthProvider";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
@@ -163,17 +164,18 @@ export function QuadroDeTarefas({
 
   if (falhou) {
     return (
-      <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-center">
+      <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-center">
         <p className="text-sm font-medium text-destructive">
           {t("Não foi possível carregar as tarefas.")}
         </p>
-        <button
-          type="button"
+        <Button
+          variant="outline"
+          size="sm"
           onClick={() => void recarregar()}
-          className="mt-3 rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted"
+          className="mt-3 text-xs"
         >
           {t("Tentar novamente")}
-        </button>
+        </Button>
       </div>
     );
   }
@@ -184,7 +186,7 @@ export function QuadroDeTarefas({
         {Array.from({ length: 4 }).map((_, i) => (
           <div
             key={i}
-            className="h-64 w-[85vw] max-w-80 shrink-0 animate-pulse rounded-lg border bg-card md:w-80"
+            className="h-64 w-[85vw] max-w-80 shrink-0 animate-pulse rounded-lg border bg-card md:w-72 xl:min-w-[232px] xl:max-w-none xl:flex-1"
           />
         ))}
       </div>
@@ -200,7 +202,7 @@ export function QuadroDeTarefas({
       {cargaAtingiuOLimite(tarefas) && (
         <p
           role="status"
-          className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300"
+          className="rounded-lg border border-warning/35 bg-warning-bg px-3 py-2 text-xs text-warning-fg"
         >
           {t("Só as primeiras tarefas aparecem aqui — use os filtros para ver as demais.")}
           <span className="ml-2 text-muted-foreground tabular-nums">
@@ -216,12 +218,12 @@ export function QuadroDeTarefas({
               key={coluna}
               data-testid={`tarefas-coluna-${coluna}`}
               data-coluna={coluna}
-              className="flex w-[85vw] max-w-80 shrink-0 snap-center flex-col rounded-lg border border-border bg-muted/20 md:w-80"
+              className="flex w-[85vw] max-w-80 shrink-0 snap-center flex-col rounded-lg border border-border bg-muted/20 md:w-72 xl:min-w-[232px] xl:max-w-none xl:flex-1"
             >
               <header className="flex items-center gap-2 border-b border-border px-3 py-2.5">
-                <span className={cn("h-2 w-2 rounded-full", COR_DA_SITUACAO[coluna])} aria-hidden />
+                <span className={cn("h-2 w-2 rounded-full", COR_DA_SITUACAO[coluna])} aria-hidden="true" />
                 <h2 className="flex-1 truncate text-sm font-semibold">{rotuloDaColuna[coluna]}</h2>
-                <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+                <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
                   {daColuna.length}
                 </span>
               </header>
@@ -232,7 +234,7 @@ export function QuadroDeTarefas({
                     ref={provided.innerRef}
                     {...provided.droppableProps}
                     className={cn(
-                      "flex min-h-24 flex-1 flex-col gap-2 p-2 transition-colors",
+                      "flex min-h-24 flex-1 flex-col gap-2 p-2 transition-colors duration-150 ease-out",
                       snapshot.isDraggingOver && "bg-primary/5",
                     )}
                   >
@@ -250,7 +252,7 @@ export function QuadroDeTarefas({
                             {...arraste.dragHandleProps}
                             data-testid={`tarefa-no-quadro-${tarefa.id}`}
                             className={cn(
-                              "rounded-lg border bg-card p-2.5 shadow-sm transition-shadow",
+                              "rounded-lg border bg-card p-2.5 shadow-sm transition-shadow duration-150 ease-out",
                               estado.isDragging && "shadow-md ring-2 ring-primary/40",
                               estaEncerrada(tarefa) && "opacity-70",
                             )}
@@ -258,7 +260,7 @@ export function QuadroDeTarefas({
                             <button
                               type="button"
                               onClick={() => aoEditar(tarefa)}
-                              className="block w-full text-left"
+                              className="block w-full rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               <span
                                 className={cn(
@@ -270,7 +272,7 @@ export function QuadroDeTarefas({
                               </span>
                             </button>
 
-                            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
+                            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
                               <span
                                 className={cn(
                                   "rounded-full px-2 py-0.5 font-medium",
@@ -281,7 +283,7 @@ export function QuadroDeTarefas({
                               </span>
                               <span
                                 className={cn(
-                                  "text-muted-foreground",
+                                  "tabular-nums text-muted-foreground",
                                   estaAtrasada(tarefa) && "font-semibold text-destructive",
                                 )}
                               >
@@ -296,7 +298,7 @@ export function QuadroDeTarefas({
                               </span>
                               {nomeDoResponsavel(tarefa) ? (
                                 <span className="flex items-center gap-1 text-muted-foreground">
-                                  <UserCircle size={12} aria-hidden />
+                                  <UserCircle size={12} aria-hidden="true" />
                                   {nomeDoResponsavel(tarefa)}
                                 </span>
                               ) : null}
@@ -306,7 +308,7 @@ export function QuadroDeTarefas({
                                   title={tarefa.lead.title}
                                   className="flex max-w-[14rem] min-w-0 items-center gap-1 text-muted-foreground hover:text-foreground hover:underline"
                                 >
-                                  <Kanban size={12} aria-hidden className="shrink-0" />
+                                  <Kanban size={12} aria-hidden="true" className="shrink-0" />
                                   <span className="truncate">{tarefa.lead.title}</span>
                                 </Link>
                               ) : null}
@@ -317,7 +319,7 @@ export function QuadroDeTarefas({
                     ))}
                     {provided.placeholder}
                     {daColuna.length === 0 && !snapshot.isDraggingOver && (
-                      <div className="flex h-16 items-center justify-center text-[11px] text-muted-foreground">
+                      <div className="flex h-16 items-center justify-center text-xs text-muted-foreground">
                         {t("vazio")}
                       </div>
                     )}

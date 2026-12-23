@@ -166,7 +166,7 @@ export function HistoricoDaAgenda({
               aria-selected={aba === a.id}
               onClick={() => setAba(a.id)}
               className={cn(
-                "flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs transition-colors duration-fast ease-out",
+                "flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs transition-[color,background-color,transform] duration-fast ease-out active:scale-[0.98]",
                 "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500",
                 aba === a.id
                   ? "bg-accent font-semibold text-accent-foreground"
@@ -180,7 +180,7 @@ export function HistoricoDaAgenda({
               <span
                 data-testid={`contador-${a.id}`}
                 className={cn(
-                  "rounded-full px-1.5 text-[10px] tabular-nums",
+                  "rounded-full px-1.5 text-[11px] leading-tight tabular-nums",
                   aba === a.id ? "bg-accent-foreground/20" : "bg-surface-elevated text-text-subtle",
                 )}
               >
@@ -209,7 +209,7 @@ export function HistoricoDaAgenda({
                 <li
                   key={a.id}
                   data-testid={`linha-${a.id}`}
-                  className="flex items-center gap-3 border-b border-border px-3 py-2.5 last:border-b-0"
+                  className="flex flex-wrap items-center gap-3 border-b border-border px-3 py-2.5 transition-colors duration-fast ease-out last:border-b-0 hover:bg-surface-elevated/60"
                 >
                   <span
                     aria-hidden
@@ -232,7 +232,7 @@ export function HistoricoDaAgenda({
                         escreveu. Só o fallback "Agendamento" é rótulo nosso, e
                         esse traduz. */}
                     <Link
-                      className="block truncate text-sm underline"
+                      className="block truncate text-sm font-medium text-text underline-offset-4 transition-colors duration-fast ease-out hover:text-accent hover:underline"
                       href={`/app/agenda?compromisso=${a.id}`}
                     >
                       {a.quemSeraAtendido ?? a.titulo}

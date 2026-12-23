@@ -117,21 +117,21 @@ export function PropostasDeDado({ contactId, podeDecidir, aoDecidir }: Props) {
 
   return (
     <Card className="border-warning-fg/30 bg-warning-bg/40 p-4">
-      <div className="mb-3 flex items-center gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         <h2 className="text-sm font-semibold">{t("O assistente ouviu isto na conversa")}</h2>
-        <Badge variant="warning">{itens?.length ?? 0} {t("aguardando você")}</Badge>
+        <Badge variant="warning" className="tabular-nums">{itens?.length ?? 0} {t("aguardando você")}</Badge>
       </div>
       <p className="mb-3 text-xs text-muted-foreground">
         {t("Nada foi salvo ainda. Confira o que a pessoa escreveu e decida.")}
       </p>
 
-      {erro && <p className="mb-3 text-sm text-error-fg">{erro}</p>}
+      {erro && <p role="alert" className="mb-3 text-sm text-error-fg">{erro}</p>}
 
       <ul className="space-y-3">
         {(itens ?? []).map((p) => (
           <li key={p.id} className="rounded-md border bg-background p-3">
             <div className="flex flex-wrap items-baseline gap-2">
-              <span className="text-xs uppercase tracking-wide text-muted-foreground">
+              <span className="text-xs font-medium text-muted-foreground">
                 {t(NOME_DO_CAMPO[p.campo] ?? p.campo)}
               </span>
               <span className="font-medium">{valorParaExibir(p.campo, p.valor_proposto)}</span>
@@ -151,7 +151,7 @@ export function PropostasDeDado({ contactId, podeDecidir, aoDecidir }: Props) {
             )}
 
             {podeDecidir && (
-              <div className="mt-3 flex gap-2">
+              <div className="mt-3 flex flex-wrap gap-2">
                 <Button
                   size="sm"
                   disabled={ocupado === p.id}

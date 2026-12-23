@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import {
   Select,
   SelectContent,
@@ -282,7 +281,7 @@ export function AgentMappingSection({
               <ArrowRight
                 size={16}
                 className="hidden shrink-0 text-text-muted sm:block"
-                aria-hidden
+                aria-hidden="true"
               />
               <div className="min-w-0 flex-1">
                 {opcoes.length === 0 ? (
@@ -335,18 +334,18 @@ export function AgentMappingSection({
       </ul>
 
       {erro && (
-        <Card
-          className="flex items-start gap-3 border-warning bg-warning-bg p-4"
+        <div
+          className="flex items-start gap-3 rounded-md border border-warning/40 bg-warning-bg p-4 text-warning-fg"
           data-testid="mapeamento-erro"
         >
-          <Warning size={18} className="mt-0.5 shrink-0 text-warning-fg" aria-hidden />
+          <Warning size={18} className="mt-0.5 shrink-0 text-warning-fg" aria-hidden="true" />
           <p className="text-sm leading-relaxed">
             {erro}{" "}
             {t(
               "As escolhas voltaram para o que está gravado agora — confira e escolha de novo.",
             )}
           </p>
-        </Card>
+        </div>
       )}
 
       <div className="flex items-center justify-end gap-3">

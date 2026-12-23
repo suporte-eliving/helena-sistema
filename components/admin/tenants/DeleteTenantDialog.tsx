@@ -128,7 +128,7 @@ export function DeleteTenantDialog({
           <div className="space-y-2">
             <Label htmlFor="delete-reason">
               {t("Motivo da exclusão")}{" "}
-              <span className="text-xs font-normal text-muted-foreground">
+              <span className="text-xs font-normal text-muted-foreground tabular-nums">
                 ({motivo.length}/500)
               </span>
             </Label>
@@ -139,6 +139,7 @@ export function DeleteTenantDialog({
               rows={3}
               maxLength={500}
               placeholder={t("Ex.: contrato encerrado a pedido do cliente (mínimo 10 caracteres)")}
+              aria-invalid={motivo.trim().length > 0 && !motivoOk}
             />
           </div>
           <div className="space-y-2">

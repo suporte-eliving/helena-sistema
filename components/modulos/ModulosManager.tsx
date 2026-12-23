@@ -68,7 +68,7 @@ export function ModulosManager({ inicial }: { inicial: ListagemDeModulos }) {
   return (
     <div className="space-y-4">
       {erro ? (
-        <p role="alert" className="text-sm text-destructive" data-testid="modulos-erro">
+        <p role="alert" className="text-sm text-error-fg" data-testid="modulos-erro">
           {erro}
         </p>
       ) : null}
@@ -76,9 +76,9 @@ export function ModulosManager({ inicial }: { inicial: ListagemDeModulos }) {
         const instalado = instaladoPorSlug.get(modulo.slug);
         return (
           <Card key={modulo.slug} className="p-5" data-testid={`modulo-${modulo.slug}`}>
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-base font-semibold">{t(modulo.nome)}</h3>
                   {instalado ? (
                     <Badge variant={instalado.estado === "ativo" ? "success" : "destructive"}>
@@ -88,7 +88,7 @@ export function ModulosManager({ inicial }: { inicial: ListagemDeModulos }) {
                 </div>
                 <p className="mt-1 max-w-xl text-sm text-text-muted">{t(modulo.descricao)}</p>
                 {instalado?.motivo_suspensao ? (
-                  <p className="mt-1 text-xs text-destructive">
+                  <p className="mt-1 text-xs text-error-fg">
                     {t("Suspenso")}: {instalado.motivo_suspensao}
                   </p>
                 ) : null}

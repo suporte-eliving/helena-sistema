@@ -46,11 +46,11 @@ const SINAL: Record<SinalDeUso, { rotulo: string; classe: string }> = {
   },
   fora_da_configuracao: {
     rotulo: "usada sem estar ligada",
-    classe: "border-amber-500/40 text-amber-700 dark:text-amber-400",
+    classe: "border-warning/40 text-warning-fg",
   },
   nunca_usada: {
     rotulo: "nunca usada",
-    classe: "border-amber-500/40 text-amber-700 dark:text-amber-400",
+    classe: "border-warning/40 text-warning-fg",
   },
   recem_ligada: {
     rotulo: "ligada agora",
@@ -62,7 +62,7 @@ const SINAL: Record<SinalDeUso, { rotulo: string; classe: string }> = {
   },
   saudavel: {
     rotulo: "funcionando",
-    classe: "border-emerald-500/40 text-emerald-700 dark:text-emerald-400",
+    classe: "border-success/40 text-success-fg",
   },
 };
 
@@ -115,7 +115,7 @@ export function UsoDasCapacidades({ agentId, active }: Props) {
     <div className="flex flex-col gap-4" data-testid="uso-das-capacidades">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
-          <p className="text-sm">
+          <p className="text-sm tabular-nums">
             <strong data-testid="uso-total">{resumo.usos}</strong>{" "}
             {t(resumo.usos === 1 ? "uso" : "usos")} {t("nos últimos")} {janela_em_dias} {t("dias")}
             {resumo.falhas > 0 ? (
@@ -128,7 +128,7 @@ export function UsoDasCapacidades({ agentId, active }: Props) {
               </>
             ) : null}
           </p>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground tabular-nums">
             {resumo.precisam_de_atencao > 0
               ? `${resumo.precisam_de_atencao} ${t(
                   resumo.precisam_de_atencao === 1
@@ -173,11 +173,11 @@ export function UsoDasCapacidades({ agentId, active }: Props) {
             >
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-medium">{t(c.rotulo)}</span>
-                <Badge variant="outline" className={`text-[11px] ${SINAL[c.sinal].classe}`}>
+                <Badge variant="outline" className={`text-xs ${SINAL[c.sinal].classe}`}>
                   {t(SINAL[c.sinal].rotulo)}
                 </Badge>
                 {!c.ligada ? (
-                  <Badge variant="outline" className="text-[11px] text-muted-foreground">
+                  <Badge variant="outline" className="text-xs text-muted-foreground">
                     {t("desligada")}
                   </Badge>
                 ) : null}
@@ -186,7 +186,7 @@ export function UsoDasCapacidades({ agentId, active }: Props) {
 
               <p className="pt-1 text-xs text-muted-foreground">{t(c.recomendacao)}</p>
 
-              <div className="flex flex-wrap gap-x-4 pt-2 font-mono text-[11px] text-muted-foreground">
+              <div className="flex flex-wrap gap-x-4 pt-2 font-mono text-xs text-muted-foreground tabular-nums">
                 <span>
                   {t("usos")} <strong className="text-foreground">{c.total}</strong>
                 </span>

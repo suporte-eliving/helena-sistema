@@ -207,7 +207,7 @@ export function ChannelHistorico({ channelId }: { channelId: string }) {
 
       {rodando && imp && (
         <>
-          <p className="text-[11px]">
+          <p className="text-xs tabular-nums">
             {t("Importando: {feitas} de {conversas} conversas")
               .replace("{feitas}", String(imp.conversas_feitas ?? 0))
               .replace("{conversas}", String(p?.conversas ?? 0))}
@@ -243,8 +243,8 @@ export function ChannelHistorico({ channelId }: { channelId: string }) {
 
       {status === "concluida" && imp && (
         <>
-          <p className="text-[11px] font-medium">{t("Importação concluída")}</p>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs font-medium">{t("Importação concluída")}</p>
+          <p className="text-xs text-muted-foreground tabular-nums">
             {t("{gravadas} mensagens trazidas; {indisponiveis} áudios ou imagens não estavam mais disponíveis.")
               .replace("{gravadas}", String(imp.mensagens_gravadas ?? 0))
               .replace("{indisponiveis}", String(imp.midias_indisponiveis ?? 0))}
@@ -254,7 +254,7 @@ export function ChannelHistorico({ channelId }: { channelId: string }) {
 
       {status === "previa" && imp && numeros && (
         <>
-          <p className="text-[11px]">{numeros}</p>
+          <p className="text-xs tabular-nums">{numeros}</p>
           <div>
             <Button
               size="sm"
@@ -278,7 +278,7 @@ export function ChannelHistorico({ channelId }: { channelId: string }) {
         <div className="flex items-center gap-2">
           <select
             aria-label={t("Período: últimos 30, 90, 180 ou 365 dias")}
-            className="h-8 rounded-md border bg-background px-2 text-xs"
+            className="h-8 rounded-md border border-border bg-surface px-2 text-xs text-text tabular-nums transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             value={dias}
             disabled={contando}
             onChange={(e) => setDias(Number(e.target.value))}

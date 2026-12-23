@@ -212,10 +212,10 @@ export function ChaveDeConhecimento({ estado, onChaveCadastrada }: Props) {
       ) : null}
 
       {abrindo ? (
-        <div className="space-y-3">
+        <div className="max-w-2xl space-y-3">
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium">{t("Provedor da chave de embedding")}</legend>
-            <div className="flex gap-4 text-sm">
+            <div className="flex flex-wrap gap-4 text-sm">
               <label className="flex items-center gap-2">
                 <input
                   type="radio"
@@ -320,7 +320,7 @@ export function ChaveDeConhecimento({ estado, onChaveCadastrada }: Props) {
             {t("ou veja todas em")}{" "}
             <Link
               href="/app/ai/credentials"
-              className="font-medium text-foreground underline underline-offset-4"
+              className="rounded-xs font-medium text-foreground underline underline-offset-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               {t("IA › Credenciais")}
             </Link>

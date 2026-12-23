@@ -69,13 +69,13 @@ export default async function GetStartedPage() {
 
   return (
     <IdiomaProvider locale={user.idioma}>
-      <main className="bg-muted/40 flex min-h-screen items-center justify-center px-4 py-10">
-        <div className="w-full max-w-md space-y-6 rounded-lg border bg-background p-6 shadow-sm">
+      <main className="flex min-h-dvh items-center justify-center bg-bg px-4 py-10">
+        <div className="w-full max-w-md space-y-6 rounded-xl border border-border/90 bg-surface p-6 shadow-md sm:p-8">
           <div className="space-y-2">
-            <p className="text-xs uppercase tracking-wider text-muted-foreground">
+            <p className="text-xs font-medium text-text-muted">
               {marca.nome}
             </p>
-            <h1 className="text-2xl font-semibold tracking-tight">
+            <h1 className="text-2xl font-semibold tracking-tight text-text">
               {pedido === "pending"
                 ? t("Pedido enviado")
                 : pedido === "rejected"

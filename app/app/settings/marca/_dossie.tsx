@@ -79,6 +79,10 @@ function rotuloDoItem(
   }
 }
 
+function rotuloBaseOficial(traduzido: string): string {
+  return traduzido.replace(/\s+eLiving$/i, "");
+}
+
 export function AbaDossieDaMarca() {
   const t = useT();
   const qc = useQueryClient();
@@ -201,9 +205,9 @@ export function AbaDossieDaMarca() {
       >
         <section className="rounded-lg border border-border bg-surface-elevated p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-2">
-              <Skeleton className="h-5 w-64" />
-              <Skeleton className="h-3.5 w-80" />
+            <div className="min-w-0 space-y-2">
+              <Skeleton className="h-5 w-64 max-w-full" />
+              <Skeleton className="h-3.5 w-80 max-w-full" />
             </div>
             <Skeleton className="h-8 w-44" />
           </div>
@@ -233,10 +237,10 @@ export function AbaDossieDaMarca() {
       <div className="flex max-w-4xl flex-col gap-4" data-testid="aba-dossie-marca">
         <section
           role="alert"
-          className="flex flex-col gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm"
+          className="flex flex-col gap-3 rounded-lg border border-error/40 bg-error-bg p-4 text-sm"
         >
           <div className="space-y-1">
-            <h2 className="font-semibold text-destructive">
+            <h2 className="font-semibold text-error-fg">
               {t("Não foi possível carregar o dossiê da marca")}
             </h2>
             <p className="text-xs text-text-muted">
@@ -244,7 +248,7 @@ export function AbaDossieDaMarca() {
                 "Para evitar a perda de dados já cadastrados, o salvamento fica bloqueado até que o dossiê seja carregado com sucesso.",
               )}
             </p>
-            {detalheErro && <p className="text-xs text-destructive/90">{detalheErro}</p>}
+            {detalheErro && <p className="text-xs text-error-fg">{detalheErro}</p>}
           </div>
           <div>
             <Button
@@ -277,7 +281,7 @@ export function AbaDossieDaMarca() {
       <section className="rounded-lg border border-border bg-surface-elevated p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold">
+            <h2 className="text-base font-semibold tabular-nums">
               {t("Prontidão Estratégica da Marca")} ({prontidao.preenchidos}/16)
             </h2>
             <p className="text-xs text-text-muted">
@@ -294,13 +298,20 @@ export function AbaDossieDaMarca() {
             onClick={carregarPresetELiving}
             data-testid="btn-preset-eliving"
           >
-            {t("Carregar base oficial eLiving")}
+            {rotuloBaseOficial(t("Carregar base oficial eLiving"))}
           </Button>
         </div>
 
-        <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-surface">
+        <div
+          role="progressbar"
+          aria-valuenow={prontidao.preenchidos}
+          aria-valuemin={0}
+          aria-valuemax={16}
+          aria-label={t("Prontidão Estratégica da Marca")}
+          className="mt-3 h-2 w-full overflow-hidden rounded-full bg-surface"
+        >
           <div
-            className="h-full rounded-full bg-accent transition-all"
+            className="h-full rounded-full bg-accent transition-[width] duration-200 ease-out"
             style={{ width: `${pct}%` }}
           />
         </div>
@@ -326,7 +337,7 @@ export function AbaDossieDaMarca() {
             rows={3}
             value={purpose}
             onChange={(e) => setPurpose(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -335,7 +346,7 @@ export function AbaDossieDaMarca() {
             rows={3}
             value={positioning}
             onChange={(e) => setPositioning(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -344,7 +355,7 @@ export function AbaDossieDaMarca() {
             rows={2}
             value={brandPromise}
             onChange={(e) => setBrandPromise(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -353,7 +364,7 @@ export function AbaDossieDaMarca() {
             rows={2}
             value={targetAudience}
             onChange={(e) => setTargetAudience(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -362,7 +373,7 @@ export function AbaDossieDaMarca() {
             type="text"
             value={archetype}
             onChange={(e) => setArchetype(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -371,7 +382,7 @@ export function AbaDossieDaMarca() {
             type="text"
             value={toneOfVoice}
             onChange={(e) => setToneOfVoice(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -380,7 +391,7 @@ export function AbaDossieDaMarca() {
             rows={2}
             value={recommendedVocabulary}
             onChange={(e) => setRecommendedVocabulary(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -389,7 +400,7 @@ export function AbaDossieDaMarca() {
             rows={2}
             value={forbiddenWords}
             onChange={(e) => setForbiddenWords(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -398,7 +409,7 @@ export function AbaDossieDaMarca() {
             rows={2}
             value={keyDifferentials}
             onChange={(e) => setKeyDifferentials(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -407,7 +418,7 @@ export function AbaDossieDaMarca() {
             rows={2}
             value={commonObjections}
             onChange={(e) => setCommonObjections(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -416,7 +427,7 @@ export function AbaDossieDaMarca() {
             rows={2}
             value={socialProof}
             onChange={(e) => setSocialProof(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -425,7 +436,7 @@ export function AbaDossieDaMarca() {
             rows={2}
             value={flagshipOffer}
             onChange={(e) => setFlagshipOffer(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted md:col-span-2">
@@ -434,7 +445,7 @@ export function AbaDossieDaMarca() {
             type="text"
             value={defaultCta}
             onChange={(e) => setDefaultCta(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
       </section>
@@ -523,7 +534,7 @@ export function AbaDossieDaMarca() {
               type="text"
               value={tipografia.heading_font}
               onChange={(e) => setTipografia({ ...tipografia, heading_font: e.target.value })}
-              className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+              className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             />
           </label>
           <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -532,7 +543,7 @@ export function AbaDossieDaMarca() {
               type="text"
               value={tipografia.body_font}
               onChange={(e) => setTipografia({ ...tipografia, body_font: e.target.value })}
-              className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+              className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             />
           </label>
         </div>

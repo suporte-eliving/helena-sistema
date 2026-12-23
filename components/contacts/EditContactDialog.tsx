@@ -404,7 +404,7 @@ export function EditContactDialog({
               {serverError}
             </p>
           )}
-          <DialogFooter>
+          <DialogFooter className="gap-2">
             <Button
               type="button"
               variant="ghost"

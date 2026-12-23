@@ -52,8 +52,9 @@ export function NextActionSlot({
           // trata — "Aprovar" sozinho, lido fora de contexto, não decide nada.
           aria-label={`${t("Aprovar:")} ${label}`}
           className={cn(
-            "rounded-md px-1.5 py-0.5 text-[11px] font-medium transition-colors",
+            "rounded-md px-1.5 py-0.5 text-[11px] font-medium transition-[background-color,color,scale] duration-fast ease-out active:scale-[0.97]",
             "bg-accent/10 text-accent hover:bg-accent/20",
+            "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
             "disabled:opacity-50",
           )}
         >
@@ -65,8 +66,9 @@ export function NextActionSlot({
           onClick={(e) => decide(e, "dismiss")}
           aria-label={`${t("Ignorar:")} ${label}`}
           className={cn(
-            "rounded-md px-1.5 py-0.5 text-[11px] transition-colors",
+            "rounded-md px-1.5 py-0.5 text-[11px] transition-[background-color,color,scale] duration-fast ease-out active:scale-[0.97]",
             "text-text-muted hover:bg-surface-elevated hover:text-text",
+            "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
             "disabled:opacity-50",
           )}
         >

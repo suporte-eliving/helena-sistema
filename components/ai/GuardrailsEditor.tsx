@@ -83,15 +83,17 @@ export function GuardrailsEditor({ value, onChange, disabled }: Props) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-end gap-2">
-        <div className="flex-1 space-y-1">
-          <Label className="text-xs">{t("Tipo do novo guardrail")}</Label>
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="min-w-[200px] flex-1 space-y-1">
+          <Label htmlFor="guardrail-new-kind" className="text-xs">
+            {t("Tipo do novo guardrail")}
+          </Label>
           <Select
             value={pendingKind}
             onValueChange={(v) => setPendingKind(v as GuardrailKind)}
             disabled={disabled}
           >
-            <SelectTrigger>
+            <SelectTrigger id="guardrail-new-kind">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -123,7 +125,7 @@ export function GuardrailsEditor({ value, onChange, disabled }: Props) {
                 className={`rounded-md border p-3 ${invalid ? "border-destructive/60" : ""}`}
               >
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <span className="text-xs font-semibold text-muted-foreground">
                     {t(KIND_LABELS[item.kind])}
                   </span>
                   <Button
@@ -136,9 +138,15 @@ export function GuardrailsEditor({ value, onChange, disabled }: Props) {
                     {t("Remover")}
                   </Button>
                 </div>
-                <GuardrailFields item={item} onPatch={(p) => update(idx, p)} disabled={disabled} />
+                <GuardrailFields
+                  item={item}
+                  invalid={invalid}
+                  errorId={invalid ? `guardrail-err-${idx}` : undefined}
+                  onPatch={(p) => update(idx, p)}
+                  disabled={disabled}
+                />
                 {invalid && (
-                  <p className="mt-2 text-xs text-destructive">
+                  <p id={`guardrail-err-${idx}`} role="alert" className="mt-2 text-xs text-destructive">
                     {t("Campos inválidos. Ajuste antes de salvar.")}
                   </p>
                 )}
@@ -153,21 +161,31 @@ export function GuardrailsEditor({ value, onChange, disabled }: Props) {
 
 function GuardrailFields({
   item,
+  invalid,
+  errorId,
   onPatch,
   disabled,
 }: {
   item: GuardrailItem;
+  invalid?: boolean;
+  errorId?: string;
   onPatch: (p: Partial<GuardrailItem>) => void;
   disabled?: boolean;
 }) {
   const t = useT();
+  const baseId = React.useId();
   const reasonField = (
     <div className="space-y-1">
-      <Label className="text-xs">{t("Motivo")}</Label>
+      <Label htmlFor={`${baseId}-reason`} className="text-xs">
+        {t("Motivo")}
+      </Label>
       <Input
+        id={`${baseId}-reason`}
         value={item.reason}
         onChange={(e) => onPatch({ reason: e.target.value } as Partial<GuardrailItem>)}
         disabled={disabled}
+        aria-invalid={invalid || undefined}
+        aria-describedby={errorId}
       />
     </div>
   );
@@ -176,21 +194,31 @@ function GuardrailFields({
     return (
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <div className="space-y-1 md:col-span-2">
-          <Label className="text-xs">Pattern (regex)</Label>
+          <Label htmlFor={`${baseId}-pattern`} className="text-xs">
+            Pattern (regex)
+          </Label>
           <Input
+            id={`${baseId}-pattern`}
             value={item.pattern}
             onChange={(e) => onPatch({ pattern: e.target.value } as Partial<GuardrailItem>)}
             disabled={disabled}
             className="font-mono"
+            aria-invalid={invalid || undefined}
+            aria-describedby={errorId}
           />
         </div>
         <div className="space-y-1">
-          <Label className="text-xs">Flags</Label>
+          <Label htmlFor={`${baseId}-flags`} className="text-xs">
+            Flags
+          </Label>
           <Input
+            id={`${baseId}-flags`}
             value={item.flags ?? "i"}
             onChange={(e) => onPatch({ flags: e.target.value } as Partial<GuardrailItem>)}
             disabled={disabled}
             className="font-mono"
+            aria-invalid={invalid || undefined}
+            aria-describedby={errorId}
           />
         </div>
         <div className="md:col-span-3">{reasonField}</div>
@@ -202,8 +230,11 @@ function GuardrailFields({
     return (
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <div className="space-y-1">
-          <Label className="text-xs">{t("Citações mínimas")}</Label>
+          <Label htmlFor={`${baseId}-min-cit`} className="text-xs">
+            {t("Citações mínimas")}
+          </Label>
           <Input
+            id={`${baseId}-min-cit`}
             type="number"
             min={1}
             max={10}
@@ -214,6 +245,9 @@ function GuardrailFields({
               } as Partial<GuardrailItem>)
             }
             disabled={disabled}
+            className="tabular-nums"
+            aria-invalid={invalid || undefined}
+            aria-describedby={errorId}
           />
         </div>
         <div className="md:col-span-2">{reasonField}</div>
@@ -225,8 +259,11 @@ function GuardrailFields({
     return (
       <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
         <div className="space-y-1">
-          <Label className="text-xs">{t("Hora início (0-23)")}</Label>
+          <Label htmlFor={`${baseId}-start`} className="text-xs">
+            {t("Hora início (0-23)")}
+          </Label>
           <Input
+            id={`${baseId}-start`}
             type="number"
             min={0}
             max={23}
@@ -235,11 +272,17 @@ function GuardrailFields({
               onPatch({ start_hour: Number(e.target.value) } as Partial<GuardrailItem>)
             }
             disabled={disabled}
+            className="tabular-nums"
+            aria-invalid={invalid || undefined}
+            aria-describedby={errorId}
           />
         </div>
         <div className="space-y-1">
-          <Label className="text-xs">{t("Hora fim (0-23)")}</Label>
+          <Label htmlFor={`${baseId}-end`} className="text-xs">
+            {t("Hora fim (0-23)")}
+          </Label>
           <Input
+            id={`${baseId}-end`}
             type="number"
             min={0}
             max={23}
@@ -248,14 +291,22 @@ function GuardrailFields({
               onPatch({ end_hour: Number(e.target.value) } as Partial<GuardrailItem>)
             }
             disabled={disabled}
+            className="tabular-nums"
+            aria-invalid={invalid || undefined}
+            aria-describedby={errorId}
           />
         </div>
         <div className="space-y-1 md:col-span-2">
-          <Label className="text-xs">Timezone</Label>
+          <Label htmlFor={`${baseId}-tz`} className="text-xs">
+            Timezone
+          </Label>
           <Input
+            id={`${baseId}-tz`}
             value={item.timezone ?? "America/Sao_Paulo"}
             onChange={(e) => onPatch({ timezone: e.target.value } as Partial<GuardrailItem>)}
             disabled={disabled}
+            aria-invalid={invalid || undefined}
+            aria-describedby={errorId}
           />
         </div>
         <div className="md:col-span-4">{reasonField}</div>
@@ -267,7 +318,9 @@ function GuardrailFields({
   return (
     <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
       <div className="space-y-1">
-        <Label className="text-xs">{t("Campo")}</Label>
+        <Label htmlFor={`${baseId}-field`} className="text-xs">
+          {t("Campo")}
+        </Label>
         <Select
           value={item.field}
           onValueChange={(v) =>
@@ -275,7 +328,7 @@ function GuardrailFields({
           }
           disabled={disabled}
         >
-          <SelectTrigger>
+          <SelectTrigger id={`${baseId}-field`}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -287,11 +340,12 @@ function GuardrailFields({
       </div>
       <div className="flex items-center gap-2 pt-6">
         <Switch
+          id={`${baseId}-expected`}
           checked={item.expected}
           onCheckedChange={(v) => onPatch({ expected: v } as Partial<GuardrailItem>)}
           disabled={disabled}
         />
-        <Label className="text-xs">
+        <Label htmlFor={`${baseId}-expected`} className="text-xs">
           {t("Valor esperado")}: {item.expected ? "true" : "false"}
         </Label>
       </div>

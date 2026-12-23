@@ -321,14 +321,14 @@ export function RouterEditorClient({
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex w-full max-w-6xl min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           <Link
             href="/app/ai/routers"
-            className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+            className="flex items-center gap-1 rounded-xs text-sm text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <CaretLeft size={14} aria-hidden /> {t("Roteadores")}
+            <CaretLeft size={14} aria-hidden="true" /> {t("Roteadores")}
           </Link>
           <Badge variant={router.is_active ? "success" : "neutral"} className="text-xs">
             {router.is_active ? t("ativo") : t("inativo")}
@@ -341,7 +341,7 @@ export function RouterEditorClient({
             onClick={() => setDeleteOpen(true)}
             className="text-destructive"
           >
-            <Trash /> {t("Excluir roteador")}
+            <Trash aria-hidden="true" /> {t("Excluir roteador")}
           </Button>
         )}
       </div>
@@ -508,6 +508,7 @@ export function RouterEditorClient({
                 onChange={(e) =>
                   setContextMessageCount(Math.max(0, Math.min(16, Number(e.target.value) || 0)))
                 }
+                className="tabular-nums"
               />
               <p className="text-xs text-muted-foreground">
                 {t("Além da mensagem atual; inclui cliente e atendente.")}
@@ -576,7 +577,7 @@ export function RouterEditorClient({
               </div>
               {canManage && (
                 <Button variant="outline" size="sm" onClick={addMember} className="shrink-0">
-                  <Plus /> {t("Intenção")}
+                  <Plus aria-hidden="true" /> {t("Intenção")}
                 </Button>
               )}
             </div>
@@ -661,14 +662,15 @@ function DestinoDoCard({
   onChange: (patch: Partial<DraftMember>) => void;
 }) {
   const t = useT();
+  const baseId = React.useId();
   const { data: pipelinesRes } = usePipelines();
   const pipelines = pipelinesRes?.data ?? [];
   const { data: boardRes } = usePipelineStages(pipelineId);
   const stages = boardRes?.data?.stages ?? [];
   return (
     <div className="flex flex-wrap items-end gap-2" data-testid="seletor-de-destino">
-      <div className="min-w-48 flex-1 space-y-1">
-        <Label>{t("Funil de destino (opcional)")}</Label>
+      <div className="min-w-[180px] flex-1 space-y-1">
+        <Label htmlFor={`${baseId}-pipeline`}>{t("Funil de destino (opcional)")}</Label>
         <Select
           value={pipelineId ?? NONE}
           onValueChange={(v) =>
@@ -681,7 +683,7 @@ function DestinoDoCard({
           }
           disabled={disabled}
         >
-          <SelectTrigger aria-label={t("Funil de destino (opcional)")}>
+          <SelectTrigger id={`${baseId}-pipeline`} aria-label={t("Funil de destino (opcional)")}>
             <SelectValue placeholder={t("Sem destino — só escolher o agente")} />
           </SelectTrigger>
           <SelectContent>
@@ -695,14 +697,14 @@ function DestinoDoCard({
         </Select>
       </div>
       {pipelineId !== null && stages.length > 0 && (
-        <div className="min-w-40 flex-1 space-y-1">
-          <Label>{t("Etapa de destino")}</Label>
+        <div className="min-w-[160px] flex-1 space-y-1">
+          <Label htmlFor={`${baseId}-stage`}>{t("Etapa de destino")}</Label>
           <Select
             value={stageId ?? AUTO}
             onValueChange={(v) => onChange({ stage_id: v === AUTO ? null : v })}
             disabled={disabled}
           >
-            <SelectTrigger aria-label={t("Etapa de destino")}>
+            <SelectTrigger id={`${baseId}-stage`} aria-label={t("Etapa de destino")}>
               <SelectValue placeholder={t("Primeira etapa aberta")} />
             </SelectTrigger>
             <SelectContent>
@@ -741,28 +743,32 @@ function IntentRow({
   onRemove: () => void;
 }) {
   const t = useT();
+  const baseId = React.useId();
+  const erroId = duplicate || error ? `${baseId}-err` : undefined;
   return (
     <div className="space-y-2">
-      <div className="flex items-center gap-2">
-        <div className="flex-1 space-y-1">
-          <Label>{t("Nome da intenção")}</Label>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+        <div className="min-w-0 flex-1 space-y-1">
+          <Label htmlFor={`${baseId}-name`}>{t("Nome da intenção")}</Label>
           <Input
+            id={`${baseId}-name`}
             value={member.intent_name}
             onChange={(e) => onChange({ intent_name: e.target.value })}
             placeholder={t("Ex.: quer comprar")}
             disabled={disabled}
             maxLength={120}
             aria-invalid={duplicate}
+            aria-describedby={erroId}
           />
         </div>
-        <div className="flex-1 space-y-1">
-          <Label>{t("Agente que atende")}</Label>
+        <div className="min-w-0 flex-1 space-y-1">
+          <Label htmlFor={`${baseId}-agent`}>{t("Agente que atende")}</Label>
           <Select
             value={member.agent_id || undefined}
             onValueChange={(v) => onChange({ agent_id: v })}
             disabled={disabled}
           >
-            <SelectTrigger>
+            <SelectTrigger id={`${baseId}-agent`}>
               <SelectValue placeholder={t("Selecione o agente")} />
             </SelectTrigger>
             <SelectContent>
@@ -778,17 +784,18 @@ function IntentRow({
           <Button
             variant="ghost"
             size="icon"
-            className="mt-5 shrink-0"
+            className="shrink-0 self-end"
             onClick={onRemove}
             aria-label={t("Remover intenção")}
           >
-            <Trash />
+            <Trash aria-hidden="true" />
           </Button>
         )}
       </div>
       <div className="space-y-1">
-        <Label>{t("Quando escolher esta intenção")}</Label>
+        <Label htmlFor={`${baseId}-desc`}>{t("Quando escolher esta intenção")}</Label>
         <Textarea
+          id={`${baseId}-desc`}
           value={member.intent_description}
           onChange={(e) => onChange({ intent_description: e.target.value })}
           placeholder={t(
@@ -801,13 +808,13 @@ function IntentRow({
       </div>
       {flows !== null && (
         <div className="space-y-1" data-testid="seletor-de-roteiro">
-          <Label>{t("Fluxo de atendimento (opcional)")}</Label>
+          <Label htmlFor={`${baseId}-flow`}>{t("Fluxo de atendimento (opcional)")}</Label>
           <Select
             value={member.flow_pointer_id ?? NONE}
             onValueChange={(v) => onChange({ flow_pointer_id: v === NONE ? null : v })}
             disabled={disabled}
           >
-            <SelectTrigger>
+            <SelectTrigger id={`${baseId}-flow`}>
               <SelectValue placeholder={t("Nenhum — só roteia o agente")} />
             </SelectTrigger>
             <SelectContent>
@@ -838,9 +845,13 @@ function IntentRow({
         disabled={disabled}
       />
       {duplicate ? (
-        <p className="text-xs text-destructive">{t("Já existe outra intenção com este nome.")}</p>
+        <p id={erroId} role="alert" className="text-xs text-destructive">
+          {t("Já existe outra intenção com este nome.")}
+        </p>
       ) : error ? (
-        <p className="text-xs text-destructive">{error}</p>
+        <p id={erroId} role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
       ) : null}
     </div>
   );
@@ -878,12 +889,12 @@ function ExamplesInput({
             key={ex}
             type="button"
             onClick={() => !disabled && remove(ex)}
-            className="group flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-xs hover:bg-destructive/15"
+            className="group flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-xs hover:bg-destructive/15 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             disabled={disabled}
             aria-label={`${t("Remover exemplo")} ${ex}`}
           >
             {ex}
-            <span className="text-muted-foreground group-hover:text-destructive">×</span>
+            <span aria-hidden="true" className="text-muted-foreground group-hover:text-destructive">×</span>
           </button>
         ))}
         {value.length === 0 ? (
@@ -893,6 +904,7 @@ function ExamplesInput({
       {!disabled && (
         <div className="flex gap-2">
           <Input
+            aria-label={t("Frases de exemplo (opcional)")}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
@@ -907,7 +919,7 @@ function ExamplesInput({
           />
           <button
             type="button"
-            className="rounded-md border border-border/60 px-3 text-xs hover:bg-muted"
+            className="rounded-md border border-border/60 px-3 text-xs hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => add(draft)}
             disabled={draft.trim() === ""}
           >
@@ -979,6 +991,7 @@ function TestPanel({
           </div>
         )}
         <Textarea
+          aria-label={t("Testar classificação")}
           value={message}
           onChange={(e) => onMessageChange(e.target.value)}
           placeholder={t("Ex.: oi, quero saber o preço do plano premium")}
@@ -993,7 +1006,7 @@ function TestPanel({
           disabled={!canTest || !isActive || pending || !message.trim()}
         >
           {pending ? t("Testando…") : t("Testar classificação")}
-          {!pending && <ArrowRight />}
+          {!pending && <ArrowRight aria-hidden="true" />}
         </Button>
         {result && (
           <div
@@ -1004,13 +1017,13 @@ function TestPanel({
               {t("Intenção")}:{" "}
               <span className="font-medium">{vale?.intent_name ?? t("nenhuma casou")}</span>
               {confianca !== null && (
-                <span className="ml-2 text-xs text-muted-foreground">
+                <span className="ml-2 text-xs text-muted-foreground tabular-nums">
                   {t("confiança")} {(confianca * 100).toFixed(0)}%
                 </span>
               )}
             </p>
             {abaixoDoMinimo && confianca !== null && (
-              <p className="text-xs text-amber-600">
+              <p className="text-xs text-warning-fg tabular-nums">
                 {t("Confiança")} {(confianca * 100).toFixed(0)}% — {t("abaixo do mínimo de")}{" "}
                 {(result.min_confidence * 100).toFixed(0)}%,{" "}
                 {t("cairia no atendimento padrão em produção.")}
@@ -1068,7 +1081,7 @@ function EscolhasLadoALado({
               : (result.agent_name ?? t("nenhum (sem fallback)"))}
         </p>
         {result.confidence !== null && (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground tabular-nums">
             {result.intent_name ?? t("nenhuma intenção")} · {porcento(result.confidence)}
             {iaAbaixoDoMinimo && ` — ${t("abaixo do mínimo")}`}
           </p>
@@ -1085,12 +1098,15 @@ function EscolhasLadoALado({
         {/* Sem motivo, "não respondeu" não levava a lugar nenhum: o porquê (a
             chave, o crédito, o roteador sem intenções) está no cartão dele. */}
         {!jev.respondeu && (
-          <Link className="text-xs underline underline-offset-4" href="/app/ai/providers">
+          <Link
+            className="rounded-xs text-xs underline underline-offset-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            href="/app/ai/providers"
+          >
             {t("Ver o motivo no cartão do Jev")}
           </Link>
         )}
         {jev.respondeu && jev.confidence !== null && (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground tabular-nums">
             {jev.intent_name ?? t("nenhuma intenção")} · {porcento(jev.confidence)}
             {jevAbaixoDoMinimo && ` — ${t("abaixo do mínimo")}`}
           </p>

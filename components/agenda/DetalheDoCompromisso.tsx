@@ -154,24 +154,24 @@ export function DetalheDoCompromisso({
           />
         )}
         {query.isPending ? (
-          <p>{t("Carregando…")}</p>
+          <p className="mt-4 text-sm text-text-muted">{t("Carregando…")}</p>
         ) : query.isError ? (
-          <div role="alert">
+          <div role="alert" className="mt-4 space-y-3 rounded-lg border border-border bg-surface-elevated/50 p-4 text-sm">
             <p>{t("Este compromisso está indisponível para você.")}</p>
-            <Button onClick={() => void query.refetch()}>{t("Tentar novamente")}</Button>
+            <Button variant="outline" size="sm" onClick={() => void query.refetch()}>{t("Tentar novamente")}</Button>
           </div>
         ) : a && formatoDeData ? (
-          <div className="mt-5 space-y-5">
-            <p data-testid="compromisso-horario">
+          <div className="mt-5 space-y-4 text-sm">
+            <p data-testid="compromisso-horario" className="font-medium tabular-nums text-text">
               {formatoDeData.formatRange(new Date(a.starts_at), new Date(a.ends_at))}
             </p>
             {rotuloDoLocal(a.location_kind, a.location_details) ? (
-              <p data-testid="compromisso-local">
+              <p data-testid="compromisso-local" className="text-text-muted">
                 {rotuloDoLocal(a.location_kind, a.location_details)}
               </p>
             ) : null}
             {a.description?.trim() ? (
-              <p data-testid="compromisso-observacao" className="whitespace-pre-wrap">
+              <p data-testid="compromisso-observacao" className="whitespace-pre-wrap text-text-muted">
                 {a.description}
               </p>
             ) : null}
@@ -183,12 +183,12 @@ export function DetalheDoCompromisso({
               painel e sem rótulo ninguém sabe qual delas é interna.
             */}
             {a.notes?.trim() ? (
-              <div data-testid="compromisso-anotacao">
-                <p className="text-sm text-text-muted">{t("Anotação")}</p>
-                <p className="whitespace-pre-wrap">{a.notes}</p>
+              <div data-testid="compromisso-anotacao" className="space-y-1 rounded-lg border border-border bg-surface-elevated/50 p-3">
+                <p className="text-xs font-medium text-text-muted">{t("Anotação")}</p>
+                <p className="whitespace-pre-wrap text-sm text-text">{a.notes}</p>
               </div>
             ) : null}
-            <p>
+            <p className="inline-flex items-center rounded-md border border-border bg-surface-elevated px-2.5 py-1 text-xs font-medium text-text">
               {t(
                 (
                   {
@@ -202,26 +202,28 @@ export function DetalheDoCompromisso({
               )}
             </p>
             {a.contact_id ? (
-              <Link href={`/app/contacts/${a.contact_id}`} className="underline">
-                {t("Ver contato")}
-              </Link>
+              <div>
+                <Link href={`/app/contacts/${a.contact_id}`} className="text-sm font-medium text-accent underline underline-offset-4 transition-colors duration-fast ease-out hover:text-accent-hover">
+                  {t("Ver contato")}
+                </Link>
+              </div>
             ) : (
-              <p>{t("Compromisso pessoal, sem cliente vinculado.")}</p>
+              <p className="text-sm text-text-muted">{t("Compromisso pessoal, sem cliente vinculado.")}</p>
             )}
             {a.outcome_recorded_at ? (
-              <p>
+              <p className="text-xs tabular-nums text-text-muted">
                 {t("Presença registrada pela equipe")}:{" "}
                 {formatoDeData.format(new Date(a.outcome_recorded_at))}
               </p>
             ) : (
-              <p>
+              <p className="text-xs text-text-muted">
                 {t(
                   "O horário sozinho não confirma falta. A equipe precisa registrar o que aconteceu.",
                 )}
               </p>
             )}
             {a.recovery ? (
-              <div className="rounded-lg border p-3" role="status">
+              <div className="space-y-2 rounded-lg border border-border bg-surface-elevated/50 p-3 text-sm" role="status">
                 <p>
                   {t(
                     a.recovery.invalidated_at && a.recovery.result === "started"
@@ -233,49 +235,49 @@ export function DetalheDoCompromisso({
                   )}
                 </p>
                 {a.recovery.cancel_reason ? (
-                  <p className="mt-2 text-sm">{a.recovery.cancel_reason}</p>
+                  <p className="text-xs text-text-muted">{a.recovery.cancel_reason}</p>
                 ) : null}
                 {a.recovery.enrollment_id ? (
                   <Link
-                    className="underline"
+                    className="inline-block text-xs font-medium text-accent underline underline-offset-4 transition-colors duration-fast ease-out hover:text-accent-hover"
                     href={`/app/ai/followups/enrollments/${a.recovery.enrollment_id}`}
                   >
                     {t("Abrir acompanhamento")}
                   </Link>
                 ) : (
-                  <Link className="underline" href="/app/ai/followups">
+                  <Link className="inline-block text-xs font-medium text-accent underline underline-offset-4 transition-colors duration-fast ease-out hover:text-accent-hover" href="/app/ai/followups">
                     {t("Revisar acompanhamentos")}
                   </Link>
                 )}
               </div>
             ) : a.status === "no_show" && a.contact_id && a.outcome_recorded_at ? (
-              <div role="status" className="rounded-lg border p-3">
+              <div role="status" className="space-y-2 rounded-lg border border-border bg-surface-elevated/50 p-3 text-sm">
                 <p>
                   {t("Falta confirmada. O resultado da recuperação ainda não está disponível.")}
                 </p>
-                <Link className="underline" href="/app/ai/followups">
+                <Link className="inline-block text-xs font-medium text-accent underline underline-offset-4 transition-colors duration-fast ease-out hover:text-accent-hover" href="/app/ai/followups">
                   {t("Revisar acompanhamentos")}
                 </Link>
               </div>
             ) : null}
             {staleDraft ? (
-              <div role="alert" className="space-y-2 rounded-lg border p-3">
+              <div role="alert" className="space-y-2 rounded-lg border border-warning/40 bg-warning-bg p-3 text-sm text-warning-fg">
                 <p>
                   {t(
                     "O compromisso mudou ou a alteração não foi concluída. Revise os dados antes de decidir novamente.",
                   )}
                 </p>
-                <Button variant="outline" onClick={resetDraft}>
+                <Button variant="outline" size="sm" onClick={resetDraft}>
                   {t("Descartar rascunho e revisar")}
                 </Button>
               </div>
             ) : null}
             {podeEditar && a.status !== "cancelled" ? (
-              <div className="space-y-4">
-                <label className="block">
+              <div className="space-y-4 border-t border-border pt-4">
+                <label className="block text-xs font-medium text-text">
                   {t("Mensagem do cliente usada como evidência (opcional)")}
                   <select
-                    className="mt-2 w-full rounded-md border bg-surface p-2"
+                    className="mt-1.5 w-full rounded-md border border-input bg-surface px-3 py-2 text-sm text-text transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     aria-label={t("Mensagem de evidência")}
                     value={evidence}
                     onChange={(e) => {
@@ -291,10 +293,10 @@ export function DetalheDoCompromisso({
                     ))}
                   </select>
                 </label>
-                <p className="text-sm text-text-muted">
+                <p className="text-xs text-text-muted">
                   {t("Ao confirmar, você valida o significado da mensagem para este compromisso.")}
                 </p>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {(
                     [
                       ["completed", "Compareceu"],
@@ -303,6 +305,7 @@ export function DetalheDoCompromisso({
                   ).map(([status, label]) => (
                     <Button
                       key={status}
+                      size="sm"
                       onClick={() =>
                         decide({
                           status,
@@ -319,55 +322,60 @@ export function DetalheDoCompromisso({
                       {t(label)}
                     </Button>
                   ))}
+                  {/*
+                    O SIM que faltava. `pending` é pré-reserva: o horário já está
+                    segurado, e só vira compromisso quando alguém aprova. A rota
+                    aceita `confirmed` desde sempre, a IA escreve por
+                    `crm_confirm_appointment` — e a tela, não. Sem este botão, num
+                    negócio com `requires_confirmation` o pedido ou é confirmado
+                    pelo cliente via IA, ou expira em `agenda-expira-pendentes`.
+                  */}
+                  {a.status === "pending" ? (
+                    <Button
+                      size="sm"
+                      data-testid="confirmar-compromisso"
+                      disabled={mutation.isPending || staleDraft}
+                      onClick={() => decide({ status: "confirmed" })}
+                    >
+                      {t("Confirmar horário")}
+                    </Button>
+                  ) : null}
+                  {["pending", "confirmed"].includes(a.status) ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={mutation.isPending || staleDraft}
+                      onClick={() =>
+                        decide({
+                          confirmation_next_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+                        })
+                      }
+                    >
+                      {t("Lembrar em uma hora")}
+                    </Button>
+                  ) : null}
                 </div>
-                {/*
-                  O SIM que faltava. `pending` é pré-reserva: o horário já está
-                  segurado, e só vira compromisso quando alguém aprova. A rota
-                  aceita `confirmed` desde sempre, a IA escreve por
-                  `crm_confirm_appointment` — e a tela, não. Sem este botão, num
-                  negócio com `requires_confirmation` o pedido ou é confirmado
-                  pelo cliente via IA, ou expira em `agenda-expira-pendentes`.
-                */}
-                {a.status === "pending" ? (
+                <div className="space-y-3 border-t border-border pt-4">
+                  <label className="block text-xs font-medium text-text">
+                    {t("Motivo do cancelamento")}
+                    <input
+                      className="mt-1.5 w-full rounded-md border border-input bg-surface px-3 py-2 text-sm text-text transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                      value={reason}
+                      onChange={(e) => {
+                        beginDraft();
+                        setReason(e.target.value);
+                      }}
+                    />
+                  </label>
                   <Button
-                    data-testid="confirmar-compromisso"
-                    disabled={mutation.isPending || staleDraft}
-                    onClick={() => decide({ status: "confirmed" })}
-                  >
-                    {t("Confirmar horário")}
-                  </Button>
-                ) : null}
-                {["pending", "confirmed"].includes(a.status) ? (
-                  <Button
+                    size="sm"
                     variant="outline"
-                    disabled={mutation.isPending || staleDraft}
-                    onClick={() =>
-                      decide({
-                        confirmation_next_at: new Date(Date.now() + 60 * 60_000).toISOString(),
-                      })
-                    }
+                    disabled={!reason.trim() || cancel.isPending || staleDraft}
+                    onClick={() => cancel.mutate({ revision: draftRevision ?? a.revision, reason })}
                   >
-                    {t("Lembrar em uma hora")}
+                    {t("Cancelar agendamento")}
                   </Button>
-                ) : null}
-                <label className="block">
-                  {t("Motivo do cancelamento")}
-                  <input
-                    className="mt-2 w-full rounded-md border bg-surface p-2"
-                    value={reason}
-                    onChange={(e) => {
-                      beginDraft();
-                      setReason(e.target.value);
-                    }}
-                  />
-                </label>
-                <Button
-                  variant="outline"
-                  disabled={!reason.trim() || cancel.isPending || staleDraft}
-                  onClick={() => cancel.mutate({ revision: draftRevision ?? a.revision, reason })}
-                >
-                  {t("Cancelar agendamento")}
-                </Button>
+                </div>
               </div>
             ) : null}
           </div>

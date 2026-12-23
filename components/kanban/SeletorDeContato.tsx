@@ -56,12 +56,12 @@ export function SeletorDeContato({ escolhido, onEscolher }: Props) {
   if (escolhido) {
     return (
       <div className="space-y-2">
-        <Label>{t("Contato")}</Label>
-        <div className="flex items-center justify-between rounded-md border px-3 py-2">
+        <p className="text-sm font-medium leading-none text-text">{t("Contato")}</p>
+        <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-surface-elevated/40 px-3 py-2">
           <div className="min-w-0">
-            <p className="truncate text-sm">{rotuloDoContato(escolhido, t)}</p>
+            <p className="truncate text-sm text-text">{rotuloDoContato(escolhido, t)}</p>
             {escolhido.phone_number && (
-              <p className="truncate text-xs text-muted-foreground">
+              <p className="truncate text-xs text-text-muted tabular-nums">
                 {phoneForDisplay(escolhido.phone_number)}
               </p>
             )}
@@ -73,7 +73,7 @@ export function SeletorDeContato({ escolhido, onEscolher }: Props) {
             aria-label={t("Trocar contato")}
             onClick={() => onEscolher(null)}
           >
-            <X size={16} />
+            <X size={16} aria-hidden />
           </Button>
         </div>
       </div>
@@ -90,17 +90,17 @@ export function SeletorDeContato({ escolhido, onEscolher }: Props) {
         onChange={(e) => setTermo(e.target.value)}
       />
       {achados.length > 0 && (
-        <ul className="max-h-48 divide-y overflow-y-auto rounded-md border">
+        <ul className="max-h-48 divide-y divide-border overflow-y-auto rounded-md border border-border bg-surface">
           {achados.map((c) => (
             <li key={c.id}>
               <button
                 type="button"
-                className="flex w-full flex-col items-start px-3 py-2 text-left hover:bg-muted"
+                className="flex w-full flex-col items-start px-3 py-2 text-left transition-colors duration-fast ease-out hover:bg-surface-elevated focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 onClick={() => escolher(c)}
               >
-                <span className="text-sm">{rotuloDoContato(c, t)}</span>
+                <span className="text-sm text-text">{rotuloDoContato(c, t)}</span>
                 {c.phone_number && (
-                  <span className="text-xs text-muted-foreground">
+                  <span className="text-xs text-text-muted tabular-nums">
                     {phoneForDisplay(c.phone_number)}
                   </span>
                 )}

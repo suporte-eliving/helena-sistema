@@ -20,4 +20,23 @@ describe("installed version remains visible beside the update notice", () => {
     render(<VersionFooter collapsed={false} />);
     expect(screen.getByText(/1\.2\.0/)).toBeTruthy();
   });
+
+  it("não quebra texto longo no rail colapsado quando a versão está vazia", () => {
+    const original = state.data;
+    state.data = {
+      current_version: "",
+      latest_version: "",
+      is_owner: false,
+      update_available: false,
+      identity: { status: "unconfirmed", customized: false },
+    } as typeof state.data;
+    try {
+      render(<VersionFooter collapsed />);
+      expect(screen.getByText("—")).toBeTruthy();
+      expect(screen.queryByText(/Versão ainda não confirmada/)).toBeNull();
+      expect(screen.queryByText(/Execução não confirmada/)).toBeNull();
+    } finally {
+      state.data = original;
+    }
+  });
 });

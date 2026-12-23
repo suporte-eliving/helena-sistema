@@ -53,12 +53,12 @@ function shortId(id: string | null | undefined): string {
 export function AuditTableSkeleton() {
   const t = useT();
   return (
-    <div className="rounded-md border">
+    <div className="overflow-x-auto rounded-lg border bg-card">
       <Table>
         <TableHeader>
           <TableRow>
             {[t("Quando"), "Action", "Tenant", "Actor", t("Recurso"), ""].map((h) => (
-              <TableHead key={h}>{h}</TableHead>
+              <TableHead key={h} className="normal-case tracking-normal">{h}</TableHead>
             ))}
           </TableRow>
         </TableHeader>
@@ -121,28 +121,30 @@ export function AuditTable({
 
   return (
     <div className="space-y-3">
-      <div className="rounded-md border">
+      <div className="overflow-x-auto rounded-lg border bg-card">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="w-[130px]">{t("Quando")}</TableHead>
-              <TableHead>Action</TableHead>
-              <TableHead className="w-[130px]">Tenant</TableHead>
-              <TableHead className="w-[160px]">Actor</TableHead>
-              <TableHead className="w-[180px]">{t("Recurso")}</TableHead>
-              <TableHead className="w-[60px]" />
+              <TableHead className="w-[140px] normal-case tracking-normal">{t("Quando")}</TableHead>
+              <TableHead className="normal-case tracking-normal">Action</TableHead>
+              <TableHead className="w-[140px] normal-case tracking-normal">Tenant</TableHead>
+              <TableHead className="w-[160px] normal-case tracking-normal">Actor</TableHead>
+              <TableHead className="w-[180px] normal-case tracking-normal">{t("Recurso")}</TableHead>
+              <TableHead className="w-[64px]">
+                <span className="sr-only">{t("Ações")}</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {data.map((row) => (
               <TableRow key={row.id}>
-                <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                <TableCell className="text-xs text-muted-foreground whitespace-nowrap tabular-nums">
                   {relativeDate(row.created_at, localeDaData)}
                 </TableCell>
                 <TableCell className="font-mono text-xs">{row.action}</TableCell>
                 <TableCell>
                   {row.organizations ? (
-                    <Badge variant="neutral" className="font-mono text-[10px]">
+                    <Badge variant="neutral" className="font-mono text-xs">
                       {row.organizations.slug}
                     </Badge>
                   ) : (
@@ -162,7 +164,7 @@ export function AuditTable({
                     "—"
                   )}
                 </TableCell>
-                <TableCell>
+                <TableCell className="text-right">
                   <Button asChild variant="ghost" size="sm" className="h-7 px-2 text-xs">
                     <Link href={`/admin/audit/${row.id}`}>{t("Ver")}</Link>
                   </Button>

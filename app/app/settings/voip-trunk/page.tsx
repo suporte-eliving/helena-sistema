@@ -30,10 +30,10 @@ export default async function TrunkSettingsPage() {
   const canWrite = ROLE_RANK[activeOrg.role] >= ROLE_RANK.admin;
 
   return (
-    <div className="flex h-full flex-col gap-6 p-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{traduzir("Trunk SIP", idioma)}</h1>
-        <p className="text-sm text-muted-foreground">
+    <div className="mx-auto flex h-full w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
+      <header className="space-y-1">
+        <h1 className="text-balance text-2xl font-semibold tracking-tight">{traduzir("Trunk SIP", idioma)}</h1>
+        <p className="max-w-2xl text-sm text-muted-foreground">
           {traduzir(
             "Credenciais de registro do seu provedor SIP (Asterisk/AudioSocket). Depois de salvar, aplique o bloco abaixo em",
             idioma,

@@ -170,7 +170,7 @@ export function PainelDeProvedores() {
 
   if (erro) {
     return (
-      <div className="p-6">
+      <div className="md:p-2">
         <Card className="border-destructive/40 p-6">
           <h2 className="font-medium">{t("Não consegui carregar a configuração de IA")}</h2>
           <p className="mt-2 text-sm text-muted-foreground">{erro}</p>
@@ -183,29 +183,32 @@ export function PainelDeProvedores() {
   }
 
   if (!dados) {
-    return <div className="p-6 text-sm text-muted-foreground">{t("Carregando…")}</div>;
+    return <div className="text-sm text-muted-foreground md:p-2">{t("Carregando…")}</div>;
   }
 
   const semChave = dados.credenciais.length === 0;
 
   return (
-    <div className="mx-auto w-full max-w-5xl p-6" data-testid="painel-de-provedores">
-      <header className="mb-6">
+    <div className="mx-auto w-full max-w-5xl min-w-0 md:p-2" data-testid="painel-de-provedores">
+      <header className="mb-6 space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">{t("Provedores de IA")}</h1>
-        <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+        <p className="max-w-3xl text-sm text-muted-foreground tabular-nums">
           {t("Seu sistema usa inteligência artificial em")} {dados.pontos.length}{" "}
           {t("lugares diferentes. Aqui você vê qual está atendendo cada um — e troca, se quiser.")}
         </p>
       </header>
 
       {semChave && (
-        <Card className="mb-6 border-amber-500/40 bg-amber-500/5 p-4" data-testid="aviso-sem-chave">
+        <Card className="mb-6 border-warning/40 bg-warning-bg p-4 text-warning-fg" data-testid="aviso-sem-chave">
           <p className="text-sm">
             {t("Você ainda não cadastrou a chave da sua IA principal, a que conversa com os clientes.")}{" "}
             {/* Só é verdade quando a instalação tem chave; sem ela, a frase
                 contradizia o cartão do Jev logo abaixo. */}
             {dados.instalacaoTemChave && t("Enquanto isso, o atendimento usa a chave que veio na instalação.")}{" "}
-            <Link className="underline underline-offset-4" href="/app/ai/credentials">
+            <Link
+              className="rounded-xs font-medium underline underline-offset-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              href="/app/ai/credentials"
+            >
               {t("Cadastrar uma chave")}
             </Link>
           </p>
@@ -315,14 +318,14 @@ function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Pro
   return (
     <Card className="mb-6 p-4" data-testid="cartao-do-padrao">
       <h2 className="text-base font-semibold">{t("Modelo padrão")}</h2>
-      <p className="mt-1 text-sm text-muted-foreground">
+      <p className="mt-1 text-sm text-muted-foreground tabular-nums">
         {t("Vale em todo ponto que você não configurou individualmente — hoje,")} {herdam.length}{" "}
         {t("de")} {dados.pontos.length}. {t("Trocar aqui muda todos eles de uma vez.")}
       </p>
 
       <div className="mt-4 flex flex-wrap items-end gap-3">
-        <div className="min-w-48">
-          <Label className="text-xs">{t("Provedor")}</Label>
+        <div className="w-full min-w-0 sm:w-auto sm:min-w-48">
+          <Label htmlFor="padrao-provider-field" className="text-xs">{t("Provedor")}</Label>
           <Select
             value={provider}
             onValueChange={(v) => {
@@ -333,7 +336,7 @@ function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Pro
               setModelId("");
             }}
           >
-            <SelectTrigger data-testid="padrao-provider">
+            <SelectTrigger id="padrao-provider-field" data-testid="padrao-provider">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -346,8 +349,8 @@ function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Pro
           </Select>
         </div>
 
-        <div className="min-w-64">
-          <Label className="text-xs">{t("Modelo")}</Label>
+        <div className="w-full min-w-0 sm:w-auto sm:min-w-64">
+          <Label htmlFor="padrao-modelo-field" className="text-xs">{t("Modelo")}</Label>
           {/*
             AQUI VALE A MESMA REGRA DO `CartaoDoPonto`, e pelo mesmo motivo: o
             `baseline.sql` semeia `ai_models` só para anthropic/openai/google, e
@@ -361,6 +364,7 @@ function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Pro
           {modelosDoProvedor.length === 0 ? (
             <>
               <Input
+                id="padrao-modelo-field"
                 value={modelId}
                 onChange={(e) => setModelId(e.target.value)}
                 placeholder="ex.: meta-llama/llama-3.3-70b-instruct"
@@ -374,7 +378,7 @@ function CartaoDoPadrao({ dados, aoSalvar }: { dados: Dados; aoSalvar: () => Pro
             </>
           ) : (
             <Select value={modelId} onValueChange={setModelId}>
-              <SelectTrigger data-testid="padrao-modelo">
+              <SelectTrigger id="padrao-modelo-field" data-testid="padrao-modelo">
                 <SelectValue placeholder={t("escolha")} />
               </SelectTrigger>
               <SelectContent>
@@ -493,19 +497,23 @@ function CartaoDeVoz({ podeEditar }: { podeEditar: boolean }) {
       </p>
 
       {!temCredencial && (
-        <p className="text-sm text-amber-600 dark:text-amber-500">
+        <p className="text-sm text-warning-fg">
           {t("Sem credencial do ElevenLabs validada ainda.")}{" "}
-          <Link className="underline underline-offset-4" href="/app/ai/credentials">
+          <Link
+            className="rounded-xs underline underline-offset-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            href="/app/ai/credentials"
+          >
             {t("Cadastrar em Credenciais")}
           </Link>
         </p>
       )}
 
       <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-64">
-          <Label className="text-xs">{t("Voice ID")}</Label>
+        <div className="w-full min-w-0 sm:w-auto sm:min-w-64">
+          <Label htmlFor="voz-voice-id-field" className="text-xs">{t("Voice ID")}</Label>
           {vozesDisponiveis.length === 0 ? (
             <Input
+              id="voz-voice-id-field"
               value={voiceId}
               onChange={(e) => setVoiceId(e.target.value)}
               placeholder="ex.: 21m00Tcm4TlvDq8ikWAM"
@@ -514,7 +522,7 @@ function CartaoDeVoz({ podeEditar }: { podeEditar: boolean }) {
             />
           ) : (
             <Select value={voiceId} onValueChange={setVoiceId} disabled={!podeEditar}>
-              <SelectTrigger data-testid="voz-voice-id">
+              <SelectTrigger id="voz-voice-id-field" data-testid="voz-voice-id">
                 <SelectValue placeholder={t("escolha")} />
               </SelectTrigger>
               <SelectContent>
@@ -571,7 +579,7 @@ function ResumoDoGrupo({ pontos }: { pontos: Ponto[] }) {
         ))}
       </div>
       {comAviso > 0 && (
-        <p className="mt-2 text-sm text-amber-600 dark:text-amber-500" data-testid="grupo-com-aviso">
+        <p className="mt-2 text-sm text-warning-fg tabular-nums" data-testid="grupo-com-aviso">
           {comAviso === 1
             ? t("1 ponto deste grupo precisa da sua atenção.")
             : `${comAviso} ${t("pontos deste grupo precisam da sua atenção.")}`}
@@ -728,7 +736,7 @@ function CartaoDoPonto({
       {ponto.avisos.map((a) => (
         <p
           key={a}
-          className="mt-2 rounded-md bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-500"
+          className="mt-2 rounded-md bg-warning-bg p-2 text-xs text-warning-fg"
           data-testid={`aviso-${ponto.id}`}
         >
           {t(a)}
@@ -753,7 +761,7 @@ function CartaoDoPonto({
       {editavelComoMenu && opcoesFixas && (
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <div>
-            <Label className="text-xs">{t("Serviço")}</Label>
+            <Label htmlFor={`servico-field-${ponto.id}`} className="text-xs">{t("Serviço")}</Label>
             <Select
               value={`${provider}|${modelId}`}
               onValueChange={(v) => {
@@ -763,7 +771,7 @@ function CartaoDoPonto({
                 setCredentialId("");
               }}
             >
-              <SelectTrigger data-testid={`servico-${ponto.id}`}>
+              <SelectTrigger id={`servico-field-${ponto.id}`} data-testid={`servico-${ponto.id}`}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -777,9 +785,9 @@ function CartaoDoPonto({
           </div>
 
           <div>
-            <Label className="text-xs">{t("Chave")}</Label>
+            <Label htmlFor={`chave-menu-field-${ponto.id}`} className="text-xs">{t("Chave")}</Label>
             <Select value={credentialId} onValueChange={setCredentialId}>
-              <SelectTrigger data-testid={`chave-${ponto.id}`}>
+              <SelectTrigger id={`chave-menu-field-${ponto.id}`} data-testid={`chave-${ponto.id}`}>
                 <SelectValue placeholder={t("da instalação")} />
               </SelectTrigger>
               <SelectContent>
@@ -808,7 +816,7 @@ function CartaoDoPonto({
       {editavel && (
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <div>
-            <Label className="text-xs">{t("Provedor")}</Label>
+            <Label htmlFor={`provider-field-${ponto.id}`} className="text-xs">{t("Provedor")}</Label>
             <Select
               value={provider}
               onValueChange={(v) => {
@@ -817,7 +825,7 @@ function CartaoDoPonto({
                 setCredentialId("");
               }}
             >
-              <SelectTrigger data-testid={`provider-${ponto.id}`}>
+              <SelectTrigger id={`provider-field-${ponto.id}`} data-testid={`provider-${ponto.id}`}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -831,7 +839,7 @@ function CartaoDoPonto({
           </div>
 
           <div>
-            <Label className="text-xs">{t("Modelo")}</Label>
+            <Label htmlFor={`modelo-field-${ponto.id}`} className="text-xs">{t("Modelo")}</Label>
             {/*
               Catálogo vazio não pode ser beco sem saída. O `baseline.sql` semeia
               `ai_models` só para anthropic/openai/google; os da OpenRouter só
@@ -845,6 +853,7 @@ function CartaoDoPonto({
             {modelosDoProvider.length === 0 ? (
               <>
                 <Input
+                  id={`modelo-field-${ponto.id}`}
                   value={modelId}
                   onChange={(e) => setModelId(e.target.value)}
                   placeholder="ex.: meta-llama/llama-3.3-70b-instruct"
@@ -858,7 +867,7 @@ function CartaoDoPonto({
               </>
             ) : (
               <Select value={modelId} onValueChange={setModelId}>
-                <SelectTrigger data-testid={`modelo-${ponto.id}`}>
+                <SelectTrigger id={`modelo-field-${ponto.id}`} data-testid={`modelo-${ponto.id}`}>
                   <SelectValue placeholder={t("escolha")} />
                 </SelectTrigger>
                 <SelectContent>
@@ -874,9 +883,9 @@ function CartaoDoPonto({
           </div>
 
           <div>
-            <Label className="text-xs">{t("Chave")}</Label>
+            <Label htmlFor={`chave-field-${ponto.id}`} className="text-xs">{t("Chave")}</Label>
             <Select value={credentialId} onValueChange={setCredentialId}>
-              <SelectTrigger data-testid={`chave-${ponto.id}`}>
+              <SelectTrigger id={`chave-field-${ponto.id}`} data-testid={`chave-${ponto.id}`}>
                 <SelectValue placeholder={t("da instalação")} />
               </SelectTrigger>
               <SelectContent>
@@ -891,8 +900,9 @@ function CartaoDoPonto({
 
           {aceitaEndpointProprio && (
             <div className="sm:col-span-3">
-              <Label className="text-xs">{t("Endereço próprio (opcional)")}</Label>
+              <Label htmlFor={`base-url-field-${ponto.id}`} className="text-xs">{t("Endereço próprio (opcional)")}</Label>
               <Input
+                id={`base-url-field-${ponto.id}`}
                 value={baseUrl}
                 onChange={(e) => setBaseUrl(e.target.value)}
                 placeholder="https://mi-gateway.ejemplo.com/v1"

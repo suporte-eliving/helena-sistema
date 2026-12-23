@@ -117,12 +117,10 @@ export function MetaDoMesPanel({ estado, periodo, metas, podeConfigurar, valores
           </div>
         ) : null}
 
-        {estado === "ok"
-          ? metas.map((m) => (
-              <div
-                key={m.id}
-                className="flex flex-col gap-2.5 rounded-md border border-border/75 bg-surface-elevated/30 p-3.5"
-              >
+        {estado === "ok" ? (
+          <div className="divide-y divide-border/60">
+            {metas.map((m) => (
+              <div key={m.id} className="flex flex-col gap-2.5 py-3.5 first:pt-0 last:pb-0">
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="truncate text-sm font-semibold text-text">
                     {m.escopo === "funil" ? (m.pipeline_nome ?? t("Funil")) : t("Empresa")}
@@ -140,7 +138,7 @@ export function MetaDoMesPanel({ estado, periodo, metas, podeConfigurar, valores
                   </span>
                 </div>
 
-                <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-elevated ring-1 ring-inset ring-border/70">
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-elevated">
                   <div
                     data-meta="barra"
                     className={`h-full rounded-full transition-[width] duration-300 ${
@@ -163,13 +161,13 @@ export function MetaDoMesPanel({ estado, periodo, metas, podeConfigurar, valores
                   </span>
                   <span>
                     {m.atingida ? (
-                      <span className="inline-flex items-center rounded-full bg-[color:var(--color-success-bg)] px-2.5 py-0.5 text-xs font-medium text-[color:var(--color-success-fg)]">
+                      <span className="text-xs font-medium text-[color:var(--color-success-fg)]">
                         {t("Meta atingida.")}
                       </span>
                     ) : (
-                      <span className="inline-flex items-center rounded-full border border-border bg-surface px-2.5 py-0.5 text-xs text-text-muted">
+                      <span className="text-xs text-text-muted">
                         {t("Faltam")}{" "}
-                        <span className="mx-1 font-semibold tabular-nums text-text" data-meta="falta">
+                        <span className="font-semibold tabular-nums text-text" data-meta="falta">
                           {m.falta}
                         </span>{" "}
                         {t("para a meta")}
@@ -178,8 +176,9 @@ export function MetaDoMesPanel({ estado, periodo, metas, podeConfigurar, valores
                   </span>
                 </div>
               </div>
-            ))
-          : null}
+            ))}
+          </div>
+        ) : null}
 
         {/* As DUAS parcelas do período (fatia 2, item 1, da #3602). Só aparecem
             quando há recorrência preenchida: quem nunca usa o campo continua
@@ -190,7 +189,7 @@ export function MetaDoMesPanel({ estado, periodo, metas, podeConfigurar, valores
             {valores.por_moeda.map((balde) => (
               <div
                 key={balde.moeda ?? "sem-moeda"}
-                className="flex flex-col gap-1.5 rounded-md border border-border/70 bg-surface-elevated/35 px-3.5 py-2.5 text-sm"
+                className="flex flex-col gap-1.5 rounded-md bg-surface-elevated/45 px-3.5 py-2.5 text-sm"
                 data-valores="moeda"
               >
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">

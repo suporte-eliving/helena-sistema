@@ -178,6 +178,7 @@ describe("AbaDossieDaMarca — proteção contra overwrite destrutivo", () => {
     expect(btnSalvar.disabled).toBe(true);
     expect(btnAprovar.disabled).toBe(true);
     expect(btnPreset.disabled).toBe(true);
+    expect(btnPreset.textContent).toBe("Carregar base oficial");
 
     fireEvent.click(btnSalvar);
     fireEvent.click(btnAprovar);

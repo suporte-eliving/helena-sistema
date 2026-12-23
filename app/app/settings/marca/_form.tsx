@@ -330,8 +330,9 @@ export function FormularioDaMarcaDaOrganizacao({ gravada, instalacao, ambiente, 
             placeholder={semAOrganizacao.name}
             maxLength={120}
             autoComplete="off"
+            aria-describedby="org_app_name_hint"
           />
-          <p className="text-xs text-text-muted">
+          <p id="org_app_name_hint" className="text-xs text-text-muted">
             {t("Aparece no menu lateral, para quem trabalha aqui. Deixe em branco para usar")}{" "}
             {semAOrganizacao.name}.
           </p>
@@ -344,7 +345,7 @@ export function FormularioDaMarcaDaOrganizacao({ gravada, instalacao, ambiente, 
                 UM pixel e não mostra o que o sistema faz com ele. Quem ensina é a
                 escala abaixo. */}
             <label
-              className="relative h-10 w-10 shrink-0 cursor-pointer overflow-hidden rounded-sm border border-border"
+              className="relative h-10 w-10 shrink-0 cursor-pointer overflow-hidden rounded-sm border border-border focus-within:ring-2 focus-within:ring-ring"
               style={{
                 backgroundColor: ehHexValido(hexLimpo)
                   ? normalizarHex(hexLimpo)
@@ -371,7 +372,7 @@ export function FormularioDaMarcaDaOrganizacao({ gravada, instalacao, ambiente, 
               className="w-36 font-mono"
             />
             {hexLimpo.length > 0 && !hexValido ? (
-              <span className="text-sm text-error-fg">
+              <span role="alert" className="text-sm text-error-fg">
                 {t("Use um código de cor como #7a5cd6.")}
               </span>
             ) : null}
@@ -391,7 +392,7 @@ export function FormularioDaMarcaDaOrganizacao({ gravada, instalacao, ambiente, 
           </Label>
           <div className="flex items-center gap-3">
             <label
-              className="relative h-10 w-10 shrink-0 cursor-pointer overflow-hidden rounded-sm border border-border"
+              className="relative h-10 w-10 shrink-0 cursor-pointer overflow-hidden rounded-sm border border-border focus-within:ring-2 focus-within:ring-ring"
               style={{
                 backgroundColor: ehHexValido(hexEscuroLimpo)
                   ? normalizarHex(hexEscuroLimpo)
@@ -422,7 +423,7 @@ export function FormularioDaMarcaDaOrganizacao({ gravada, instalacao, ambiente, 
               className="w-36 font-mono"
             />
             {hexEscuroLimpo.length > 0 && !hexEscuroValido ? (
-              <span className="text-sm text-error-fg">
+              <span role="alert" className="text-sm text-error-fg">
                 {t("Use um código de cor como #7a5cd6.")}
               </span>
             ) : null}
@@ -504,8 +505,9 @@ export function FormularioDaMarcaDaOrganizacao({ gravada, instalacao, ambiente, 
             placeholder={semAOrganizacao.name}
             maxLength={120}
             autoComplete="off"
+            aria-describedby="org_email_from_name_hint"
           />
-          <p className="text-xs text-text-muted">
+          <p id="org_email_from_name_hint" className="text-xs text-text-muted">
             {t("É o que o cliente lê como remetente. Deixe em branco para usar o do sistema.")}
           </p>
         </div>
@@ -520,13 +522,18 @@ export function FormularioDaMarcaDaOrganizacao({ gravada, instalacao, ambiente, 
             spellCheck={false}
             autoComplete="off"
             aria-invalid={!responderParaValido}
+            aria-describedby={
+              !responderParaValido
+                ? "org_email_reply_to_erro org_email_reply_to_hint"
+                : "org_email_reply_to_hint"
+            }
           />
           {!responderParaValido ? (
-            <span className="text-sm text-error-fg">
+            <span id="org_email_reply_to_erro" role="alert" className="text-sm text-error-fg">
               {t("Use um endereço de e-mail como contato@suaempresa.com")}
             </span>
           ) : null}
-          <p className="text-xs text-text-muted">
+          <p id="org_email_reply_to_hint" className="text-xs text-text-muted">
             {t("Para onde vai a resposta do cliente. Deixe em branco para usar o endereço do sistema.")}
           </p>
         </div>

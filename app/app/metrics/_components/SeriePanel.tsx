@@ -14,7 +14,7 @@
  * nasce dos baldes da janela, não dos dias com ganho, justamente para o vale
  * não sumir do gráfico. Aqui só se apresenta.
  */
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -71,6 +71,8 @@ function rotuloDoBalde(balde: string, tagDoIdioma: string): string {
 export function SeriePanel() {
   const t = useT();
   const tagDoIdioma = useTagDeIdioma();
+  const rawId = useId();
+  const gradId = `serie-ganhos-fill-${rawId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [granularidade, setGranularidade] = useState<Granularidade>("dia");
   const { data, isLoading, isError } = useSerieTemporal(granularidade);
 
@@ -108,19 +110,18 @@ export function SeriePanel() {
   return (
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0 pb-4">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <CardTitle className="text-base">
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          <CardTitle className="text-base tabular-nums">
             {t("Ganhos por período")} · {serie.total}
           </CardTitle>
           {baldes.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-1.5 text-xs text-text-muted">
-              <span className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-elevated/70 px-2.5 py-0.5 tabular-nums">
-                <span>{t("Pico")}:</span>
-                <strong className="font-semibold text-text">{formatar(pico)}</strong>
+            <div className="flex flex-wrap items-center gap-3 text-xs text-text-muted tabular-nums">
+              <span>
+                {t("Pico")}: <strong className="font-semibold text-text">{formatar(pico)}</strong>
               </span>
-              <span className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-elevated/70 px-2.5 py-0.5 tabular-nums">
-                <span>{t("Média")}:</span>
-                <strong className="font-semibold text-text">{mediaFormatada}</strong>
+              <span aria-hidden>·</span>
+              <span>
+                {t("Média")}: <strong className="font-semibold text-text">{mediaFormatada}</strong>
               </span>
             </div>
           ) : null}
@@ -153,7 +154,7 @@ export function SeriePanel() {
                   margin={{ top: 8, right: 12, bottom: 0, left: 0 }}
                 >
                   <defs>
-                    <linearGradient id="serie-ganhos-fill" x1="0" y1="0" x2="0" y2="1">
+                    <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor={CHART_COLORS.accent} stopOpacity={0.22} />
                       <stop offset="100%" stopColor={CHART_COLORS.accent} stopOpacity={0} />
                     </linearGradient>
@@ -190,7 +191,7 @@ export function SeriePanel() {
                     name={t("Ganhos")}
                     stroke={CHART_COLORS.accent}
                     strokeWidth={2}
-                    fill="url(#serie-ganhos-fill)"
+                    fill={`url(#${gradId})`}
                     dot={false}
                     activeDot={{
                       r: 5,

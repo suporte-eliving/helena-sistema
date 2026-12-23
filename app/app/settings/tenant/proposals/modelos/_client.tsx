@@ -125,8 +125,8 @@ export function ModelosDeProposta() {
 
   if (propostasDesligadas) {
     return (
-      <div className="mx-auto w-full max-w-3xl space-y-3 p-6">
-        <h1 className="text-xl font-semibold">{t("Modelos de proposta")}</h1>
+      <div className="mx-auto w-full max-w-3xl space-y-3 p-4 sm:p-6">
+        <h1 className="text-balance text-2xl font-semibold tracking-tight">{t("Modelos de proposta")}</h1>
         <p>
           {t("As propostas estão desligadas para esta organização. Para editar os modelos, ligue as propostas em Configurações › Propostas e salve.")}
         </p>
@@ -140,19 +140,24 @@ export function ModelosDeProposta() {
   if (!modelos) return <div className="p-6">{t("Carregando…")}</div>;
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6 p-6">
-      <h1 className="text-xl font-semibold">{t("Modelos de proposta")}</h1>
+    <div className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
+      <h1 className="text-balance text-2xl font-semibold tracking-tight">{t("Modelos de proposta")}</h1>
 
       {salvo && !faixaFechada ? (
-        <p role="status" className="flex items-center justify-between gap-2 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">
+        <p role="status" className="flex items-center justify-between gap-2 rounded-lg border border-success/40 bg-success-bg p-3 text-sm text-success-fg">
           <span>{t("Modelo «{nome}» salvo.").replace("{nome}", salvo)}</span>
-          <button type="button" aria-label={t("Fechar")} onClick={() => setFaixaFechada(true)} className="rounded-md px-2 py-0.5 hover:bg-green-100">
-            ×
+          <button
+            type="button"
+            aria-label={t("Fechar")}
+            onClick={() => setFaixaFechada(true)}
+            className="rounded-md px-2 py-0.5 transition-colors hover:bg-success/20 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span aria-hidden="true">×</span>
           </button>
         </p>
       ) : null}
 
-      <section className="space-y-2 rounded-lg border p-4">
+      <section className="space-y-2 rounded-lg border border-border bg-surface p-4">
         <h2 className="font-medium">{t("Criar a partir da proposta que a empresa já usa")}</h2>
         <p className="text-sm text-muted-foreground">
           {t("Envie um PDF, .md ou .txt de até 5 MB. A IA divide em seções, troca por campos o que muda de um cliente e de um projeto para outro, e você revisa antes de salvar.")}
@@ -170,7 +175,7 @@ export function ModelosDeProposta() {
           }}
         />
         {ocupado && andamento ? <p role="status" className="text-sm text-muted-foreground">{andamento}</p> : null}
-        {mensagem ? <p role="alert" className="text-sm text-red-700">{mensagem}</p> : null}
+        {mensagem ? <p role="alert" className="text-sm text-error-fg">{mensagem}</p> : null}
       </section>
 
       <section className="flex flex-col gap-2 sm:flex-row sm:items-end">
@@ -196,7 +201,7 @@ export function ModelosDeProposta() {
           <li key={m.slug} className="flex flex-wrap items-center justify-between gap-2 p-3">
             <div>
               <div className="font-medium">{m.nome}</div>
-              <div className="text-xs text-muted-foreground">
+              <div className="text-xs tabular-nums text-muted-foreground">
                 {t(ROTULO_DA_ORIGEM[m.origem])} · {m.secoes} {t("seções")}
               </div>
               {m.oculto ? (

@@ -50,13 +50,13 @@ function shortEmail(email: string | null): string {
 export function PlatformAdminsTableSkeleton() {
   const t = useT();
   return (
-    <div className="rounded-md border">
+    <div className="overflow-x-auto rounded-lg border bg-card">
       <Table>
         <TableHeader>
           <TableRow>
             {[t("Usuário"), t("Concedido em"), t("Concedido por"), "Scope", "MFA", t("Status"), t("Motivo")].map(
               (h) => (
-                <TableHead key={h}>{h}</TableHead>
+                <TableHead key={h} className="normal-case tracking-normal">{h}</TableHead>
               ),
             )}
           </TableRow>
@@ -133,17 +133,17 @@ export function PlatformAdminsTable({ data }: PlatformAdminsTableProps) {
   if (data.length === 0) return <EmptyState />;
 
   return (
-    <div className="rounded-md border">
+    <div className="overflow-x-auto rounded-lg border bg-card">
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead className="min-w-[200px]">{t("Usuário")}</TableHead>
-            <TableHead className="w-[140px]">{t("Concedido em")}</TableHead>
-            <TableHead className="w-[160px]">{t("Concedido por")}</TableHead>
-            <TableHead className="w-[120px]">Scope</TableHead>
-            <TableHead className="w-[60px]">MFA</TableHead>
-            <TableHead className="w-[90px]">{t("Status")}</TableHead>
-            <TableHead>{t("Motivo")}</TableHead>
+            <TableHead className="min-w-[200px] normal-case tracking-normal">{t("Usuário")}</TableHead>
+            <TableHead className="w-[140px] normal-case tracking-normal">{t("Concedido em")}</TableHead>
+            <TableHead className="w-[160px] normal-case tracking-normal">{t("Concedido por")}</TableHead>
+            <TableHead className="w-[120px] normal-case tracking-normal">Scope</TableHead>
+            <TableHead className="w-[72px] normal-case tracking-normal">MFA</TableHead>
+            <TableHead className="w-[96px] normal-case tracking-normal">{t("Status")}</TableHead>
+            <TableHead className="normal-case tracking-normal">{t("Motivo")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -168,7 +168,7 @@ export function PlatformAdminsTable({ data }: PlatformAdminsTableProps) {
                 </TableCell>
 
                 {/* Granted At */}
-                <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                <TableCell className="text-xs text-muted-foreground whitespace-nowrap tabular-nums">
                   {relativeDate(row.granted_at, localeDaData)}
                 </TableCell>
 
@@ -179,7 +179,7 @@ export function PlatformAdminsTable({ data }: PlatformAdminsTableProps) {
 
                 {/* Scope */}
                 <TableCell>
-                  <Badge variant="outline" className="text-[10px] font-mono">
+                  <Badge variant="neutral" className="font-mono text-xs">
                     {row.scope ?? "platform"}
                   </Badge>
                 </TableCell>
@@ -187,11 +187,11 @@ export function PlatformAdminsTable({ data }: PlatformAdminsTableProps) {
                 {/* MFA Required */}
                 <TableCell>
                   {row.mfa_required ? (
-                    <Badge variant="default" className="text-[10px]">
+                    <Badge variant="default">
                       {t("Sim")}
                     </Badge>
                   ) : (
-                    <Badge variant="secondary" className="text-[10px]">
+                    <Badge variant="neutral">
                       {t("Não")}
                     </Badge>
                   )}
@@ -200,14 +200,11 @@ export function PlatformAdminsTable({ data }: PlatformAdminsTableProps) {
                 {/* Status */}
                 <TableCell>
                   {isRevoked ? (
-                    <Badge variant="destructive" className="text-[10px]">
+                    <Badge variant="error">
                       {t("Revogado")}
                     </Badge>
                   ) : (
-                    <Badge
-                      variant="outline"
-                      className="border-green-500 text-[10px] text-green-700"
-                    >
+                    <Badge variant="success">
                       {t("Ativo")}
                     </Badge>
                   )}

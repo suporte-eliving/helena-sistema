@@ -69,10 +69,13 @@ export function LoginForm({ next, email }: { next?: string; email?: string }) {
           autoComplete="email"
           autoFocus
           aria-invalid={errors.email ? true : undefined}
+          aria-describedby={errors.email ? "login-email-error" : undefined}
           {...register("email")}
         />
         {errors.email && (
-          <p className="text-xs text-destructive">{t(errors.email.message ?? "")}</p>
+          <p id="login-email-error" role="alert" className="text-xs text-error-fg">
+            {t(errors.email.message ?? "")}
+          </p>
         )}
       </div>
       <div className="space-y-1.5">
@@ -84,11 +87,12 @@ export function LoginForm({ next, email }: { next?: string; email?: string }) {
             autoComplete="current-password"
             className="pr-12"
             aria-invalid={errors.password ? true : undefined}
+            aria-describedby={errors.password ? "login-password-error" : undefined}
             {...register("password")}
           />
           <button
             type="button"
-            className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden focus-visible:ring-inset"
+            className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-md text-text-muted transition-colors duration-fast ease-out hover:text-text focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden focus-visible:ring-inset"
             aria-pressed={showPassword}
             onClick={() => setShowPassword((visible) => !visible)}
           >
@@ -98,7 +102,9 @@ export function LoginForm({ next, email }: { next?: string; email?: string }) {
           </button>
         </div>
         {errors.password && (
-          <p className="text-xs text-destructive">{t(errors.password.message ?? "")}</p>
+          <p id="login-password-error" role="alert" className="text-xs text-error-fg">
+            {t(errors.password.message ?? "")}
+          </p>
         )}
       </div>
       {serverError && (

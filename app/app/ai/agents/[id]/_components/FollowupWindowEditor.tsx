@@ -99,6 +99,8 @@ export function FollowupWindowEditor({ value, onChange, disabled }: Props) {
                 onChange={(event) => patch({ start: event.target.value })}
                 disabled={disabled}
                 aria-invalid={invalidRange}
+                aria-describedby={invalidRange ? "followup-window-error" : undefined}
+                className="tabular-nums"
               />
             </div>
             <div className="space-y-1">
@@ -110,11 +112,15 @@ export function FollowupWindowEditor({ value, onChange, disabled }: Props) {
                 onChange={(event) => patch({ end: event.target.value })}
                 disabled={disabled}
                 aria-invalid={invalidRange}
+                aria-describedby={invalidRange ? "followup-window-error" : undefined}
+                className="tabular-nums"
               />
             </div>
           </div>
           {invalidRange ? (
-            <p className="text-xs text-destructive">{t("Campo inválido.")}</p>
+            <p id="followup-window-error" role="alert" className="text-xs text-destructive">
+              {t("Campo inválido.")}
+            </p>
           ) : null}
 
           <div>
@@ -135,7 +141,7 @@ export function FollowupWindowEditor({ value, onChange, disabled }: Props) {
                     // 44px é o piso de toque da casa (ADR-0006, mesmo padrão de
                     // `components/ui/button.tsx`). No desktop o chip volta ao
                     // tamanho compacto, onde quem aciona é o mouse.
-                    className={`min-h-11 rounded-md border px-2 py-1 text-xs lg:min-h-0 ${
+                    className={`min-h-11 rounded-md border px-2 py-1 text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:min-h-0 ${
                       active
                         ? "border-primary bg-primary/10 text-primary"
                         : "border-border/60 text-muted-foreground"

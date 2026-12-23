@@ -138,11 +138,11 @@ export function NewProposalClient({
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6 p-6">
+    <div className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="sm" asChild>
           <Link href="/app/proposals" className="flex items-center gap-1.5 text-muted-foreground">
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>{t("Voltar às propostas")}</span>
           </Link>
         </Button>
@@ -150,7 +150,7 @@ export function NewProposalClient({
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-xl">{t("Nova Proposta Comercial")}</CardTitle>
+          <CardTitle className="text-2xl font-semibold tracking-tight">{t("Nova Proposta Comercial")}</CardTitle>
           <CardDescription>
             {t(
               "Preencha as informações básicas para iniciar o rascunho da proposta. Os itens, produtos e valores poderão ser adicionados no editor a seguir.",
@@ -163,7 +163,7 @@ export function NewProposalClient({
             {initialLeads.length === 0 ? (
               <div
                 role="alert"
-                className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300"
+                className="rounded-lg border border-warning/35 bg-warning-bg p-4 text-sm text-warning-fg"
               >
                 <p className="font-medium">
                   {t("Nenhum negócio elegível encontrado")}
@@ -184,9 +184,10 @@ export function NewProposalClient({
 
               {initialLeads.length > 5 ? (
                 <div className="relative mb-2">
-                  <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
                   <Input
                     type="search"
+                    aria-label={t("Filtrar negócio por título, cliente ou telefone…")}
                     placeholder={t("Filtrar negócio por título, cliente ou telefone…")}
                     value={buscaLead}
                     onChange={(e) => setBuscaLead(e.target.value)}
@@ -276,7 +277,7 @@ export function NewProposalClient({
             </div>
           </CardContent>
 
-          <CardFooter className="flex items-center justify-between border-t p-6">
+          <CardFooter className="flex flex-wrap items-center justify-between gap-3 border-t p-6">
             <Button variant="outline" type="button" asChild disabled={criando}>
               <Link href="/app/proposals">{t("Cancelar")}</Link>
             </Button>
@@ -287,7 +288,7 @@ export function NewProposalClient({
             >
               {criando ? (
                 <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
                   {t("Criando proposta…")}
                 </>
               ) : (

@@ -37,12 +37,23 @@ export function VersionFooter({
 
   const instalada = (
     <p
-      className={cn("px-3 py-1 text-[11px] text-muted-foreground", collapsed && "px-0 text-center")}
-      title={titulo}
+      className={cn(
+        "truncate px-3 py-1 text-[11px] text-text-muted tabular-nums",
+        collapsed && "px-1 text-center",
+      )}
+      title={
+        data.identity && data.identity.status !== "confirmed"
+          ? `${titulo} — ${t("Execução não confirmada")}`
+          : titulo
+      }
     >
-      {collapsed && label ? label.split(".").slice(0, 2).join(".") : titulo}
-      {data.identity && data.identity.status !== "confirmed" && (
-        <span className="block text-[10px]">{t("Execução não confirmada")}</span>
+      {collapsed
+        ? label
+          ? label.split(".").slice(0, 2).join(".")
+          : "—"
+        : titulo}
+      {!collapsed && data.identity && data.identity.status !== "confirmed" && (
+        <span className="block text-[11px] leading-tight">{t("Execução não confirmada")}</span>
       )}
     </p>
   );
@@ -57,7 +68,7 @@ export function VersionFooter({
         onClick={onNavigate}
         title={`${t("Nova versão")} ${novo} ${t("disponível")}`}
         className={cn(
-          "flex items-center gap-2 rounded-md px-3 py-2 text-xs text-foreground hover:bg-accent/50",
+          "flex items-center gap-2 rounded-md px-3 py-2 text-xs text-text transition-colors duration-fast ease-out hover:bg-surface-elevated",
           collapsed && "justify-center px-2",
         )}
       >

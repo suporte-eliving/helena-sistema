@@ -235,6 +235,8 @@ export function ImportFlowDialog({ open, onOpenChange, baseHref }: Props) {
                 rows={6}
                 className="font-mono text-xs"
                 placeholder='{ "format": …, "version": 1, "flow": { … } }'
+                aria-invalid={Boolean(erro)}
+                aria-describedby={erro ? "import-flow-error" : undefined}
               />
             </div>
             <div className="space-y-2">
@@ -249,6 +251,7 @@ export function ImportFlowDialog({ open, onOpenChange, baseHref }: Props) {
             </div>
             {erro && (
               <div
+                id="import-flow-error"
                 role="alert"
                 data-testid="import-flow-error"
                 className="space-y-1 text-sm text-error-fg"

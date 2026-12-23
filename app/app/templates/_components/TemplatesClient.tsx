@@ -324,7 +324,7 @@ export function TemplatesClient({ canShare, currentUserId }: Props) {
         {/* A ação principal vem PRIMEIRO: o grupo é opcional, e quem chega à
             tela procurando "criar" acha a resposta rápida antes do grupo. */}
         <Button type="button" onClick={openNew} className="w-full sm:w-auto">
-          <Plus /> {t("Nova resposta rápida")}
+          <Plus aria-hidden="true" /> {t("Nova resposta rápida")}
         </Button>
         {/* Só `manager+` cria grupo: é estrutura da organização, e a policy
             `message_template_groups_write` cobra o mesmo (migration 0808). */}
@@ -335,7 +335,7 @@ export function TemplatesClient({ canShare, currentUserId }: Props) {
             onClick={() => setGrupoEmEdicao({ id: null, nome: "" })}
             className="w-full sm:w-auto"
           >
-            <Plus /> {t("Novo grupo")}
+            <Plus aria-hidden="true" /> {t("Novo grupo")}
           </Button>
         )}
       </div>

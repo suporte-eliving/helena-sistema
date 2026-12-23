@@ -16,29 +16,31 @@ interface KPICardProps {
 
 function KPICard({ label, value, subtitle, Icon, accent, danger }: KPICardProps) {
   const iconColor = danger
-    ? "text-red-500"
+    ? "text-error"
     : accent
-      ? "text-amber-500"
+      ? "text-warning"
       : "text-muted-foreground";
 
   const valueColor = danger
-    ? "text-red-600"
+    ? "text-error-fg"
     : accent
-      ? "text-amber-600"
+      ? "text-warning-fg"
       : "text-foreground";
 
   return (
-    <Card>
-      <CardContent className="pt-6">
-        <div className="flex items-start justify-between gap-2">
-          <div className="space-y-1">
-            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-              {label}
-            </p>
-            <p className={`text-3xl font-bold tabular-nums ${valueColor}`}>{value}</p>
-            <p className="text-xs text-muted-foreground">{subtitle}</p>
-          </div>
-          <Icon className={`h-5 w-5 mt-0.5 shrink-0 ${iconColor}`} />
+    <Card className="h-full">
+      <CardContent className="flex h-full flex-col justify-between pt-5 pb-5">
+        <div className="flex items-start justify-between gap-3">
+          <p className="text-xs font-medium text-muted-foreground">
+            {label}
+          </p>
+          <Icon className={`h-4 w-4 shrink-0 ${iconColor}`} aria-hidden="true" />
+        </div>
+        <div className="mt-3 space-y-1">
+          <p className={`text-3xl font-semibold tracking-tight tabular-nums ${valueColor}`}>
+            {value.toLocaleString("pt-BR")}
+          </p>
+          <p className="text-xs text-muted-foreground">{subtitle}</p>
         </div>
       </CardContent>
     </Card>
@@ -52,7 +54,7 @@ interface KPICardsProps {
 export function KPICards({ kpis }: KPICardsProps) {
   const t = useT();
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
       <KPICard
         label={t("Tenants Ativos")}
         value={kpis.tenants_active}

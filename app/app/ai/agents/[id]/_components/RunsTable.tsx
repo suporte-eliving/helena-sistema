@@ -59,8 +59,8 @@ export function RunsTable({ agentId, active }: Props) {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground tabular-nums">
           {isLoading ? t("Carregando…") : `${rows.length} ${t("execuções recentes")}`}
         </p>
         <Button
@@ -79,7 +79,7 @@ export function RunsTable({ agentId, active }: Props) {
         </p>
       ) : null}
 
-      <div className="rounded-md border border-border/60">
+      <div className="overflow-x-auto rounded-md border border-border/60">
         <Table className="max-md:block">
           <TableHeader className="max-md:hidden">
             <TableRow>
@@ -111,7 +111,7 @@ export function RunsTable({ agentId, active }: Props) {
                   setOpen(true);
                 }}
               >
-                <TableCell className="font-mono text-xs max-md:basis-full max-md:p-0">
+                <TableCell className="font-mono text-xs tabular-nums max-md:basis-full max-md:p-0">
                   {new Date(r.started_at).toLocaleString()}
                 </TableCell>
                 <TableCell className="max-md:p-0">
@@ -128,17 +128,17 @@ export function RunsTable({ agentId, active }: Props) {
                     <span className="text-muted-foreground">{t("produção")}</span>
                   )}
                 </TableCell>
-                <TableCell className="font-mono text-xs max-md:hidden">
+                <TableCell className="font-mono text-xs tabular-nums max-md:hidden">
                   {(r.tokens_in ?? 0).toLocaleString()} /{" "}
                   {(r.tokens_out ?? 0).toLocaleString()}
                 </TableCell>
-                <TableCell className="font-mono text-xs max-md:p-0 max-md:before:mr-1 max-md:before:font-sans max-md:before:text-muted-foreground max-md:before:content-[attr(data-rotulo)]" data-rotulo={t("Custo")}>
+                <TableCell className="font-mono text-xs tabular-nums max-md:p-0 max-md:before:mr-1 max-md:before:font-sans max-md:before:text-muted-foreground max-md:before:content-[attr(data-rotulo)]" data-rotulo={t("Custo")}>
                   {fmtCost(r.cost_cents)}
                 </TableCell>
-                <TableCell className="font-mono text-xs max-md:p-0 max-md:before:mr-1 max-md:before:font-sans max-md:before:text-muted-foreground max-md:before:content-[attr(data-rotulo)]" data-rotulo={t("Latência")}>
+                <TableCell className="font-mono text-xs tabular-nums max-md:p-0 max-md:before:mr-1 max-md:before:font-sans max-md:before:text-muted-foreground max-md:before:content-[attr(data-rotulo)]" data-rotulo={t("Latência")}>
                   {fmtLatency(r.latency_ms)}
                 </TableCell>
-                <TableCell className="font-mono text-xs max-md:hidden">{r.steps_count ?? 0}</TableCell>
+                <TableCell className="font-mono text-xs tabular-nums max-md:hidden">{r.steps_count ?? 0}</TableCell>
                 <TableCell className="text-right max-md:ml-auto max-md:p-0">
                   <Button
                     variant="ghost"

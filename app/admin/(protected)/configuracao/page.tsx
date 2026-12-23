@@ -103,7 +103,7 @@ export default async function Page() {
   })).filter((g) => g.linhas.length > 0);
 
   return (
-    <div className="space-y-6">
+    <div className="max-w-4xl space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">
           {traduzir("Configuração da instalação", idioma)}

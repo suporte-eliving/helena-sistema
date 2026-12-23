@@ -120,10 +120,10 @@ export function NoteCard({ note, onDelete }: Props) {
             <button
               type="button"
               onClick={onDelete}
-              className="opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
+              className="rounded-sm p-0.5 opacity-100 transition-opacity duration-fast ease-out hover:text-destructive focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
               aria-label={t("Excluir nota")}
             >
-              <Trash size={12} weight="bold" />
+              <Trash size={12} weight="bold" aria-hidden />
             </button>
           )}
         </div>
@@ -149,7 +149,7 @@ export function NoteCard({ note, onDelete }: Props) {
             )}
           </p>
         )}
-        <div className="mt-1 text-right text-[10px] opacity-70">{time}</div>
+        <div className="mt-1 text-right text-[11px] leading-tight tabular-nums opacity-70">{time}</div>
       </div>
     </div>
   );

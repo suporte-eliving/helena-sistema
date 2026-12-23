@@ -183,7 +183,7 @@ export function ModeloDaCampanha({
         <div className="flex flex-wrap items-center gap-2">
           <select
             id="modelo"
-            className="h-9 min-w-0 flex-1 rounded-md border border-border bg-surface px-2 text-sm"
+            className="h-9 min-w-0 flex-1 rounded-md border border-border bg-surface px-2.5 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             value={valor ? chaveDoModelo(valor) : ""}
             onChange={(e) => trocarModelo(e.target.value)}
             disabled={consulta.isLoading}
@@ -212,7 +212,12 @@ export function ModeloDaCampanha({
         {fonte && (
           <p className="text-sm text-muted-foreground">
             {t("Não achou o modelo?")}{" "}
-            <a href={telaDeModelos(fonte)} target="_blank" rel="noreferrer" className="underline">
+            <a
+              href={telaDeModelos(fonte)}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-sm underline underline-offset-4 transition-colors duration-150 ease-out hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            >
               {t("Criar ou editar modelos")}
             </a>
             {" — "}
@@ -261,7 +266,7 @@ export function ModeloDaCampanha({
                     <>
                       <select
                         aria-label={`${t("Origem")}: ${v.rotulo}`}
-                        className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
+                        className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                         value={f?.kind ?? ""}
                         onChange={(e) =>
                           trocarOrigem(v, e.target.value as FonteDaCampanha["kind"] | "")

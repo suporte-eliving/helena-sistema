@@ -34,7 +34,7 @@ export function WebhookFormFieldsEditor({ fields, onChange }: Props) {
       {fields.map((field, index) => (
         <div key={`${field.key}-${index}`} className="space-y-3 rounded-sm border border-border p-3">
           <div className="flex items-start justify-between gap-3">
-            <p className="text-sm font-medium text-text">
+            <p className="text-sm font-medium text-text tabular-nums">
               {t("Pergunta")} {index + 1}
             </p>
             <Button
@@ -69,8 +69,8 @@ export function WebhookFormFieldsEditor({ fields, onChange }: Props) {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-4">
-            <div className="min-w-48 flex-1 space-y-1">
-              <Label>{t("Tipo de resposta")}</Label>
+            <div className="min-w-0 flex-1 basis-48 space-y-1">
+              <Label htmlFor={`webhook-field-type-${index}`}>{t("Tipo de resposta")}</Label>
               <Select
                 value={field.type}
                 onValueChange={(value) =>
@@ -80,7 +80,7 @@ export function WebhookFormFieldsEditor({ fields, onChange }: Props) {
                   })
                 }
               >
-                <SelectTrigger aria-label={t("Tipo de resposta")}>
+                <SelectTrigger id={`webhook-field-type-${index}`} aria-label={t("Tipo de resposta")}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -96,6 +96,7 @@ export function WebhookFormFieldsEditor({ fields, onChange }: Props) {
             <label className="flex items-center gap-2 pt-5 text-sm">
               <input
                 type="checkbox"
+                className="h-4 w-4 shrink-0 rounded-sm border-border accent-primary"
                 checked={field.required}
                 onChange={(event) => atualizar(index, { required: event.target.checked })}
               />

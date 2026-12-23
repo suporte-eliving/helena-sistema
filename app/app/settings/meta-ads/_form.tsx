@@ -99,9 +99,10 @@ export function FormularioDeMetaAds({
             autoComplete="off"
             value={token}
             onChange={(e) => setToken(e.target.value)}
+            aria-describedby="access_token_hint"
             placeholder={conectada ? t("Guardado — preencha só para trocar") : "EAA…"}
           />
-          <p className="text-xs text-muted-foreground">
+          <p id="access_token_hint" className="text-xs text-muted-foreground">
             {conectada
               ? t(
                   "Já existe um token guardado. Deixe em branco para mantê-lo, ou cole um novo para substituir.",
@@ -116,16 +117,17 @@ export function FormularioDeMetaAds({
             id="default_account_id"
             value={conta}
             onChange={(e) => setConta(e.target.value)}
+            aria-describedby="default_account_id_hint"
             placeholder="act_123456789012345"
           />
-          <p className="text-xs text-muted-foreground">
+          <p id="default_account_id_hint" className="text-xs text-muted-foreground">
             {t(
               "A conta que a tela de Meta Ads abre por padrão. Em branco, ela abre a primeira conta ativa que o token alcançar.",
             )}
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" disabled={isPending || !podeSalvar}>
             {isPending ? t("Salvando…") : t("Salvar")}
           </Button>

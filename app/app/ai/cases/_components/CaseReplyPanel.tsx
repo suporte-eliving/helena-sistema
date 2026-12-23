@@ -95,7 +95,7 @@ export function CaseReplyPanel({ caseId, status }: { caseId: string; status: Cas
             aria-checked={action === opt.action}
             onClick={() => setAction(opt.action)}
             className={cn(
-              "rounded-sm border p-3 text-left transition-colors",
+              "rounded-sm border p-3 text-left transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
               action === opt.action ? "border-accent bg-accent-soft" : "border-border hover:border-border-strong",
               disabled && "cursor-not-allowed opacity-55",
             )}
@@ -107,6 +107,9 @@ export function CaseReplyPanel({ caseId, status }: { caseId: string; status: Cas
       </div>
 
       <Textarea
+        aria-label={
+          semAviso ? t("Nota de resolução") : t("Escreva sua resposta para a IA...")
+        }
         value={body}
         onChange={(e) => setBody(e.target.value)}
         disabled={disabled}

@@ -17,6 +17,13 @@ type RespostaPersonagens = {
   agents: AgenteResumo[];
 };
 
+function textoGenericoPersonagens(traduzido: string): string {
+  return traduzido
+    .replace(/\s*\(DEC-023\)/gi, "")
+    .replace(/\s+DEC-023/gi, "")
+    .replace(/SIRLENE/g, "ESPECIALISTA");
+}
+
 export function AbaPersonagensDaMarca() {
   const t = useT();
   const qc = useQueryClient();
@@ -45,7 +52,9 @@ export function AbaPersonagensDaMarca() {
     mutationFn: () => apiClient.post("/api/v1/marca/personagens", { seed_dec023: true }),
     onSuccess: () => {
       recarregar();
-      toast.success(t("Os 4 personagens oficiais DEC-023 foram carregados."));
+      toast.success(
+        textoGenericoPersonagens(t("Os 4 personagens oficiais DEC-023 foram carregados.")),
+      );
     },
     onError: showApiError,
   });
@@ -115,7 +124,9 @@ export function AbaPersonagensDaMarca() {
     <div className="flex max-w-4xl flex-col gap-6" data-testid="aba-personagens-marca">
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface-elevated p-4">
         <div>
-          <h2 className="text-base font-semibold">{t("Personagens e Pilares de Atendimento (DEC-023)")}</h2>
+          <h2 className="text-base font-semibold">
+            {textoGenericoPersonagens(t("Personagens e Pilares de Atendimento (DEC-023)"))}
+          </h2>
           <p className="text-xs text-text-muted">
             {t("Vincule cada personagem a um Agente de IA publicado para que ele assuma automaticamente sua voz, bordões e limites.")}
           </p>
@@ -128,13 +139,15 @@ export function AbaPersonagensDaMarca() {
           onClick={() => semear.mutate()}
           data-testid="btn-seed-dec023"
         >
-          {t("Carregar 4 personagens DEC-023")}
+          {textoGenericoPersonagens(t("Carregar 4 personagens DEC-023"))}
         </Button>
       </section>
 
       {lista.length === 0 ? (
         <p className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-text-muted">
-          {t("Nenhum personagem cadastrado ainda. Clique em Carregar 4 personagens DEC-023 ou cadastre abaixo.")}
+          {textoGenericoPersonagens(
+            t("Nenhum personagem cadastrado ainda. Clique em Carregar 4 personagens DEC-023 ou cadastre abaixo."),
+          )}
         </p>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
@@ -149,9 +162,9 @@ export function AbaPersonagensDaMarca() {
                     {p.code}
                   </span>
                   <span
-                    className={`rounded-full px-2 py-0.5 text-xs ${
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
                       p.is_active
-                        ? "bg-emerald-500/10 text-emerald-600"
+                        ? "bg-success-bg text-success-fg"
                         : "bg-surface text-text-muted"
                     }`}
                   >
@@ -178,7 +191,7 @@ export function AbaPersonagensDaMarca() {
                         ativo: p.is_active,
                       })
                     }
-                    className="rounded-md border border-border bg-surface p-2 text-xs text-text"
+                    className="rounded-md border border-border bg-surface p-2 text-xs text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <option value="">{t("Sem vínculo direto")}</option>
                     {agentes.map((ag) => (
@@ -233,9 +246,9 @@ export function AbaPersonagensDaMarca() {
             type="text"
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            placeholder={t("Ex.: SIRLENE")}
+            placeholder={textoGenericoPersonagens(t("Ex.: SIRLENE"))}
             required
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -245,7 +258,7 @@ export function AbaPersonagensDaMarca() {
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -255,7 +268,7 @@ export function AbaPersonagensDaMarca() {
             value={roleTitle}
             onChange={(e) => setRoleTitle(e.target.value)}
             required
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -265,7 +278,7 @@ export function AbaPersonagensDaMarca() {
             value={pillar}
             onChange={(e) => setPillar(e.target.value)}
             required
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted md:col-span-2">
@@ -275,7 +288,7 @@ export function AbaPersonagensDaMarca() {
             value={toneVoice}
             onChange={(e) => setToneVoice(e.target.value)}
             required
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -284,7 +297,7 @@ export function AbaPersonagensDaMarca() {
             type="text"
             value={catchphrasesRaw}
             onChange={(e) => setCatchphrasesRaw(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -293,7 +306,7 @@ export function AbaPersonagensDaMarca() {
             type="text"
             value={forbiddenRaw}
             onChange={(e) => setForbiddenRaw(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -302,7 +315,7 @@ export function AbaPersonagensDaMarca() {
             type="text"
             value={discourseRules}
             onChange={(e) => setDiscourseRules(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -310,7 +323,7 @@ export function AbaPersonagensDaMarca() {
           <select
             value={agentId}
             onChange={(e) => setAgentId(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             <option value="">{t("Sem vínculo direto")}</option>
             {agentes.map((ag) => (

@@ -71,7 +71,7 @@ export function UsersClient() {
       {/* Header */}
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">{t("Usuários")}</h1>
-        <p className="text-sm text-muted-foreground mt-1">
+        <p className="mt-1 text-sm text-muted-foreground tabular-nums">
           {isLoading
             ? t("Carregando...")
             : `${total} ${total !== 1 ? t("usuários") : t("usuário")}${hasNextPage ? "+" : ""}`}
@@ -79,12 +79,12 @@ export function UsersClient() {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:flex-wrap">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
         <Input
           placeholder={t("Buscar por email ou nome...")}
           value={inputValue}
           onChange={(e) => handleSearch(e.target.value)}
-          className="sm:w-72"
+          className="w-full sm:w-72"
           aria-label={t("Buscar usuários")}
         />
 
@@ -92,7 +92,7 @@ export function UsersClient() {
           value={filters.tenant_id ?? "all"}
           onValueChange={handleTenant}
         >
-          <SelectTrigger className="sm:w-52" aria-label={t("Filtrar por tenant")}>
+          <SelectTrigger className="w-full sm:w-52" aria-label={t("Filtrar por tenant")}>
             <SelectValue placeholder="Tenant" />
           </SelectTrigger>
           <SelectContent>
@@ -106,7 +106,7 @@ export function UsersClient() {
         </Select>
 
         <Select value={filters.role ?? "all"} onValueChange={handleRole}>
-          <SelectTrigger className="sm:w-40" aria-label={t("Filtrar por role")}>
+          <SelectTrigger className="w-full sm:w-40" aria-label={t("Filtrar por role")}>
             <SelectValue placeholder="Role" />
           </SelectTrigger>
           <SelectContent>

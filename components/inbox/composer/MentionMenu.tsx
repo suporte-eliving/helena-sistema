@@ -112,7 +112,7 @@ export function MentionMenu({ open, opcoes, indice, onPick }: Props) {
             role="option"
             aria-selected={i === indice}
             className={cn(
-              "flex w-full items-center rounded-md px-3 py-2 text-left text-sm hover:bg-muted",
+              "flex w-full items-center rounded-md px-3 py-2 text-left text-sm transition-colors duration-fast ease-out hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
               i === indice && "bg-muted",
             )}
             // `onClick`, e não `mousedown`: quem decide a posição de inserção é

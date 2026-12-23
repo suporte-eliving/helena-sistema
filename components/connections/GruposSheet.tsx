@@ -310,13 +310,13 @@ export function GruposSheet({
           </div>
 
           {grupos && (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm text-muted-foreground tabular-nums">
               {ligados} {t("de")} {total} {t("ligados")}
             </p>
           )}
 
           {progresso && (
-            <p className="text-xs text-muted-foreground" role="status">
+            <p className="text-xs text-muted-foreground tabular-nums" role="status">
               {progresso.acao === "ligar" ? t("Ligando") : t("Desligando")} {progresso.atual}{" "}
               {t("de")} {progresso.total}
             </p>
@@ -329,7 +329,7 @@ export function GruposSheet({
           )}
 
           {pendente && (
-            <div role="alertdialog" className="rounded-md border p-3 text-sm">
+            <div role="alertdialog" className="rounded-md border border-warning/40 bg-warning-bg/70 p-3 text-sm">
               <p>{t(AVISO_DE_VOLUME)}</p>
               <div className="mt-2 flex gap-2">
                 <Button
@@ -350,7 +350,7 @@ export function GruposSheet({
           )}
 
           {confirmarDesligarTodos && (
-            <div role="alertdialog" className="rounded-md border p-3 text-sm">
+            <div role="alertdialog" className="rounded-md border border-warning/40 bg-warning-bg/70 p-3 text-sm">
               <p>{t(AVISO_DE_DESLIGAR_TODOS)}</p>
               <div className="mt-2 flex gap-2">
                 <Button size="sm" onClick={() => void desligarTodos()}>
@@ -364,8 +364,8 @@ export function GruposSheet({
           )}
 
           {confirmarLigarTodos && (
-            <div role="alertdialog" className="rounded-md border p-3 text-sm">
-              <p>
+            <div role="alertdialog" className="rounded-md border border-warning/40 bg-warning-bg/70 p-3 text-sm">
+              <p className="tabular-nums">
                 {confirmarLigarTodos.alvos.length} {t("grupos vão ligar e aparecer no chat.")}
               </p>
               <p>{t(AVISO_DE_FAMILIA_AO_LIGAR_TODOS)}</p>

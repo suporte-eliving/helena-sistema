@@ -214,12 +214,14 @@ export function NewTenantForm({
               </p>
             </div>
           )}
-          <Button asChild>
-            <a href="/app">{t("Voltar ao aplicativo")}</a>
-          </Button>
-          <Button variant="outline" asChild>
-            <a href={`/admin/tenants/${created.id}`}>{t("Ver organização")}</a>
-          </Button>
+          <div className="flex flex-wrap gap-2 pt-2">
+            <Button asChild>
+              <a href="/app">{t("Voltar ao aplicativo")}</a>
+            </Button>
+            <Button variant="outline" asChild>
+              <a href={`/admin/tenants/${created.id}`}>{t("Ver organização")}</a>
+            </Button>
+          </div>
         </CardContent>
       </Card>
     );
@@ -250,9 +252,12 @@ export function NewTenantForm({
                 {...register("display_name")}
                 onChange={(e) => handleDisplayNameChange(e.target.value)}
                 aria-invalid={!!errors.display_name}
+                aria-describedby={errors.display_name ? "display_name-error" : undefined}
               />
               {errors.display_name && (
-                <p className="text-xs text-error-fg">{t(errors.display_name.message ?? "")}</p>
+                <p id="display_name-error" role="alert" className="text-xs text-error-fg">
+                  {t(errors.display_name.message ?? "")}
+                </p>
               )}
             </div>
 
@@ -267,13 +272,16 @@ export function NewTenantForm({
                 {...register("slug")}
                 onChange={(e) => handleSlugChange(e.target.value)}
                 aria-invalid={!!errors.slug}
+                aria-describedby={errors.slug ? "slug-error slug-help" : "slug-help"}
                 className="font-mono"
               />
-              <p className="text-xs text-muted-foreground">
+              <p id="slug-help" className="text-xs text-muted-foreground">
                 {t("Apenas letras minúsculas, números e hífens. Gerado automaticamente.")}
               </p>
               {errors.slug && (
-                <p className="text-xs text-error-fg">{t(errors.slug.message ?? "")}</p>
+                <p id="slug-error" role="alert" className="text-xs text-error-fg">
+                  {t(errors.slug.message ?? "")}
+                </p>
               )}
             </div>
 
@@ -285,9 +293,12 @@ export function NewTenantForm({
                 placeholder={t("Maria da Silva LTDA")}
                 {...register("legal_name")}
                 aria-invalid={!!errors.legal_name}
+                aria-describedby={errors.legal_name ? "legal_name-error" : undefined}
               />
               {errors.legal_name && (
-                <p className="text-xs text-error-fg">{t(errors.legal_name.message ?? "")}</p>
+                <p id="legal_name-error" role="alert" className="text-xs text-error-fg">
+                  {t(errors.legal_name.message ?? "")}
+                </p>
               )}
             </div>
 
@@ -302,10 +313,13 @@ export function NewTenantForm({
                 inputMode="numeric"
                 maxLength={18}
                 aria-invalid={!!errors.cnpj}
-                className="font-mono"
+                aria-describedby={errors.cnpj ? "cnpj-error" : undefined}
+                className="font-mono tabular-nums"
               />
               {errors.cnpj && (
-                <p className="text-xs text-error-fg">{t(errors.cnpj.message ?? "")}</p>
+                <p id="cnpj-error" role="alert" className="text-xs text-error-fg">
+                  {t(errors.cnpj.message ?? "")}
+                </p>
               )}
             </div>
 
@@ -369,9 +383,12 @@ export function NewTenantForm({
                 placeholder="responsable@empresa.com"
                 {...register("owner_email")}
                 aria-invalid={!!errors.owner_email}
+                aria-describedby={errors.owner_email ? "owner_email-error" : undefined}
               />
               {errors.owner_email && (
-                <p className="text-xs text-error-fg">{t(errors.owner_email.message ?? "")}</p>
+                <p id="owner_email-error" role="alert" className="text-xs text-error-fg">
+                  {t(errors.owner_email.message ?? "")}
+                </p>
               )}
             </div>
 

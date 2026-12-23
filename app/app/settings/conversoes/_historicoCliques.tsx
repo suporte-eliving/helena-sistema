@@ -20,15 +20,15 @@ export function HistoricoDeCliques({
         )}
       </p>
       {linhas.length === 0 ? (
-        <p className="rounded-md border p-4 text-sm text-muted-foreground">
+        <p className="rounded-md border border-border bg-surface p-4 text-sm text-muted-foreground">
           {t("Nenhum clique CTWA registrado.")}
         </p>
       ) : (
-        <ul className="divide-y rounded-md border">
+        <ul className="divide-y divide-border rounded-md border border-border bg-surface">
           {linhas.map((linha) => (
             <li key={linha.id} className="p-3 text-sm">
               <details>
-                <summary className="cursor-pointer">
+                <summary className="cursor-pointer tabular-nums">
                   {new Date(linha.capturedAt).toLocaleString(idioma)} ·{" "}
                   {t(
                     linha.status === "sent"

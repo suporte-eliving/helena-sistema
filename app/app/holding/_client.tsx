@@ -6,6 +6,7 @@ import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
 import { setActiveOrg } from "@/app/actions/shell/setActiveOrg";
+import { KpiMetricCard } from "@/components/charts";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { useOrganizationTransition } from "@/components/shell/OrganizationTransitionProvider";
 import { Button } from "@/components/ui/button";
@@ -189,7 +190,7 @@ export function HoldingClient({
 
   if (consulta.isLoading) {
     return (
-      <div className="rounded-lg border border-border bg-surface-elevated p-6 text-sm text-text-muted">
+      <div className="rounded-lg border border-border bg-surface p-6 text-sm text-text-muted shadow-xs">
         {t("Consolidando indicadores das empresas da Holding…")}
       </div>
     );
@@ -197,7 +198,7 @@ export function HoldingClient({
 
   if (consulta.isError || !consulta.data) {
     return (
-      <div className="rounded-lg border border-red-500/30 bg-red-500/5 p-6 text-sm text-red-600">
+      <div className="rounded-lg border border-[color:var(--color-error)]/30 bg-[color:var(--color-error-bg)] p-6 text-sm text-[color:var(--color-error-fg)]">
         {t("Não foi possível carregar o consolidado da Holding.")}
       </div>
     );
@@ -211,13 +212,13 @@ export function HoldingClient({
   if (grupos.length === 0 || !holdingAtivaId) {
     return (
       <section
-        className="flex max-w-2xl flex-col gap-4 rounded-lg border border-border bg-surface-elevated p-6"
+        className="flex max-w-2xl flex-col gap-4 rounded-lg border border-border bg-surface p-6 shadow-xs"
         data-testid="holding-vazia"
       >
         <div className="flex items-center gap-3">
           <Buildings size={24} weight="duotone" className="text-accent" aria-hidden />
           <div>
-            <h2 className="text-base font-semibold">{t("Estruturar Grupo Empresarial")}</h2>
+            <h2 className="text-base font-semibold text-text">{t("Estruturar Grupo Empresarial")}</h2>
             <p className="text-xs text-text-muted">
               {t(
                 "Configure a visão consolidada da eLiving para acompanhar saldo, resultado e consumo de IA sem misturar moedas ou contas pessoais.",
@@ -234,14 +235,14 @@ export function HoldingClient({
             }}
             className="flex flex-wrap items-end gap-3 pt-2"
           >
-            <label className="flex min-w-[260px] flex-1 flex-col gap-1 text-xs text-text-muted">
+            <label className="flex min-w-[260px] flex-1 flex-col gap-1 text-xs font-medium text-text-muted">
               {t("Nome da Holding")}
               <input
                 type="text"
                 value={nomeHolding}
                 onChange={(e) => setNomeHolding(e.target.value)}
                 required
-                className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+                className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               />
             </label>
             <Button type="submit" disabled={criarGrupo.isPending} data-testid="btn-criar-holding">
@@ -279,15 +280,15 @@ export function HoldingClient({
   return (
     <div className="flex flex-col gap-6" data-testid="holding-painel">
       {/* Barra superior de filtros e privacidade */}
-      <section className="flex flex-wrap items-end justify-between gap-4 rounded-lg border border-border bg-surface-elevated p-4">
-        <div className="flex flex-wrap items-end gap-3">
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3 shadow-xs">
+        <div className="flex flex-wrap items-center gap-3">
           {grupos.length > 1 && (
-            <label className="flex flex-col gap-1 text-xs text-text-muted">
-              {t("Grupo")}
+            <label className="flex items-center gap-2 text-xs font-medium text-text-muted">
+              <span>{t("Grupo")}</span>
               <select
                 value={holdingAtivaId}
                 onChange={(e) => setHoldingIdEscolhido(e.target.value)}
-                className="rounded-md border border-border bg-surface px-3 py-1.5 text-sm text-text"
+                className="rounded-md border border-border bg-surface-elevated/70 px-3 py-1.5 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
               >
                 {grupos.map((g) => (
                   <option key={g.id} value={g.id}>
@@ -298,29 +299,29 @@ export function HoldingClient({
             </label>
           )}
 
-          <label className="flex flex-col gap-1 text-xs text-text-muted">
-            {t("De")}
+          <label className="flex items-center gap-2 text-xs font-medium text-text-muted">
+            <span>{t("De")}</span>
             <input
               type="date"
               value={de}
               onChange={(e) => setDe(e.target.value)}
-              className="rounded-md border border-border bg-surface px-3 py-1.5 text-sm text-text"
+              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-1.5 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
             />
           </label>
-          <label className="flex flex-col gap-1 text-xs text-text-muted">
-            {t("Até")}
+          <label className="flex items-center gap-2 text-xs font-medium text-text-muted">
+            <span>{t("Até")}</span>
             <input
               type="date"
               value={ate}
               onChange={(e) => setAte(e.target.value)}
-              className="rounded-md border border-border bg-surface px-3 py-1.5 text-sm text-text"
+              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-1.5 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
             />
           </label>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-3">
           {(consolidado?.excluidas_pessoais ?? 0) > 0 && (
-            <span className="rounded-full border border-border bg-surface px-3 py-1 text-xs text-text-muted">
+            <span className="text-xs text-text-muted tabular-nums">
               {consolidado?.excluidas_pessoais} {t("carteira(s) pessoal(is) isolada(s)")}
             </span>
           )}
@@ -340,57 +341,54 @@ export function HoldingClient({
       {/* Totais consolidados por moeda + Consumo de IA */}
       {blocosMoeda.map(([moeda, tot]) => (
         <section key={moeda} className="flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold tracking-wide text-text-muted uppercase">
-              {t("Consolidado em")} {moeda} ({tot.empresas_count} {t("empresa(s)")})
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="text-sm font-semibold text-text tabular-nums">
+              {t("Consolidado em")} {moeda}{" "}
+              <span className="font-normal text-text-muted">
+                ({tot.empresas_count} {t("empresa(s)")})
+              </span>
             </h2>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <article className="rounded-lg border border-border bg-surface-elevated p-4">
-              <span className="text-xs text-text-muted">{t("Saldo em Contas")}</span>
-              <p className="mt-1 font-mono text-lg font-semibold tabular-nums">
-                {formatarPrivado(tot.saldo_contas_cents, moeda)}
-              </p>
-            </article>
-            <article className="rounded-lg border border-border bg-surface-elevated p-4">
-              <span className="text-xs text-text-muted">{t("Entradas Pagas")}</span>
-              <p className="mt-1 font-mono text-lg font-semibold text-emerald-600 tabular-nums">
-                {formatarPrivado(tot.entradas_cents, moeda)}
-              </p>
-            </article>
-            <article className="rounded-lg border border-border bg-surface-elevated p-4">
-              <span className="text-xs text-text-muted">{t("Saídas Pagas")}</span>
-              <p className="mt-1 font-mono text-lg font-semibold text-amber-600 tabular-nums">
-                {formatarPrivado(tot.saidas_cents, moeda)}
-              </p>
-            </article>
-            <article className="rounded-lg border border-border bg-surface-elevated p-4">
-              <span className="text-xs text-text-muted">{t("Resultado de Caixa")}</span>
-              <p
-                className={`mt-1 font-mono text-lg font-semibold tabular-nums ${
-                  tot.resultado_cents >= 0 ? "text-emerald-600" : "text-red-600"
-                }`}
-              >
-                {formatarPrivado(tot.resultado_cents, moeda)}
-              </p>
-            </article>
-            <article className="rounded-lg border border-border bg-surface-elevated p-4">
-              <span className="text-xs text-text-muted">{t("Consumo IA Consolidado")}</span>
-              <p className="mt-1 font-mono text-lg font-semibold tabular-nums">
-                {formatarPrivado(consolidado?.ia_total_usd_cents ?? 0, "USD")}
-              </p>
-            </article>
+            <KpiMetricCard
+              label={t("Saldo em Contas")}
+              value={formatarPrivado(tot.saldo_contas_cents, moeda)}
+              tone="default"
+            />
+            <KpiMetricCard
+              label={t("Entradas Pagas")}
+              value={formatarPrivado(tot.entradas_cents, moeda)}
+              tone="success"
+            />
+            <KpiMetricCard
+              label={t("Saídas Pagas")}
+              value={formatarPrivado(tot.saidas_cents, moeda)}
+              tone="warning"
+            />
+            <KpiMetricCard
+              label={t("Resultado de Caixa")}
+              value={formatarPrivado(tot.resultado_cents, moeda)}
+              tone={tot.resultado_cents >= 0 ? "accent" : "error"}
+              prominent
+            />
+            <KpiMetricCard
+              label={t("Consumo IA Consolidado")}
+              value={formatarPrivado(consolidado?.ia_total_usd_cents ?? 0, "USD")}
+              tone="info"
+            />
           </div>
         </section>
       ))}
 
       {/* Grade das Unidades de Negócio */}
       <section className="flex flex-col gap-3">
-        <h2 className="text-base font-semibold">{t("Unidades de Negócio Vinculadas")}</h2>
+        <h2 className="text-base font-semibold tracking-tight text-text">
+          {t("Unidades de Negócio Vinculadas")}
+        </h2>
 
         {empresas.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-text-muted">
+          <p className="rounded-lg border border-dashed border-border bg-surface p-6 text-center text-sm text-text-muted">
             {t("Nenhuma empresa vinculada ainda. Vincule abaixo as organizações da Holding.")}
           </p>
         ) : (
@@ -398,22 +396,25 @@ export function HoldingClient({
             {empresas.map((emp) => (
               <article
                 key={emp.organization_id}
-                className="flex flex-col justify-between gap-4 rounded-lg border border-border bg-surface-elevated p-4"
-                style={{ borderLeftWidth: "4px", borderLeftColor: emp.theme_hex }}
+                className="flex flex-col justify-between gap-4 rounded-lg border border-border bg-surface p-4 shadow-xs"
+                style={{ borderLeftWidth: "3px", borderLeftColor: emp.theme_hex }}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="rounded-sm bg-surface px-2 py-0.5 font-mono text-xs text-text-muted">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 text-xs text-text-muted">
+                      <span className="font-mono font-medium text-text-muted">
                         {emp.unit_code}
                       </span>
-                      <span className="text-xs text-text-muted">{emp.currency}</span>
+                      <span aria-hidden>·</span>
+                      <span>{emp.currency}</span>
                     </div>
-                    <h3 className="mt-1 text-base font-semibold">{emp.unit_label}</h3>
-                    <p className="text-xs text-text-muted">{emp.organization_name}</p>
+                    <h3 className="mt-0.5 truncate text-base font-semibold text-text">
+                      {emp.unit_label}
+                    </h3>
+                    <p className="truncate text-xs text-text-muted">{emp.organization_name}</p>
                   </div>
 
-                  <div className="flex items-center gap-1">
+                  <div className="flex shrink-0 items-center gap-1">
                     <Button
                       type="button"
                       variant="outline"
@@ -445,24 +446,26 @@ export function HoldingClient({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 border-t border-border pt-3 text-xs sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-3 border-t border-border/70 pt-3 text-xs sm:grid-cols-4">
                   <div>
                     <span className="text-text-muted">{t("Saldo")}</span>
-                    <p className="font-mono text-sm font-medium tabular-nums">
+                    <p className="mt-0.5 text-sm font-semibold text-text tabular-nums">
                       {formatarPrivado(emp.saldo_contas_cents, emp.currency)}
                     </p>
                   </div>
                   <div>
                     <span className="text-text-muted">{t("Entradas")}</span>
-                    <p className="font-mono text-sm font-medium text-emerald-600 tabular-nums">
+                    <p className="mt-0.5 text-sm font-semibold text-[color:var(--color-success-fg)] tabular-nums">
                       {formatarPrivado(emp.entradas_cents, emp.currency)}
                     </p>
                   </div>
                   <div>
                     <span className="text-text-muted">{t("Resultado")}</span>
                     <p
-                      className={`font-mono text-sm font-medium tabular-nums ${
-                        emp.resultado_cents >= 0 ? "text-emerald-600" : "text-red-600"
+                      className={`mt-0.5 text-sm font-semibold tabular-nums ${
+                        emp.resultado_cents >= 0
+                          ? "text-[color:var(--color-success-fg)]"
+                          : "text-[color:var(--color-error-fg)]"
                       }`}
                     >
                       {formatarPrivado(emp.resultado_cents, emp.currency)}
@@ -470,7 +473,7 @@ export function HoldingClient({
                   </div>
                   <div>
                     <span className="text-text-muted">{t("Consumo IA")}</span>
-                    <p className="font-mono text-sm font-medium tabular-nums">
+                    <p className="mt-0.5 text-sm font-semibold text-text tabular-nums">
                       {formatarPrivado(emp.ia_cost_usd_cents, "USD")}
                     </p>
                   </div>
@@ -484,19 +487,23 @@ export function HoldingClient({
       {/* Rankings Executivos */}
       {empresas.length > 1 && (
         <section className="grid gap-4 md:grid-cols-2">
-          <div className="rounded-lg border border-border bg-surface-elevated p-4">
-            <h3 className="mb-3 text-sm font-semibold">{t("Ranking de Entradas no Período")}</h3>
-            <ol className="flex flex-col gap-2">
+          <div className="rounded-lg border border-border bg-surface p-4 shadow-xs">
+            <h3 className="mb-3 border-b border-border/60 pb-2 text-sm font-semibold text-text">
+              {t("Ranking de Entradas no Período")}
+            </h3>
+            <ol className="divide-y divide-border/50">
               {rankingReceita.map((emp, idx) => (
                 <li
                   key={emp.organization_id}
-                  className="flex items-center justify-between text-sm"
+                  className="flex items-center justify-between gap-3 py-2 text-sm first:pt-0 last:pb-0"
                 >
-                  <span className="truncate">
-                    <strong className="mr-2 font-mono text-xs text-text-muted">#{idx + 1}</strong>
+                  <span className="min-w-0 truncate text-text">
+                    <span className="mr-2 text-xs font-medium text-text-muted tabular-nums">
+                      #{idx + 1}
+                    </span>
                     {emp.unit_label}
                   </span>
-                  <span className="font-mono tabular-nums">
+                  <span className="shrink-0 font-medium text-text tabular-nums">
                     {formatarPrivado(emp.entradas_cents, emp.currency)}
                   </span>
                 </li>
@@ -504,19 +511,23 @@ export function HoldingClient({
             </ol>
           </div>
 
-          <div className="rounded-lg border border-border bg-surface-elevated p-4">
-            <h3 className="mb-3 text-sm font-semibold">{t("Ranking de Investimento em IA")}</h3>
-            <ol className="flex flex-col gap-2">
+          <div className="rounded-lg border border-border bg-surface p-4 shadow-xs">
+            <h3 className="mb-3 border-b border-border/60 pb-2 text-sm font-semibold text-text">
+              {t("Ranking de Investimento em IA")}
+            </h3>
+            <ol className="divide-y divide-border/50">
               {rankingIa.map((emp, idx) => (
                 <li
                   key={emp.organization_id}
-                  className="flex items-center justify-between text-sm"
+                  className="flex items-center justify-between gap-3 py-2 text-sm first:pt-0 last:pb-0"
                 >
-                  <span className="truncate">
-                    <strong className="mr-2 font-mono text-xs text-text-muted">#{idx + 1}</strong>
+                  <span className="min-w-0 truncate text-text">
+                    <span className="mr-2 text-xs font-medium text-text-muted tabular-nums">
+                      #{idx + 1}
+                    </span>
                     {emp.unit_label}
                   </span>
-                  <span className="font-mono tabular-nums">
+                  <span className="shrink-0 font-medium text-text tabular-nums">
                     {formatarPrivado(emp.ia_cost_usd_cents, "USD")}
                   </span>
                 </li>
@@ -528,10 +539,12 @@ export function HoldingClient({
 
       {/* Formulário de vínculo de empresas (Admin) */}
       {podeVincular && (
-        <section className="rounded-lg border border-border bg-surface-elevated p-4">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <section className="max-w-5xl rounded-lg border border-border bg-surface p-5 shadow-xs">
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-border/60 pb-3">
             <div>
-              <h3 className="text-sm font-semibold">{t("Vincular ou Configurar Unidade")}</h3>
+              <h3 className="text-sm font-semibold text-text">
+                {t("Vincular ou Configurar Unidade")}
+              </h3>
               <p className="text-xs text-text-muted">
                 {t(
                   "Use o código oficial BIZ-004 (eLiving) ou personalize o identificador da unidade.",
@@ -558,14 +571,14 @@ export function HoldingClient({
               e.preventDefault();
               vincularEmpresa.mutate(holdingAtivaId);
             }}
-            className="grid gap-3 md:grid-cols-5"
+            className="grid gap-3.5 md:grid-cols-5"
           >
-            <label className="flex flex-col gap-1 text-xs text-text-muted md:col-span-2">
+            <label className="flex flex-col gap-1 text-xs font-medium text-text-muted md:col-span-2">
               {t("Organização")}
               <select
                 value={orgAlvo}
                 onChange={(e) => setOrgAlvo(e.target.value)}
-                className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+                className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {(orgsAdministraveis.length > 0 ? orgsAdministraveis : organizacoes).map((o) => (
                   <option key={o.organization_id} value={o.organization_id}>
@@ -575,35 +588,35 @@ export function HoldingClient({
               </select>
             </label>
 
-            <label className="flex flex-col gap-1 text-xs text-text-muted">
+            <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
               {t("Código da unidade")}
               <input
                 type="text"
                 value={unitCode}
                 onChange={(e) => setUnitCode(e.target.value)}
                 required
-                className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+                className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               />
             </label>
 
-            <label className="flex flex-col gap-1 text-xs text-text-muted">
+            <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
               {t("Rótulo executivo")}
               <input
                 type="text"
                 value={unitLabel}
                 onChange={(e) => setUnitLabel(e.target.value)}
                 required
-                className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+                className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               />
             </label>
 
-            <label className="flex flex-col gap-1 text-xs text-text-muted">
+            <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
               {t("Cor de identificação")}
               <input
                 type="color"
                 value={themeHex}
                 onChange={(e) => setThemeHex(e.target.value)}
-                className="h-9 w-full cursor-pointer rounded-md border border-border bg-surface p-1"
+                className="h-9 w-full cursor-pointer rounded-md border border-border bg-surface p-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               />
             </label>
 
@@ -612,14 +625,15 @@ export function HoldingClient({
                 type="checkbox"
                 checked={contextoPessoal}
                 onChange={(e) => setContextoPessoal(e.target.checked)}
+                className="size-4 rounded-sm border-border accent-accent"
               />
               {t(
                 "Carteira pessoal (isolar e excluir automaticamente dos totais consolidados da Holding)",
               )}
             </label>
 
-            <div className="flex items-center justify-end gap-2 md:col-span-2">
-              <span className="text-xs text-text-muted">
+            <div className="flex items-center justify-end gap-3 md:col-span-2">
+              <span className="text-xs text-text-muted tabular-nums">
                 {vinculos.length} {t("vínculo(s) registrado(s)")}
               </span>
               <Button type="submit" size="sm" disabled={vincularEmpresa.isPending}>

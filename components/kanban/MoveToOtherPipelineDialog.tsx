@@ -17,6 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { useMoveLeadToPipeline } from "@/hooks/kanban/useUpdateLead";
 import {
   etapasAbertasDoDestino,
@@ -117,42 +118,46 @@ export function MoveToOtherPipelineDialog({
           com uma lista vazia e um botão que nunca habilita, sem dizer por quê.
         */}
         {destinos.data?.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-text-muted">
             {t("Este é o único funil. Crie outro funil para poder levar o negócio até ele.")}
           </p>
         ) : (
-          <Select
-            value={targetPipelineId}
-            onValueChange={(next) => {
-              setTargetPipelineId(next);
-              // A etapa é do funil: manter a anterior mandaria um `stage_id` de
-              // OUTRO funil, que o servidor recusa com 422.
-              setTargetStageId("");
-            }}
-          >
-            <SelectTrigger aria-label={t("Funil de destino")}>
-              <SelectValue placeholder={t("Escolha o funil de destino")} />
-            </SelectTrigger>
-            <SelectContent>
-              {(destinos.data ?? []).map((pipeline) => (
-                <SelectItem key={pipeline.id} value={pipeline.id}>
-                  {pipeline.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="space-y-1.5">
+            <Label htmlFor="move-target-pipeline">{t("Funil de destino")}</Label>
+            <Select
+              value={targetPipelineId}
+              onValueChange={(next) => {
+                setTargetPipelineId(next);
+                // A etapa é do funil: manter a anterior mandaria um `stage_id` de
+                // OUTRO funil, que o servidor recusa com 422.
+                setTargetStageId("");
+              }}
+            >
+              <SelectTrigger id="move-target-pipeline" aria-label={t("Funil de destino")}>
+                <SelectValue placeholder={t("Escolha o funil de destino")} />
+              </SelectTrigger>
+              <SelectContent>
+                {(destinos.data ?? []).map((pipeline) => (
+                  <SelectItem key={pipeline.id} value={pipeline.id}>
+                    {pipeline.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         )}
 
         {funilSemEtapaAberta ? (
-          <p className="text-sm text-destructive" role="alert">
+          <p className="text-sm text-error-fg" role="alert">
             {t(
               "Este funil não tem etapa aberta para receber o negócio. Escolha outro funil.",
             )}
           </p>
         ) : destino ? (
-          <div className="space-y-1">
+          <div className="space-y-1.5">
+            <Label htmlFor="move-target-stage">{t("Etapa de entrada")}</Label>
             <Select value={targetStageId} onValueChange={setTargetStageId}>
-              <SelectTrigger aria-label={t("Etapa de entrada")}>
+              <SelectTrigger id="move-target-stage" aria-label={t("Etapa de entrada")}>
                 <SelectValue placeholder={t("Primeira etapa aberta (padrão)")} />
               </SelectTrigger>
               <SelectContent>
@@ -163,7 +168,7 @@ export function MoveToOtherPipelineDialog({
                 ))}
               </SelectContent>
             </Select>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-text-muted">
               {t("Sem escolha, o negócio entra na primeira etapa aberta do funil.")}
             </p>
           </div>

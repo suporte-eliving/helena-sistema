@@ -234,7 +234,7 @@
   --agenda-pessoa-1: #ac4d40; /* telha */
   --agenda-pessoa-2: #bd7c20; /* âmbar */
   --agenda-pessoa-3: #7e6f01; /* oliva */
-  --agenda-pessoa-4: #11a19b; /* turquesa */
+  --agenda-pessoa-4: #0d7d78; /* turquesa */
   --agenda-pessoa-5: #0b7a9a; /* azul */
   --agenda-pessoa-6: #608bda; /* índigo */
   --agenda-pessoa-7: #7b5bad; /* violeta */
@@ -356,7 +356,7 @@
   --agenda-pessoa-1: #ac4d40; /* telha */
   --agenda-pessoa-2: #bd7c20; /* âmbar */
   --agenda-pessoa-3: #7e6f01; /* oliva */
-  --agenda-pessoa-4: #11a19b; /* turquesa */
+  --agenda-pessoa-4: #0d7d78; /* turquesa */
   --agenda-pessoa-5: #0b7a9a; /* azul */
   --agenda-pessoa-6: #608bda; /* índigo */
   --agenda-pessoa-7: #7b5bad; /* violeta */
@@ -372,8 +372,8 @@
 
   /* Text (dark) */
   --color-text: #f5f4ef;
-  --color-text-muted: #8e8b7f;
-  --color-text-subtle: #605e54;
+  --color-text-muted: #b8b5aa;
+  --color-text-subtle: #9e9b8f;
 
   /* Borders (dark) */
   --color-border: #33312a;
@@ -457,7 +457,7 @@
   --muted-foreground: var(--color-text-muted);
   --accent-foreground: var(--color-accent-fg);
   --destructive: var(--color-error);
-  --destructive-foreground: #ffffff;
+  --destructive-foreground: #161510;
   --border: var(--color-border);
   --input: var(--color-border);
   --ring: var(--color-accent-400);
@@ -571,8 +571,8 @@
   --color-primary-foreground: var(--color-accent-fg);
   --color-secondary: var(--color-surface-elevated);
   --color-secondary-foreground: var(--color-text);
-  --color-destructive: var(--color-error);
-  --color-destructive-foreground: #ffffff;
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-muted: var(--color-surface-elevated);
   --color-muted-foreground: var(--color-text-muted);
   --color-popover: var(--color-surface);
@@ -844,6 +844,23 @@
     font-family:
       var(--font-mono), ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
       "Courier New", monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Ritmo editorial consistente em toda a plataforma: títulos equilibrados sem
+     palavras órfãs e números tabulares em tabelas HTML nativas. */
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  table {
     font-variant-numeric: tabular-nums;
   }
 
@@ -1259,7 +1276,7 @@
   animation: ds-gaveta-entra var(--duration-slow) var(--ease-out-slow) 8ms both;
 }
 .ds-gaveta[data-state="closed"] {
-  animation: ds-gaveta-sai var(--duration-slow) var(--ease-out-slow) both;
+  animation: ds-gaveta-sai var(--duration-base) var(--ease-out-slow) both;
 }
 
 /* ---- O modal (Dialog e AlertDialog) ------------------------------------
@@ -1305,8 +1322,8 @@
 @keyframes ds-modal-entra {
   from {
     opacity: 0;
-    translate: var(--ds-modal-x, -50%) calc(var(--ds-modal-y, -50%) + 8px);
-    scale: 0.985;
+    translate: var(--ds-modal-x, -50%) calc(var(--ds-modal-y, -50%) + 6px);
+    scale: 0.96;
   }
   to {
     opacity: 1;
@@ -1322,8 +1339,8 @@
   }
   to {
     opacity: 0;
-    translate: var(--ds-modal-x, -50%) calc(var(--ds-modal-y, -50%) + 8px);
-    scale: 0.985;
+    translate: var(--ds-modal-x, -50%) calc(var(--ds-modal-y, -50%) + 4px);
+    scale: 0.97;
   }
 }
 
@@ -1331,7 +1348,7 @@
   animation: ds-modal-entra var(--duration-slow) var(--ease-out-slow) 8ms both;
 }
 .ds-modal[data-state="closed"] {
-  animation: ds-modal-sai var(--duration-slow) var(--ease-out-slow) both;
+  animation: ds-modal-sai var(--duration-base) var(--ease-out) both;
 }
 
 /* ---- Painéis presos a um gatilho (menu, seletor, popover, dica) --------
@@ -1345,39 +1362,42 @@
 @keyframes ds-painel-entra {
   from {
     opacity: 0;
-    translate: var(--ds-painel-de, 0 -8px);
+    translate: var(--ds-painel-de, 0 -6px);
+    scale: 0.96;
   }
   to {
     opacity: 1;
     translate: 0 0;
+    scale: 1;
   }
 }
 @keyframes ds-painel-sai {
   from {
     opacity: 1;
     translate: 0 0;
+    scale: 1;
   }
   to {
     opacity: 0;
-    translate: var(--ds-painel-de, 0 -8px);
+    translate: var(--ds-painel-de, 0 -4px);
+    scale: 0.97;
   }
 }
 
 /* O deslocamento aponta para o GATILHO: painel que abriu para baixo
-   (`data-side="bottom"`) entra subindo de -8px, como se saísse do botão. É a
-   "continuidade espacial" que abre a lei — a interface se desloca da posição
-   anterior para a atual, em vez de aparecer. */
+   (`data-side="bottom"`) entra subindo de -6px junto com scale(0.96) a partir
+   do `transform-origin` do gatilho — continuidade espacial sem partir do zero. */
 .ds-painel[data-side="top"] {
-  --ds-painel-de: 0 8px;
+  --ds-painel-de: 0 6px;
 }
 .ds-painel[data-side="bottom"] {
-  --ds-painel-de: 0 -8px;
+  --ds-painel-de: 0 -6px;
 }
 .ds-painel[data-side="left"] {
-  --ds-painel-de: 8px 0;
+  --ds-painel-de: 6px 0;
 }
 .ds-painel[data-side="right"] {
-  --ds-painel-de: -8px 0;
+  --ds-painel-de: -6px 0;
 }
 
 .ds-painel[data-state="open"] {

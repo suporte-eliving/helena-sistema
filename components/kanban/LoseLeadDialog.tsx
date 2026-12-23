@@ -155,24 +155,36 @@ export function LoseLeadDialog({
         </DialogHeader>
 
         <div className="grid gap-3">
-          <Label>{t("Motivo")}</Label>
-          <div className="grid grid-cols-1 gap-1.5">
-            {opcoes.map((opcao) => (
-              <label
-                key={opcao.valor}
-                className="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-accent"
-              >
-                <input
-                  type="radio"
-                  name="lost-reason"
-                  value={opcao.valor}
-                  checked={reasonCode === opcao.valor}
-                  onChange={(e) => setReasonCode(e.target.value)}
-                />
-                <span>{opcao.doFunil ? opcao.valor : t(rotuloDoMotivoDePerda(opcao.valor))}</span>
-              </label>
-            ))}
-          </div>
+          <fieldset className="grid gap-2">
+            <legend className="text-sm font-medium leading-none text-text">{t("Motivo")}</legend>
+            <div className="grid grid-cols-1 gap-1.5">
+              {opcoes.map((opcao) => {
+                const selecionado = reasonCode === opcao.valor;
+                return (
+                  <label
+                    key={opcao.valor}
+                    className={`flex cursor-pointer items-center gap-2.5 rounded-md border px-3 py-2 text-sm transition-colors duration-fast ease-out ${
+                      selecionado
+                        ? "border-accent bg-accent-soft/50 text-text"
+                        : "border-border bg-surface text-text hover:border-border-strong hover:bg-surface-elevated"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="lost-reason"
+                      value={opcao.valor}
+                      checked={selecionado}
+                      onChange={(e) => setReasonCode(e.target.value)}
+                      className="h-4 w-4 shrink-0 accent-accent"
+                    />
+                    <span className="min-w-0 flex-1">
+                      {opcao.doFunil ? opcao.valor : t(rotuloDoMotivoDePerda(opcao.valor))}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
           {reasonCode === OUTRO && (
             <div className="grid gap-1.5">
               <Label htmlFor="lost-reason-other">{t("Detalhe (opcional)")}</Label>
@@ -183,12 +195,20 @@ export function LoseLeadDialog({
                 placeholder={t("Ex: Cliente desistiu por X motivo")}
                 maxLength={MAX_LEN}
                 rows={3}
+                aria-invalid={outroRecusado || undefined}
+                aria-describedby={
+                  outroRecusado
+                    ? "lost-reason-other-error"
+                    : funilConfigurado
+                      ? "lost-reason-other-hint"
+                      : undefined
+                }
               />
-              <div className="text-right text-[11px] text-muted-foreground tabular-nums">
+              <div className="text-right text-xs text-text-muted tabular-nums">
                 {otherText.length}/{MAX_LEN}
               </div>
               {outroRecusado && (
-                <p role="alert" className="text-xs text-destructive">
+                <p id="lost-reason-other-error" role="alert" className="text-xs text-error-fg">
                   {/*
                     A MESMA frase do servidor, e não uma irmã: `lib/leads/motivo-da-perda.ts`
                     (#935) já devolve este texto quando o motivo chega fora da lista pela
@@ -212,7 +232,7 @@ export function LoseLeadDialog({
                 de ficar plantada antes de a pessoa digitar qualquer coisa.
               */}
               {(funilConfigurado || outroRecusado) && (
-                <p className="text-xs text-muted-foreground">
+                <p id="lost-reason-other-hint" className="text-xs text-text-muted">
                   {t(
                     "Para usar um motivo que não está aqui, cadastre em CRM › Ver tudo em CRM › Etapas do funil.",
                   )}

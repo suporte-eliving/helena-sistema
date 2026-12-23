@@ -50,21 +50,21 @@ export function ChannelRoutingForm({ initial }: { initial: ChannelRoutingSetting
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1">
           <label className="block text-sm font-medium" htmlFor={`modo-${channel.id}`}>{t("Como este número distribui")}</label>
-          <select id={`modo-${channel.id}`} data-testid={`modo-do-numero-${channel.id}`} className="w-full rounded-md border bg-background p-2 text-sm"
+          <select id={`modo-${channel.id}`} data-testid={`modo-do-numero-${channel.id}`} aria-describedby={`modo-hint-${channel.id}`} className="w-full rounded-md border border-input bg-background p-2 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             value={channel.distribution_mode ?? ""} onChange={(e) => trocarModo(channel.id, e.target.value)}>
             <option value="">{t("Usar o padrão da organização")}</option>
             {ROUTING_MODES.map((m) => <option key={m} value={m}>{t(MODO_COPY[m].titulo)}</option>)}
           </select>
-          <p className="text-xs text-muted-foreground">{t("Vale só para este número. Os números sem regra própria continuam com o que está definido para a organização.")}</p>
+          <p id={`modo-hint-${channel.id}`} className="text-xs text-muted-foreground">{t("Vale só para este número. Os números sem regra própria continuam com o que está definido para a organização.")}</p>
         </div>
         <div className="space-y-1">
           <label className="block text-sm font-medium" htmlFor={`destino-${channel.id}`}>{t("Atendente de destino padrão")}</label>
-          <select id={`destino-${channel.id}`} data-testid={`destino-do-numero-${channel.id}`} className="w-full rounded-md border bg-background p-2 text-sm"
+          <select id={`destino-${channel.id}`} data-testid={`destino-do-numero-${channel.id}`} aria-describedby={`destino-hint-${channel.id}`} className="w-full rounded-md border border-input bg-background p-2 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             value={channel.default_assignee_user_id ?? ""} onChange={(e) => trocarDestino(channel.id, e.target.value)} disabled={!channel.distribution_mode}>
             <option value="">{t("Nenhum — distribuir pelo modo")}</option>
             {initial.members.map((member) => <option key={member.id} value={member.id}>{t(member.name)}</option>)}
           </select>
-          <p className="text-xs text-muted-foreground">{t("Escolhendo uma pessoa, todo cliente novo deste número vai direto para ela, sem passar pela distribuição. Precisa estar disponível para receber.")}</p>
+          <p id={`destino-hint-${channel.id}`} className="text-xs text-muted-foreground">{t("Escolhendo uma pessoa, todo cliente novo deste número vai direto para ela, sem passar pela distribuição. Precisa estar disponível para receber.")}</p>
         </div>
       </div>
       <div className="grid gap-2 sm:grid-cols-2">

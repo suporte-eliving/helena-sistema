@@ -170,13 +170,13 @@ export function BarraInferior() {
                 {...intencao(aba.href)}
                 aria-current={aqui ? "page" : undefined}
                 className={cn(
-                  "relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md px-1 py-1",
+                  "relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md px-0.5 py-1",
                   "transition-[color,background-color] duration-fast",
                   aqui ? "text-accent" : "text-muted-foreground",
                 )}
               >
                 <Icone size={22} weight={aqui ? "fill" : "regular"} aria-hidden />
-                <span className="w-full truncate text-center text-[10px] leading-tight">
+                <span className="w-full truncate text-center text-[11px] leading-tight">
                   {t(aba.label)}
                 </span>
                 {/*

@@ -946,7 +946,7 @@ export function InboxLayout({
       <div
         ref={listaRef}
         className={cn(
-          "h-full min-h-0 flex-col border-r border-border md:flex",
+          "h-full min-h-0 flex-col border-r border-border bg-surface md:flex",
           colunas.lista,
         )}
       >
@@ -1004,7 +1004,7 @@ export function InboxLayout({
         ref={conversaRef}
         data-teclado-aberto={tecladoAberto ? "" : undefined}
         className={cn(
-          "h-full min-h-0 min-w-0 flex-col md:flex group/conversa",
+          "h-full min-h-0 min-w-0 flex-col md:flex bg-bg group/conversa",
           colunas.conversa,
         )}
       >
@@ -1022,7 +1022,7 @@ export function InboxLayout({
               className="gap-1 px-2"
               onClick={() => handleSelect(null)}
             >
-              <CaretLeft size={16} />
+              <CaretLeft size={16} aria-hidden />
               {t("Conversas")}
             </Button>
             <div className="flex-1" />
@@ -1030,7 +1030,7 @@ export function InboxLayout({
               <Sheet open={fichaAberta} onOpenChange={setFichaAberta}>
                 <SheetTrigger asChild>
                   <Button variant="ghost" size="sm" className="gap-1 px-2 xl:hidden">
-                    <IdentificationCard size={16} />
+                    <IdentificationCard size={16} aria-hidden />
                     {t("Ficha")}
                   </Button>
                 </SheetTrigger>
@@ -1219,7 +1219,7 @@ export function InboxLayout({
           >
             <span
               aria-hidden
-              className="w-px bg-border transition-colors group-hover:bg-primary group-focus-visible:bg-primary"
+              className="w-px bg-border transition-[width,background-color] duration-fast ease-out group-hover:w-0.5 group-hover:bg-accent group-focus-visible:w-0.5 group-focus-visible:bg-accent"
             />
           </span>
           {faixa?.temFicha && !painelRecolhido && (
@@ -1241,7 +1241,7 @@ export function InboxLayout({
             >
               <span
                 aria-hidden
-                className="w-px bg-border transition-colors group-hover:bg-primary group-focus-visible:bg-primary"
+                className="w-px bg-border transition-[width,background-color] duration-fast ease-out group-hover:w-0.5 group-hover:bg-accent group-focus-visible:w-0.5 group-focus-visible:bg-accent"
               />
             </span>
           )}

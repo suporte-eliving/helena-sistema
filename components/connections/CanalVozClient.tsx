@@ -168,11 +168,11 @@ export function CanalVozClient({ wacallsConfigured }: { wacallsConfigured: boole
   const conectado = estado?.paired ?? false;
 
   return (
-    <Card className="flex flex-col gap-4 p-4">
+    <Card className="flex max-w-3xl flex-col gap-4 p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold">{t("Chamada de voz por WhatsApp")}</h3>
-          <p className="text-xs text-muted-foreground">
+          <h3 className="text-sm font-semibold text-text">{t("Chamada de voz por WhatsApp")}</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">
             {t(
               "Um segundo aparelho vinculado ao mesmo número já conectado, só para ligar e atender chamadas. Escaneie uma vez para ativar.",
             )}
@@ -186,8 +186,8 @@ export function CanalVozClient({ wacallsConfigured }: { wacallsConfigured: boole
       </div>
 
       {conectado && (
-        <div className="rounded-md border border-border bg-muted/40 p-3 text-sm">
-          <p className="font-medium">{estado?.jid ?? t("Aparelho pareado")}</p>
+        <div className="rounded-md bg-surface-elevated/70 p-3 text-sm">
+          <p className="font-medium text-text tabular-nums">{estado?.jid ?? t("Aparelho pareado")}</p>
         </div>
       )}
 
@@ -198,22 +198,23 @@ export function CanalVozClient({ wacallsConfigured }: { wacallsConfigured: boole
               "No celular: WhatsApp → Aparelhos conectados → Conectar um aparelho → escaneie o código.",
             )}
           </p>
+          {/* Fundo branco óptico fixo (quiet zone do QR code nos temas claro e escuro). */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={qrDataUrl}
             alt={t("QR Code para parear chamada de voz")}
-            className="h-64 w-64 rounded-md border bg-white p-2"
+            className="h-64 w-64 rounded-md border border-border bg-white p-2"
           />
         </div>
       ) : pareando ? (
-        <div className="flex flex-col items-center gap-2 py-6 text-sm text-muted-foreground">
-          <CircleNotch size={28} className="animate-spin" aria-hidden />
+        <div className="flex flex-col items-center gap-2 py-6 text-sm text-muted-foreground" role="status">
+          <CircleNotch size={28} className="animate-spin" aria-hidden="true" />
           {t("Preparando o código…")}
         </div>
       ) : !conectado ? (
         <div>
           <Button size="sm" onClick={parear} disabled={pareando}>
-            <Phone size={14} aria-hidden />
+            <Phone size={14} aria-hidden="true" />
             {t("Parear chamada de voz")}
           </Button>
           <p className="mt-1.5 text-xs text-muted-foreground">
@@ -224,7 +225,7 @@ export function CanalVozClient({ wacallsConfigured }: { wacallsConfigured: boole
         </div>
       ) : (
         <div className="flex items-center gap-2 text-sm font-medium text-success-fg">
-          <CheckCircle size={18} weight="fill" aria-hidden />
+          <CheckCircle size={18} weight="fill" aria-hidden="true" />
           {t("Pronto para ligar — o botão de chamar aparece nos contatos com telefone.")}
         </div>
       )}

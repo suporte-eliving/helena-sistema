@@ -288,12 +288,18 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
               onChange={(e) => setLabel(e.target.value)}
               placeholder={t("Ex: CRM de assinaturas")}
               maxLength={80}
+              aria-invalid={Boolean(erros.label)}
+              aria-describedby={erros.label ? "ext-label-erro" : undefined}
             />
-            {erros.label && <p className="text-xs text-destructive">{erros.label}</p>}
+            {erros.label && (
+              <p id="ext-label-erro" role="alert" className="text-xs text-destructive">
+                {erros.label}
+              </p>
+            )}
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
-            <div className="col-span-2 space-y-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="space-y-2 sm:col-span-2">
               <Label htmlFor="ext-host">{t("Host")}</Label>
               <Input
                 id="ext-host"
@@ -304,8 +310,14 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
                 // fechada, e este domínio já está declarado lá — é a MESMA amostra
                 // do campo de webhook. Ensinar o formato não precisa de host novo.
                 placeholder="meusistema.com"
+                aria-invalid={Boolean(erros.host)}
+                aria-describedby={erros.host ? "ext-host-erro" : undefined}
               />
-              {erros.host && <p className="text-xs text-destructive">{erros.host}</p>}
+              {erros.host && (
+                <p id="ext-host-erro" role="alert" className="text-xs text-destructive">
+                  {erros.host}
+                </p>
+              )}
             </div>
             <div className="space-y-2">
               <Label htmlFor="ext-port">{t("Porta")}</Label>
@@ -314,8 +326,15 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
                 value={port}
                 onChange={(e) => setPort(e.target.value)}
                 inputMode="numeric"
+                className="tabular-nums"
+                aria-invalid={Boolean(erros.port)}
+                aria-describedby={erros.port ? "ext-port-erro" : undefined}
               />
-              {erros.port && <p className="text-xs text-destructive">{erros.port}</p>}
+              {erros.port && (
+                <p id="ext-port-erro" role="alert" className="text-xs text-destructive">
+                  {erros.port}
+                </p>
+              )}
             </div>
           </div>
 
@@ -326,13 +345,17 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
               value={database}
               onChange={(e) => setDatabase(e.target.value)}
               placeholder="outro_crm"
+              aria-invalid={Boolean(erros.database_name)}
+              aria-describedby={erros.database_name ? "ext-database-erro" : undefined}
             />
             {erros.database_name && (
-              <p className="text-xs text-destructive">{erros.database_name}</p>
+              <p id="ext-database-erro" role="alert" className="text-xs text-destructive">
+                {erros.database_name}
+              </p>
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="ext-user">{t("Usuário")}</Label>
               <Input
@@ -340,8 +363,14 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 autoComplete="off"
+                aria-invalid={Boolean(erros.username)}
+                aria-describedby={erros.username ? "ext-user-erro" : undefined}
               />
-              {erros.username && <p className="text-xs text-destructive">{erros.username}</p>}
+              {erros.username && (
+                <p id="ext-user-erro" role="alert" className="text-xs text-destructive">
+                  {erros.username}
+                </p>
+              )}
             </div>
             <div className="space-y-2">
               <Label htmlFor="ext-password">{t("Senha")}</Label>
@@ -352,8 +381,14 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete="new-password"
                 placeholder={editando ? t("Guardada — preencha só para trocar") : undefined}
+                aria-invalid={Boolean(erros.password)}
+                aria-describedby={erros.password ? "ext-password-erro" : undefined}
               />
-              {erros.password && <p className="text-xs text-destructive">{erros.password}</p>}
+              {erros.password && (
+                <p id="ext-password-erro" role="alert" className="text-xs text-destructive">
+                  {erros.password}
+                </p>
+              )}
             </div>
           </div>
 
@@ -390,7 +425,7 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
                 "Na conversa com um cliente, o assistente só lê as linhas em que esta coluna é igual ao telefone ou ao e-mail de quem está falando. Sem isso, ele consulta este banco nas conversas sem limitar ao cliente.",
               )}
             </p>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="ext-key-kind">{t("O que identifica o cliente")}</Label>
                 <Select value={identificador} onValueChange={(v) => setIdentificador(v as Identificador)}>
@@ -415,14 +450,18 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
                   disabled={identificador === "nenhum"}
                   placeholder={identificador === "email" ? "email" : "telefone"}
                   maxLength={128}
+                  aria-invalid={Boolean(erros.customer_key_column)}
+                  aria-describedby={erros.customer_key_column ? "ext-key-column-erro" : undefined}
                 />
                 {erros.customer_key_column && (
-                  <p className="text-xs text-destructive">{erros.customer_key_column}</p>
+                  <p id="ext-key-column-erro" role="alert" className="text-xs text-destructive">
+                    {erros.customer_key_column}
+                  </p>
                 )}
               </div>
             </div>
             {identificador === "phone" && (
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground tabular-nums">
                 {t("O telefone precisa estar gravado só com números, com ou sem o código do país ou o sinal + (5511999998888, 11999998888 ou +5511999998888).")}
               </p>
             )}
@@ -433,7 +472,7 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
             <p className="text-xs text-muted-foreground">
               {t("Quanto o assistente e a grade podem ler desta fonte. Aumente se o seu processo precisar.")}
             </p>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="space-y-2">
                 <Label htmlFor="ext-max-rows">{t("Linhas por consulta")}</Label>
                 <Input
@@ -441,11 +480,18 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
                   value={maxRows}
                   onChange={(e) => setMaxRows(e.target.value)}
                   inputMode="numeric"
+                  className="tabular-nums"
+                  aria-invalid={Boolean(erros.max_rows)}
+                  aria-describedby={erros.max_rows ? "ext-max-rows-erro" : undefined}
                 />
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground tabular-nums">
                   {LIMITE_LINHAS.minimo}–{LIMITE_LINHAS.maximo}
                 </p>
-                {erros.max_rows && <p className="text-xs text-destructive">{erros.max_rows}</p>}
+                {erros.max_rows && (
+                  <p id="ext-max-rows-erro" role="alert" className="text-xs text-destructive">
+                    {erros.max_rows}
+                  </p>
+                )}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="ext-max-filters">{t("Filtros por consulta")}</Label>
@@ -454,11 +500,18 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
                   value={maxFilters}
                   onChange={(e) => setMaxFilters(e.target.value)}
                   inputMode="numeric"
+                  className="tabular-nums"
+                  aria-invalid={Boolean(erros.max_filters)}
+                  aria-describedby={erros.max_filters ? "ext-max-filters-erro" : undefined}
                 />
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground tabular-nums">
                   {LIMITE_FILTROS.minimo}–{LIMITE_FILTROS.maximo}
                 </p>
-                {erros.max_filters && <p className="text-xs text-destructive">{erros.max_filters}</p>}
+                {erros.max_filters && (
+                  <p id="ext-max-filters-erro" role="alert" className="text-xs text-destructive">
+                    {erros.max_filters}
+                  </p>
+                )}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="ext-max-response">{t("Resposta para a IA (KB)")}</Label>
@@ -467,12 +520,17 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
                   value={maxResponseKb}
                   onChange={(e) => setMaxResponseKb(e.target.value)}
                   inputMode="numeric"
+                  className="tabular-nums"
+                  aria-invalid={Boolean(erros.max_response_kb)}
+                  aria-describedby={erros.max_response_kb ? "ext-max-response-erro" : undefined}
                 />
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground tabular-nums">
                   {KB_MIN}–{KB_MAX}
                 </p>
                 {erros.max_response_kb && (
-                  <p className="text-xs text-destructive">{erros.max_response_kb}</p>
+                  <p id="ext-max-response-erro" role="alert" className="text-xs text-destructive">
+                    {erros.max_response_kb}
+                  </p>
                 )}
               </div>
             </div>

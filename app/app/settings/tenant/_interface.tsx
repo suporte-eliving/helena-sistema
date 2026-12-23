@@ -62,7 +62,7 @@ export function InterfaceDaEmpresaForm({ initial, role, camposDeCompra = [] }: P
   }
 
   return (
-    <Card className="space-y-3 p-4">
+    <Card className="w-full max-w-2xl space-y-3 p-6">
       <h2 className="text-sm font-medium">{t("Menu lateral")}</h2>
       <p className="text-xs text-muted-foreground">
         {t(

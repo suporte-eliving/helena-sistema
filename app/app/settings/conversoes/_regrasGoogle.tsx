@@ -185,8 +185,8 @@ export function RegrasDeConversaoGoogle({
             )}
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <span className="text-sm text-muted-foreground" data-testid="etapas-enviando">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-sm tabular-nums text-muted-foreground" data-testid="etapas-enviando">
             {ligadas} {t("de")} {etapas.length} {t("etapas enviando")}
           </span>
           <Button type="button" variant="outline" onClick={usarRecomendado}>
@@ -195,11 +195,11 @@ export function RegrasDeConversaoGoogle({
         </div>
       </div>
 
-      <ul className="flex flex-col gap-3">
+      <ul className="divide-y divide-border border-t border-border">
         {etapas.map((e) => {
           const r = rascunhos[e.id]!;
           return (
-            <li key={e.id} className="rounded-md border p-4" data-testid={`regra-${e.id}`}>
+            <li key={e.id} className="py-4 first:pt-4 last:pb-0" data-testid={`regra-${e.id}`}>
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="truncate font-medium">{e.nome}</p>
@@ -235,7 +235,7 @@ export function RegrasDeConversaoGoogle({
                   </div>
                   <div className="flex flex-col gap-2">
                     <Label htmlFor={`acao-${e.id}`}>{t("Ação de conversão (ID)")}</Label>
-                    <div className="flex gap-2">
+                    <div className="flex flex-col gap-2 sm:flex-row">
                       <Input
                         id={`acao-${e.id}`}
                         inputMode="numeric"
@@ -261,7 +261,7 @@ export function RegrasDeConversaoGoogle({
                     <Label htmlFor={`categoria-${e.id}`}>{t("Categoria da conversão")}</Label>
                     <select
                       id={`categoria-${e.id}`}
-                      className="rounded-md border bg-background p-2 text-sm"
+                      className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                       value={r.category}
                       onChange={(ev) =>
                         mudar(e.id, { category: ev.target.value as CategoriaDeConversao })
@@ -281,7 +281,7 @@ export function RegrasDeConversaoGoogle({
                     <Label htmlFor={`canal-${e.id}`}>{t("Canal de entrada")}</Label>
                     <select
                       id={`canal-${e.id}`}
-                      className="rounded-md border bg-background p-2 text-sm"
+                      className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                       value={r.channel}
                       onChange={(ev) => mudar(e.id, { channel: ev.target.value as CanalDeEntrada })}
                     >
@@ -295,6 +295,7 @@ export function RegrasDeConversaoGoogle({
                   <div className="flex items-center gap-3 md:col-span-2">
                     <Switch
                       id={`incluida-${e.id}`}
+                      aria-label={t('Incluir na coluna "Conversões" (os lances otimizam por ela)')}
                       checked={r.includedInConversions}
                       onCheckedChange={(v) => mudar(e.id, { includedInConversions: v })}
                     />

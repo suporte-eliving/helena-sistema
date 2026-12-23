@@ -69,10 +69,12 @@ function RenameForm({
           maxLength={80}
           required
           autoFocus
+          aria-invalid={Boolean(erro)}
+          aria-describedby={erro ? "rename-flow-error" : undefined}
         />
       </div>
       {erro && (
-        <p role="alert" data-testid="rename-flow-error" className="text-sm text-error-fg">
+        <p id="rename-flow-error" role="alert" data-testid="rename-flow-error" className="text-sm text-error-fg">
           {erro}
         </p>
       )}

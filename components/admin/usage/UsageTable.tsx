@@ -1,5 +1,4 @@
 "use client";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -104,17 +103,17 @@ export function UsageTable({ tenants, range }: UsageTableProps) {
         </Button>
       </div>
 
-      <div className="rounded-md border">
+      <div className="overflow-x-auto rounded-lg border bg-card">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Tenant</TableHead>
-              <TableHead>{t("Agente")}</TableHead>
-              <TableHead className="text-right">{t("Mensagens")}</TableHead>
-              <TableHead className="text-right">{t("Conversas")}</TableHead>
-              <TableHead className="text-right">{t("Invoc. AI")}</TableHead>
-              <TableHead className="text-right">Tokens</TableHead>
-              <TableHead className="text-right">{t("Custo AI")}</TableHead>
+              <TableHead className="normal-case tracking-normal">Tenant</TableHead>
+              <TableHead className="normal-case tracking-normal">{t("Agente")}</TableHead>
+              <TableHead className="text-right normal-case tracking-normal">{t("Mensagens")}</TableHead>
+              <TableHead className="text-right normal-case tracking-normal">{t("Conversas")}</TableHead>
+              <TableHead className="text-right normal-case tracking-normal">{t("Invoc. AI")}</TableHead>
+              <TableHead className="text-right normal-case tracking-normal">Tokens</TableHead>
+              <TableHead className="text-right normal-case tracking-normal">{t("Custo AI")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -123,9 +122,9 @@ export function UsageTable({ tenants, range }: UsageTableProps) {
                 <TableCell>
                   <div className="flex flex-col gap-0.5">
                     <span className="text-sm font-medium">{row.tenant_name}</span>
-                    <Badge variant="secondary" className="w-fit px-1.5 py-0 text-[10px]">
+                    <span className="font-mono text-xs text-muted-foreground">
                       {row.tenant_slug}
-                    </Badge>
+                    </span>
                   </div>
                 </TableCell>
                 <TableCell className="text-sm">

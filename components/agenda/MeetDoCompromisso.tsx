@@ -173,7 +173,7 @@ export function MeetDoCompromisso({
           </label>
           <select
             id={`meet-destination-${id}`}
-            className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+            className="h-9 w-full rounded-md border border-input bg-surface px-3 text-sm text-text transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             value={sendTo}
             onChange={(e) => setDestination(e.target.value)}
             disabled={!meeting.destinations.length || action.isPending}

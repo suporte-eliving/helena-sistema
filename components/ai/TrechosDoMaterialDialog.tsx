@@ -86,7 +86,7 @@ export function TrechosDoMaterialDialog({ sourceId, nome, aberto, onFechar }: Pr
           {/* `trecho`, e não `t`: o `t` do `useT()` já ocupa o nome neste escopo. */}
           {data?.trechos.map((trecho) => (
             <div key={trecho.id} className="rounded-md border border-border bg-surface p-3">
-              <div className="mb-1 flex items-center justify-between text-xs text-text-muted">
+              <div className="mb-1 flex items-center justify-between text-xs text-text-muted tabular-nums">
                 <span>
                   {t("Trecho")} {trecho.position + 1}
                 </span>
@@ -98,7 +98,7 @@ export function TrechosDoMaterialDialog({ sourceId, nome, aberto, onFechar }: Pr
             </div>
           ))}
           {data?.truncado ? (
-            <p className="text-xs text-text-muted">
+            <p className="text-xs text-text-muted tabular-nums">
               {t("Mostrando os primeiros trechos de")} {data.total}.{" "}
               {t(
                 "Uma tela não folheia mil pedaços — o restante está no acervo e o agente alcança todos.",

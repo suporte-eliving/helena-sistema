@@ -114,13 +114,14 @@ export function Art15Form({
             <Textarea
               id={`art15-${campo.chave}`}
               data-testid={`art15-${campo.chave}`}
+              aria-describedby={`art15-${campo.chave}-hint`}
               value={form[campo.chave]}
               maxLength={campo.max}
               disabled={isPending}
               rows={campo.chave === "prazo_conservacao" ? 2 : 4}
               onChange={(e) => setForm((f) => ({ ...f, [campo.chave]: e.target.value }))}
             />
-            <p className="text-xs text-muted-foreground">
+            <p id={`art15-${campo.chave}-hint`} className="text-xs tabular-nums text-muted-foreground">
               {campo.ajuda} {t("Máximo de {n} caracteres.").replace("{n}", String(campo.max))}
             </p>
           </div>

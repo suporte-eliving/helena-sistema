@@ -37,13 +37,13 @@ export default async function Page() {
   const t = (texto: string) => traduzir(texto, user.idioma);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-semibold">{t("Financeiro")}</h1>
-        <p className="text-sm text-text-muted">
+    <div className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col gap-6 p-4 sm:p-6">
+      <header className="space-y-1">
+        <h1 className="text-balance text-2xl font-semibold tracking-tight">{t("Financeiro")}</h1>
+        <p className="max-w-2xl text-sm text-text-muted">
           {t("Onde o dinheiro fica, como o cliente paga e como cada lançamento é classificado.")}
         </p>
-      </div>
+      </header>
       <CatalogoFinanceiro
         podeEditar={podeEditar}
         comissaoDisponivel={await moduloLigado(createAdminClient(), "financeiro")}

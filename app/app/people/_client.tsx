@@ -80,46 +80,52 @@ export function PeopleListClient() {
     <div className="flex flex-col gap-4 p-4 md:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold">{t("Pessoas")}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{t("Pessoas")}</h1>
           <p className="text-sm text-muted-foreground">
             {t("Decisores e contatos — telefones ficam em Contatos.")}
           </p>
         </div>
         <Button onClick={() => setCreateOpen(true)}>
-          <Plus className="mr-2 size-4" />
+          <Plus className="mr-2 size-4" aria-hidden="true" />
           {t("Nova pessoa")}
         </Button>
       </div>
 
-      <div className="relative max-w-sm">
-        <MagnifyingGlass className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
-        <Input
-          className="pl-8"
-          value={searchInput}
-          onChange={(e) => setSearchInput(e.target.value)}
-          placeholder={t("Buscar por nome ou e-mail")}
-          autoComplete="new-password"
-        />
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative w-full max-w-sm">
+          <MagnifyingGlass
+            className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <Input
+            className="pl-8"
+            aria-label={t("Buscar por nome ou e-mail")}
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder={t("Buscar por nome ou e-mail")}
+            autoComplete="new-password"
+          />
+        </div>
       </div>
 
       <Card className="overflow-hidden">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>{t("Nome")}</TableHead>
-              <TableHead>E-mail</TableHead>
-              <TableHead>{t("Atualizado")}</TableHead>
+              <TableHead className="normal-case tracking-normal">{t("Nome")}</TableHead>
+              <TableHead className="normal-case tracking-normal">E-mail</TableHead>
+              <TableHead className="text-right normal-case tracking-normal">{t("Atualizado")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {loading ? (
               <TableRow>
-                <TableCell colSpan={3}>{t("Carregando…")}</TableCell>
+                <TableCell colSpan={3} className="text-muted-foreground">{t("Carregando…")}</TableCell>
               </TableRow>
             ) : rows.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={3} className="py-10 text-center text-muted-foreground">
-                  <UserCircle className="mx-auto mb-2 size-8 opacity-40" />
+                  <UserCircle className="mx-auto mb-2 size-8 opacity-40" aria-hidden="true" />
                   {t("Nenhuma pessoa ainda.")}
                 </TableCell>
               </TableRow>
@@ -132,7 +138,7 @@ export function PeopleListClient() {
                     </Link>
                   </TableCell>
                   <TableCell>{p.email || "—"}</TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
+                  <TableCell className="whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground">
                     {new Date(p.updated_at).toLocaleString()}
                   </TableCell>
                 </TableRow>
@@ -149,12 +155,12 @@ export function PeopleListClient() {
           </DialogHeader>
           <div className="grid gap-3">
             <div className="grid gap-1.5">
-              <Label>{t("Nome completo")}</Label>
-              <Input value={fullName} onChange={(e) => setFullName(e.target.value)} />
+              <Label htmlFor="person-full-name">{t("Nome completo")}</Label>
+              <Input id="person-full-name" value={fullName} onChange={(e) => setFullName(e.target.value)} />
             </div>
             <div className="grid gap-1.5">
-              <Label>E-mail</Label>
-              <Input value={email} onChange={(e) => setEmail(e.target.value)} />
+              <Label htmlFor="person-email">E-mail</Label>
+              <Input id="person-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
             </div>
           </div>
           <DialogFooter>

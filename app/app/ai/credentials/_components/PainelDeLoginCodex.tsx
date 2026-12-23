@@ -136,17 +136,17 @@ export function PainelDeLoginCodex({
           )}
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="max-w-3xl space-y-4">
         <div className="space-y-1">
-          <Label htmlFor="codex-link" className="text-base">
+          <Label htmlFor="codex-link" className="text-sm">
             {t("Link de acesso")}
           </Label>
           <Input id="codex-link" readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
         </div>
 
-        <div className="flex items-end gap-3">
-          <div className="flex-1 space-y-1">
-            <Label htmlFor="codex-codigo" className="text-base">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="min-w-0 flex-1 space-y-1">
+            <Label htmlFor="codex-codigo" className="text-sm">
               {t("Endereço em que o navegador parou")}
             </Label>
             <Input
@@ -164,10 +164,10 @@ export function PainelDeLoginCodex({
         </div>
 
         <div
-          className="space-y-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-4 text-sm"
+          className="space-y-2 rounded-lg border border-warning/40 bg-warning-bg p-4 text-sm text-text"
           data-testid="aviso-login-codex"
         >
-          <p className="font-medium">{t("Antes de ligar")}</p>
+          <p className="font-medium text-warning-fg">{t("Antes de ligar")}</p>
           <ul className="list-disc space-y-1 pl-5">
             <li>
               {t(
@@ -192,7 +192,7 @@ export function PainelDeLoginCodex({
           </ul>
         </div>
 
-        <div className="flex items-center justify-between gap-3 rounded-lg border p-4 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 text-sm">
           <p data-testid="estado-login-codex">
             {jaConectado && !siwcAutorizado && !conectouAgora
               ? t("Há um login anterior salvo, mas ele ainda não autorizou o uso do plano ChatGPT. Conecte novamente por este link para listar modelos e usar a assinatura.")

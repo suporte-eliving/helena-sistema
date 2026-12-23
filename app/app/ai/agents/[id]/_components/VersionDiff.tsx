@@ -127,7 +127,7 @@ export function VersionDiff({ versionA, versionB }: Props) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-2 text-sm">
+      <div className="flex items-center gap-2 text-sm tabular-nums">
         <Badge variant="outline">v{versionA.version_number}</Badge>
         <span className="text-muted-foreground">→</span>
         <Badge variant="outline">v{versionB.version_number}</Badge>
@@ -153,8 +153,8 @@ export function VersionDiff({ versionA, versionB }: Props) {
                 {fields.map((f) => (
                   <tr key={f.key} className="border-t border-border/40">
                     <td className="whitespace-nowrap py-1 pr-3 font-mono">{t(f.label)}</td>
-                    <td className="whitespace-nowrap py-1 pr-3 font-mono text-destructive">{String(f.a)}</td>
-                    <td className="whitespace-nowrap py-1 font-mono text-emerald-600">{String(f.b)}</td>
+                    <td className="whitespace-nowrap py-1 pr-3 font-mono text-destructive tabular-nums">{String(f.a)}</td>
+                    <td className="whitespace-nowrap py-1 font-mono text-success-fg tabular-nums">{String(f.b)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -178,7 +178,7 @@ export function VersionDiff({ versionA, versionB }: Props) {
               {skillsA === null ? t("todas") : t("lista própria")}
             </span>
             {" → "}
-            <span className="font-mono text-emerald-600">
+            <span className="font-mono text-success-fg">
               {skillsB === null ? t("todas") : t("lista própria")}
             </span>
           </p>
@@ -206,7 +206,7 @@ export function VersionDiff({ versionA, versionB }: Props) {
               {String(versionA.followup?.enabled ?? false)}
             </span>{" "}
             →{" "}
-            <span className="font-mono text-emerald-600">
+            <span className="font-mono text-success-fg">
               {String(versionB.followup?.enabled ?? false)}
             </span>
           </p>
@@ -216,7 +216,7 @@ export function VersionDiff({ versionA, versionB }: Props) {
             {t("Retornos marcados pelo agente habilitados:")}{" "}
             <span className="font-mono text-destructive">{String(callbackEnabledA)}</span>
             {" → "}
-            <span className="font-mono text-emerald-600">{String(callbackEnabledB)}</span>
+            <span className="font-mono text-success-fg">{String(callbackEnabledB)}</span>
           </p>
         ) : null}
         <Pills label={t("Fluxos adicionados")} tone="add" items={followupFlows.added} />
@@ -234,7 +234,7 @@ export function VersionDiff({ versionA, versionB }: Props) {
           {lines.map((l, idx) => {
             const cls =
               l.kind === "add"
-                ? "block bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                ? "block bg-success-bg text-success-fg"
                 : l.kind === "del"
                   ? "block bg-destructive/10 text-destructive"
                   : "block";
@@ -255,7 +255,7 @@ export function VersionDiff({ versionA, versionB }: Props) {
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="space-y-2">
-      <h4 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <h4 className="text-xs font-medium text-muted-foreground">
         {title}
       </h4>
       <div className="space-y-2">{children}</div>
@@ -282,7 +282,7 @@ function Pills({
           variant="outline"
           className={
             tone === "add"
-              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+              ? "border-success/40 bg-success-bg text-success-fg"
               : "border-destructive/40 bg-destructive/10 text-destructive"
           }
         >

@@ -27,10 +27,10 @@ export default async function ProposalsPage() {
   const idioma = user.idioma;
 
   return (
-    <div className="flex h-full flex-col gap-6 p-6">
-      <header>
+    <div className="flex h-full min-w-0 flex-col gap-6 md:p-2">
+      <header className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">{traduzir("Propostas", idioma)}</h1>
-        <p className="text-sm text-muted-foreground">
+        <p className="max-w-3xl text-sm text-muted-foreground">
           {traduzir(
             "Próximos passos que o assistente sugeriu e esperam sua decisão. Aprovar e ignorar são registrados — ignorar é uma decisão, não a falta dela.",
             idioma,

@@ -101,7 +101,7 @@ export function BarraDeAcoesEmLote({
       aria-label={t("Ações em lote")}
       data-testid="barra-de-acoes-em-lote"
     >
-      <span className="mr-1 text-xs font-medium text-foreground">
+      <span className="mr-1 text-xs font-medium tabular-nums text-foreground">
         {quantidade === 1
           ? t("1 conversa selecionada")
           : `${quantidade} ${t("conversas selecionadas")}`}
@@ -183,7 +183,7 @@ export function BarraDeAcoesEmLote({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>
+            <DialogTitle className="tabular-nums">
               {quantidade === 1
                 ? t("Transferir a conversa selecionada")
                 : `${t("Transferir")} ${quantidade} ${t("conversas selecionadas")}`}

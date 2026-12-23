@@ -171,21 +171,21 @@ export function SyncPhoneContactsDialog({ open, onOpenChange }: Props) {
                 aviso fica no caminho do clique, não escondido na descrição. */}
             <div
               role="note"
-              className="flex items-start gap-2 rounded-md border border-warning-fg/30 bg-warning-bg p-3 text-sm"
+              className="flex items-start gap-2 rounded-md border border-warning/35 bg-warning-bg p-3 text-sm text-warning-fg"
             >
-              <Warning size={18} weight="duotone" aria-hidden className="mt-0.5 shrink-0 text-warning-fg" />
+              <Warning size={18} weight="duotone" aria-hidden="true" className="mt-0.5 shrink-0 text-warning-fg" />
               <p>
                 {t(
                   "Isto traz todos os contatos salvos no celular, inclusive os pessoais. Só mande campanha a quem autorizou receber.",
                 )}
               </p>
             </div>
-            <DialogFooter>
+            <DialogFooter className="gap-2">
               <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={sincronizar.isPending}>
                 {t("Cancelar")}
               </Button>
               <Button type="submit" disabled={!numero || sincronizar.isPending || canais.isLoading}>
-                <ArrowsClockwise size={16} weight="bold" aria-hidden />
+                <ArrowsClockwise size={16} weight="bold" aria-hidden="true" />
                 <span>{sincronizar.isPending ? t("Sincronizando…") : t("Sincronizar")}</span>
               </Button>
             </DialogFooter>
@@ -193,26 +193,28 @@ export function SyncPhoneContactsDialog({ open, onOpenChange }: Props) {
         )}
 
         {resumo && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap gap-2 text-sm">
-              <span className="rounded-md bg-surface px-2 py-1">
+          <div role="status" className="space-y-3">
+            <div className="flex flex-wrap gap-2 text-sm tabular-nums">
+              <span className="rounded-md bg-surface-elevated px-2.5 py-1 text-text-muted">
                 {resumo.lidos} {t("lido(s) no aparelho")}
               </span>
-              <span className="rounded-md px-2 py-1 font-medium">
+              <span className="rounded-md bg-success-bg px-2.5 py-1 font-medium text-success-fg">
                 {resumo.importados} {t("importado(s)")}
               </span>
               {resumo.ja_existentes > 0 && (
-                <span className="rounded-md bg-surface px-2 py-1">
+                <span className="rounded-md bg-surface-elevated px-2.5 py-1 text-text-muted">
                   {resumo.ja_existentes} {t("já existente(s)")}
                 </span>
               )}
               {resumo.ignorados > 0 && (
-                <span className="rounded-md bg-surface px-2 py-1">
+                <span className="rounded-md bg-surface-elevated px-2.5 py-1 text-text-muted">
                   {resumo.ignorados} {t("ignorado(s)")}
                 </span>
               )}
               {resumo.erros > 0 && (
-                <span className="rounded-md px-2 py-1 font-medium">{resumo.erros} {t("com erro")}</span>
+                <span className="rounded-md bg-error-bg px-2.5 py-1 font-medium text-error-fg">
+                  {resumo.erros} {t("com erro")}
+                </span>
               )}
             </div>
             {resumo.truncado && (
@@ -222,14 +224,14 @@ export function SyncPhoneContactsDialog({ open, onOpenChange }: Props) {
                 )}
               </p>
             )}
-            <DialogFooter>
+            <DialogFooter className="gap-2">
               {continuar ? (
                 <>
                   <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
                     {t("Concluir")}
                   </Button>
                   <Button type="button" onClick={sincronizarAgora} disabled={sincronizar.isPending}>
-                    <ArrowsClockwise size={16} weight="bold" aria-hidden />
+                    <ArrowsClockwise size={16} weight="bold" aria-hidden="true" />
                     <span>
                       {sincronizar.isPending ? t("Sincronizando…") : t("Continuar de onde parou")}
                     </span>

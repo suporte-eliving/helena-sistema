@@ -121,12 +121,12 @@ export function BarraDeContatosEmLote({
 
   return (
     <div
-      className="flex flex-wrap items-center gap-1.5 border-b border-border bg-surface-elevated px-3 py-2"
+      className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-surface-elevated px-3 py-2"
       role="toolbar"
       aria-label={t("Ações em lote")}
       data-testid="barra-de-contatos-em-lote"
     >
-      <span className="mr-1 text-xs font-medium text-foreground">
+      <span className="mr-1 text-xs font-medium tabular-nums text-foreground">
         {quantidade === 1
           ? t("1 contato selecionado")
           : `${quantidade} ${t("contatos selecionados")}`}
@@ -143,14 +143,14 @@ export function BarraDeContatosEmLote({
             onSelect={() => setEtiquetaAberta("add")}
             data-testid="lote-adicionar-etiqueta"
           >
-            <Tag size={14} className="mr-2" aria-hidden />
+            <Tag size={14} className="mr-2" aria-hidden="true" />
             {t("Adicionar etiqueta")}
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={() => setEtiquetaAberta("remove")}
             data-testid="lote-remover-etiqueta"
           >
-            <Tag size={14} className="mr-2" aria-hidden />
+            <Tag size={14} className="mr-2" aria-hidden="true" />
             {t("Remover etiqueta")}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
@@ -159,7 +159,7 @@ export function BarraDeContatosEmLote({
               onSelect={() => setResponsavelAberto(true)}
               data-testid="lote-mudar-responsavel"
             >
-              <Users size={14} className="mr-2" aria-hidden />
+              <Users size={14} className="mr-2" aria-hidden="true" />
               {t("Mudar responsável")}
             </DropdownMenuItem>
           )}
@@ -167,7 +167,7 @@ export function BarraDeContatosEmLote({
             onSelect={() => setCampoAberto(true)}
             data-testid="lote-preencher-campo"
           >
-            <PencilSimple size={14} className="mr-2" aria-hidden />
+            <PencilSimple size={14} className="mr-2" aria-hidden="true" />
             {t("Preencher campo personalizado")}
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -180,7 +180,7 @@ export function BarraDeContatosEmLote({
         aria-label={t("Limpar seleção")}
         data-testid="lote-limpar"
       >
-        <X size={14} aria-hidden />
+        <X size={14} aria-hidden="true" />
       </Button>
 
       <Dialog

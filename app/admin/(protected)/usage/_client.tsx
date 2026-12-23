@@ -40,7 +40,7 @@ export function UsageClient() {
 
         {/* Range selector */}
         <Select value={range} onValueChange={(v) => setRange(v as UsageRange)}>
-          <SelectTrigger className="w-[180px]">
+          <SelectTrigger className="w-full sm:w-[180px]" aria-label={t("Período")}>
             <SelectValue placeholder={t("Período")} />
           </SelectTrigger>
           <SelectContent>

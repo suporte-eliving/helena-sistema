@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { TopBar } from "@/components/shell/TopBar";
 import { BarraInferior } from "@/components/shell/BarraInferior";
@@ -11,6 +12,20 @@ import { useCrmAlerts } from "@/hooks/notifications/useCrmAlerts";
 import { useNotifyOpenFromServiceWorker } from "@/lib/notifications/notify_open";
 import { ensureNotifyServiceWorker } from "@/lib/notifications/service_worker";
 import { estiloDaReserva, useOcupacaoDoRodape } from "@/lib/ui/rodape-ocupado";
+import { cn } from "@/lib/utils";
+
+function ehTelaAlturaFixaOuSemBalao(pathname: string | null): boolean {
+  if (!pathname) return false;
+  return (
+    pathname === "/app/inbox" ||
+    pathname.startsWith("/app/inbox/") ||
+    pathname === "/app/ai/cases" ||
+    pathname.startsWith("/app/ai/cases/") ||
+    pathname.startsWith("/app/pipelines/") ||
+    pathname === "/app/ai/maestro" ||
+    pathname.startsWith("/app/ai/maestro/")
+  );
+}
 
 interface AppShellProps {
   sidebarCollapsed: boolean;
@@ -48,6 +63,14 @@ export function AppShell({ sidebarCollapsed, podeAtender, children }: AppShellPr
   // o `p-6` inteiro é rodapé. Com o painel de chamada na tela, é ele que
   // decide a faixa que o conteúdo perde, e ninguém mais mede isso por fora.
   const ocupacaoDoRodape = useOcupacaoDoRodape();
+  const pathname = usePathname();
+  // O balão flutuante do Maestro não se registra em `--rodape-ocupado` para
+  // não encolher a altura fixa de Inbox/Casos/Funis. Nas demais telas roláveis,
+  // o `<main>` garante folga inferior para que nenhum botão/input no fim do
+  // scroll fique coberto pelo balão (desktop via `sm:pb-24`; quando uma peça
+  // fixa como a barra inferior mobile ocupa `--rodape-ocupado` e o estilo inline
+  // assume o paddingBottom do `<main>`, um espaçador no fim garante a folga).
+  const reservarEspacoDoMaestro = !ehTelaAlturaFixaOuSemBalao(pathname);
   return (
     /*
       `min-h-dvh`, e não `min-h-screen`: `100vh` no celular é a janela com a
@@ -110,11 +133,17 @@ export function AppShell({ sidebarCollapsed, podeAtender, children }: AppShellPr
           peça fixa quem cobre isso é o terceiro termo do `max()` do contrato.
         */}
         <main
-          className="flex-1 overflow-auto p-4 pb-area-segura sm:p-6"
+          className={cn(
+            "flex-1 overflow-auto px-4 pt-4 pb-area-segura sm:px-6 sm:pt-6",
+            reservarEspacoDoMaestro && "pb-[calc(var(--rodape-ocupado,0px)+5.5rem)] sm:pb-24",
+          )}
           style={estiloDaReserva(ocupacaoDoRodape)}
           data-rodape-ocupado={ocupacaoDoRodape}
         >
           {children}
+          {reservarEspacoDoMaestro && ocupacaoDoRodape > 0 ? (
+            <div aria-hidden="true" data-reserva-maestro="" className="h-20 w-full shrink-0" />
+          ) : null}
         </main>
       </div>
       {/*

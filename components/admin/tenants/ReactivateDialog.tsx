@@ -99,7 +99,7 @@ export function ReactivateDialog({
         <div className="space-y-2 py-2">
           <Label htmlFor="reactivate-reason">
             {t("Motivo da reativação")}{" "}
-            <span className="text-muted-foreground text-xs font-normal">
+            <span className="text-xs font-normal text-muted-foreground tabular-nums">
               ({reason.length}/500)
             </span>
           </Label>
@@ -113,10 +113,11 @@ export function ReactivateDialog({
             }}
             rows={4}
             maxLength={500}
+            aria-invalid={Boolean(error)}
             aria-describedby={error ? "reactivate-reason-error" : undefined}
           />
           {error && (
-            <p id="reactivate-reason-error" className="text-xs text-destructive" role="alert">
+            <p id="reactivate-reason-error" className="text-xs text-error-fg" role="alert">
               {error}
             </p>
           )}

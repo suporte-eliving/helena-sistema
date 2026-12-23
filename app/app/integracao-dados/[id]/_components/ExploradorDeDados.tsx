@@ -305,7 +305,7 @@ export function ExploradorDeDados({ connectionId, soLiberadas = false }: Props) 
           )}
           {porSchema.map(([schema, tabelas]) => (
             <div key={schema} className="mb-3">
-              <p className="px-2 py-1 text-xs font-semibold uppercase text-muted-foreground">{schema}</p>
+              <p className="px-2 py-1 text-xs font-medium text-muted-foreground">{schema}</p>
               <ul className="space-y-0.5">
                 {tabelas.map((tabela) => {
                   const ativa =
@@ -315,8 +315,8 @@ export function ExploradorDeDados({ connectionId, soLiberadas = false }: Props) 
                       <button
                         type="button"
                         onClick={() => selecionar(tabela)}
-                        className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-accent-soft ${
-                          ativa ? "bg-accent-soft font-medium" : ""
+                        className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-sm transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
+                          ativa ? "bg-accent-soft font-medium text-text" : "hover:bg-surface-elevated"
                         }`}
                       >
                         <span className="truncate">{tabela.nome}</span>
@@ -342,11 +342,11 @@ export function ExploradorDeDados({ connectionId, soLiberadas = false }: Props) 
         {selecionada && (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
-              <div className="flex items-center gap-2 text-sm">
-                <span className="font-medium">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="font-medium text-text">
                   {selecionada.schema}.{selecionada.nome}
                 </span>
-                <span className="text-muted-foreground">
+                <span className="text-muted-foreground tabular-nums">
                   ~{selecionada.estimativaLinhas.toLocaleString()} {t("linhas (estimativa)")}
                 </span>
               </div>
@@ -358,7 +358,7 @@ export function ExploradorDeDados({ connectionId, soLiberadas = false }: Props) 
                     setOffset(0);
                   }}
                 >
-                  <SelectTrigger className="h-8 w-[110px]" aria-label={t("Linhas por página")}>
+                  <SelectTrigger className="h-8 w-[110px] tabular-nums" aria-label={t("Linhas por página")}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -430,11 +430,11 @@ export function ExploradorDeDados({ connectionId, soLiberadas = false }: Props) 
                             <button
                               type="button"
                               onClick={() => ordenarPor(coluna)}
-                              className="inline-flex max-w-full items-center gap-1 hover:underline"
+                              className="inline-flex max-w-full items-center gap-1 rounded-sm hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                               title={ehPk ? t("Chave primária") : undefined}
                             >
                               {ehPk && (
-                                <span className="rounded-md bg-surface-elevated px-1 text-[10px] font-semibold text-text-muted">
+                                <span className="rounded-md bg-surface-elevated px-1 text-xs font-semibold text-text-muted">
                                   PK
                                 </span>
                               )}
@@ -515,7 +515,7 @@ export function ExploradorDeDados({ connectionId, soLiberadas = false }: Props) 
               )}
             </div>
 
-            <div className="border-t px-3 py-2 text-xs text-muted-foreground">
+            <div className="border-t px-3 py-2 text-xs text-muted-foreground tabular-nums">
               {linhas.length > 0
                 ? `${offset + 1}–${offset + linhas.length}`
                 : t("nada a mostrar")}

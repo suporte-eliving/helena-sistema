@@ -423,10 +423,11 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
   const editavel = podeEditar && proposta.status === "rascunho";
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-4 p-6">
+    <div className="mx-auto w-full max-w-5xl space-y-4 p-4 md:p-6">
       <header>
         <input
-          className="text-2xl font-semibold w-full border rounded-md px-2 py-1"
+          aria-label={t("Título da proposta")}
+          className="w-full rounded-md border border-border bg-surface px-2.5 py-1.5 text-2xl font-semibold tracking-tight text-text transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:bg-muted"
           value={proposta.titulo}
           disabled={!editavel}
           onChange={(e) => setProposta((p) => p && { ...p, titulo: e.target.value })}
@@ -449,9 +450,10 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
       />
 
       <div className="space-y-2">
-        <label className="block text-sm font-medium">{t("Condições")}</label>
+        <label htmlFor="proposta-condicoes" className="block text-sm font-medium">{t("Condições")}</label>
         <textarea
-          className="w-full rounded-md border p-2 text-sm disabled:bg-muted"
+          id="proposta-condicoes"
+          className="w-full rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:bg-muted"
           value={proposta.condicoes ?? ""}
           disabled={!editavel}
           onChange={(e) => setProposta((p) => p && { ...p, condicoes: e.target.value || null })}
@@ -461,10 +463,11 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
       </div>
 
       <div className="space-y-2">
-        <label className="block text-sm font-medium">{t("Válido até")}</label>
+        <label htmlFor="proposta-validade" className="block text-sm font-medium">{t("Válido até")}</label>
         <input
+          id="proposta-validade"
           type="date"
-          className="w-full rounded-md border p-2 text-sm disabled:bg-muted"
+          className="w-full rounded-md border border-border bg-surface p-2 text-sm text-text tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:bg-muted"
           value={proposta.valid_until ?? ""}
           disabled={!editavel}
           onChange={(e) => setProposta((p) => p && { ...p, valid_until: e.target.value || null })}
@@ -480,7 +483,7 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
             min="1"
             max="365"
             step="1"
-            className="w-full rounded-md border p-2 text-sm disabled:bg-muted"
+            className="w-full rounded-md border border-border bg-surface p-2 text-sm text-text tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:bg-muted"
             value={proposta.prazo_dias_uteis ?? ""}
             disabled={!editavel}
             onChange={(e) =>
@@ -494,7 +497,7 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
             id="forma-de-pagamento"
             type="text"
             maxLength={500}
-            className="w-full rounded-md border p-2 text-sm disabled:bg-muted"
+            className="w-full rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:bg-muted"
             value={proposta.pagamento ?? ""}
             disabled={!editavel}
             onChange={(e) => setProposta((p) => p && { ...p, pagamento: e.target.value || null })}
@@ -551,18 +554,18 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-lg border">
-        <table className="w-full text-sm">
-          <thead className="bg-muted">
-            <tr className="border-b">
-              <th scope="col" className="p-3 text-left">{t("Descrição")}</th>
-              <th scope="col" className="p-3 text-right">{t("Qtd")}</th>
-              <th scope="col" className="p-3 text-right">{t("Preço unit.")}</th>
-              <th scope="col" className="p-3 text-right">{t("Desconto")}</th>
-              <th scope="col" className="p-3 text-right">{t("Subtotal")}</th>
+      <div className="overflow-x-auto rounded-lg border border-border bg-surface">
+        <table className="w-full text-sm text-text">
+          <thead className="bg-surface-elevated/45">
+            <tr className="border-b border-border">
+              <th scope="col" className="px-3 py-2.5 text-left text-xs font-medium text-text-muted">{t("Descrição")}</th>
+              <th scope="col" className="px-3 py-2.5 text-right text-xs font-medium text-text-muted">{t("Qtd")}</th>
+              <th scope="col" className="px-3 py-2.5 text-right text-xs font-medium text-text-muted">{t("Preço unit.")}</th>
+              <th scope="col" className="px-3 py-2.5 text-right text-xs font-medium text-text-muted">{t("Desconto")}</th>
+              <th scope="col" className="px-3 py-2.5 text-right text-xs font-medium text-text-muted">{t("Subtotal")}</th>
             </tr>
           </thead>
-          <tbody className="divide-y">
+          <tbody className="divide-y divide-border/75">
             {proposta.itens.map((it, idx) => {
               const subtotal = it.preco_unitario_cents === null
                 ? null
@@ -571,7 +574,8 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
                 <tr key={it.id ?? idx}>
                   <td className="p-3">
                     <input
-                      className="w-full border rounded-md px-2 py-1 text-sm disabled:bg-muted"
+                      aria-label={`${t("Descrição")} ${idx + 1}`}
+                      className="w-full min-w-40 rounded-md border border-border bg-surface px-2 py-1 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:bg-muted"
                       value={it.descricao}
                       disabled={!editavel}
                       onChange={(e) => atualizarItem(idx, { descricao: e.target.value })}
@@ -581,7 +585,8 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
                   <td className="p-3">
                     <input
                       type="number"
-                      className="w-full border rounded-md px-2 py-1 text-sm text-right disabled:bg-muted"
+                      aria-label={`${t("Qtd")} ${idx + 1}`}
+                      className="w-full min-w-16 rounded-md border border-border bg-surface px-2 py-1 text-right text-sm text-text tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:bg-muted"
                       value={it.quantidade}
                       disabled={!editavel}
                       onChange={(e) => atualizarItem(idx, { quantidade: Number(e.target.value) || 0 })}
@@ -592,7 +597,8 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
                   <td className="p-3">
                     <input
                       type="number"
-                      className="w-full border rounded-md px-2 py-1 text-sm text-right disabled:bg-muted"
+                      aria-label={`${t("Preço unit.")} ${idx + 1}`}
+                      className="w-full min-w-24 rounded-md border border-border bg-surface px-2 py-1 text-right text-sm text-text tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:bg-muted"
                       value={it.preco_unitario_cents === null ? "" : it.preco_unitario_cents / 100}
                       placeholder={t("A definir")}
                       disabled={!editavel || it.product_id !== null}
@@ -609,7 +615,8 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
                   <td className="p-3">
                     <input
                       type="number"
-                      className="w-full border rounded-md px-2 py-1 text-sm text-right disabled:bg-muted"
+                      aria-label={`${t("Desconto")} ${idx + 1}`}
+                      className="w-full min-w-24 rounded-md border border-border bg-surface px-2 py-1 text-right text-sm text-text tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:bg-muted"
                       value={it.desconto_cents / 100}
                       disabled={!editavel}
                       onChange={(e) =>
@@ -619,7 +626,7 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
                       step="0.01"
                     />
                   </td>
-                  <td className="p-3 text-right font-medium tabular-nums">
+                  <td className="whitespace-nowrap p-3 text-right font-medium tabular-nums">
                     {subtotal === null ? t("A definir") : formatCents(Math.max(0, subtotal), proposta.moeda)}
                   </td>
                 </tr>
@@ -647,14 +654,15 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
       )}
 
       {editavel && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" onClick={adicionarItemManual}>
             {t("+ Item à mão")}
           </Button>
-          <div className="flex-1">
+          <div className="relative min-w-0 flex-1">
             <input
               type="text"
-              className="w-full rounded-md border px-3 py-2 text-sm"
+              aria-label={t("Buscar produto no catálogo…")}
+              className="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               placeholder={t("Buscar produto no catálogo…")}
               value={buscaProdutos}
               onChange={(e) => {
@@ -664,15 +672,16 @@ export function ProposalEditorClient({ id, podeEditar, podeRevisar = false }: { 
               onFocus={() => buscaProdutos && setMostraBuscaProdutos(true)}
             />
             {mostraBuscaProdutos && resultadosProdutos.length > 0 && (
-              <div className="absolute z-10 mt-1 w-full rounded-lg border bg-popover text-popover-foreground shadow-lg">
+              <div className="absolute z-10 mt-1 w-full rounded-lg border border-border bg-popover text-popover-foreground shadow-lg">
                 {resultadosProdutos.map((produto) => (
                   <button
                     key={produto.id}
-                    className="block w-full border-b px-3 py-2 text-left text-sm hover:bg-accent last:border-b-0"
+                    type="button"
+                    className="block w-full border-b border-border px-3 py-2 text-left text-sm transition-colors duration-150 ease-out hover:bg-surface-elevated focus-visible:bg-surface-elevated focus-visible:outline-hidden last:border-b-0"
                     onClick={() => adicionarItemDoCatalogo(produto)}
                   >
                     <div className="font-medium">{produto.nome}</div>
-                    <div className="text-xs text-muted-foreground">
+                    <div className="text-xs text-muted-foreground tabular-nums">
                       {t("Código")}: {produto.codigo} • {formatCents(produto.preco_cents, produto.moeda)}
                     </div>
                   </button>

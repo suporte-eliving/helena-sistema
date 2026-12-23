@@ -1043,7 +1043,7 @@ export function MaestroFloatingBubble() {
       {!aberto ? (
         <div
           data-testid="maestro-floating-trigger-group"
-          className="fixed right-4 bottom-[calc(var(--rodape-ocupado,0px)+4.5rem)] z-40 flex items-center rounded-full border border-primary/25 bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-[1.02] sm:right-20 sm:bottom-[calc(var(--rodape-ocupado,0px)+1.25rem)]"
+          className="fixed right-4 bottom-[calc(max(var(--rodape-ocupado,0px),3.5rem)+0.75rem)] z-40 flex items-center rounded-full border border-primary/25 bg-primary text-primary-foreground shadow-lg transition-[transform,box-shadow,background-color] duration-fast ease-out hover:scale-[1.02] hover:shadow-xl active:scale-[0.98] sm:right-20 sm:bottom-[calc(var(--rodape-ocupado,0px)+1.25rem)]"
         >
           <button
             type="button"
@@ -1085,19 +1085,19 @@ export function MaestroFloatingBubble() {
           role="dialog"
           aria-label={t("Maestro — Orquestrador Geral")}
           data-testid="maestro-floating-panel"
-          className="fixed right-3 bottom-[calc(var(--rodape-ocupado,0px)+4.5rem)] z-50 flex max-h-[min(640px,calc(100dvh-var(--faixas-de-cima,0px)-var(--rodape-ocupado,0px)-5.25rem))] w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl sm:right-20 sm:bottom-[calc(var(--rodape-ocupado,0px)+1.25rem)] sm:max-h-[min(640px,calc(100dvh-var(--faixas-de-cima,0px)-var(--rodape-ocupado,0px)-2.5rem))] sm:w-[410px]"
+          className="ds-surge fixed right-3 bottom-[calc(max(var(--rodape-ocupado,0px),3.5rem)+0.75rem)] z-50 flex max-h-[min(640px,calc(100dvh-var(--faixas-de-cima,0px)-max(var(--rodape-ocupado,0px),3.5rem)-1.5rem))] w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl border border-border/90 bg-surface text-text shadow-xl sm:right-20 sm:bottom-[calc(var(--rodape-ocupado,0px)+1.25rem)] sm:max-h-[min(640px,calc(100dvh-var(--faixas-de-cima,0px)-var(--rodape-ocupado,0px)-2.5rem))] sm:w-[440px]"
         >
           {/* Cabeçalho Executivo */}
-          <div className="flex items-center justify-between gap-2 border-b bg-accent-soft/30 px-4 py-3">
+          <div className="flex items-center justify-between gap-2 border-b border-border/80 bg-surface-elevated/70 px-4 py-3">
             <div className="flex min-w-0 items-center gap-2.5">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-xs">
                 <Sparkle size={17} weight="fill" aria-hidden />
               </span>
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold leading-tight">
+                <p className="truncate text-sm font-semibold leading-tight text-text">
                   {t("Maestro — Orquestrador Geral")}
                 </p>
-                <p className="truncate text-[11px] text-muted-foreground">
+                <p className="text-[11px] leading-snug text-text-muted">
                   {t("Memória contínua · 8 especialistas ativos")}
                 </p>
               </div>
@@ -1190,7 +1190,7 @@ export function MaestroFloatingBubble() {
                     </span>
                     <div className="h-1.5 w-14 overflow-hidden rounded-full bg-background/70">
                       <div
-                        className="h-full bg-primary transition-all duration-75"
+                        className="h-full bg-primary transition-[width] duration-75 ease-out"
                         style={{ width: `${Math.max(8, capturaVoz.audioLevel)}%` }}
                       />
                     </div>
@@ -1334,7 +1334,7 @@ export function MaestroFloatingBubble() {
                         ) : (
                           <div className="space-y-2">
                             {missao.steps.length > 0 ? (
-                              <div className="flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
+                              <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
                                 <span className="font-medium text-foreground">
                                   {t("Especialistas na missão:")}
                                 </span>
@@ -1367,13 +1367,13 @@ export function MaestroFloatingBubble() {
                         {passosPendentesConfirmacao.map((passo) => (
                           <div
                             key={passo.id}
-                            className="space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-2.5"
+                            className="space-y-2 rounded-xl border border-warning/40 bg-warning-bg p-2.5"
                           >
-                            <p className="font-semibold text-foreground">
+                            <p className="font-semibold text-warning-fg">
                               {t("Aguardando sua confirmação")}: {passo.title}
                             </p>
                             {passo.confirmation_preview ? (
-                              <p className="text-[11px] text-muted-foreground">
+                              <p className="text-xs text-text-muted">
                                 {passo.confirmation_preview}
                               </p>
                             ) : null}
@@ -1437,7 +1437,7 @@ export function MaestroFloatingBubble() {
                             ) : missao.status === "undone" ||
                               (missao.steps.length > 0 &&
                                 missao.steps.every((s) => s.undo_status === "undone")) ? (
-                              <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                              <span className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
                                 {t("Ação desfeita")}
                               </span>
                             ) : null}
@@ -1462,6 +1462,7 @@ export function MaestroFloatingBubble() {
           >
             <textarea
               rows={2}
+              aria-label={t("Falar com o Maestro")}
               value={rascunho}
               onChange={(e) => setRascunho(e.target.value)}
               onKeyDown={(e) => {

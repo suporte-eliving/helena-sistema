@@ -187,20 +187,20 @@ export function CalendarioDoFunil({ pipelineId, pipeline: funil, stages, leads }
           <Button
             variant="ghost"
             size="icon"
-            className="h-8 w-8"
+            className="h-11 w-11 lg:h-8 lg:w-8"
             aria-label={visao === "mes" ? t("Mês anterior") : t("Semana anterior")}
             data-testid="calendario-anterior"
             onClick={() => mover(-1)}
           >
             <CaretLeft size={16} aria-hidden />
           </Button>
-          <h2 className="min-w-0 truncate text-base font-semibold capitalize">
+          <h2 className="min-w-0 truncate text-base font-semibold tracking-tight text-text first-letter:uppercase">
             {rotuloDoPeriodo}
           </h2>
           <Button
             variant="ghost"
             size="icon"
-            className="h-8 w-8"
+            className="h-11 w-11 lg:h-8 lg:w-8"
             aria-label={visao === "mes" ? t("Próximo mês") : t("Próxima semana")}
             data-testid="calendario-proximo"
             onClick={() => mover(1)}
@@ -214,7 +214,7 @@ export function CalendarioDoFunil({ pipelineId, pipeline: funil, stages, leads }
             <SelectTrigger
               aria-label={t("Campo de data")}
               data-testid="calendario-campo"
-              className="h-9 w-auto text-xs"
+              className="h-11 w-auto text-xs lg:h-8"
             >
               <SelectValue />
             </SelectTrigger>
@@ -236,7 +236,7 @@ export function CalendarioDoFunil({ pipelineId, pipeline: funil, stages, leads }
             <SelectTrigger
               aria-label={t("Campo de data final")}
               data-testid="calendario-campo-final"
-              className="h-9 w-auto text-xs"
+              className="h-11 w-auto text-xs lg:h-8"
             >
               <SelectValue />
             </SelectTrigger>
@@ -252,17 +252,17 @@ export function CalendarioDoFunil({ pipelineId, pipeline: funil, stages, leads }
             </SelectContent>
           </Select>
 
-          <div className="flex items-center gap-0.5 rounded-md border bg-muted p-0.5">
+          <div className="flex h-11 items-center gap-0.5 rounded-md border border-border bg-surface-elevated p-0.5 lg:h-8">
             <button
               type="button"
               data-testid="calendario-mes"
               aria-pressed={visao === "mes"}
               onClick={() => setVisao("mes")}
               className={cn(
-                "rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
+                "flex h-full items-center rounded-sm px-2.5 text-xs font-medium transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                 visao === "mes"
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground",
+                  ? "bg-surface text-text shadow-xs"
+                  : "text-text-muted hover:text-text",
               )}
             >
               {t("Mês")}
@@ -273,10 +273,10 @@ export function CalendarioDoFunil({ pipelineId, pipeline: funil, stages, leads }
               aria-pressed={visao === "semana"}
               onClick={() => setVisao("semana")}
               className={cn(
-                "rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
+                "flex h-full items-center rounded-sm px-2.5 text-xs font-medium transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                 visao === "semana"
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground",
+                  ? "bg-surface text-text shadow-xs"
+                  : "text-text-muted hover:text-text",
               )}
             >
               {t("Semana")}
@@ -285,71 +285,73 @@ export function CalendarioDoFunil({ pipelineId, pipeline: funil, stages, leads }
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-xl border bg-card">
-        <div className="grid grid-cols-7 border-b bg-muted/40">
-          {cabecalho.map((rotulo, i) => (
-            <div
-              key={`${rotulo}-${i}`}
-              className="py-2 text-center text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
-            >
-              {rotulo}
-            </div>
-          ))}
-        </div>
-
-        <div className="grid grid-cols-7 divide-x divide-y">
-          {dias.map((dia, i) => {
-            if (!dia) {
-              return (
-                <div key={`vazio-${i}`} className="min-h-[104px] bg-muted/15" aria-hidden />
-              );
-            }
-
-            const chave = chaveDoDia(dia);
-            const doDia = porDia.get(chave) ?? [];
-            const excedente = doDia.length - PORDIA_VISIVEIS;
-
-            return (
+      <div className="overflow-x-auto rounded-xl border border-border bg-surface">
+        <div className="min-w-[640px]">
+          <div className="grid grid-cols-7 border-b border-border bg-surface-elevated/60">
+            {cabecalho.map((rotulo, i) => (
               <div
-                key={chave}
-                data-testid={`calendario-dia-${chave}`}
-                className={cn(
-                  "flex min-h-[104px] flex-col gap-1 p-1.5",
-                  chave === hoje && "bg-primary/5",
-                )}
+                key={`${rotulo}-${i}`}
+                className="py-2 text-center text-xs font-medium text-text-muted first-letter:uppercase"
               >
-                <span
+                {rotulo}
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-7 divide-x divide-y divide-border">
+            {dias.map((dia, i) => {
+              if (!dia) {
+                return (
+                  <div key={`vazio-${i}`} className="min-h-[104px] bg-surface-elevated/25" aria-hidden />
+                );
+              }
+
+              const chave = chaveDoDia(dia);
+              const doDia = porDia.get(chave) ?? [];
+              const excedente = doDia.length - PORDIA_VISIVEIS;
+
+              return (
+                <div
+                  key={chave}
+                  data-testid={`calendario-dia-${chave}`}
                   className={cn(
-                    "flex h-6 w-6 items-center justify-center self-start rounded-full text-xs font-semibold",
-                    chave === hoje
-                      ? "bg-primary font-bold text-primary-foreground"
-                      : "text-muted-foreground",
+                    "flex min-h-[104px] flex-col gap-1 p-1.5",
+                    chave === hoje && "bg-accent-soft/35",
                   )}
                 >
-                  {dia.getDate()}
-                </span>
-
-                {doDia.slice(0, PORDIA_VISIVEIS).map((lead) => (
-                  <button
-                    key={lead.id}
-                    type="button"
-                    data-testid={`calendario-negocio-${lead.id}`}
-                    title={lead.title}
-                    onClick={() => setDossieId(lead.id)}
-                    className="w-full truncate rounded-md bg-primary/10 px-1.5 py-0.5 text-left text-[10px] font-medium text-primary transition-colors hover:bg-primary/20"
+                  <span
+                    className={cn(
+                      "flex h-6 w-6 items-center justify-center self-start rounded-full text-xs font-semibold tabular-nums",
+                      chave === hoje
+                        ? "bg-accent font-bold text-accent-foreground"
+                        : "text-text-muted",
+                    )}
                   >
-                    {lead.title}
-                  </button>
-                ))}
-
-                {excedente > 0 ? (
-                  <span className="pl-1 text-[10px] font-semibold text-muted-foreground">
-                    +{excedente} {t("mais")}
+                    {dia.getDate()}
                   </span>
-                ) : null}
-              </div>
-            );
-          })}
+
+                  {doDia.slice(0, PORDIA_VISIVEIS).map((lead) => (
+                    <button
+                      key={lead.id}
+                      type="button"
+                      data-testid={`calendario-negocio-${lead.id}`}
+                      title={lead.title}
+                      onClick={() => setDossieId(lead.id)}
+                      className="w-full truncate rounded-md bg-accent-soft px-1.5 py-0.5 text-left text-xs leading-4 font-medium text-accent transition-[background-color,scale] duration-fast ease-out hover:bg-accent/20 active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {lead.title}
+                    </button>
+                  ))}
+
+                  {excedente > 0 ? (
+                    <span className="pl-1 text-xs font-medium text-text-muted tabular-nums">
+                      +{excedente} {t("mais")}
+                    </span>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
 

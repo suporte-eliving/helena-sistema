@@ -201,4 +201,61 @@ describe("Faturamento — abas gerenciais (DRE, Orçamento e Fluxo Projetado)", 
     expect(await screen.findByTestId("aba-gateways-pagamento")).toBeInTheDocument();
     expect((await screen.findAllByText(/PagSeguro — Checkout/i)).length).toBeGreaterThan(0);
   });
+
+  it("formata datas do Fluxo de Caixa Projetado em DD/MM/AAAA sem expor ISO cru", async () => {
+    vi.mocked(apiClient.get).mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/v1/reports/financeiro/fluxo-projetado")) {
+        return {
+          data: {
+            hoje: "2026-12-07",
+            ate: "2027-01-06",
+            dias: 30,
+            por_moeda: {
+              BRL: {
+                saldo_atual_cents: -10000,
+                entradas_previstas_cents: 0,
+                saidas_previstas_cents: 5000,
+                saldo_final_projetado_cents: -15000,
+                menor_saldo_projetado_cents: -15000,
+                data_menor_saldo: "2026-12-07",
+                vencidas_receber_cents: 0,
+                vencidas_pagar_cents: 0,
+                vencidas_qtd: 0,
+                contas: [{ id: "c1", name: "Conta Principal", kind: "checking", saldo_atual_cents: -10000 }],
+                proximos_eventos: [
+                  {
+                    vencimento: "2026-12-15",
+                    titulo: "Aluguel mensal",
+                    direction: "out",
+                    amount_cents: 5000,
+                    origem: "recurring_forecast",
+                  },
+                ],
+                serie_diaria: [
+                  { dia: "2026-12-07", entradas_cents: 0, saidas_cents: 0, saldo_projetado_cents: -10000 },
+                  { dia: "2027-01-06", entradas_cents: 0, saidas_cents: 5000, saldo_projetado_cents: -15000 },
+                ],
+              },
+            },
+          },
+        };
+      }
+      return { data: [] };
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <Faturamento podeLancar={false} moedaDaOrg="BRL" />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId("aba-btn-fluxo-projetado"));
+    expect((await screen.findAllByText(/07\/12\/2026/)).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(/06\/01\/2027/)).toBeInTheDocument();
+    expect(screen.getByText("15/12/2026")).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("2026-12-07");
+    expect(document.body.textContent).not.toContain("2026-12-15");
+    expect(document.body.textContent).not.toContain("2027-01-06");
+  });
 });

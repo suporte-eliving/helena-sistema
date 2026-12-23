@@ -59,13 +59,13 @@ export default async function OnboardingLayout({ children }: { children: React.R
 
   return (
     <IdiomaProvider locale={user.idioma}>
-      <div className="flex min-h-screen flex-col bg-muted/40">
-        <header className="border-b bg-background">
-          <div className="mx-auto flex w-full max-w-3xl items-center justify-between px-6 py-4">
-            <div className="flex items-center gap-3">
+      <div className="flex min-h-dvh flex-col bg-bg">
+        <header className="border-b border-border/90 bg-surface shadow-xs">
+          <div className="mx-auto flex w-full max-w-3xl items-center justify-between px-4 py-4 sm:px-6">
+            <div className="flex min-w-0 items-center gap-3">
               {/* O nome está escrito logo abaixo — o símbolo é reforço, não legenda. */}
               {simboloDoProduto ? (
-                <SimboloDoProduto nome={marcaDoIcone.nome} decorativo className="h-9 w-9" />
+                <SimboloDoProduto nome={marcaDoIcone.nome} decorativo className="h-9 w-9 shrink-0" />
               ) : (
                 // <img> em vez de next/image de propósito, mesmo motivo de
                 // `components/shell/Sidebar.tsx`: a URL vem de quem hospeda (banco),
@@ -76,12 +76,12 @@ export default async function OnboardingLayout({ children }: { children: React.R
                   alt=""
                   aria-hidden
                   decoding="async"
-                  className="h-9 w-9 rounded-md object-contain"
+                  className="h-9 w-9 shrink-0 rounded-md object-contain"
                 />
               )}
-              <div>
-                <p className="text-xs uppercase tracking-wider text-muted-foreground">{marcaDoIcone.nome}</p>
-                <h1 className="text-lg font-semibold tracking-tight">{activeOrg.name}</h1>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-medium text-text-muted">{marcaDoIcone.nome}</p>
+                <h1 className="truncate text-lg font-semibold tracking-tight text-text">{activeOrg.name}</h1>
               </div>
             </div>
             <div className="flex items-center gap-1">

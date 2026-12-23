@@ -9,6 +9,8 @@
  */
 import { audit } from "@/lib/audit";
 import { roleAtLeast, type Role } from "@/lib/auth/types";
+import { tagDeIdioma } from "@/lib/i18n/datas";
+import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
@@ -364,7 +366,7 @@ async function tryExecuteFastPathVideoQueueCommand(params: {
         : "America/Sao_Paulo";
 
     const proximoFmt = proximoIso
-      ? new Intl.DateTimeFormat("pt-BR", {
+      ? new Intl.DateTimeFormat(tagDeIdioma(IDIOMA_PADRAO), {
           timeZone: tz,
           day: "2-digit",
           month: "2-digit",
@@ -561,7 +563,7 @@ async function tryExecuteFastPathVideoQueueCommand(params: {
   });
 
   const fmtSlot = (iso: string) =>
-    new Intl.DateTimeFormat("pt-BR", {
+    new Intl.DateTimeFormat(tagDeIdioma(IDIOMA_PADRAO), {
       timeZone: timezone,
       day: "2-digit",
       month: "2-digit",

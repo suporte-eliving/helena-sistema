@@ -105,7 +105,15 @@ export function ImpersonateButton({
             {t("Acompanhe")} <span className="font-semibold text-foreground">{displayName}</span> {t("com sua identidade de administrador. As ações pelo aplicativo serão registradas em seu nome. O acesso dura até uma hora.")}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={readonly} onChange={e => setReadonly(e.target.checked)} />{t("Somente leitura")}</label>
+        <label className="flex cursor-pointer items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={readonly}
+            onChange={(e) => setReadonly(e.target.checked)}
+            className="h-4 w-4 rounded-sm border-border accent-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          />
+          <span>{t("Somente leitura")}</span>
+        </label>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>{t("Cancelar")}</AlertDialogCancel>
           <AlertDialogAction onClick={handleConfirm} disabled={busy}>

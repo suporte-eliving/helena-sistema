@@ -88,23 +88,25 @@ export function RulesTab() {
       <div className="flex justify-center pt-10">
         <Card className="max-w-md">
           <CardHeader className="items-center text-center">
-            <Robot className="mb-2 h-10 w-10 text-accent" />
+            <Robot aria-hidden="true" className="mb-2 h-10 w-10 text-accent" />
             <CardTitle>{t("Crie sua primeira automação")}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4 text-center">
             <p className="text-sm text-muted-foreground">
               {t("Ex.: quando entrar um contato novo, enviar uma mensagem de boas-vindas.")}
             </p>
-            <Button onClick={openCreate}>
-              <Plus /> {t("Nova automação")}
-            </Button>
-            {/* Fase 1 do designer: a mesma automação, montada no canvas. É link
-                (não botão) para não colidir com quem procura "Nova automação". */}
-            <Button asChild variant="secondary">
-              <Link href={DESIGNER_NOVA}>
-                <FlowArrow /> {t("Montar no designer")}
-              </Link>
-            </Button>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button onClick={openCreate}>
+                <Plus aria-hidden="true" /> {t("Nova automação")}
+              </Button>
+              {/* Fase 1 do designer: a mesma automação, montada no canvas. É link
+                  (não botão) para não colidir com quem procura "Nova automação". */}
+              <Button asChild variant="secondary">
+                <Link href={DESIGNER_NOVA}>
+                  <FlowArrow aria-hidden="true" /> {t("Montar no designer")}
+                </Link>
+              </Button>
+            </div>
           </CardContent>
         </Card>
         <RuleEditor open={editorOpen} onOpenChange={setEditorOpen} rule={editing} />
@@ -117,16 +119,16 @@ export function RulesTab() {
       <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
         <Button asChild variant="secondary" className="w-full sm:w-auto">
           <Link href={DESIGNER_NOVA}>
-            <FlowArrow /> {t("Montar no designer")}
+            <FlowArrow aria-hidden="true" /> {t("Montar no designer")}
           </Link>
         </Button>
         <Button onClick={openCreate} className="w-full sm:w-auto">
-          <Plus /> {t("Nova automação")}
+          <Plus aria-hidden="true" /> {t("Nova automação")}
         </Button>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {rules.map((r) => (
-          <Card key={r.id}>
+          <Card key={r.id} className="flex flex-col justify-between">
             <CardHeader className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="truncate">{r.name}</CardTitle>
@@ -135,7 +137,7 @@ export function RulesTab() {
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground">{triggerLabel(r.trigger_event, t)}</p>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-muted-foreground tabular-nums">
                 {r.actions.length} {r.actions.length === 1 ? t("ação") : t("ações")}
               </p>
               {/* Uma regra ligada roda sozinha para sempre: quem a ligou é parte
@@ -152,7 +154,7 @@ export function RulesTab() {
               <div className="flex items-center gap-1">
                 <Button asChild variant="ghost" size="icon">
                   <Link href={`/app/webhooks/automacoes/${r.id}`} aria-label={t("Abrir no designer")}>
-                    <FlowArrow />
+                    <FlowArrow aria-hidden="true" />
                   </Link>
                 </Button>
                 <Button
@@ -162,7 +164,7 @@ export function RulesTab() {
                   onClick={() => openEdit(r)}
                   aria-label={t("Editar automação")}
                 >
-                  <PencilSimple />
+                  <PencilSimple aria-hidden="true" />
                 </Button>
                 <Button
                   type="button"
@@ -171,7 +173,7 @@ export function RulesTab() {
                   onClick={() => setDeleting(r)}
                   aria-label={t("Excluir automação")}
                 >
-                  <Trash />
+                  <Trash aria-hidden="true" />
                 </Button>
               </div>
             </CardContent>

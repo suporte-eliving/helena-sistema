@@ -165,7 +165,7 @@ export function OperacoesClient({
 
       <nav
         aria-label={t("Áreas operacionais")}
-        className="flex flex-wrap gap-1 rounded-lg border border-border bg-surface p-1"
+        className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-surface p-1.5 shadow-xs"
       >
         {abas.map((item) => (
           <button
@@ -173,10 +173,11 @@ export function OperacoesClient({
             type="button"
             onClick={() => setAba(item.id)}
             data-testid={`aba-operacoes-${item.id}`}
-            className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+            aria-pressed={aba === item.id}
+            className={`rounded-md px-3.5 py-2 text-sm font-medium transition-[color,background-color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 ${
               aba === item.id
-                ? "bg-surface-elevated text-text shadow-xs"
-                : "text-text-muted hover:text-text"
+                ? "bg-surface-elevated text-text shadow-xs ring-1 ring-border/80"
+                : "text-text-muted hover:bg-surface-elevated/60 hover:text-text"
             }`}
           >
             {item.rotulo}

@@ -235,7 +235,7 @@ export function LeadDossier({
               abrir("dados-do-negocio");
               setPedidoDeRolagem((n) => n + 1);
             }}
-            className="ml-auto text-text-muted underline-offset-2 hover:text-text hover:underline"
+            className="ml-auto rounded-xs text-text-muted underline-offset-2 transition-colors duration-fast ease-out hover:text-text hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             {t("Editar campos")}
           </button>
@@ -246,7 +246,7 @@ export function LeadDossier({
             Sem esta linha, quem visse o número mudando no cabeçalho e nunca na
             timeline concluiria que a timeline está incompleta. */}
         {score?.at && (
-          <p className="pt-2 text-[11px] text-text-muted">
+          <p className="pt-2 text-xs text-text-muted tabular-nums">
             {t("Probabilidade recalculada automaticamente")} ·{" "}
             {new Date(score.at).toLocaleString(tagDoIdioma)}
           </p>
@@ -339,7 +339,7 @@ export function LeadDossier({
                 <button
                   type="button"
                   onClick={() => alternar("linha-do-tempo")}
-                  className="mt-2 text-xs text-text-muted underline-offset-2 hover:text-text hover:underline"
+                  className="mt-2 rounded-xs text-xs text-text-muted underline-offset-2 transition-colors duration-fast ease-out hover:text-text hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {t("Ver tudo")}
                 </button>

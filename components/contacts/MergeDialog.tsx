@@ -126,8 +126,8 @@ function GrupoDeDuplicados({
         {grupo.contatos.map((c) => (
           <label
             key={c.id}
-            className={`flex cursor-pointer items-start gap-2 rounded-md border p-3 text-sm ${
-              c.id === principal ? "border-primary bg-primary/5" : "border-border bg-card"
+            className={`flex cursor-pointer items-start gap-2 rounded-md border p-3 text-sm transition-colors duration-150 ease-out ${
+              c.id === principal ? "border-primary bg-primary/5" : "border-border bg-card hover:bg-surface-elevated/60"
             }`}
           >
             <input
@@ -141,7 +141,7 @@ function GrupoDeDuplicados({
             <span className="min-w-0">
               <span className="block truncate font-medium">{rotuloDoContato(c, t)}</span>
               <span className="block truncate text-muted-foreground">{c.email ?? "—"}</span>
-              <span className="block truncate text-muted-foreground">
+              <span className="block truncate tabular-nums text-muted-foreground">
                 {c.phone_number ? phoneForDisplay(c.phone_number) : "—"}
               </span>
               {c.id === principal ? (
@@ -158,7 +158,7 @@ function GrupoDeDuplicados({
         ))}
       </div>
 
-      <div className="mt-3 flex items-center justify-between gap-3">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-muted-foreground">
           {t(
             "Conversas, mensagens, negócios e histórico passam para quem fica. O cadastro antigo não é apagado — vira registro de fusão. Não há como desfazer.",

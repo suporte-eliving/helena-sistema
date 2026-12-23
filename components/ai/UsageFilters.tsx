@@ -84,9 +84,11 @@ export function UsageFilters({ agents, kinds, initial }: Props) {
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <div className="space-y-1">
-        <Label className="text-xs text-muted-foreground">{t("Agente")}</Label>
+        <Label htmlFor="usage-agent" className="text-xs text-muted-foreground">
+          {t("Agente")}
+        </Label>
         <Select value={agentId} onValueChange={setAgentId}>
-          <SelectTrigger>
+          <SelectTrigger id="usage-agent">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -101,9 +103,11 @@ export function UsageFilters({ agents, kinds, initial }: Props) {
       </div>
 
       <div className="space-y-1">
-        <Label className="text-xs text-muted-foreground">{t("Tipo de uso")}</Label>
+        <Label htmlFor="usage-kind" className="text-xs text-muted-foreground">
+          {t("Tipo de uso")}
+        </Label>
         <Select value={kind} onValueChange={setKind}>
-          <SelectTrigger>
+          <SelectTrigger id="usage-kind">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -126,6 +130,7 @@ export function UsageFilters({ agents, kinds, initial }: Props) {
           type="date"
           value={from}
           onChange={(e) => setFrom(e.target.value)}
+          className="tabular-nums"
         />
       </div>
 
@@ -138,6 +143,7 @@ export function UsageFilters({ agents, kinds, initial }: Props) {
           type="date"
           value={to}
           onChange={(e) => setTo(e.target.value)}
+          className="tabular-nums"
         />
       </div>
     </div>

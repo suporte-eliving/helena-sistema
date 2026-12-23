@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useT } from "@/hooks/i18n/useT";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { ArrowRight, BookOpen, CaretDoubleLeft, CaretDoubleRight, CaretDown, Gear } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
 import { toggleSidebar } from "@/app/actions/shell/toggleSidebar";
@@ -17,6 +17,7 @@ import { marcaEhADoProduto } from "@/lib/branding";
 import { useMarcaDaInstalacao } from "@/lib/branding/contexto";
 import { destinosDaInterface } from "@/lib/navigation/interface";
 import { GRUPO_NO_RODAPE, GRUPOS_EM_CONFIGURACOES, sidebarGroups } from "@/lib/navigation/registry";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { usePrefetchPorIntencao } from "@/hooks/navigation/prefetchPorIntencao";
 
 const CHAVE_GRUPOS_FECHADOS = "sidebar-grupos-fechados";
@@ -96,6 +97,31 @@ export function SidebarContent({
    * abertos, é o que faz "sem preferência salva" já significar "tudo aberto".
    */
   const [gruposFechados, setGruposFechados] = useState<Set<string>>(() => new Set());
+  const navRef = useRef<HTMLElement>(null);
+  const [rolagemNav, setRolagemNav] = useState({ acima: false, abaixo: false });
+
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const atualizar = () => {
+      const acima = el.scrollTop > 4;
+      const abaixo = el.scrollHeight - el.scrollTop - el.clientHeight > 4;
+      setRolagemNav((prev) =>
+        prev.acima === acima && prev.abaixo === abaixo ? prev : { acima, abaixo },
+      );
+    };
+    atualizar();
+    el.addEventListener("scroll", atualizar, { passive: true });
+    let observador: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      observador = new ResizeObserver(atualizar);
+      observador.observe(el);
+    }
+    return () => {
+      el.removeEventListener("scroll", atualizar);
+      observador?.disconnect();
+    };
+  }, [collapsed, gruposFechados, grupos.length]);
   useEffect(() => {
     try {
       const salvo = window.localStorage.getItem(CHAVE_GRUPOS_FECHADOS);
@@ -159,11 +185,11 @@ export function SidebarContent({
   const marcaDoProduto = marcaEhADoProduto({ name: nome, logoUrl: logo ?? null });
 
   return (
-    <>
+    <TooltipProvider delayDuration={180} skipDelayDuration={300}>
       <div
         className={cn(
-          "flex h-14 items-center border-b px-4",
-          collapsed ? "justify-center" : "justify-start",
+          "flex h-14 items-center border-b border-border/90 px-4",
+          collapsed ? "justify-center px-2" : "justify-start",
         )}
       >
         {(logo || logoEscuro) && !collapsed ? (
@@ -267,7 +293,7 @@ export function SidebarContent({
       {/* Issue #2722 — no trilho recolhido (64px) não cabe controle ao lado
           do símbolo: ele vira uma faixa imediatamente abaixo da marca. */}
       {showCollapseControl && collapsed && (
-        <div className="border-b px-2 py-1">
+        <div className="border-b border-border/90 px-2 py-1">
           <BotaoDeRecolher
             collapsed
             isPending={isPending}
@@ -329,11 +355,13 @@ export function SidebarContent({
         cada destino continuam os mesmos: a regra do hub vale para destino novo,
         e nenhum destino novo apareceu aqui.
       */}
-      <nav
-        className="flex-1 space-y-2 overflow-y-auto px-2 py-1"
-        aria-label={t("Navegação principal")}
-      >
-        {grupos.map(({ group, items }) => {
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <nav
+          ref={navRef}
+          className="flex-1 space-y-2 overflow-y-auto px-2 py-1"
+          aria-label={t("Navegação principal")}
+        >
+        {grupos.map(({ group, items }, idx) => {
           const tituloId = `nav-grupo-${group.id}`;
           // Recolhido o sidebar inteiro (rail de 64px), o grupo sempre mostra
           // seus itens — não há onde desenhar cabeçalho nem seta para fechá-lo.
@@ -341,23 +369,26 @@ export function SidebarContent({
           return (
             <div key={group.id} className="space-y-1">
               {/* Colapsado, o sidebar tem 64px: seis rótulos ali seriam ilegíveis.
-                  Vira um filete separador, que preserva o agrupamento sem texto. */}
+                  Vira um filete separador entre grupos (idx > 0), preservando o
+                  agrupamento sem texto. */}
               {collapsed ? (
-                <div aria-hidden className="mx-2 border-t first:hidden" />
+                idx > 0 ? (
+                  <div aria-hidden className="mx-2.5 my-1.5 border-t border-border/80" />
+                ) : null
               ) : (
                 <h2 id={tituloId}>
                   <button
                     type="button"
                     onClick={() => toggleGrupo(group.id)}
                     aria-expanded={aberto}
-                    className="flex w-full items-center justify-between rounded-md px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground"
+                    className="flex w-full items-center justify-between rounded-md px-3 py-1 text-xs font-medium text-text-muted transition-colors duration-fast ease-out hover:bg-surface-elevated hover:text-text focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden"
                   >
                     {t(group.label)}
                     <CaretDown
                       size={12}
                       weight="bold"
                       className={cn(
-                        "shrink-0 text-text-subtle transition-transform",
+                        "shrink-0 text-text-subtle transition-transform duration-fast ease-out",
                         !aberto && "-rotate-90",
                       )}
                       aria-hidden
@@ -374,116 +405,185 @@ export function SidebarContent({
                   {items.map((item) => {
                     const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
                     const Icon = item.icon;
+                    const rotuloItem = t(item.label);
+                    const linkItem = (
+                      <Link
+                        href={item.href}
+                        {...intencao(item.href)}
+                        title={collapsed ? rotuloItem : undefined}
+                        aria-current={isActive ? "page" : undefined}
+                        onClick={onNavigate}
+                        className={cn(
+                          "relative flex items-center gap-3 rounded-md px-3 py-1 text-sm transition-[background-color,color,box-shadow] duration-fast ease-out focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden",
+                          isActive
+                            ? "bg-accent font-medium text-accent-foreground shadow-xs"
+                            : "text-text-muted hover:bg-surface-elevated hover:text-text",
+                          collapsed && "mx-auto h-10 w-10 justify-center px-0",
+                        )}
+                      >
+                        <Icon size={18} weight={isActive ? "fill" : "regular"} aria-hidden />
+                        <span className={collapsed ? "sr-only" : "truncate"}>{t(item.label)}</span>
+                        {item.healthDot && (
+                          <ConnectionHealthDot
+                            className={cn(collapsed ? "absolute top-1.5 right-1.5" : "ml-auto")}
+                          />
+                        )}
+                        {item.contador === "casos" && <ContadorDeCasos compacto={collapsed} />}
+                        {item.contador === "fila" && <ContadorDaFila compacto={collapsed} />}
+                        {item.contador === "tarefas" && (
+                          <ContadorDeTarefas compacto={collapsed} />
+                        )}
+                      </Link>
+                    );
                     return (
                       <li key={item.href}>
-                        <Link
-                          href={item.href}
-                          {...intencao(item.href)}
-                          title={collapsed ? t(item.label) : undefined}
-                          aria-current={isActive ? "page" : undefined}
-                          onClick={onNavigate}
-                          className={cn(
-                            "relative flex items-center gap-3 rounded-md px-3 py-1 text-sm transition-colors",
-                            isActive
-                              ? "bg-accent text-accent-foreground"
-                              : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
-                            collapsed && "justify-center px-2",
-                          )}
-                        >
-                          <Icon size={18} weight={isActive ? "fill" : "regular"} aria-hidden />
-                          {!collapsed && <span className="truncate">{t(item.label)}</span>}
-                          {item.healthDot && (
-                            <ConnectionHealthDot
-                              className={cn(collapsed ? "absolute top-1.5 right-1.5" : "ml-auto")}
-                            />
-                          )}
-                          {item.contador === "casos" && <ContadorDeCasos compacto={collapsed} />}
-                          {item.contador === "fila" && <ContadorDaFila compacto={collapsed} />}
-                          {item.contador === "tarefas" && (
-                            <ContadorDeTarefas compacto={collapsed} />
-                          )}
-                        </Link>
+                        {collapsed ? (
+                          <Tooltip>
+                            <TooltipTrigger asChild>{linkItem}</TooltipTrigger>
+                            <TooltipContent side="right" sideOffset={8}>
+                              {rotuloItem}
+                            </TooltipContent>
+                          </Tooltip>
+                        ) : (
+                          linkItem
+                        )}
                       </li>
                     );
                   })}
-                  {group.hub && (
-                    <li>
+                  {group.hub && (() => {
+                    const rotuloHub = t(group.hub.label);
+                    const hubAtivo = pathname === group.hub.href;
+                    const linkHub = (
                       <Link
                         href={group.hub.href}
                         {...intencao(group.hub.href)}
-                        title={collapsed ? t(group.hub.label) : undefined}
-                        aria-current={pathname === group.hub.href ? "page" : undefined}
+                        title={collapsed ? rotuloHub : undefined}
+                        aria-current={hubAtivo ? "page" : undefined}
                         onClick={onNavigate}
                         className={cn(
-                          "flex items-center gap-3 rounded-md px-3 py-1 text-sm transition-colors",
-                          pathname === group.hub.href
-                            ? "bg-accent text-accent-foreground"
-                            : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
-                          collapsed && "justify-center px-2",
+                          "flex items-center gap-3 rounded-md px-3 py-1 text-sm transition-[background-color,color,box-shadow] duration-fast ease-out focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden",
+                          hubAtivo
+                            ? "bg-accent font-medium text-accent-foreground shadow-xs"
+                            : "text-text-muted hover:bg-surface-elevated hover:text-text",
+                          collapsed && "mx-auto h-10 w-10 justify-center px-0",
                         )}
                       >
                         <ArrowRight size={18} aria-hidden />
-                        {!collapsed && <span className="truncate">{t(group.hub.label)}</span>}
+                        <span className={collapsed ? "sr-only" : "truncate"}>{rotuloHub}</span>
                       </Link>
-                    </li>
-                  )}
+                    );
+                    return (
+                      <li>
+                        {collapsed ? (
+                          <Tooltip>
+                            <TooltipTrigger asChild>{linkHub}</TooltipTrigger>
+                            <TooltipContent side="right" sideOffset={8}>
+                              {rotuloHub}
+                            </TooltipContent>
+                          </Tooltip>
+                        ) : (
+                          linkHub
+                        )}
+                      </li>
+                    );
+                  })()}
                 </ul>
               )}
             </div>
           );
         })}
-      </nav>
-      <div className="border-t px-2 py-1">
-        {rodape && (
-          <Link
-            href={rodape.href}
-            {...intencao(rodape.href)}
-            title={collapsed ? t(rodape.label) : undefined}
-            aria-current={pathname.startsWith(rodape.href) ? "page" : undefined}
-            onClick={onNavigate}
-            className={cn(
-              "relative mb-0.5 flex items-center gap-3 rounded-md px-3 py-1 text-sm transition-colors",
-              pathname.startsWith(rodape.href)
-                ? "bg-accent text-accent-foreground"
-                : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
-              collapsed && "justify-center px-2",
-            )}
+        </nav>
+        {rolagemNav.acima ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-4 bg-gradient-to-b from-surface to-transparent"
+          />
+        ) : null}
+        {rolagemNav.abaixo ? (
+          <div
+            aria-hidden="true"
+            data-testid="sidebar-scroll-hint"
+            className="pointer-events-none absolute inset-x-0 bottom-0 flex h-8 items-end justify-center bg-gradient-to-t from-surface via-surface/90 to-transparent pb-1"
           >
-            <Gear size={18} aria-hidden />
-            {!collapsed && <span className="truncate">{t(rodape.label)}</span>}
-            {mostrarSaudeNoRodape && (
-              <ConnectionHealthDot
-                className={cn(collapsed ? "absolute top-1.5 right-1.5" : "ml-auto")}
-              />
-            )}
-          </Link>
-        )}
-        {ajuda && (
-          // Último link do rodapé, como pedido na issue #3567: é o que se
-          // procura quando o resto não respondeu. Mesmas classes do link de
-          // Configurações acima — rodapé com dois pesos diferentes lê-se como
-          // dois assuntos diferentes.
-          <Link
-            href={ajuda.href}
-            {...intencao(ajuda.href)}
-            title={collapsed ? t(ajuda.label) : undefined}
-            aria-current={pathname.startsWith(ajuda.href) ? "page" : undefined}
-            onClick={onNavigate}
-            className={cn(
-              "mb-0.5 flex items-center gap-3 rounded-md px-3 py-1 text-sm transition-colors",
-              pathname.startsWith(ajuda.href)
-                ? "bg-accent text-accent-foreground"
-                : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
-              collapsed && "justify-center px-2",
-            )}
-          >
-            <BookOpen size={18} aria-hidden />
-            {!collapsed && <span className="truncate">{t(ajuda.label)}</span>}
-          </Link>
-        )}
+            <CaretDown size={12} weight="bold" className="text-text-muted" aria-hidden />
+          </div>
+        ) : null}
+      </div>
+      <div className="border-t border-border/90 px-2 py-1">
+        {rodape && (() => {
+          const rotuloRodape = t(rodape.label);
+          const ativoRodape = pathname.startsWith(rodape.href);
+          const linkRodape = (
+            <Link
+              href={rodape.href}
+              {...intencao(rodape.href)}
+              title={collapsed ? rotuloRodape : undefined}
+              aria-current={ativoRodape ? "page" : undefined}
+              onClick={onNavigate}
+              className={cn(
+                "relative mb-0.5 flex items-center gap-3 rounded-md px-3 py-1 text-sm transition-[background-color,color,box-shadow] duration-fast ease-out focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden",
+                ativoRodape
+                  ? "bg-accent font-medium text-accent-foreground shadow-xs"
+                  : "text-text-muted hover:bg-surface-elevated hover:text-text",
+                collapsed && "mx-auto h-10 w-10 justify-center px-0",
+              )}
+            >
+              <Gear size={18} weight={ativoRodape ? "fill" : "regular"} aria-hidden />
+              <span className={collapsed ? "sr-only" : "truncate"}>{rotuloRodape}</span>
+              {mostrarSaudeNoRodape && (
+                <ConnectionHealthDot
+                  className={cn(collapsed ? "absolute top-1.5 right-1.5" : "ml-auto")}
+                />
+              )}
+            </Link>
+          );
+          return collapsed ? (
+            <Tooltip>
+              <TooltipTrigger asChild>{linkRodape}</TooltipTrigger>
+              <TooltipContent side="right" sideOffset={8}>
+                {rotuloRodape}
+              </TooltipContent>
+            </Tooltip>
+          ) : (
+            linkRodape
+          );
+        })()}
+        {ajuda && (() => {
+          const rotuloAjuda = t(ajuda.label);
+          const ativoAjuda = pathname.startsWith(ajuda.href);
+          const linkAjuda = (
+            <Link
+              href={ajuda.href}
+              {...intencao(ajuda.href)}
+              title={collapsed ? rotuloAjuda : undefined}
+              aria-current={ativoAjuda ? "page" : undefined}
+              onClick={onNavigate}
+              className={cn(
+                "mb-0.5 flex items-center gap-3 rounded-md px-3 py-1 text-sm transition-[background-color,color,box-shadow] duration-fast ease-out focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden",
+                ativoAjuda
+                  ? "bg-accent font-medium text-accent-foreground shadow-xs"
+                  : "text-text-muted hover:bg-surface-elevated hover:text-text",
+                collapsed && "mx-auto h-10 w-10 justify-center px-0",
+              )}
+            >
+              <BookOpen size={18} weight={ativoAjuda ? "fill" : "regular"} aria-hidden />
+              <span className={collapsed ? "sr-only" : "truncate"}>{rotuloAjuda}</span>
+            </Link>
+          );
+          return collapsed ? (
+            <Tooltip>
+              <TooltipTrigger asChild>{linkAjuda}</TooltipTrigger>
+              <TooltipContent side="right" sideOffset={8}>
+                {rotuloAjuda}
+              </TooltipContent>
+            </Tooltip>
+          ) : (
+            linkAjuda
+          );
+        })()}
         <VersionFooter collapsed={collapsed} onNavigate={onNavigate} />
       </div>
-    </>
+    </TooltipProvider>
   );
 }
 
@@ -521,9 +621,10 @@ function BotaoDeRecolher({
       type="button"
       onClick={onClick}
       disabled={isPending}
+      aria-expanded={!collapsed}
       className={cn(
-        "flex w-full items-center gap-2 rounded-md px-3 py-2 text-xs text-muted-foreground hover:bg-accent/50 hover:text-foreground",
-        (collapsed || soIcone) && "justify-center px-2",
+        "flex w-full items-center gap-2 rounded-md px-3 py-2 text-xs text-text-muted transition-[background-color,color,scale] duration-fast ease-out hover:bg-surface-elevated hover:text-text focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden active:scale-[0.96]",
+        (collapsed || soIcone) && "mx-auto h-10 w-10 justify-center px-0",
       )}
       aria-label={rotulo}
       title={collapsed || soIcone ? rotulo : undefined}
@@ -577,7 +678,7 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
         // `duration-base` em vez do `duration-200` literal: 200ms é o mesmo
         // número, mas vindo de `--duration-base`. A Lei de movimento fecha a
         // tabela de durações, e número solto é o que a faz apodrecer.
-        "sticky top-[var(--faixas-de-cima,0px)] z-30 flex h-[calc(100dvh-var(--faixas-de-cima,0px))] shrink-0 flex-col border-r bg-card transition-[width] duration-base",
+        "sticky top-[var(--faixas-de-cima,0px)] z-30 flex h-[calc(100dvh-var(--faixas-de-cima,0px))] shrink-0 flex-col border-r border-border/90 bg-surface transition-[width] duration-base ease-out",
         collapsed ? "w-16" : "w-60",
       )}
     >

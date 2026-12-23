@@ -33,7 +33,7 @@ export function PropostasDoNegocio({ leadId, podeCriar = false }: Props): React.
 
   return (
     <div className="border-t border-border pt-3">
-      <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-text-muted">{t("Propostas")}</h3>
+      <h3 className="mb-2 text-xs font-semibold text-text-muted">{t("Propostas")}</h3>
       {isLoading && <p className="text-xs text-text-muted">{t("Carregando…")}</p>}
       {!isLoading && (propostas?.length ?? 0) === 0 && (
         <p className="text-xs text-text-muted">{t("Nenhuma proposta ainda")}</p>
@@ -42,12 +42,17 @@ export function PropostasDoNegocio({ leadId, podeCriar = false }: Props): React.
         <ul className="space-y-1">
           {propostas.map((p) => (
             <li key={p.id}>
-              <Link href={`/app/proposals/${p.id}`} className="flex items-center justify-between text-xs hover:underline">
-                <span>
+              <Link
+                href={`/app/proposals/${p.id}`}
+                className="flex items-center justify-between gap-2 rounded-xs text-xs text-text transition-colors duration-fast ease-out hover:text-accent hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span className="min-w-0 truncate tabular-nums">
                   {p.numero ? `${String(p.numero).padStart(4, "0")}/${p.ano}` : t("Rascunho")}
                   {p.versao > 1 ? ` — v${p.versao}` : ""} · {t(ROTULO_DE_STATUS[p.status] ?? p.status)}
                 </span>
-                <span>{formatCents(p.total_cents, p.moeda)}</span>
+                <span className="shrink-0 font-medium tabular-nums">
+                  {formatCents(p.total_cents, p.moeda)}
+                </span>
               </Link>
             </li>
           ))}
@@ -56,7 +61,7 @@ export function PropostasDoNegocio({ leadId, podeCriar = false }: Props): React.
       {podeCriar && (
         <Link
           href={`/app/proposals/novo?lead_id=${leadId}`}
-          className="mt-2 inline-block text-xs font-medium text-accent hover:underline"
+          className="mt-2 inline-block rounded-xs text-xs font-medium text-accent transition-colors duration-fast ease-out hover:text-accent-hover hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           {t("Nova proposta")}
         </Link>

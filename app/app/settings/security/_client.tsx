@@ -134,9 +134,9 @@ export function SecurityClient({
           </div>
           <span
             className={
-              "shrink-0 rounded-full px-2 py-0.5 text-xs " +
+              "shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium " +
               (mfaEnrolled
-                ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                ? "bg-success-bg text-success-fg"
                 : "bg-muted text-muted-foreground")
             }
           >
@@ -180,11 +180,14 @@ export function SecurityClient({
           </p>
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <label className="flex flex-1 flex-col gap-1 text-sm">
-              {t("Nível mínimo")}
+            <div className="flex flex-1 flex-col gap-1.5">
+              <label htmlFor="mfa-papel-minimo" className="text-sm font-medium">
+                {t("Nível mínimo")}
+              </label>
               <select
                 id="mfa-papel-minimo"
-                className="h-9 rounded-md border border-input bg-background px-2 text-sm max-md:min-h-11"
+                aria-describedby="mfa-papel-minimo-hint"
+                className="h-9 rounded-md border border-input bg-background px-2.5 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
                 value={novoPapel}
                 disabled={mexendo}
                 onChange={(e) => setNovoPapel(e.target.value as PapelMinimoDeMfa)}
@@ -196,35 +199,38 @@ export function SecurityClient({
                   </option>
                 ))}
               </select>
-            </label>
+            </div>
 
-            <label className="flex flex-col gap-1 text-sm">
-              {t("Dias de carência")}
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="mfa-carencia-dias" className="text-sm font-medium">
+                {t("Dias de carência")}
+              </label>
               <input
                 id="mfa-carencia-dias"
+                aria-describedby="mfa-carencia-dias-hint"
                 type="number"
                 min={0}
                 max={30}
-                className="h-9 w-24 rounded-md border border-input bg-background px-2 text-sm max-md:min-h-11"
+                className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:w-28 max-md:min-h-11"
                 value={novosDias}
                 disabled={mexendo || novoPapel === "none"}
                 onChange={(e) =>
                   setNovosDias(Math.min(30, Math.max(0, Number(e.target.value) || 0)))
                 }
               />
-            </label>
+            </div>
 
             <Button size="sm" disabled={!mudou || mexendo} onClick={salvarPolitica}>
               {mexendo ? t("Salvando…") : t("Salvar")}
             </Button>
           </div>
 
-          <p className="text-xs text-muted-foreground">
+          <p id="mfa-papel-minimo-hint" className="text-xs text-muted-foreground">
             {t(
               "O nível escolhido alcança esse papel e todos os acima dele. Quem já tem segundo fator continua provando a cada entrada, qualquer que seja esta escolha.",
             )}
           </p>
-          <p className="text-xs text-muted-foreground">
+          <p id="mfa-carencia-dias-hint" className="text-xs text-muted-foreground">
             {t(
               "A carência vai de 0 a 30 dias: durante o prazo ninguém é bloqueado, e depois dele a tela trava até o cadastro. O prazo começa na mudança da regra ou na entrada da pessoa na empresa, o que for mais tarde.",
             )}
@@ -240,7 +246,7 @@ export function SecurityClient({
         {codes ? (
           <RecoveryCodesPanel codes={codes} onAcknowledge={() => setCodes(null)} />
         ) : mfaEnrolled && semCodigos && !gerouAgora ? (
-          <div role="status" className="space-y-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+          <div role="status" className="space-y-3 rounded-md border border-warning/40 bg-warning-bg p-3 text-sm text-warning-fg">
             <p>
               {t(
                 "Você está sem códigos de recuperação válidos: os gerados antes da última atualização deixaram de valer, e cada código só vale uma vez. Sem eles, perder o celular tira o seu acesso.",
@@ -281,11 +287,11 @@ export function SecurityClient({
             <p className="text-xs text-muted-foreground">{t("Nenhum dispositivo confiável.")}</p>
           ) : (
             <>
-              <ul className="divide-y rounded-md border text-xs">
+              <ul className="divide-y divide-border rounded-md bg-muted/30 text-xs">
                 {dispositivos.map((d) => (
-                  <li key={d.id} className="space-y-0.5 px-3 py-2">
+                  <li key={d.id} className="space-y-0.5 px-3 py-2.5">
                     <p className="truncate font-medium">{d.user_agent ?? t("Navegador desconhecido")}</p>
-                    <p className="text-muted-foreground">
+                    <p className="tabular-nums text-muted-foreground">
                       {t("Confiável até")} {new Date(d.expires_at).toLocaleDateString(tagDeIdioma)}
                     </p>
                   </li>

@@ -73,8 +73,8 @@ export function AgendasConectadas() {
     }
   }
   return (
-    <section className="space-y-3 rounded-md border p-4" aria-label={t("Suas agendas Google")}>
-      <h2 className="font-medium">{t("Suas agendas Google")}</h2>
+    <section className="space-y-3 rounded-xl border border-border bg-surface p-4" aria-label={t("Suas agendas Google")}>
+      <h2 className="font-semibold">{t("Suas agendas Google")}</h2>
       <p className="text-sm text-muted-foreground">
         {t(
           "Escolha quais agendas ocupam seus horários e onde publicar novos compromissos. Os já publicados permanecem na agenda original.",
@@ -90,7 +90,7 @@ export function AgendasConectadas() {
         </div>
       )}
       {data?.connections.length === 0 && (
-        <Link className="text-sm underline" href="/app/agenda">
+        <Link className="text-sm font-medium text-accent underline underline-offset-4 transition-colors duration-fast ease-out hover:text-accent-hover" href="/app/agenda">
           {t("Conecte sua conta pela Agenda")}
         </Link>
       )}
@@ -160,7 +160,7 @@ export function AgendasConectadas() {
                     )}
                   </p>
                 )}
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs tabular-nums text-muted-foreground">
                   {calendar.last_sync_at
                     ? `${t("Última sincronização")}: ${new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }).format(new Date(calendar.last_sync_at))}`
                     : t("Ainda não sincronizada")}

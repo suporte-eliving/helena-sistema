@@ -326,9 +326,9 @@ export function MetaAdsClient({ contaPadrao }: Props) {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="rounded-lg border border-border bg-surface p-4 shadow-xs">
+      <div className="rounded-xl border border-border bg-surface p-4 shadow-xs">
         <div className="flex flex-wrap items-end gap-3">
-          <div className="flex flex-col gap-1.5">
+          <div className="flex w-full flex-col gap-1.5 sm:w-auto">
             <Label htmlFor="conta" className="text-xs font-medium text-text-muted">
               {t("Conta de anúncios")}
             </Label>
@@ -337,7 +337,7 @@ export function MetaAdsClient({ contaPadrao }: Props) {
               onValueChange={setConta}
               disabled={listaDeContas.length === 0}
             >
-              <SelectTrigger id="conta" className="w-72 bg-surface">
+              <SelectTrigger id="conta" className="w-full bg-surface sm:w-72">
                 <SelectValue placeholder={t("Carregando…")} />
               </SelectTrigger>
               <SelectContent>
@@ -354,12 +354,12 @@ export function MetaAdsClient({ contaPadrao }: Props) {
             </Select>
           </div>
 
-          <div className="flex flex-col gap-1.5">
+          <div className="flex w-full flex-col gap-1.5 sm:w-auto">
             <Label htmlFor="periodo" className="text-xs font-medium text-text-muted">
               {t("Período")}
             </Label>
             <Select value={preset} onValueChange={trocarPreset}>
-              <SelectTrigger id="periodo" className="w-52 bg-surface">
+              <SelectTrigger id="periodo" className="w-full bg-surface sm:w-52">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -374,27 +374,27 @@ export function MetaAdsClient({ contaPadrao }: Props) {
 
           {preset === PERSONALIZADO && (
             <>
-              <div className="flex flex-col gap-1.5">
+              <div className="flex w-full flex-col gap-1.5 sm:w-auto">
                 <Label htmlFor="de" className="text-xs font-medium text-text-muted">
                   {t("De")}
                 </Label>
                 <Input
                   id="de"
                   type="date"
-                  className="w-40 bg-surface"
+                  className="w-full bg-surface tabular-nums sm:w-40"
                   value={intervalo.de}
                   max={intervalo.ate}
                   onChange={(e) => setIntervalo((i) => ({ ...i, de: e.target.value }))}
                 />
               </div>
-              <div className="flex flex-col gap-1.5">
+              <div className="flex w-full flex-col gap-1.5 sm:w-auto">
                 <Label htmlFor="ate" className="text-xs font-medium text-text-muted">
                   {t("Até")}
                 </Label>
                 <Input
                   id="ate"
                   type="date"
-                  className="w-40 bg-surface"
+                  className="w-full bg-surface tabular-nums sm:w-40"
                   value={intervalo.ate}
                   min={intervalo.de}
                   max={comoData(ontem())}
@@ -413,9 +413,12 @@ export function MetaAdsClient({ contaPadrao }: Props) {
           <Button
             onClick={() => campanhas.refetch()}
             disabled={carregando || !contaEfetiva}
-            className="sm:ml-auto"
+            className="w-full sm:ml-auto sm:w-auto"
           >
-            <RefreshCw className={`h-4 w-4 ${carregando ? "animate-spin" : ""}`} />
+            <RefreshCw
+              className={`h-4 w-4 ${carregando ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
             {carregando ? t("Atualizando…") : t("Atualizar")}
           </Button>
         </div>

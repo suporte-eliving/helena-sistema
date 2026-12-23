@@ -36,22 +36,28 @@ export function InviteForm() {
   const [settings, setSettings] = useState(INTERFACE_COMPLETA);
   const [role, setRole] = useState<Role>("agent");
   const [result, setResult] = useState<ResultState | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [limiteDoPlano, setLimiteDoPlano] = useState<string | null>(null);
   const invite = useInviteMembers();
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
     const emails = emailsRaw
       .split(/[\n,;]/)
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean);
     const unique = Array.from(new Set(emails));
     if (unique.length === 0) {
-      toast.error(t("Adicione ao menos um email."));
+      const msg = t("Adicione ao menos um email.");
+      setFormError(msg);
+      toast.error(msg);
       return;
     }
     if (unique.length > 20) {
-      toast.error(t("Máximo 20 emails por convite."));
+      const msg = t("Máximo 20 emails por convite.");
+      setFormError(msg);
+      toast.error(msg);
       return;
     }
     setLimiteDoPlano(null);
@@ -74,17 +80,27 @@ export function InviteForm() {
   };
 
   return (
-    <div className="grid gap-6 md:grid-cols-[1fr,2fr]">
+    <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
       <form onSubmit={onSubmit} className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor="emails">Emails</Label>
           <Textarea
             id="emails"
             value={emailsRaw}
-            onChange={(e) => setEmailsRaw(e.target.value)}
+            onChange={(e) => {
+              setFormError(null);
+              setEmailsRaw(e.target.value);
+            }}
             rows={8}
+            aria-invalid={Boolean(formError)}
+            aria-describedby={formError ? "emails-error" : undefined}
             placeholder={"alice@empresa.com\nbob@empresa.com"}
           />
+          {formError ? (
+            <p id="emails-error" role="alert" className="text-xs text-error-fg">
+              {formError}
+            </p>
+          ) : null}
         </div>
         <div className="space-y-2">
           <Label htmlFor="role">{t("Papel")}</Label>
@@ -118,7 +134,7 @@ export function InviteForm() {
           {invite.isPending ? t("Enviando…") : t("Enviar convites")}
         </Button>
         {limiteDoPlano && (
-          <p role="alert" data-testid="convite-limite-do-plano" className="rounded-md border p-3 text-sm text-warning-fg">
+          <p role="alert" data-testid="convite-limite-do-plano" className="rounded-md border border-warning/40 bg-warning-bg p-3 text-sm text-warning-fg">
             {limiteDoPlano}
           </p>
         )}
@@ -129,7 +145,7 @@ export function InviteForm() {
           <>
             {result.sent.length > 0 ? (
               <section>
-                <h2 className="text-sm font-semibold">
+                <h2 className="text-sm font-semibold tabular-nums">
                   {t("Enviados")} ({result.sent.length})
                 </h2>
                 <ul className="mt-2 space-y-2 text-sm">
@@ -151,7 +167,7 @@ export function InviteForm() {
             ) : null}
             {result.failed.length > 0 ? (
               <section>
-                <h2 className="text-sm font-semibold text-destructive">
+                <h2 className="text-sm font-semibold tabular-nums text-error-fg">
                   {t("Falhas")} ({result.failed.length})
                 </h2>
                 <ul className="mt-2 space-y-1 text-sm">

@@ -19,7 +19,25 @@ export default async function AprovacaoVideosPage() {
   }
 
   return (
-    <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">…</div>}>
+    <Suspense
+      fallback={
+        <div
+          aria-busy="true"
+          className="mx-auto flex w-full max-w-[1440px] flex-col gap-5"
+        >
+          <div className="h-14 w-72 animate-pulse rounded-lg bg-surface-elevated" />
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="h-20 animate-pulse rounded-lg bg-surface-elevated" />
+            ))}
+          </div>
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(320px,410px)_minmax(0,1fr)]">
+            <div className="h-[480px] animate-pulse rounded-lg bg-surface-elevated" />
+            <div className="h-[480px] animate-pulse rounded-lg bg-surface-elevated" />
+          </div>
+        </div>
+      }
+    >
       <AprovacaoVideosClient />
     </Suspense>
   );

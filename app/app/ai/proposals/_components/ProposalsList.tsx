@@ -35,7 +35,7 @@ export function ProposalsList({ canDecide }: { canDecide: boolean }) {
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <Tabs value={tab} onValueChange={(v) => setTab(v as "pending" | "history")}>
         <TabsList>
-          <TabsTrigger value="pending">
+          <TabsTrigger value="pending" className="tabular-nums">
             {t("Aguardando decisão")}{data ? ` (${data.pending.length})` : ""}
           </TabsTrigger>
           <TabsTrigger value="history">{t("Já decididas")}</TabsTrigger>
@@ -95,20 +95,20 @@ function Pendentes({
               <span className="text-xs text-muted-foreground">· {p.contact_name}</span>
             )}
             {p.stage_name && (
-              <Badge variant="secondary" className="text-[11px]">
+              <Badge variant="secondary">
                 {p.stage_name}
               </Badge>
             )}
             {/* Há quanto tempo espera é a informação que decide a ORDEM de quem
                 olha — por isso fica na linha do título, não escondida embaixo. */}
-            <span className="text-xs text-muted-foreground">
+            <span className="text-xs text-muted-foreground tabular-nums">
               {t("proposta")} {quando(p.proposed_at, localeDaData)}
             </span>
           </div>
 
           <p className="text-sm text-foreground/90">{p.next_action}</p>
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
               disabled={!canDecide || pending}
@@ -161,7 +161,7 @@ function Historico({ itens }: { itens: DecisaoPassada[] }) {
               {d.decision === "approve" ? t("Aprovada") : t("Ignorada")}
             </Badge>
             <span className="text-sm font-medium">{d.lead_title}</span>
-            <span className="text-xs text-muted-foreground">
+            <span className="text-xs text-muted-foreground tabular-nums">
               {t("por")} {d.decided_by ?? "—"} · {quando(d.decided_at, localeDaData)}
             </span>
           </div>

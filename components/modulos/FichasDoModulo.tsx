@@ -143,35 +143,51 @@ export function FichasDoModulo({
         {dados.fichas.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("Nada guardado aqui ainda.")}</p>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-muted-foreground">
-                {dados.campos.map((c) => (
-                  <th key={c.slug} className="pb-1 pr-4 font-medium">
-                    {/*
-                      SEM `t()`: o nome do campo é do AUTOR do módulo, não do produto. Passá-lo pelo
-                      dicionário procuraria uma chave que nunca existirá, e a frase montada em tempo
-                      de execução também escaparia do gate de tradução — que foi o que me fez olhar.
-                      Internacionalizar rótulo de terceiro pede `rotulo` por idioma no manifesto, o
-                      que a onda 1 ainda não tem.
-                    */}
-                    {rotuloDoCampo(c.slug)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {dados.fichas.map((f) => (
-                <tr key={String(f.id)} className="border-t">
-                  {dados.campos.map((c) => (
-                    <td key={c.slug} className="py-1 pr-4">
-                      {valorDoCampo(f, c, idioma)}
-                    </td>
-                  ))}
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-muted-foreground">
+                  {dados.campos.map((c) => {
+                    const numerico = c.tipo === "inteiro" || c.tipo === "dinheiro";
+                    return (
+                      <th
+                        key={c.slug}
+                        className={`pb-2 pr-4 font-medium ${numerico ? "text-right" : ""}`}
+                      >
+                        {/*
+                          SEM `t()`: o nome do campo é do AUTOR do módulo, não do produto. Passá-lo pelo
+                          dicionário procuraria uma chave que nunca existirá, e a frase montada em tempo
+                          de execução também escaparia do gate de tradução — que foi o que me fez olhar.
+                          Internacionalizar rótulo de terceiro pede `rotulo` por idioma no manifesto, o
+                          que a onda 1 ainda não tem.
+                        */}
+                        {rotuloDoCampo(c.slug)}
+                      </th>
+                    );
+                  })}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {dados.fichas.map((f) => (
+                  <tr key={String(f.id)} className="border-t border-border/60">
+                    {dados.campos.map((c) => {
+                      const numerico = c.tipo === "inteiro" || c.tipo === "dinheiro";
+                      const tabular =
+                        numerico || c.tipo === "data" || c.tipo === "data_hora";
+                      return (
+                        <td
+                          key={c.slug}
+                          className={`py-2 pr-4 ${numerico ? "text-right" : ""} ${tabular ? "tabular-nums" : ""}`}
+                        >
+                          {valorDoCampo(f, c, idioma)}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </CardContent>
     </Card>

@@ -82,6 +82,7 @@ function SortableHead({
   orderDir,
   onSort,
   className,
+  align = "left",
 }: {
   label: string;
   column: ContactOrderBy;
@@ -89,21 +90,24 @@ function SortableHead({
   orderDir: "asc" | "desc";
   onSort: (column: ContactOrderBy) => void;
   className?: string;
+  align?: "left" | "right";
 }) {
   const active = orderBy === column;
   const muted = "text-muted-foreground";
   const emphasis = "text-foreground";
 
   return (
-    <TableHead className={className}>
+    <TableHead
+      className={`normal-case tracking-normal ${align === "right" ? "text-right" : ""} ${className ?? ""}`}
+    >
       <button
         type="button"
         onClick={() => onSort(column)}
-        className="inline-flex items-center gap-1 font-medium hover:text-foreground"
+        className={`inline-flex items-center gap-1 rounded-sm font-medium transition-colors duration-150 ease-out hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${align === "right" ? "justify-end" : ""}`}
         aria-sort={active ? (orderDir === "asc" ? "ascending" : "descending") : "none"}
       >
         {label}
-        <span className="inline-flex flex-col -space-y-1" aria-hidden>
+        <span className="inline-flex flex-col -space-y-1" aria-hidden="true">
           <CaretUp
             size={12}
             weight="bold"
@@ -229,10 +233,10 @@ export function ContactsTable({
                 title={t("Selecionar todas")}
                 data-testid="selecionar-todos-contatos"
                 onClick={onSelecionarTodosVisiveis}
-                className="flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border border-muted-foreground bg-background transition-colors hover:bg-surface-elevated focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+                className="flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border border-muted-foreground bg-background transition-colors duration-150 ease-out hover:bg-surface-elevated focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
               >
                 {selecionados && contacts.every((c) => selecionados.has(c.id)) && (
-                  <Check size={12} weight="bold" aria-hidden />
+                  <Check size={12} weight="bold" aria-hidden="true" />
                 )}
               </button>
             </TableHead>
@@ -258,16 +262,17 @@ export function ContactsTable({
             orderDir={orderDir}
             onSort={onSort}
           />
-          <TableHead>{t("Tags")}</TableHead>
+          <TableHead className="normal-case tracking-normal">{t("Tags")}</TableHead>
           <SortableHead
             label={t("Última atividade")}
             column="last_activity_at"
             orderBy={orderBy}
             orderDir={orderDir}
             onSort={onSort}
+            align="right"
           />
-          <TableHead>{t("Status")}</TableHead>
-          <TableHead className="w-[88px]">
+          <TableHead className="normal-case tracking-normal">{t("Status")}</TableHead>
+          <TableHead className="w-[88px] normal-case tracking-normal">
             <span className="sr-only">{t("Ações")}</span>
           </TableHead>
         </TableRow>
@@ -287,9 +292,9 @@ export function ContactsTable({
                   aria-label={`${t("Selecionar contato")} ${displayName(c, t)}`}
                   data-testid={`selecionar-contato-${c.id}`}
                   onClick={() => onAlternarSelecao(c.id)}
-                  className="relative flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border border-muted-foreground bg-background transition-colors hover:bg-surface-elevated focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent pointer-coarse:before:absolute pointer-coarse:before:-inset-3.5"
+                  className="relative flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border border-muted-foreground bg-background transition-colors duration-150 ease-out hover:bg-surface-elevated focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent pointer-coarse:before:absolute pointer-coarse:before:-inset-3.5"
                 >
-                  {selecionados?.has(c.id) && <Check size={12} weight="bold" aria-hidden />}
+                  {selecionados?.has(c.id) && <Check size={12} weight="bold" aria-hidden="true" />}
                 </button>
               </TableCell>
             )}
@@ -305,7 +310,7 @@ export function ContactsTable({
               {c.email ?? "—"}
             </TableCell>
             <TableCell
-              className={`text-muted-foreground max-md:basis-full max-md:py-0 max-md:pr-0 max-md:text-xs ${recuoSobONome}`}
+              className={`whitespace-nowrap tabular-nums text-muted-foreground max-md:basis-full max-md:py-0 max-md:pr-0 max-md:text-xs ${recuoSobONome}`}
             >
               {c.phone_number ? phoneForDisplay(c.phone_number) : "—"}
             </TableCell>
@@ -319,7 +324,7 @@ export function ContactsTable({
               </div>
             </TableCell>
             <TableCell
-              className={`text-muted-foreground text-sm max-md:py-0 max-md:pr-0 max-md:text-xs ${recuoSobONome}`}
+              className={`whitespace-nowrap text-sm tabular-nums text-muted-foreground md:text-right max-md:py-0 max-md:pr-0 max-md:text-xs ${recuoSobONome}`}
             >
               {c.last_activity_at
                 ? formatUltimaAtividade(c.last_activity_at, localeDaData)
@@ -360,7 +365,7 @@ export function ContactsTable({
                       title={t("Abrir conversa no Inbox")}
                       aria-label={`${t("Abrir conversa com")} ${displayName(c, t)} ${t("no Inbox")}`}
                     >
-                      <ChatCircle size={16} weight="regular" aria-hidden />
+                      <ChatCircle size={16} weight="regular" aria-hidden="true" />
                       {c.conversa.unread > 0 && (
                         <span className="sr-only">{c.conversa.unread} {t("sem ler")}</span>
                       )}
@@ -376,7 +381,7 @@ export function ContactsTable({
                     disabled={abrindo}
                     onClick={() => void iniciarConversa(c)}
                   >
-                    <ChatCircle size={16} weight="regular" aria-hidden />
+                    <ChatCircle size={16} weight="regular" aria-hidden="true" />
                   </Button>
                 ) : null}
                 {/* Issue #2715 — atalho de edição na linha: o MESMO diálogo da ficha (EditContactDialog), sem formulário novo. A lista já é invalidada pelo useUpdateContact (["contacts"]).
@@ -390,7 +395,7 @@ export function ContactsTable({
                     aria-label={`${t("Editar contato")} ${displayName(c, t)}`}
                     onClick={() => setContatoEmEdicao(c)}
                   >
-                    <PencilSimple size={16} weight="regular" aria-hidden />
+                    <PencilSimple size={16} weight="regular" aria-hidden="true" />
                   </Button>
                 )}
                 <Button
@@ -401,7 +406,7 @@ export function ContactsTable({
                   aria-label={`${t("Excluir contato")} ${displayName(c, t)}`}
                   onClick={() => setAlvo(c)}
                 >
-                  <Trash size={16} weight="regular" aria-hidden />
+                  <Trash size={16} weight="regular" aria-hidden="true" />
                 </Button>
               </div>
             </TableCell>

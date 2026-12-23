@@ -164,7 +164,7 @@ export function CadastroDoServidorMcpExterno() {
   }
 
   return (
-    <div className="flex max-w-2xl flex-col gap-6">
+    <div className="flex w-full max-w-2xl flex-col gap-6">
       <Card>
         <CardHeader>
           <CardTitle>{t("Endereço e chave")}</CardTitle>
@@ -183,6 +183,8 @@ export function CadastroDoServidorMcpExterno() {
               placeholder="https://erp.example.com/mcp"
               value={endpoint}
               spellCheck={false}
+              aria-invalid={Boolean(erro)}
+              aria-describedby={erro ? "mcp-erro" : undefined}
               onChange={(e) => setEndpoint(e.target.value)}
             />
           </div>
@@ -194,9 +196,11 @@ export function CadastroDoServidorMcpExterno() {
               type="password"
               value={chave}
               spellCheck={false}
+              aria-invalid={Boolean(erro)}
+              aria-describedby={erro ? "mcp-chave-hint mcp-erro" : "mcp-chave-hint"}
               onChange={(e) => setChave(e.target.value)}
             />
-            <p className="text-xs text-muted-foreground">
+            <p id="mcp-chave-hint" className="text-xs text-muted-foreground">
               {t(
                 "A chave é gravada cifrada e não é mostrada de novo: depois de salvar, a tela revela só os quatro últimos caracteres.",
               )}
@@ -216,20 +220,22 @@ export function CadastroDoServidorMcpExterno() {
             "Remover" ao lado de "Salvar", sem uma linha explicando, é o botão
             que se aperta sem querer num formulário de credencial.
           */}
-          <p className="text-xs text-muted-foreground">
-            {t(
-              "Remover apaga o endereço e a chave desta empresa: a IA deixa de alcançar o servidor de fora.",
-            )}
-          </p>
-          <Button
-            variant="ghost"
-            className="w-fit text-destructive"
-            onClick={remover}
-            disabled={pendente}
-            data-testid="remover"
-          >
-            {t("Remover")}
-          </Button>
+          <div className="space-y-2 border-t border-border pt-4">
+            <p className="text-xs text-muted-foreground">
+              {t(
+                "Remover apaga o endereço e a chave desta empresa: a IA deixa de alcançar o servidor de fora.",
+              )}
+            </p>
+            <Button
+              variant="ghost"
+              className="w-fit text-error-fg hover:bg-error-bg"
+              onClick={remover}
+              disabled={pendente}
+              data-testid="remover"
+            >
+              {t("Remover")}
+            </Button>
+          </div>
         </CardContent>
       </Card>
 
@@ -252,7 +258,7 @@ export function CadastroDoServidorMcpExterno() {
       ) : null}
 
       {erro ? (
-        <p data-testid="erro" role="alert" className="text-sm text-destructive">
+        <p id="mcp-erro" data-testid="erro" role="alert" className="text-sm text-error-fg">
           {erro}
         </p>
       ) : null}
@@ -276,9 +282,9 @@ export function CadastroDoServidorMcpExterno() {
               Nome e descrição vêm do SERVIDOR REMOTO: são dado de terceiro, não
               frase deste produto — por isso não passam por `t()`.
             */}
-            <ul data-testid="ferramentas" className="flex flex-col gap-1 text-sm">
+            <ul data-testid="ferramentas" className="divide-y divide-border rounded-md border border-border text-sm">
               {teste.ferramentas.map((f) => (
-                <li key={f.nome} className="rounded-md border border-border px-3 py-2">
+                <li key={f.nome} className="px-3 py-2">
                   <code className="font-medium">{f.nome}</code>
                   {f.descricao ? (
                     <span className="ml-2 text-muted-foreground">{f.descricao}</span>

@@ -279,7 +279,7 @@ export function Faturamento({
           onClick={() => setAba("visao_geral")}
           data-testid="aba-btn-visao-geral"
           aria-pressed={aba === "visao_geral"}
-          className={`rounded-md px-3.5 py-2 text-sm font-medium transition-all max-md:min-h-11 ${
+          className={`rounded-md px-3.5 py-2 text-sm font-medium transition-[color,background-color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 ${
             aba === "visao_geral"
               ? "bg-surface-elevated text-text shadow-xs ring-1 ring-border/80"
               : "text-text-muted hover:bg-surface-elevated/60 hover:text-text"
@@ -292,7 +292,7 @@ export function Faturamento({
           onClick={() => setAba("dre")}
           data-testid="aba-btn-dre"
           aria-pressed={aba === "dre"}
-          className={`rounded-md px-3.5 py-2 text-sm font-medium transition-all max-md:min-h-11 ${
+          className={`rounded-md px-3.5 py-2 text-sm font-medium transition-[color,background-color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 ${
             aba === "dre"
               ? "bg-surface-elevated text-text shadow-xs ring-1 ring-border/80"
               : "text-text-muted hover:bg-surface-elevated/60 hover:text-text"
@@ -305,7 +305,7 @@ export function Faturamento({
           onClick={() => setAba("orcamento")}
           data-testid="aba-btn-orcamento"
           aria-pressed={aba === "orcamento"}
-          className={`rounded-md px-3.5 py-2 text-sm font-medium transition-all max-md:min-h-11 ${
+          className={`rounded-md px-3.5 py-2 text-sm font-medium transition-[color,background-color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 ${
             aba === "orcamento"
               ? "bg-surface-elevated text-text shadow-xs ring-1 ring-border/80"
               : "text-text-muted hover:bg-surface-elevated/60 hover:text-text"
@@ -318,7 +318,7 @@ export function Faturamento({
           onClick={() => setAba("fluxo_projetado")}
           data-testid="aba-btn-fluxo-projetado"
           aria-pressed={aba === "fluxo_projetado"}
-          className={`rounded-md px-3.5 py-2 text-sm font-medium transition-all max-md:min-h-11 ${
+          className={`rounded-md px-3.5 py-2 text-sm font-medium transition-[color,background-color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 ${
             aba === "fluxo_projetado"
               ? "bg-surface-elevated text-text shadow-xs ring-1 ring-border/80"
               : "text-text-muted hover:bg-surface-elevated/60 hover:text-text"
@@ -331,7 +331,7 @@ export function Faturamento({
           onClick={() => setAba("gateways_pagamento")}
           data-testid="aba-btn-gateways-pagamento"
           aria-pressed={aba === "gateways_pagamento"}
-          className={`rounded-md px-3.5 py-2 text-sm font-medium transition-all max-md:min-h-11 ${
+          className={`rounded-md px-3.5 py-2 text-sm font-medium transition-[color,background-color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 ${
             aba === "gateways_pagamento"
               ? "bg-surface-elevated text-text shadow-xs ring-1 ring-border/80"
               : "text-text-muted hover:bg-surface-elevated/60 hover:text-text"
@@ -341,7 +341,7 @@ export function Faturamento({
         </button>
         <Link
           href="/app/settings/tenant/financeiro"
-          className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-xs font-medium text-text-muted transition-colors hover:border-border-strong hover:bg-surface-elevated hover:text-text max-md:min-h-11"
+          className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-xs font-medium text-text-muted transition-[color,background-color,border-color] duration-150 ease-out hover:border-border-strong hover:bg-surface-elevated hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
         >
           <Gear size={14} aria-hidden />
           {t("Contas e categorias")}
@@ -349,29 +349,29 @@ export function Faturamento({
       </nav>
 
       {aba === "visao_geral" || aba === "dre" ? (
-        <form className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-surface px-4 py-3 shadow-xs">
-          <div className="flex items-center gap-2 self-center pr-1 text-xs font-medium text-text-muted">
+        <form className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface px-4 py-3 shadow-xs">
+          <div className="flex items-center gap-2 pr-1 text-xs font-medium text-text-muted">
             <CalendarBlank size={15} aria-hidden className="text-accent" />
             <span>{t("Período")}</span>
           </div>
-          <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
-            {t("De")}
+          <label className="flex items-center gap-2 text-xs font-medium text-text-muted">
+            <span>{t("De")}</span>
             <input
               type="date"
               value={de}
               data-testid="periodo-de"
               onChange={(e) => setDe(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-1.5 text-sm text-text tabular-nums transition-colors focus:border-accent focus:bg-surface focus:outline-none max-md:min-h-11"
+              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-1.5 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
             />
           </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
-            {t("Até")}
+          <label className="flex items-center gap-2 text-xs font-medium text-text-muted">
+            <span>{t("Até")}</span>
             <input
               type="date"
               value={ate}
               data-testid="periodo-ate"
               onChange={(e) => setAte(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-1.5 text-sm text-text tabular-nums transition-colors focus:border-accent focus:bg-surface focus:outline-none max-md:min-h-11"
+              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-1.5 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
             />
           </label>
         </form>
@@ -422,11 +422,10 @@ export function Faturamento({
               <section
                 key={moeda}
                 data-testid={`bloco-${moeda}`}
-                className="flex flex-col gap-4 rounded-xl border border-border bg-surface/40 p-4"
+                className="flex flex-col gap-4 border-t border-border pt-5 first:border-t-0 first:pt-0"
               >
-                <div className="flex items-center gap-2 border-b border-border/70 pb-2">
-                  <span className="h-2 w-2 rounded-full bg-accent" aria-hidden />
-                  <h2 className="text-base font-semibold tracking-tight">{moeda}</h2>
+                <div className="flex items-baseline justify-between gap-2">
+                  <h2 className="text-base font-semibold tracking-tight text-text">{moeda}</h2>
                 </div>
                 {bloco}
               </section>
@@ -679,7 +678,16 @@ function BlocoDaMoeda({
       ) : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Tabela titulo={t("Por forma de pagamento")} vazio={t("Nenhuma comanda no período.")}>
+        <Tabela
+          titulo={t("Por forma de pagamento")}
+          vazio={t("Nenhuma comanda no período.")}
+          colunas={[
+            { rotulo: t("Forma de pagamento"), direita: false },
+            { rotulo: t("Quantidade"), direita: true },
+            { rotulo: t("Total"), direita: true },
+            { rotulo: "%", direita: true },
+          ]}
+        >
           {totais.por_forma.map((f, idx) => {
             const pct =
               totais.faturado_cents > 0
@@ -690,11 +698,11 @@ function BlocoDaMoeda({
                 key={f.nome}
                 className="border-b border-border/50 transition-colors last:border-b-0 hover:bg-surface-elevated/40"
               >
-                <td className="py-2 pr-3 font-medium text-text">{f.nome}</td>
-                <td className="py-2 pr-3 text-right text-text-muted tabular-nums">
+                <td className="py-2.5 pr-3 font-medium text-text">{f.nome}</td>
+                <td className="py-2.5 pr-3 text-right text-text-muted tabular-nums">
                   {f.quantidade}
                 </td>
-                <td className="py-2 pr-3 text-right tabular-nums">
+                <td className="py-2.5 pr-3 text-right tabular-nums">
                   <span>{formatCents(f.total_cents, moeda)}</span>
                   <div
                     aria-hidden
@@ -709,7 +717,7 @@ function BlocoDaMoeda({
                     />
                   </div>
                 </td>
-                <td className="py-2 text-right text-xs font-medium text-text-muted tabular-nums">
+                <td className="py-2.5 text-right text-xs font-medium text-text-muted tabular-nums">
                   {totais.faturado_cents > 0 ? `${pct}%` : "—"}
                 </td>
               </tr>
@@ -717,7 +725,15 @@ function BlocoDaMoeda({
           })}
         </Tabela>
 
-        <Tabela titulo={t("Serviços que mais faturaram")} vazio={t("Nenhum item no período.")}>
+        <Tabela
+          titulo={t("Serviços que mais faturaram")}
+          vazio={t("Nenhum item no período.")}
+          colunas={[
+            { rotulo: t("Serviço"), direita: false },
+            { rotulo: t("Quantidade"), direita: true },
+            { rotulo: t("Total"), direita: true },
+          ]}
+        >
           {totais.por_servico.map((sv) => {
             const pct = Math.round((sv.total_cents / maxServico) * 100);
             return (
@@ -725,11 +741,11 @@ function BlocoDaMoeda({
                 key={sv.nome}
                 className="border-b border-border/50 transition-colors last:border-b-0 hover:bg-surface-elevated/40"
               >
-                <td className="py-2 pr-3 font-medium text-text">{sv.nome}</td>
-                <td className="py-2 pr-3 text-right text-text-muted tabular-nums">
+                <td className="py-2.5 pr-3 font-medium text-text">{sv.nome}</td>
+                <td className="py-2.5 pr-3 text-right text-text-muted tabular-nums">
                   {sv.quantidade}
                 </td>
-                <td className="py-2 text-right tabular-nums" colSpan={2}>
+                <td className="py-2.5 text-right tabular-nums">
                   <span>{formatCents(sv.total_cents, moeda)}</span>
                   <div
                     aria-hidden
@@ -749,7 +765,15 @@ function BlocoDaMoeda({
           })}
         </Tabela>
 
-        <Tabela titulo={t("Clientes que mais gastaram")} vazio={t("Nenhum cliente no período.")}>
+        <Tabela
+          titulo={t("Clientes que mais gastaram")}
+          vazio={t("Nenhum cliente no período.")}
+          colunas={[
+            { rotulo: t("Cliente"), direita: false },
+            { rotulo: t("Comandas"), direita: true },
+            { rotulo: t("Total"), direita: true },
+          ]}
+        >
           {totais.por_cliente.map((c) => {
             const pct = Math.round((c.total_cents / maxCliente) * 100);
             return (
@@ -757,11 +781,11 @@ function BlocoDaMoeda({
                 key={c.contact_id}
                 className="border-b border-border/50 transition-colors last:border-b-0 hover:bg-surface-elevated/40"
               >
-                <td className="py-2 pr-3 font-medium text-text">{nomeDoContato(c.contact_id)}</td>
-                <td className="py-2 pr-3 text-right text-text-muted tabular-nums">
+                <td className="py-2.5 pr-3 font-medium text-text">{nomeDoContato(c.contact_id)}</td>
+                <td className="py-2.5 pr-3 text-right text-text-muted tabular-nums">
                   {c.comandas}
                 </td>
-                <td className="py-2 text-right tabular-nums" colSpan={2}>
+                <td className="py-2.5 text-right tabular-nums">
                   <span>{formatCents(c.total_cents, moeda)}</span>
                   <div
                     aria-hidden
@@ -781,7 +805,15 @@ function BlocoDaMoeda({
           })}
         </Tabela>
 
-        <Tabela titulo={t("Comissão por pessoa")} vazio={t("Nenhuma comissão no período.")}>
+        <Tabela
+          titulo={t("Comissão por pessoa")}
+          vazio={t("Nenhuma comissão no período.")}
+          colunas={[
+            { rotulo: t("Profissional"), direita: false },
+            { rotulo: t("Quantidade"), direita: true },
+            { rotulo: t("Comissão"), direita: true },
+          ]}
+        >
           {totais.por_profissional.map((p) => {
             const pct = Math.round((p.comissao_cents / maxComissao) * 100);
             return (
@@ -789,9 +821,9 @@ function BlocoDaMoeda({
                 key={p.attendant_user_id ?? "sem"}
                 className="border-b border-border/50 transition-colors last:border-b-0 hover:bg-surface-elevated/40"
               >
-                <td className="py-2 pr-3 font-medium text-text">{nomeDe(p.attendant_user_id)}</td>
-                <td className="py-2 pr-3 text-right text-text-muted tabular-nums">{p.itens}</td>
-                <td className="py-2 text-right tabular-nums" colSpan={2}>
+                <td className="py-2.5 pr-3 font-medium text-text">{nomeDe(p.attendant_user_id)}</td>
+                <td className="py-2.5 pr-3 text-right text-text-muted tabular-nums">{p.itens}</td>
+                <td className="py-2.5 text-right tabular-nums">
                   <span>{formatCents(p.comissao_cents, moeda)}</span>
                   <div
                     aria-hidden
@@ -837,21 +869,10 @@ function Cartao({
           ? "text-accent"
           : "text-text";
 
-  const barraTopo =
-    tom === "entrada"
-      ? "before:bg-[color:var(--color-success)]"
-      : tom === "saida"
-        ? "before:bg-[color:var(--color-error)]"
-        : tom === "saldo-negativo"
-          ? "before:bg-[color:var(--color-error)]"
-          : tom === "saldo-positivo"
-            ? "before:bg-accent"
-            : "before:bg-border-strong";
-
   return (
     <div
-      className={`relative flex flex-col justify-between gap-2 overflow-hidden rounded-lg border border-border bg-surface p-4 shadow-xs transition-[border-color,box-shadow] duration-150 before:absolute before:inset-x-0 before:top-0 before:h-0.5 hover:border-border-strong hover:shadow-sm ${barraTopo} ${
-        destaque ? "bg-surface-elevated/40" : ""
+      className={`flex flex-col justify-between gap-2 rounded-lg border border-border bg-surface p-4 shadow-xs ${
+        destaque ? "bg-surface-elevated/55" : ""
       }`}
     >
       <p className="text-xs font-medium text-text-muted">{titulo}</p>
@@ -869,22 +890,41 @@ function Cartao({
 function Tabela({
   titulo,
   vazio,
+  colunas,
   children,
 }: {
   titulo: string;
   vazio: string;
+  colunas: Array<{ rotulo: string; direita: boolean }>;
   children: React.ReactNode;
 }) {
   const temLinha = Array.isArray(children) ? children.length > 0 : Boolean(children);
   return (
-    <section className="rounded-lg border border-border bg-surface p-4 shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-border-strong/70">
+    <section className="rounded-lg border border-border bg-surface p-4 shadow-xs">
       <h2 className="mb-3 border-b border-border/60 pb-2 text-sm font-semibold tracking-tight text-text">
         {titulo}
       </h2>
       {temLinha ? (
-        <table className="w-full text-sm">
-          <tbody>{children}</tbody>
-        </table>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-border/70 text-xs font-medium text-text-muted">
+                {colunas.map((col, idx) => (
+                  <th
+                    key={`${col.rotulo}-${idx}`}
+                    scope="col"
+                    className={`pb-2 ${col.direita ? "text-right" : "text-left"} ${
+                      idx < colunas.length - 1 ? "pr-3" : ""
+                    }`}
+                  >
+                    {col.rotulo}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>{children}</tbody>
+          </table>
+        </div>
       ) : (
         <p className="py-4 text-center text-sm text-text-muted">{vazio}</p>
       )}

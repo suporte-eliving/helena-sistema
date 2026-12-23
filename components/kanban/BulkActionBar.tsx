@@ -230,7 +230,7 @@ export function BulkActionBar({
         data-lote-selecionados={selectedIds.length}
         className="sticky bottom-4 z-30 mx-auto flex w-fit max-w-[calc(100vw-2rem)] flex-wrap items-center justify-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 shadow-md"
       >
-        <span className="text-sm font-medium">{rotuloDaContagem}</span>
+        <span className="text-sm font-medium text-text tabular-nums">{rotuloDaContagem}</span>
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -289,6 +289,7 @@ export function BulkActionBar({
                 value={tagInput}
                 onChange={(e) => setTagInput(e.target.value)}
                 placeholder={t("nova tag")}
+                aria-label={t("nova tag")}
                 className="h-8 w-40"
                 onKeyDown={(e) => {
                   // ⚠️ O MENU DO RADIX FAZ TYPEAHEAD A CADA TECLA DE UM

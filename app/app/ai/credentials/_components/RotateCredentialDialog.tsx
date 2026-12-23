@@ -187,8 +187,14 @@ export function RotateCredentialDialog({ open, onOpenChange, credential }: Props
               placeholder={t("Ex: Produção")}
               maxLength={80}
               required
+              aria-invalid={!!errors.label}
+              aria-describedby={errors.label ? "cred-edit-label-error" : undefined}
             />
-            {errors.label && <p className="text-xs text-destructive">{errors.label}</p>}
+            {errors.label && (
+              <p id="cred-edit-label-error" role="alert" className="text-xs text-destructive">
+                {errors.label}
+              </p>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -210,11 +216,17 @@ export function RotateCredentialDialog({ open, onOpenChange, credential }: Props
               onChange={(e) => setApiKey(e.target.value)}
               placeholder={provedor.prefixoDaChave}
               autoComplete="off"
+              aria-invalid={!!errors.api_key}
+              aria-describedby={errors.api_key ? "cred-edit-key-error" : undefined}
             />
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-muted-foreground tabular-nums">
               {t("Em branco mantém a chave atual")} (…{credential.api_key_last4 ?? "????"}).
             </p>
-            {errors.api_key && <p className="text-xs text-destructive">{errors.api_key}</p>}
+            {errors.api_key && (
+              <p id="cred-edit-key-error" role="alert" className="text-xs text-destructive">
+                {errors.api_key}
+              </p>
+            )}
           </div>
 
           <DialogFooter>

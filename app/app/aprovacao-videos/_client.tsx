@@ -82,6 +82,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
 import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import {
@@ -278,20 +279,25 @@ const DEFAULT_TIKTOK_OPTIONS: VideoTikTokOptions = {
   videoMadeWithAi: false,
 };
 
-const TIMEZONE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
-  { value: "America/Sao_Paulo", label: "Brasília / São Paulo (America/Sao_Paulo)" },
-  { value: "America/Fortaleza", label: "Nordeste (America/Fortaleza)" },
-  { value: "America/Recife", label: "Recife (America/Recife)" },
-  { value: "America/Belem", label: "Belém (America/Belem)" },
-  { value: "America/Manaus", label: "Manaus (America/Manaus)" },
-  { value: "America/Cuiaba", label: "Cuiabá (America/Cuiaba)" },
-  { value: "America/Rio_Branco", label: "Rio Branco (America/Rio_Branco)" },
-  { value: "America/Argentina/Buenos_Aires", label: "Buenos Aires (America/Argentina/Buenos_Aires)" },
-  { value: "America/Bogota", label: "Bogotá (America/Bogota)" },
-  { value: "America/Mexico_City", label: "Cidade do México (America/Mexico_City)" },
-  { value: "Europe/Lisbon", label: "Lisboa (Europe/Lisbon)" },
-  { value: "UTC", label: "UTC" },
+const TIMEZONE_OPTIONS: ReadonlyArray<{ value: string; label: string; shortLabel: string }> = [
+  { value: "America/Sao_Paulo", label: "Brasília / São Paulo (America/Sao_Paulo)", shortLabel: "Brasília / São Paulo" },
+  { value: "America/Fortaleza", label: "Nordeste (America/Fortaleza)", shortLabel: "Nordeste" },
+  { value: "America/Recife", label: "Recife (America/Recife)", shortLabel: "Recife" },
+  { value: "America/Belem", label: "Belém (America/Belem)", shortLabel: "Belém" },
+  { value: "America/Manaus", label: "Manaus (America/Manaus)", shortLabel: "Manaus" },
+  { value: "America/Cuiaba", label: "Cuiabá (America/Cuiaba)", shortLabel: "Cuiabá" },
+  { value: "America/Rio_Branco", label: "Rio Branco (America/Rio_Branco)", shortLabel: "Rio Branco" },
+  { value: "America/Argentina/Buenos_Aires", label: "Buenos Aires (America/Argentina/Buenos_Aires)", shortLabel: "Buenos Aires" },
+  { value: "America/Bogota", label: "Bogotá (America/Bogota)", shortLabel: "Bogotá" },
+  { value: "America/Mexico_City", label: "Cidade do México (America/Mexico_City)", shortLabel: "Cidade do México" },
+  { value: "Europe/Lisbon", label: "Lisboa (Europe/Lisbon)", shortLabel: "Lisboa" },
+  { value: "UTC", label: "UTC", shortLabel: "UTC" },
 ];
+
+function formatTimezoneDisplayLabel(tz: string): string {
+  const found = TIMEZONE_OPTIONS.find((opt) => opt.value === tz);
+  return found ? found.shortLabel : tz;
+}
 
 const DAILY_LIMIT_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 
@@ -339,11 +345,11 @@ function formatBytesMb(bytes: number | null): string {
   return `${mb.toFixed(1)} MB`;
 }
 
-function formatDateTime(iso: string | null, emEspanhol: boolean): string {
+function formatDateTime(iso: string | null, localeTag: string): string {
   if (!iso) return "—";
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return "—";
-  return new Intl.DateTimeFormat(emEspanhol ? "es-ES" : "pt-BR", {
+  return new Intl.DateTimeFormat(localeTag, {
     day: "2-digit",
     month: "2-digit",
     hour: "2-digit",
@@ -464,7 +470,7 @@ function platformBadgeClass(platform: string, placementRaw?: string): string {
         ? "bg-sky-500/12 text-sky-700 border-sky-500/25 dark:text-sky-300"
         : "bg-blue-500/12 text-blue-700 border-blue-500/25 dark:text-blue-300";
     case "tiktok":
-      return "bg-zinc-900/10 text-zinc-900 border-zinc-900/20 dark:bg-zinc-100/15 dark:text-zinc-100 dark:border-zinc-100/25";
+      return "bg-surface-elevated text-text border-border-strong";
     default:
       return "bg-muted text-muted-foreground border-border";
   }
@@ -1050,14 +1056,14 @@ type CopyDict = ReturnType<typeof buildCopy>;
 function videoStatusBadgeClass(status: VideoApprovalStatus): string {
   switch (status) {
     case "pending_approval":
-      return "bg-amber-500/12 text-amber-700 border-amber-500/25 dark:text-amber-300";
+      return "border-warning/40 bg-warning-bg text-warning-fg";
     case "approved":
     case "scheduled":
-      return "bg-sky-500/12 text-sky-700 border-sky-500/25 dark:text-sky-300";
+      return "border-info/40 bg-info-bg text-info-fg";
     case "publishing":
-      return "bg-indigo-500/12 text-indigo-700 border-indigo-500/25 dark:text-indigo-300";
+      return "border-info/40 bg-info-bg text-info-fg";
     case "published":
-      return "bg-emerald-500/12 text-emerald-700 border-emerald-500/25 dark:text-emerald-300";
+      return "border-success/40 bg-success-bg text-success-fg";
     case "rejected":
       return "bg-muted text-muted-foreground border-border";
     case "failed":
@@ -1068,14 +1074,14 @@ function videoStatusBadgeClass(status: VideoApprovalStatus): string {
 function jobStatusBadgeClass(status: SocialPublishJobRecord["status"]): string {
   switch (status) {
     case "published":
-      return "bg-emerald-500/12 text-emerald-700 border-emerald-500/25 dark:text-emerald-300";
+      return "border-success/40 bg-success-bg text-success-fg";
     case "failed":
       return "bg-destructive/12 text-destructive border-destructive/25";
     case "submitting":
     case "submitted":
-      return "bg-indigo-500/12 text-indigo-700 border-indigo-500/25 dark:text-indigo-300";
+      return "border-info/40 bg-info-bg text-info-fg";
     case "queued":
-      return "bg-sky-500/12 text-sky-700 border-sky-500/25 dark:text-sky-300";
+      return "border-info/40 bg-info-bg text-info-fg";
   }
 }
 
@@ -1161,32 +1167,33 @@ function AccountSelectorGrid({
     <div className="space-y-2.5">
       <button
         type="button"
+        aria-pressed={allChecked}
         onClick={handleToggleAll}
-        className={`flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left transition-colors ${
+        className={`flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left transition-[border-color,background-color] duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
           allChecked
-            ? "border-emerald-500/50 bg-emerald-500/10 text-foreground"
-            : "border-border bg-muted/30 hover:border-primary/40"
+            ? "border-success/45 bg-success-bg text-foreground"
+            : "border-border bg-surface-elevated/45 hover:border-border-strong"
         }`}
       >
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-foreground">
+            <span className="text-xs font-semibold text-foreground tabular-nums">
               {copy.selectAllFormatsLabel} ({activeCount}/{allOptions.length})
             </span>
           </div>
-          <p className="text-[11px] text-muted-foreground">{copy.selectAllFormatsHint}</p>
+          <p className="text-xs text-muted-foreground">{copy.selectAllFormatsHint}</p>
         </div>
         <span
           className={`flex size-5 shrink-0 items-center justify-center rounded-sm border transition-colors ${
             allChecked
-              ? "border-emerald-600 bg-emerald-600 text-white"
+              ? "border-success bg-success text-white"
               : activeCount > 0
                 ? "border-primary bg-primary/20 text-primary"
-                : "border-muted-foreground/40 bg-background"
+                : "border-border-strong bg-surface"
           }`}
           aria-hidden="true"
         >
-          {allChecked ? <CheckCheck className="size-3.5" /> : activeCount > 0 ? <Check className="size-3" /> : null}
+          {allChecked ? <CheckCheck className="size-3.5" aria-hidden="true" /> : activeCount > 0 ? <Check className="size-3" aria-hidden="true" /> : null}
         </span>
       </button>
 
@@ -1199,18 +1206,19 @@ function AccountSelectorGrid({
             <button
               key={optKey}
               type="button"
+              aria-pressed={checked}
               onClick={() => onChangeSelected(togglePlacementInList(selected, option))}
-              className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
+              className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-[border-color,background-color,transform] duration-150 ease-out active:scale-[0.99] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
                 checked
-                  ? "border-primary bg-primary/8 text-foreground shadow-xs"
-                  : "border-border bg-background opacity-75 hover:border-primary/40 hover:bg-muted/40 hover:opacity-100"
+                  ? "border-primary bg-accent-soft/35 text-foreground shadow-xs"
+                  : "border-border bg-surface opacity-80 hover:border-border-strong hover:bg-surface-elevated/50 hover:opacity-100"
               }`}
             >
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
                   <Badge
                     variant="outline"
-                    className={`px-1.5 py-0 text-[10px] ${platformBadgeClass(option.platform, placement)}`}
+                    className={`px-1.5 py-0 text-[11px] ${platformBadgeClass(option.platform, placement)}`}
                   >
                     {placementBadgeLabel(option.platform, placement, emEspanhol)}
                   </Badge>
@@ -1218,7 +1226,7 @@ function AccountSelectorGrid({
                 <p className="mt-1 truncate text-xs font-medium text-foreground">
                   {option.label || option.accountId}
                 </p>
-                <p className="truncate text-[11px] text-muted-foreground">
+                <p className="truncate text-xs text-muted-foreground">
                   {placementSubtitle(option)}
                 </p>
               </div>
@@ -1226,11 +1234,11 @@ function AccountSelectorGrid({
                 className={`flex size-5 shrink-0 items-center justify-center rounded-sm border transition-colors ${
                   checked
                     ? "border-primary bg-primary text-primary-foreground"
-                    : "border-muted-foreground/40 bg-background"
+                    : "border-border-strong bg-surface"
                 }`}
                 aria-hidden="true"
               >
-                {checked ? <Check className="size-3.5" /> : null}
+                {checked ? <Check className="size-3.5" aria-hidden="true" /> : null}
               </span>
             </button>
           );
@@ -1238,17 +1246,17 @@ function AccountSelectorGrid({
       </div>
 
       {hasTiktokConnected ? (
-        <p className="text-[11px] leading-snug text-muted-foreground">
+        <p className="text-xs leading-snug text-muted-foreground">
           {copy.tiktokStoryApiNote}
         </p>
       ) : null}
 
       {!hasFacebookConnected ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed bg-muted/15 px-3 py-2 text-[11px] text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-border bg-surface-elevated/35 px-3 py-2 text-xs text-muted-foreground">
           <span>{copy.connectFacebookHint}</span>
           <Button asChild size="sm" variant="ghost" className="h-7 px-2 text-xs">
             <Link href="/app/connections?aba=sociais">
-              <Link2 className="size-3" />
+              <Link2 className="size-3.5" aria-hidden="true" />
               {copy.connectSocial}
             </Link>
           </Button>
@@ -1263,6 +1271,7 @@ interface ReviewStationProps {
   source: SocialDriveSourcePublic | null;
   socialAccounts: SocialAccountOption[];
   trackingLinks: TrackingLinkSummary[];
+  characterColor?: string;
   copy: CopyDict;
   emEspanhol: boolean;
   canPrev: boolean;
@@ -1278,6 +1287,7 @@ function ReviewStation({
   source,
   socialAccounts,
   trackingLinks,
+  characterColor,
   copy,
   emEspanhol,
   canPrev,
@@ -1287,6 +1297,7 @@ function ReviewStation({
   onAfterDecision,
   onRefresh,
 }: ReviewStationProps) {
+  const tagIdioma = useTagDeIdioma();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [title, setTitle] = useState(video.title);
   const [captionInstagram, setCaptionInstagram] = useState(video.caption_instagram);
@@ -1462,30 +1473,34 @@ function ReviewStation({
     video.status === "failed";
 
   return (
-    <Card className="flex flex-col gap-5 rounded-lg border border-border bg-surface p-4 shadow-xs sm:p-5">
+    <Card className="flex flex-col gap-5 rounded-xl border border-border bg-surface p-4 shadow-xs sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/80 pb-3.5">
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline" className={characterBadgeClass(video.character_name)}>
               <span
-                className={`mr-1.5 inline-block size-2 rounded-full ${characterDotClass(video.character_name)}`}
+                aria-hidden="true"
+                className={`mr-1.5 inline-block size-2 rounded-full ${characterColor ? "" : characterDotClass(video.character_name)}`}
+                style={characterColor ? { backgroundColor: characterColor } : undefined}
               />
               {video.character_name}
             </Badge>
             <Badge variant="outline" className={videoStatusBadgeClass(video.status)}>
               {copy.statusLabels[video.status]}
             </Badge>
-            <span className="text-xs text-muted-foreground">{formatBytesMb(video.size_bytes)}</span>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {formatBytesMb(video.size_bytes)}
+            </span>
             {video.scheduled_for ? (
-              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                <CalendarClock className="size-3.5" />
-                {copy.scheduledForLabel} {formatDateTime(video.scheduled_for, emEspanhol)}
+              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
+                <CalendarClock className="size-3.5" aria-hidden="true" />
+                {copy.scheduledForLabel} {formatDateTime(video.scheduled_for, tagIdioma)}
               </span>
             ) : null}
             {video.published_at ? (
-              <span className="inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400">
-                <CheckCircle2 className="size-3.5" />
-                {copy.publishedAtLabel} {formatDateTime(video.published_at, emEspanhol)}
+              <span className="inline-flex items-center gap-1 text-xs text-success-fg tabular-nums">
+                <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                {copy.publishedAtLabel} {formatDateTime(video.published_at, tagIdioma)}
               </span>
             ) : null}
           </div>
@@ -1493,11 +1508,11 @@ function ReviewStation({
           <p className="truncate text-xs text-muted-foreground">{video.drive_file_name}</p>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           {video.drive_web_view_link ? (
             <Button asChild size="sm" variant="outline">
               <a href={video.drive_web_view_link} target="_blank" rel="noopener noreferrer">
-                <ExternalLink className="size-3.5" />
+                <ExternalLink className="size-3.5" aria-hidden="true" />
                 {copy.openInDrive}
               </a>
             </Button>
@@ -1511,7 +1526,7 @@ function ReviewStation({
             aria-label={copy.prevVideo}
             title={copy.prevVideo}
           >
-            <ChevronLeft className="size-4" />
+            <ChevronLeft className="size-4" aria-hidden="true" />
           </Button>
           <Button
             type="button"
@@ -1522,14 +1537,14 @@ function ReviewStation({
             aria-label={copy.nextVideo}
             title={copy.nextVideo}
           >
-            <ChevronRight className="size-4" />
+            <ChevronRight className="size-4" aria-hidden="true" />
           </Button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[300px_minmax(0,1fr)]">
-        <div className="flex flex-col items-center gap-2.5">
-          <div className="relative aspect-[9/16] w-full max-w-[300px] overflow-hidden rounded-2xl border border-zinc-800 bg-black shadow-lg">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[300px_minmax(0,1fr)]">
+        <div className="flex flex-col items-center gap-3">
+          <div className="relative aspect-[9/16] w-full max-w-[300px] overflow-hidden rounded-2xl border border-border-strong bg-neutral-950 shadow-md">
             {useDriveEmbed && deriveDrivePreviewUrl(video.drive_web_view_link) ? (
               <iframe
                 key={`embed-${video.id}`}
@@ -1552,58 +1567,56 @@ function ReviewStation({
                     setUseDriveEmbed(true);
                   }
                 }}
-                 className="h-full w-full object-contain"
+                className="h-full w-full object-contain"
               />
             )}
             {showFramingGuide ? (
               <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between">
-                <div className="h-[12%] w-full border-b border-dashed border-amber-400/85 bg-amber-500/15 px-2.5 pt-1.5 text-[10px] font-semibold text-amber-200">
+                <div className="h-[12%] w-full border-b border-dashed border-amber-400/85 bg-amber-950/55 px-2.5 pt-1.5 text-[11px] font-semibold text-amber-100">
                   {copy.framingStoryTopLabel}
                 </div>
                 <div className="mx-[8%] my-auto flex h-[64%] items-start justify-end rounded-lg border border-dashed border-emerald-400/85 p-1.5">
-                  <span className="rounded bg-emerald-950/80 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-300">
+                  <span className="rounded-sm bg-emerald-950/85 px-2 py-0.5 text-[11px] font-semibold text-emerald-200">
                     {copy.framingGridCenterLabel}
                   </span>
                 </div>
-                <div className="flex h-[20%] w-full items-end border-t border-dashed border-sky-400/85 bg-sky-500/15 px-2.5 pb-2 text-[10px] font-semibold text-sky-200">
+                <div className="flex h-[20%] w-full items-end border-t border-dashed border-sky-400/85 bg-sky-950/55 px-2.5 pb-2 text-[11px] font-semibold text-sky-100">
                   {copy.framingBottomUiLabel}
                 </div>
               </div>
             ) : null}
           </div>
-          <div className="flex w-full max-w-[300px] items-center justify-between text-[11px] text-muted-foreground">
-            <span className="inline-flex items-center gap-1">
-              <Volume2 className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+          <div className="flex w-full max-w-[300px] items-center justify-between text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5">
+              <Volume2 className="size-3.5 text-success-fg" aria-hidden="true" />
               {copy.audioEnabledHint}
             </span>
-            <span>{formatBytesMb(video.size_bytes)}</span>
+            <span className="tabular-nums">{formatBytesMb(video.size_bytes)}</span>
           </div>
-          <div className="flex w-full max-w-[300px] flex-col items-center gap-1.5">
-            <Badge
-              variant="outline"
-              className="w-full justify-center border-emerald-500/30 bg-emerald-500/10 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-300"
-            >
-              <CheckCircle2 className="mr-1 size-3" />
-              {copy.framingVerifiedBadge}
-            </Badge>
+          <div className="flex w-full max-w-[300px] flex-col items-center gap-2">
+            <div className="flex w-full items-center justify-center gap-1.5 rounded-md bg-success-bg px-2.5 py-1 text-xs font-medium text-success-fg">
+              <CheckCircle2 className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>{copy.framingVerifiedBadge}</span>
+            </div>
             <Button
               type="button"
               size="sm"
               variant="ghost"
-              className="h-7 w-full text-[11px]"
+              aria-pressed={showFramingGuide}
+              className="h-7 w-full text-xs"
               onClick={() => setShowFramingGuide((prev) => !prev)}
             >
               {showFramingGuide ? copy.framingGuideToggleHide : copy.framingGuideToggleShow}
             </Button>
 
-            <div className="w-full space-y-1.5 rounded-xl border border-border bg-muted/25 p-2.5">
-              <div className="flex items-center justify-between gap-1 text-[11px]">
+            <div className="w-full space-y-2 rounded-lg bg-surface-elevated/60 p-3">
+              <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="font-medium text-foreground">{copy.coverSectionLabel}</span>
-                <Badge variant="secondary" className="px-1.5 py-0 text-[10px] tabular-nums">
+                <span className="font-medium text-muted-foreground tabular-nums">
                   {copy.coverCurrentBadge((coverTimestampMs / 1000).toFixed(1))}
-                </Badge>
+                </span>
               </div>
-              <div className="grid grid-cols-3 gap-1">
+              <div className="grid grid-cols-3 gap-1.5">
                 {[
                   { ms: 1800, label: copy.coverPresetHook },
                   { ms: 4500, label: copy.coverPresetAct2 },
@@ -1614,11 +1627,12 @@ function ReviewStation({
                     <button
                       key={preset.ms}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => selectCoverPreset(preset.ms)}
-                      className={`rounded-md border px-1.5 py-1 text-[10px] font-medium transition-colors ${
+                      className={`rounded-md border px-1.5 py-1.5 text-[11px] font-medium transition-[border-color,background-color,color] duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
                         active
                           ? "border-primary bg-primary text-primary-foreground"
-                          : "border-border bg-background text-muted-foreground hover:text-foreground"
+                          : "border-border bg-surface text-muted-foreground hover:border-border-strong hover:text-foreground"
                       }`}
                     >
                       {preset.label}
@@ -1631,10 +1645,10 @@ function ReviewStation({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 w-full text-[11px]"
+                  className="h-7 w-full text-xs"
                   onClick={handleCaptureCurrentFrame}
                 >
-                  <Sparkles className="size-3" />
+                  <Sparkles className="size-3.5" aria-hidden="true" />
                   {copy.coverUseCurrentFrame}
                 </Button>
               ) : null}
@@ -1642,7 +1656,7 @@ function ReviewStation({
           </div>
         </div>
 
-        <div className="flex min-w-0 flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-5">
           <div className="space-y-1.5">
             <Label htmlFor={`video-title-${video.id}`}>{copy.videoTitleLabel}</Label>
             <Input
@@ -1654,7 +1668,7 @@ function ReviewStation({
             />
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-2 border-t border-border/70 pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Label>{copy.captionsTitle}</Label>
               <div className="flex items-center gap-2">
@@ -1669,7 +1683,7 @@ function ReviewStation({
                       toast.success(copy.toastCopiedCaption);
                     }}
                   >
-                    <Copy className="size-3" />
+                    <Copy className="size-3.5" aria-hidden="true" />
                     {copy.copyToTiktok}
                   </Button>
                 ) : (
@@ -1683,7 +1697,7 @@ function ReviewStation({
                       toast.success(copy.toastCopiedCaption);
                     }}
                   >
-                    <Copy className="size-3" />
+                    <Copy className="size-3.5" aria-hidden="true" />
                     {copy.copyToInstagram}
                   </Button>
                 )}
@@ -1695,9 +1709,9 @@ function ReviewStation({
                   onClick={() => void handleSaveDraft()}
                 >
                   {savingDraft ? (
-                    <Loader2 className="size-3.5 animate-spin" />
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
                   ) : (
-                    <Save className="size-3.5" />
+                    <Save className="size-3.5" aria-hidden="true" />
                   )}
                   {savingDraft ? copy.savingDraft : copy.saveDraft}
                 </Button>
@@ -1716,29 +1730,33 @@ function ReviewStation({
               </TabsList>
               <TabsContent value="instagram" className="mt-2 space-y-1">
                 <Textarea
+                  id={`caption-ig-${video.id}`}
+                  aria-label={`${copy.captionsTitle} — Instagram Reels`}
                   rows={5}
                   maxLength={2200}
                   value={captionInstagram}
                   onChange={(event) => setCaptionInstagram(event.target.value)}
                   placeholder={copy.captionPlaceholderIg}
                   disabled={busy}
-                  className="resize-y font-normal"
+                  className="resize-y font-normal leading-relaxed"
                 />
-                <p className="text-right text-[11px] text-muted-foreground">
+                <p className="text-right text-xs text-muted-foreground tabular-nums">
                   {captionInstagram.length} / 2200
                 </p>
               </TabsContent>
               <TabsContent value="tiktok" className="mt-2 space-y-1">
                 <Textarea
+                  id={`caption-tt-${video.id}`}
+                  aria-label={`${copy.captionsTitle} — TikTok`}
                   rows={5}
                   maxLength={2200}
                   value={captionTiktok}
                   onChange={(event) => setCaptionTiktok(event.target.value)}
                   placeholder={copy.captionPlaceholderTt}
                   disabled={busy}
-                  className="resize-y font-normal"
+                  className="resize-y font-normal leading-relaxed"
                 />
-                <p className="text-right text-[11px] text-muted-foreground">
+                <p className="text-right text-xs text-muted-foreground tabular-nums">
                   {captionTiktok.length} / 2200
                 </p>
               </TabsContent>
@@ -1746,7 +1764,7 @@ function ReviewStation({
           </div>
 
           {trackingLinks.length > 0 ? (
-            <div className="space-y-1.5 rounded-lg border bg-muted/15 p-3">
+            <div className="space-y-2 border-t border-border/70 pt-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Label className="text-xs font-medium">{copy.trackingLinkLabel}</Label>
                 {trackingLinkId ? (
@@ -1754,10 +1772,10 @@ function ReviewStation({
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="h-6 px-2 text-[11px]"
+                    className="h-7 px-2 text-xs"
                     onClick={() => void handleCopyTrackingUrl()}
                   >
-                    <Copy className="size-3" />
+                    <Copy className="size-3.5" aria-hidden="true" />
                     {copy.copyTrackingLink}
                   </Button>
                 ) : null}
@@ -1766,7 +1784,7 @@ function ReviewStation({
                 value={trackingLinkId || "__auto__"}
                 onValueChange={(v) => setTrackingLinkId(v === "__auto__" ? "" : v)}
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger className="h-9 text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -1781,7 +1799,7 @@ function ReviewStation({
             </div>
           ) : null}
 
-          <div className="space-y-2">
+          <div className="space-y-2 border-t border-border/70 pt-4">
             <Label>{copy.targetsTitle}</Label>
             <AccountSelectorGrid
               accounts={socialAccounts}
@@ -1794,12 +1812,12 @@ function ReviewStation({
           </div>
 
           {hasTiktokTarget ? (
-            <div className="space-y-3 rounded-lg border bg-muted/20 p-3">
+            <div className="space-y-3 border-t border-border/70 pt-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-medium text-foreground">
+                <span className="text-xs font-semibold text-foreground">
                   {copy.tiktokOptionsTitle}
                 </span>
-                <div className="w-48">
+                <div className="w-full sm:w-52">
                   <Select
                     value={tiktokOptions.privacyLevel}
                     onValueChange={(value) =>
@@ -1821,37 +1839,57 @@ function ReviewStation({
                   </Select>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                <label className="flex items-center justify-between gap-2 rounded-md border bg-background px-2.5 py-1.5 text-xs">
-                  <span className="truncate">{copy.allowComments}</span>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <label
+                  htmlFor={`tt-allow-comments-${video.id}`}
+                  className="flex cursor-pointer items-center justify-between gap-2 rounded-md bg-surface-elevated/60 px-2.5 py-2 text-xs"
+                >
+                  <span>{copy.allowComments}</span>
                   <Switch
+                    id={`tt-allow-comments-${video.id}`}
+                    aria-label={copy.allowComments}
                     checked={tiktokOptions.allowComment}
                     onCheckedChange={(checked) =>
                       setTiktokOptions((prev) => ({ ...prev, allowComment: checked }))
                     }
                   />
                 </label>
-                <label className="flex items-center justify-between gap-2 rounded-md border bg-background px-2.5 py-1.5 text-xs">
-                  <span className="truncate">{copy.allowDuet}</span>
+                <label
+                  htmlFor={`tt-allow-duet-${video.id}`}
+                  className="flex cursor-pointer items-center justify-between gap-2 rounded-md bg-surface-elevated/60 px-2.5 py-2 text-xs"
+                >
+                  <span>{copy.allowDuet}</span>
                   <Switch
+                    id={`tt-allow-duet-${video.id}`}
+                    aria-label={copy.allowDuet}
                     checked={tiktokOptions.allowDuet}
                     onCheckedChange={(checked) =>
                       setTiktokOptions((prev) => ({ ...prev, allowDuet: checked }))
                     }
                   />
                 </label>
-                <label className="flex items-center justify-between gap-2 rounded-md border bg-background px-2.5 py-1.5 text-xs">
-                  <span className="truncate">{copy.allowStitch}</span>
+                <label
+                  htmlFor={`tt-allow-stitch-${video.id}`}
+                  className="flex cursor-pointer items-center justify-between gap-2 rounded-md bg-surface-elevated/60 px-2.5 py-2 text-xs"
+                >
+                  <span>{copy.allowStitch}</span>
                   <Switch
+                    id={`tt-allow-stitch-${video.id}`}
+                    aria-label={copy.allowStitch}
                     checked={tiktokOptions.allowStitch}
                     onCheckedChange={(checked) =>
                       setTiktokOptions((prev) => ({ ...prev, allowStitch: checked }))
                     }
                   />
                 </label>
-                <label className="flex items-center justify-between gap-2 rounded-md border bg-background px-2.5 py-1.5 text-xs">
-                  <span className="truncate">{copy.aiGenerated}</span>
+                <label
+                  htmlFor={`tt-ai-generated-${video.id}`}
+                  className="flex cursor-pointer items-center justify-between gap-2 rounded-md bg-surface-elevated/60 px-2.5 py-2 text-xs"
+                >
+                  <span>{copy.aiGenerated}</span>
                   <Switch
+                    id={`tt-ai-generated-${video.id}`}
+                    aria-label={copy.aiGenerated}
                     checked={tiktokOptions.videoMadeWithAi}
                     onCheckedChange={(checked) =>
                       setTiktokOptions((prev) => ({ ...prev, videoMadeWithAi: checked }))
@@ -1862,15 +1900,18 @@ function ReviewStation({
             </div>
           ) : null}
 
-          <div className="space-y-3 rounded-lg border border-border bg-surface-elevated/60 p-4">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <div className="space-y-3 rounded-lg bg-surface-elevated/60 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-semibold text-foreground">
                 {copy.decisionTitle}
               </span>
               {source ? (
-                <span className="text-xs text-muted-foreground">
+                <span
+                  className="text-xs text-muted-foreground tabular-nums"
+                  title={source.timezone}
+                >
                   {source.dailyLimit}
-                  {copy.perDaySuffix} · {source.timezone}
+                  {copy.perDaySuffix} · {formatTimezoneDisplayLabel(source.timezone)}
                 </span>
               ) : null}
             </div>
@@ -1880,12 +1921,11 @@ function ReviewStation({
                 type="button"
                 disabled={busy}
                 onClick={() => void handleApprove("auto_grid")}
-                className="bg-emerald-600 text-white hover:bg-emerald-700"
               >
                 {submittingAction === "auto_grid" ? (
-                  <Loader2 className="size-4 animate-spin" />
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
                 ) : (
-                  <CalendarClock className="size-4" />
+                  <CalendarClock className="size-4" aria-hidden="true" />
                 )}
                 {submittingAction === "auto_grid" ? copy.approving : copy.approveGrid}
               </Button>
@@ -1895,12 +1935,12 @@ function ReviewStation({
                 variant="secondary"
                 disabled={busy}
                 onClick={() => void handleApprove("immediate")}
-                className="border-primary/40 font-semibold"
+                className="font-medium"
               >
                 {submittingAction === "immediate" ? (
-                  <Loader2 className="size-4 animate-spin" />
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
                 ) : (
-                  <Send className="size-4" />
+                  <Send className="size-4" aria-hidden="true" />
                 )}
                 {submittingAction === "immediate" ? copy.approving : copy.publishNow}
               </Button>
@@ -1909,12 +1949,13 @@ function ReviewStation({
                 type="button"
                 variant="outline"
                 disabled={busy}
+                aria-expanded={showManualSchedule}
                 onClick={() => {
                   setShowManualSchedule((prev) => !prev);
                   setShowRejectBox(false);
                 }}
               >
-                <Clock className="size-4" />
+                <Clock className="size-4" aria-hidden="true" />
                 {copy.scheduleManual}
               </Button>
 
@@ -1922,19 +1963,20 @@ function ReviewStation({
                 type="button"
                 variant="outline"
                 disabled={busy}
+                aria-expanded={showRejectBox}
                 onClick={() => {
                   setShowRejectBox((prev) => !prev);
                   setShowManualSchedule(false);
                 }}
-                className="border-destructive/40 text-destructive hover:border-destructive hover:bg-destructive/10 hover:text-destructive"
+                className="border-error/40 text-error-fg hover:border-error hover:bg-error-bg hover:text-error-fg"
               >
-                <XCircle className="size-4" />
+                <XCircle className="size-4" aria-hidden="true" />
                 {copy.reject}
               </Button>
             </div>
 
             {showManualSchedule ? (
-              <div className="flex flex-wrap items-end gap-2 rounded-lg border bg-background p-3">
+              <div className="flex flex-wrap items-end gap-2 rounded-lg border border-border bg-surface p-3">
                 <div className="min-w-[200px] flex-1 space-y-1">
                   <Label htmlFor={`manual-date-${video.id}`} className="text-xs">
                     {copy.scheduleManual}
@@ -1945,6 +1987,7 @@ function ReviewStation({
                     value={manualDatetime}
                     onChange={(event) => setManualDatetime(event.target.value)}
                     disabled={busy}
+                    className="tabular-nums"
                   />
                 </div>
                 <Button
@@ -1954,9 +1997,9 @@ function ReviewStation({
                   onClick={() => void handleApprove("manual_schedule")}
                 >
                   {submittingAction === "manual_schedule" ? (
-                    <Loader2 className="size-3.5 animate-spin" />
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
                   ) : (
-                    <Check className="size-3.5" />
+                    <Check className="size-3.5" aria-hidden="true" />
                   )}
                   {copy.confirmManualSchedule}
                 </Button>
@@ -1973,8 +2016,8 @@ function ReviewStation({
             ) : null}
 
             {showRejectBox ? (
-              <div className="space-y-2 rounded-lg border border-destructive/30 bg-background p-3">
-                <Label htmlFor={`reject-reason-${video.id}`} className="text-xs text-destructive">
+              <div className="space-y-2 rounded-lg border border-error/35 bg-surface p-3">
+                <Label htmlFor={`reject-reason-${video.id}`} className="text-xs text-error-fg">
                   {copy.rejectReasonLabel}
                 </Label>
                 <Textarea
@@ -2004,9 +2047,9 @@ function ReviewStation({
                     onClick={() => void handleReject()}
                   >
                     {submittingAction === "reject" ? (
-                      <Loader2 className="size-3.5 animate-spin" />
+                      <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
                     ) : (
-                      <XCircle className="size-3.5" />
+                      <XCircle className="size-3.5" aria-hidden="true" />
                     )}
                     {copy.confirmReject}
                   </Button>
@@ -2015,14 +2058,17 @@ function ReviewStation({
             ) : null}
 
             {video.rejected_reason ? (
-              <p className="rounded-md border border-border bg-background px-3 py-2 text-xs text-muted-foreground">
+              <p className="rounded-md bg-surface px-3 py-2 text-xs text-muted-foreground">
                 <strong className="font-medium text-foreground">{copy.rejectedReasonPrefix}</strong>{" "}
                 {video.rejected_reason}
               </p>
             ) : null}
 
             {video.last_error ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/35 bg-destructive/8 px-3 py-2 text-xs text-destructive">
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-error/35 bg-error-bg px-3 py-2 text-xs text-error-fg"
+              >
                 <span className="min-w-0 flex-1">
                   <strong className="font-semibold">{copy.lastErrorPrefix}</strong>{" "}
                   {video.last_error}
@@ -2033,9 +2079,9 @@ function ReviewStation({
                   variant="outline"
                   disabled={busy}
                   onClick={() => void handleApprove("immediate")}
-                  className="border-destructive/40 text-destructive hover:bg-destructive/10"
+                  className="border-error/40 text-error-fg hover:bg-error-bg"
                 >
-                  <RotateCcw className="size-3.5" />
+                  <RotateCcw className="size-3.5" aria-hidden="true" />
                   {copy.retryPublish}
                 </Button>
               </div>
@@ -2043,9 +2089,9 @@ function ReviewStation({
           </div>
 
           {showJobsPanel ? (
-            <div className="space-y-2.5 rounded-lg border border-border bg-surface p-4 shadow-xs">
+            <div className="space-y-3 border-t border-border/70 pt-4">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <h3 className="text-sm font-semibold text-foreground">
                   {copy.jobsSectionTitle}
                 </h3>
                 {video.status === "failed" ? (
@@ -2056,24 +2102,24 @@ function ReviewStation({
                     disabled={busy}
                     onClick={() => void handleApprove("immediate")}
                   >
-                    <RotateCcw className="size-3.5" />
+                    <RotateCcw className="size-3.5" aria-hidden="true" />
                     {copy.retryPublish}
                   </Button>
                 ) : null}
               </div>
 
               {jobs.length > 0 ? (
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {jobs.map((job) => (
                     <div
                       key={job.id}
-                      className="flex flex-col justify-between gap-2 rounded-lg border bg-muted/20 p-3"
+                      className="flex flex-col justify-between gap-2 rounded-lg bg-surface-elevated/55 p-3"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <Badge
                             variant="outline"
-                            className={`text-[10px] ${platformBadgeClass(job.platform, job.content_type)}`}
+                            className={`text-[11px] ${platformBadgeClass(job.platform, job.content_type)}`}
                           >
                             {placementBadgeLabel(job.platform, job.content_type, emEspanhol)}
                           </Badge>
@@ -2087,22 +2133,22 @@ function ReviewStation({
                       </div>
 
                       {job.error_message ? (
-                        <p className="text-xs text-destructive">{job.error_message}</p>
+                        <p className="text-xs text-error-fg">{job.error_message}</p>
                       ) : null}
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-muted-foreground">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-muted-foreground tabular-nums">
                         <span>
                           {job.published_at
-                            ? formatDateTime(job.published_at, emEspanhol)
+                            ? formatDateTime(job.published_at, tagIdioma)
                             : job.submitted_at
-                              ? formatDateTime(job.submitted_at, emEspanhol)
+                              ? formatDateTime(job.submitted_at, tagIdioma)
                               : "—"}
                         </span>
                         {job.permalink ? (
                           <Button asChild size="sm" variant="link" className="h-auto p-0 text-xs">
                             <a href={job.permalink} target="_blank" rel="noopener noreferrer">
                               {copy.openPermalink}
-                              <ExternalLink className="ml-1 size-3" />
+                              <ExternalLink className="ml-1 size-3" aria-hidden="true" />
                             </a>
                           </Button>
                         ) : null}
@@ -2122,6 +2168,7 @@ function ReviewStation({
 interface DriveConfigDialogBodyProps {
   config: VideoConfigPayload;
   detectedCharacters: string[];
+  characterColorMap?: Map<string, string>;
   copy: CopyDict;
   onClose: () => void;
   onSaved: () => Promise<void>;
@@ -2130,6 +2177,7 @@ interface DriveConfigDialogBodyProps {
 function DriveConfigDialogBody({
   config,
   detectedCharacters,
+  characterColorMap,
   copy,
   onClose,
   onSaved,
@@ -2290,8 +2338,8 @@ function DriveConfigDialogBody({
               variant="outline"
               className={
                 driveConnected
-                  ? "bg-emerald-500/12 text-emerald-700 border-emerald-500/25 dark:text-emerald-300"
-                  : "bg-amber-500/12 text-amber-700 border-amber-500/25 dark:text-amber-300"
+                  ? "border-success/40 bg-success-bg text-success-fg"
+                  : "border-warning/40 bg-warning-bg text-warning-fg"
               }
             >
               {driveStatusLabel}
@@ -2335,13 +2383,13 @@ function DriveConfigDialogBody({
           </div>
 
           {!config.googleOAuthConfigured && !driveConnected ? (
-            <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
-              <p className="font-semibold text-amber-800 dark:text-amber-300">
+            <div className="space-y-2 rounded-lg border border-warning/40 bg-warning-bg p-3 text-xs">
+              <p className="font-semibold text-warning-fg">
                 {copy.oauthMissingTitle}
               </p>
               <p className="text-muted-foreground">{copy.oauthMissingDesc}</p>
               <div className="flex items-center gap-2">
-                <code className="flex-1 truncate rounded bg-background px-2 py-1 font-mono text-[11px]">
+                <code className="flex-1 truncate rounded-sm bg-surface px-2 py-1 font-mono text-[11px]">
                   {config.callbackPath}
                 </code>
                 <Button
@@ -2384,10 +2432,11 @@ function DriveConfigDialogBody({
                   <button
                     key={num}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => handleDailyLimitChange(num)}
-                    className={`flex h-9 items-center justify-center rounded-md border text-sm font-semibold transition-colors ${active
+                    className={`flex h-9 items-center justify-center rounded-md border text-sm font-semibold tabular-nums transition-[border-color,background-color,color,transform] duration-150 ease-out active:scale-[0.97] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${active
                         ? "border-primary bg-primary text-primary-foreground shadow-xs"
-                        : "border-border bg-background text-foreground hover:border-primary/40 hover:bg-muted/50"
+                        : "border-border bg-surface text-foreground hover:border-border-strong hover:bg-surface-elevated"
                       }`}
                   >
                     {num}
@@ -2402,23 +2451,35 @@ function DriveConfigDialogBody({
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
               {publishSlots.map((slot, index) => (
                 <div key={index} className="space-y-1">
-                  <span className="text-[11px] text-muted-foreground">#{index + 1}</span>
+                  <label
+                    htmlFor={`publish-slot-${index}`}
+                    className="block text-xs text-muted-foreground tabular-nums"
+                  >
+                    #{index + 1}
+                  </label>
                   <Input
+                    id={`publish-slot-${index}`}
+                    aria-label={`${copy.slotsLabel} #${index + 1}`}
                     type="time"
                     value={slot}
                     onChange={(event) => handleSlotChange(index, event.target.value)}
                     disabled={saving}
+                    className="tabular-nums"
                   />
                 </div>
               ))}
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="grid-timezone">{copy.timezoneLabel}</Label>
               <Select value={timezone} onValueChange={setTimezone}>
-                <SelectTrigger id="grid-timezone" aria-label={copy.timezoneLabel}>
+                <SelectTrigger
+                  id="grid-timezone"
+                  aria-label={copy.timezoneLabel}
+                  className="w-full gap-2 pr-8 [&>span]:min-w-0 [&>span]:truncate"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -2442,6 +2503,7 @@ function DriveConfigDialogBody({
               </div>
               <Switch
                 id="grid-interleave"
+                aria-label={copy.interleaveLabel}
                 checked={interleaveCharacters}
                 onCheckedChange={setInterleaveCharacters}
               />
@@ -2502,13 +2564,20 @@ function DriveConfigDialogBody({
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <Badge variant="outline" className={characterBadgeClass(character)}>
                           <span
-                            className={`mr-1.5 inline-block size-2 rounded-full ${characterDotClass(character)}`}
+                            aria-hidden="true"
+                            className={`mr-1.5 inline-block size-2 rounded-full ${characterColorMap?.get(character) ? "" : characterDotClass(character)}`}
+                            style={
+                              characterColorMap?.get(character)
+                                ? { backgroundColor: characterColorMap.get(character) }
+                                : undefined
+                            }
                           />
                           {character}
                         </Badge>
-                        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
                           <span>{hasCustom ? copy.customAccounts : copy.inheritDefault}</span>
                           <Switch
+                            aria-label={`${character}: ${hasCustom ? copy.customAccounts : copy.inheritDefault}`}
                             checked={hasCustom}
                             onCheckedChange={(checked) =>
                               toggleCustomCharacterTargets(character, checked)
@@ -2565,36 +2634,56 @@ function DriveConfigDialogBody({
           </div>
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <label className="flex items-center justify-between gap-2 rounded-lg border bg-muted/15 px-3 py-2 text-xs">
+            <label
+              htmlFor="default-tt-allow-comments"
+              className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border bg-muted/15 px-3 py-2 text-xs"
+            >
               <span>{copy.allowComments}</span>
               <Switch
+                id="default-tt-allow-comments"
+                aria-label={copy.allowComments}
                 checked={defaultTiktokOptions.allowComment}
                 onCheckedChange={(checked) =>
                   setDefaultTiktokOptions((prev) => ({ ...prev, allowComment: checked }))
                 }
               />
             </label>
-            <label className="flex items-center justify-between gap-2 rounded-lg border bg-muted/15 px-3 py-2 text-xs">
+            <label
+              htmlFor="default-tt-allow-duet"
+              className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border bg-muted/15 px-3 py-2 text-xs"
+            >
               <span>{copy.allowDuet}</span>
               <Switch
+                id="default-tt-allow-duet"
+                aria-label={copy.allowDuet}
                 checked={defaultTiktokOptions.allowDuet}
                 onCheckedChange={(checked) =>
                   setDefaultTiktokOptions((prev) => ({ ...prev, allowDuet: checked }))
                 }
               />
             </label>
-            <label className="flex items-center justify-between gap-2 rounded-lg border bg-muted/15 px-3 py-2 text-xs">
+            <label
+              htmlFor="default-tt-allow-stitch"
+              className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border bg-muted/15 px-3 py-2 text-xs"
+            >
               <span>{copy.allowStitch}</span>
               <Switch
+                id="default-tt-allow-stitch"
+                aria-label={copy.allowStitch}
                 checked={defaultTiktokOptions.allowStitch}
                 onCheckedChange={(checked) =>
                   setDefaultTiktokOptions((prev) => ({ ...prev, allowStitch: checked }))
                 }
               />
             </label>
-            <label className="flex items-center justify-between gap-2 rounded-lg border bg-muted/15 px-3 py-2 text-xs">
+            <label
+              htmlFor="default-tt-ai-generated"
+              className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border bg-muted/15 px-3 py-2 text-xs"
+            >
               <span>{copy.aiGenerated}</span>
               <Switch
+                id="default-tt-ai-generated"
+                aria-label={copy.aiGenerated}
                 checked={defaultTiktokOptions.videoMadeWithAi}
                 onCheckedChange={(checked) =>
                   setDefaultTiktokOptions((prev) => ({ ...prev, videoMadeWithAi: checked }))
@@ -2650,9 +2739,14 @@ function DriveConfigDialogBody({
                 disabled={saving}
               />
             </div>
-            <label className="flex items-center justify-between gap-2 rounded-lg border bg-muted/15 px-3 py-2 text-xs">
+            <label
+              htmlFor="auto-append-tracking-link"
+              className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border bg-muted/15 px-3 py-2 text-xs"
+            >
               <span>{copy.autoAppendTrackingLabel}</span>
               <Switch
+                id="auto-append-tracking-link"
+                aria-label={copy.autoAppendTrackingLabel}
                 checked={autoAppendTrackingLink}
                 onCheckedChange={setAutoAppendTrackingLink}
               />
@@ -2676,6 +2770,7 @@ function DriveConfigDialogBody({
 
 export function AprovacaoVideosClient() {
   const emEspanhol = useIdioma() === "es";
+  const tagIdioma = useTagDeIdioma();
   const t = useT();
   const copy = useMemo(() => buildCopy(emEspanhol), [emEspanhol]);
   const router = useRouter();
@@ -2818,6 +2913,14 @@ export function AprovacaoVideosClient() {
         })),
     [countsByCharacter],
   );
+
+  const characterColorMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const entry of characterChartData) {
+      map.set(entry.name, entry.color);
+    }
+    return map;
+  }, [characterChartData]);
 
   const statusDistribution = useMemo(
     () => [
@@ -3022,64 +3125,68 @@ export function AprovacaoVideosClient() {
   }
 
   return (
-    <div className="flex flex-col gap-5 p-4 sm:p-6">
+    <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-5">
       <header className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Film className="size-5 text-primary" />
-              <h1 className="text-2xl font-semibold tracking-tight">{copy.title}</h1>
-            </div>
-            <p className="text-sm text-muted-foreground">{copy.subtitle}</p>
+        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border/80 pb-4">
+          <div className="min-w-0 space-y-1">
+            <h1 className="text-2xl font-semibold tracking-tight text-text [text-wrap:balance]">
+              {copy.title}
+            </h1>
+            <p className="max-w-[68ch] text-sm leading-relaxed text-muted-foreground">
+              {copy.subtitle}
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              onClick={() => void handleSyncDrive()}
-              disabled={syncing}
-            >
-              {syncing ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <FolderSync className="size-4" />
-              )}
-              {syncing ? copy.syncing : copy.syncDrive}
-            </Button>
-
-            <Button type="button" variant="outline" onClick={openConfigDialog}>
-              <Settings2 className="size-4" />
+            <Button type="button" size="sm" variant="outline" onClick={openConfigDialog}>
+              <Settings2 className="size-4" aria-hidden="true" />
               {copy.configureDrive}
             </Button>
 
             <Button
               type="button"
+              size="sm"
               variant="outline"
               onClick={() => setCommentDialogOpen(true)}
             >
-              <Sparkles className="size-4" />
+              <Sparkles className="size-4" aria-hidden="true" />
               {copy.commentRulesButton}
             </Button>
 
             <Button
               type="button"
+              size="sm"
               variant="outline"
               disabled={syncingMetrics}
               onClick={() => void handleSyncMetrics()}
             >
               {syncingMetrics ? (
-                <Loader2 className="size-4 animate-spin" />
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
               ) : (
-                <BarChart3 className="size-4" />
+                <BarChart3 className="size-4" aria-hidden="true" />
               )}
               {syncingMetrics ? copy.syncingMetrics : copy.syncMetricsButton}
             </Button>
 
-            <Button asChild variant="outline">
+            <Button asChild size="sm" variant="ghost">
               <Link href="/app/connections?aba=sociais">
-                <Link2 className="size-4" />
+                <Link2 className="size-4" aria-hidden="true" />
                 {copy.connectSocial}
               </Link>
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => void handleSyncDrive()}
+              disabled={syncing}
+            >
+              {syncing ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <FolderSync className="size-4" aria-hidden="true" />
+              )}
+              {syncing ? copy.syncing : copy.syncDrive}
             </Button>
           </div>
         </div>
@@ -3087,8 +3194,9 @@ export function AprovacaoVideosClient() {
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <button
             type="button"
+            aria-pressed={statusTab === "pending_approval"}
             onClick={() => setStatusTab("pending_approval")}
-            className={`group flex items-center justify-between rounded-lg border p-4 text-left shadow-xs transition-[border-color,box-shadow,background-color] duration-150 ${statusTab === "pending_approval"
+            className={`group flex items-center justify-between rounded-lg border p-4 text-left shadow-xs transition-[border-color,box-shadow,background-color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${statusTab === "pending_approval"
                 ? "border-[color:var(--color-warning)]/55 bg-[color:var(--color-warning-bg)] shadow-sm"
                 : "border-border bg-surface hover:border-border-strong hover:shadow-sm"
               }`}
@@ -3099,13 +3207,14 @@ export function AprovacaoVideosClient() {
                 {pendingCount}
               </p>
             </div>
-            <Clock className="size-5 shrink-0 text-[color:var(--color-warning-fg)]" />
+            <Clock className="size-5 shrink-0 text-[color:var(--color-warning-fg)]" aria-hidden="true" />
           </button>
 
           <button
             type="button"
+            aria-pressed={statusTab === "scheduled_approved"}
             onClick={() => setStatusTab("scheduled_approved")}
-            className={`group flex items-center justify-between rounded-lg border p-4 text-left shadow-xs transition-[border-color,box-shadow,background-color] duration-150 ${statusTab === "scheduled_approved"
+            className={`group flex items-center justify-between rounded-lg border p-4 text-left shadow-xs transition-[border-color,box-shadow,background-color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${statusTab === "scheduled_approved"
                 ? "border-[color:var(--color-info)]/55 bg-[color:var(--color-info-bg)] shadow-sm"
                 : "border-border bg-surface hover:border-border-strong hover:shadow-sm"
               }`}
@@ -3116,13 +3225,14 @@ export function AprovacaoVideosClient() {
                 {scheduledCount}
               </p>
             </div>
-            <CalendarClock className="size-5 shrink-0 text-[color:var(--color-info-fg)]" />
+            <CalendarClock className="size-5 shrink-0 text-[color:var(--color-info-fg)]" aria-hidden="true" />
           </button>
 
           <button
             type="button"
+            aria-pressed={statusTab === "published"}
             onClick={() => setStatusTab("published")}
-            className={`group flex items-center justify-between rounded-lg border p-4 text-left shadow-xs transition-[border-color,box-shadow,background-color] duration-150 ${statusTab === "published"
+            className={`group flex items-center justify-between rounded-lg border p-4 text-left shadow-xs transition-[border-color,box-shadow,background-color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${statusTab === "published"
                 ? "border-[color:var(--color-success)]/55 bg-[color:var(--color-success-bg)] shadow-sm"
                 : "border-border bg-surface hover:border-border-strong hover:shadow-sm"
               }`}
@@ -3133,13 +3243,14 @@ export function AprovacaoVideosClient() {
                 {publishedCount}
               </p>
             </div>
-            <CheckCircle2 className="size-5 shrink-0 text-[color:var(--color-success-fg)]" />
+            <CheckCircle2 className="size-5 shrink-0 text-[color:var(--color-success-fg)]" aria-hidden="true" />
           </button>
 
           <button
             type="button"
+            aria-pressed={statusTab === "failed"}
             onClick={() => setStatusTab("failed")}
-            className={`group flex items-center justify-between rounded-lg border p-4 text-left shadow-xs transition-[border-color,box-shadow,background-color] duration-150 ${statusTab === "failed"
+            className={`group flex items-center justify-between rounded-lg border p-4 text-left shadow-xs transition-[border-color,box-shadow,background-color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${statusTab === "failed"
                 ? "border-[color:var(--color-error)]/55 bg-[color:var(--color-error-bg)] shadow-sm"
                 : "border-border bg-surface hover:border-border-strong hover:shadow-sm"
               }`}
@@ -3150,31 +3261,31 @@ export function AprovacaoVideosClient() {
                 {failedCount}
               </p>
             </div>
-            <AlertCircle className="size-5 shrink-0 text-[color:var(--color-error-fg)]" />
+            <AlertCircle className="size-5 shrink-0 text-[color:var(--color-error-fg)]" aria-hidden="true" />
           </button>
         </div>
       </header>
 
       {hasQueueData ? (
         <section className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-4 py-2.5 shadow-xs">
-            <div className="flex items-center gap-2 text-xs font-medium text-text">
-              <BarChart3 className="size-4 text-accent" />
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface px-4 py-2.5 shadow-xs">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-text">
+              <BarChart3 className="size-4 text-accent" aria-hidden="true" />
               <span>{t("Resumo visual da fila")}</span>
-              <span className="rounded-full bg-surface-elevated px-2 py-0.5 text-[11px] font-medium tabular-nums text-text-muted">
+              <span className="rounded-full bg-surface-elevated px-2.5 py-0.5 text-xs font-medium tabular-nums text-text-muted">
                 {totalCount.toLocaleString(emEspanhol ? "es-ES" : "pt-BR")} {t("vídeos na fila")}
               </span>
               {metricsSummary ? (
                 <>
-                  <span className="rounded-full bg-surface-elevated px-2 py-0.5 text-[11px] font-medium tabular-nums text-text-muted">
+                  <span className="rounded-full bg-surface-elevated px-2.5 py-0.5 text-xs font-medium tabular-nums text-text-muted">
                     {metricsSummary.totalViews.toLocaleString(emEspanhol ? "es-ES" : "pt-BR")}{" "}
                     {copy.metricsViewsLabel}
                   </span>
-                  <span className="rounded-full bg-surface-elevated px-2 py-0.5 text-[11px] font-medium tabular-nums text-text-muted">
+                  <span className="rounded-full bg-surface-elevated px-2.5 py-0.5 text-xs font-medium tabular-nums text-text-muted">
                     {metricsSummary.totalLikes.toLocaleString(emEspanhol ? "es-ES" : "pt-BR")}{" "}
                     {copy.metricsLikesLabel}
                   </span>
-                  <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
+                  <span className="rounded-full bg-success-bg px-2.5 py-0.5 text-xs font-semibold tabular-nums text-success-fg">
                     {metricsSummary.totalLeads.toLocaleString(emEspanhol ? "es-ES" : "pt-BR")}{" "}
                     {copy.metricsLeadsLabel}
                   </span>
@@ -3185,17 +3296,18 @@ export function AprovacaoVideosClient() {
               type="button"
               size="sm"
               variant="ghost"
+              aria-expanded={showAnalytics}
               className="h-7 gap-1.5 px-2 text-xs text-text-muted hover:text-text"
               onClick={() => setShowAnalytics((prev) => !prev)}
             >
               {showAnalytics ? (
                 <>
-                  <ChevronUp className="size-3.5" />
+                  <ChevronUp className="size-3.5" aria-hidden="true" />
                   {t("Ocultar resumo visual")}
                 </>
               ) : (
                 <>
-                  <ChevronDown className="size-3.5" />
+                  <ChevronDown className="size-3.5" aria-hidden="true" />
                   {t("Mostrar resumo visual")}
                 </>
               )}
@@ -3412,10 +3524,10 @@ export function AprovacaoVideosClient() {
       {!dismissedOAuthBanner && driveOk ? (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-sm"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-success/35 bg-success-bg px-4 py-3 text-sm"
         >
-          <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-200">
-            <CheckCircle2 className="size-4 shrink-0" />
+          <div className="flex items-center gap-2 text-success-fg">
+            <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
             <span>{copy.driveConnectedBanner}</span>
           </div>
           <div className="flex items-center gap-2">
@@ -3432,7 +3544,7 @@ export function AprovacaoVideosClient() {
               onClick={dismissOAuthParams}
               aria-label={copy.dismiss}
             >
-              <X className="size-4" />
+              <X className="size-4" aria-hidden="true" />
             </Button>
           </div>
         </div>
@@ -3441,10 +3553,10 @@ export function AprovacaoVideosClient() {
       {!dismissedOAuthBanner && driveErrorMessage ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/35 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-error/35 bg-error-bg px-4 py-3 text-sm text-error-fg"
         >
           <div className="flex items-center gap-2">
-            <AlertCircle className="size-4 shrink-0" />
+            <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
             <span>
               {copy.driveErrorPrefix} {driveErrorMessage}
             </span>
@@ -3466,21 +3578,23 @@ export function AprovacaoVideosClient() {
               onClick={dismissOAuthParams}
               aria-label={copy.dismiss}
             >
-              <X className="size-4" />
+              <X className="size-4" aria-hidden="true" />
             </Button>
           </div>
         </div>
       ) : null}
 
       {!configQuery.isLoading && (!source || source.status !== "connected") ? (
-        <Card className="flex flex-wrap items-center justify-between gap-4 border-dashed border-primary/40 bg-primary/4 p-4">
+        <Card className="flex flex-wrap items-center justify-between gap-4 border-dashed border-primary/40 bg-accent-soft/20 p-4">
           <div className="flex items-start gap-3">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary">
-              <HardDrive className="size-5" />
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-primary">
+              <HardDrive className="size-5" aria-hidden="true" />
             </div>
             <div className="space-y-0.5">
               <h2 className="text-sm font-semibold">{copy.driveDisconnectedTitle}</h2>
-              <p className="text-xs text-muted-foreground">{copy.driveDisconnectedDesc}</p>
+              <p className="max-w-[60ch] text-xs leading-relaxed text-muted-foreground">
+                {copy.driveDisconnectedDesc}
+              </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -3490,12 +3604,12 @@ export function AprovacaoVideosClient() {
                 size="sm"
                 onClick={() => window.location.assign("/api/v1/videos/drive/connect")}
               >
-                <HardDrive className="size-4" />
+                <HardDrive className="size-4" aria-hidden="true" />
                 {copy.connectDrive}
               </Button>
             ) : (
               <Button type="button" size="sm" variant="outline" onClick={openConfigDialog}>
-                <Settings2 className="size-4" />
+                <Settings2 className="size-4" aria-hidden="true" />
                 {copy.configureDrive}
               </Button>
             )}
@@ -3506,7 +3620,7 @@ export function AprovacaoVideosClient() {
       {source?.lastSyncError ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-900 dark:text-amber-200"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/40 bg-warning-bg px-4 py-2.5 text-xs text-warning-fg"
         >
           <span>
             <strong>{copy.lastSyncErrorLabel}</strong> {source.lastSyncError}
@@ -3517,19 +3631,22 @@ export function AprovacaoVideosClient() {
         </div>
       ) : null}
 
-      <section className="flex flex-col gap-3">
+      <section className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-3.5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
+              aria-pressed={characterFilter === "all"}
               onClick={() => setCharacterFilter("all")}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${characterFilter === "all"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${characterFilter === "all"
                   ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-card text-foreground hover:bg-muted/60"
+                  : "border-border bg-surface-elevated/50 text-foreground hover:border-border-strong hover:bg-surface-elevated"
                 }`}
             >
               <span>{copy.allCharacters}</span>
-              <span className="rounded-full bg-black/10 px-1.5 py-0.2 text-[10px] dark:bg-white/15">
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[11px] tabular-nums ${characterFilter === "all" ? "bg-surface/20" : "bg-surface"}`}
+              >
                 {totalCount}
               </span>
             </button>
@@ -3537,21 +3654,27 @@ export function AprovacaoVideosClient() {
             {characterNames.map((name) => {
               const active = characterFilter === name;
               const count = countsByCharacter[name] ?? 0;
+              const dotColor = characterColorMap.get(name) ?? corDaSerie(hashCharacterIndex(name));
               return (
                 <button
                   key={name}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setCharacterFilter(name)}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${active
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${active
                       ? "border-primary bg-primary text-primary-foreground"
-                      : "border-border bg-card text-foreground hover:bg-muted/60"
+                      : "border-border bg-surface-elevated/50 text-foreground hover:border-border-strong hover:bg-surface-elevated"
                     }`}
                 >
                   <span
-                    className={`size-2 rounded-full ${active ? "bg-primary-foreground" : characterDotClass(name)}`}
+                    aria-hidden="true"
+                    className={`size-2 rounded-full ${active ? "bg-primary-foreground" : ""}`}
+                    style={active ? undefined : { backgroundColor: dotColor }}
                   />
                   <span>{name}</span>
-                  <span className="rounded-full bg-black/10 px-1.5 py-0.2 text-[10px] dark:bg-white/15">
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[11px] tabular-nums ${active ? "bg-surface/20" : "bg-surface"}`}
+                  >
                     {count}
                   </span>
                 </button>
@@ -3559,22 +3682,26 @@ export function AprovacaoVideosClient() {
             })}
           </div>
 
-          <div className="relative w-full sm:w-72">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <div className="relative w-full sm:w-80 lg:w-96">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
             <Input
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
               placeholder={copy.searchPlaceholder}
-              className="pr-8 pl-8"
+              aria-label={copy.searchPlaceholder}
+              className="h-9 pr-8 pl-8"
             />
             {searchQuery ? (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
                 aria-label={copy.clearSearch}
-                className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                className="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <X className="size-3.5" />
+                <X className="size-3.5" aria-hidden="true" />
               </button>
             ) : null}
           </div>
@@ -3590,39 +3717,27 @@ export function AprovacaoVideosClient() {
           <TabsList className="h-auto w-full flex-wrap justify-start">
             <TabsTrigger value="pending_approval" className="gap-1.5">
               <span>{copy.tabPending}</span>
-              <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-                {pendingCount}
-              </Badge>
+              <span className="text-xs text-muted-foreground tabular-nums">{pendingCount}</span>
             </TabsTrigger>
             <TabsTrigger value="scheduled_approved" className="gap-1.5">
               <span>{copy.tabScheduled}</span>
-              <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-                {scheduledCount}
-              </Badge>
+              <span className="text-xs text-muted-foreground tabular-nums">{scheduledCount}</span>
             </TabsTrigger>
             <TabsTrigger value="published" className="gap-1.5">
               <span>{copy.tabPublished}</span>
-              <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-                {publishedCount}
-              </Badge>
+              <span className="text-xs text-muted-foreground tabular-nums">{publishedCount}</span>
             </TabsTrigger>
             <TabsTrigger value="rejected" className="gap-1.5">
               <span>{copy.tabRejected}</span>
-              <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-                {rejectedCount}
-              </Badge>
+              <span className="text-xs text-muted-foreground tabular-nums">{rejectedCount}</span>
             </TabsTrigger>
             <TabsTrigger value="failed" className="gap-1.5">
               <span>{copy.tabFailed}</span>
-              <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-                {failedCount}
-              </Badge>
+              <span className="text-xs text-muted-foreground tabular-nums">{failedCount}</span>
             </TabsTrigger>
             <TabsTrigger value="all" className="gap-1.5">
               <span>{copy.tabAll}</span>
-              <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-                {totalCount}
-              </Badge>
+              <span className="text-xs text-muted-foreground tabular-nums">{totalCount}</span>
             </TabsTrigger>
           </TabsList>
         </Tabs>
@@ -3662,8 +3777,8 @@ export function AprovacaoVideosClient() {
           </div>
 
           {visibleCheckedIds.length > 0 ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-emerald-500/10 px-3 py-2">
-              <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-200">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-success/30 bg-success-bg px-3 py-2">
+              <span className="text-xs font-semibold text-success-fg tabular-nums">
                 {copy.selectedCount(visibleCheckedIds.length)}
               </span>
               <div className="flex items-center gap-1.5">
@@ -3672,12 +3787,12 @@ export function AprovacaoVideosClient() {
                   size="sm"
                   disabled={bulkApproving}
                   onClick={() => void handleBulkApprove()}
-                  className="h-7 bg-emerald-600 px-2.5 text-xs text-white hover:bg-emerald-700"
+                  className="h-7 px-2.5 text-xs"
                 >
                   {bulkApproving ? (
-                    <Loader2 className="size-3.5 animate-spin" />
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
                   ) : (
-                    <CalendarClock className="size-3.5" />
+                    <CalendarClock className="size-3.5" aria-hidden="true" />
                   )}
                   {bulkApproving
                     ? copy.bulkApproving
@@ -3707,7 +3822,7 @@ export function AprovacaoVideosClient() {
             </div>
           ) : visibleItems.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 p-8 text-center">
-              <Film className="size-8 text-muted-foreground/50" />
+              <Film className="size-8 text-muted-foreground" aria-hidden="true" />
               <p className="text-sm font-medium text-foreground">{copy.queueEmptyTitle}</p>
               <p className="max-w-xs text-xs text-muted-foreground">{copy.queueEmptyDesc}</p>
             </div>
@@ -3733,39 +3848,40 @@ export function AprovacaoVideosClient() {
                         aria-checked={isChecked}
                         aria-label={item.title}
                         onClick={() => toggleChecked(item.id)}
-                        className={`mt-0.5 flex size-4.5 shrink-0 items-center justify-center rounded border transition-colors ${isChecked
+                        className={`mt-0.5 flex size-4.5 shrink-0 items-center justify-center rounded-sm border transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${isChecked
                             ? "border-primary bg-primary text-primary-foreground"
-                            : "border-muted-foreground/40 bg-background hover:border-primary"
+                            : "border-border-strong bg-surface hover:border-primary"
                           }`}
                       >
-                        {isChecked ? <Check className="size-3" /> : null}
+                        {isChecked ? <Check className="size-3" aria-hidden="true" /> : null}
                       </button>
 
                       <button
                         type="button"
+                        aria-pressed={isActive}
                         onClick={() => setSelectedVideoId(item.id)}
-                        className="min-w-0 flex-1 space-y-1.5 text-left"
+                        className="min-w-0 flex-1 space-y-1.5 rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-1.5">
                           <Badge
                             variant="outline"
-                            className={`px-1.5 py-0 text-[10px] ${characterBadgeClass(item.character_name)}`}
+                            className={`px-1.5 py-0 text-[11px] ${characterBadgeClass(item.character_name)}`}
                           >
                             {item.character_name}
                           </Badge>
                           <Badge
                             variant="outline"
-                            className={`px-1.5 py-0 text-[10px] ${videoStatusBadgeClass(item.status)}`}
+                            className={`px-1.5 py-0 text-[11px] ${videoStatusBadgeClass(item.status)}`}
                           >
                             {copy.statusLabels[item.status]}
                           </Badge>
                         </div>
 
-                        <p className="line-clamp-2 text-xs font-semibold text-foreground">
+                        <p className="line-clamp-2 text-xs font-semibold leading-snug text-foreground">
                           {item.title}
                         </p>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
                           <span className="truncate">
                             {formatBytesMb(item.size_bytes)}
                             {(item.views_count ?? 0) > 0
@@ -3776,7 +3892,7 @@ export function AprovacaoVideosClient() {
                               : ""}
                           </span>
                           <span className="tabular-nums">
-                            {formatDateTime(dateInfo, emEspanhol)}
+                            {formatDateTime(dateInfo, tagIdioma)}
                           </span>
                         </div>
                       </button>
@@ -3796,6 +3912,10 @@ export function AprovacaoVideosClient() {
               source={source}
               socialAccounts={socialAccounts}
               trackingLinks={trackingLinks}
+              characterColor={
+                characterColorMap.get(activeVideo.character_name) ??
+                corDaSerie(hashCharacterIndex(activeVideo.character_name))
+              }
               copy={copy}
               emEspanhol={emEspanhol}
               canPrev={activeIndex > 0}
@@ -3839,6 +3959,7 @@ export function AprovacaoVideosClient() {
               key={`cfg-${configOpenCount}-${configQuery.data.source?.id ?? "none"}-${configQuery.data.source?.rootFolderId ?? "empty"}`}
               config={configQuery.data}
               detectedCharacters={characterNames}
+              characterColorMap={characterColorMap}
               copy={copy}
               onClose={() => setConfigOpen(false)}
               onSaved={invalidateAll}
@@ -3917,6 +4038,7 @@ export function AprovacaoVideosClient() {
                         {rule.triggers_count} {copy.ruleTriggersSuffix}
                       </span>
                       <Switch
+                        aria-label={rule.name}
                         checked={rule.is_active}
                         onCheckedChange={(checked) => void handleToggleCommentRule(rule, checked)}
                       />

@@ -212,10 +212,13 @@ export function SignupForm({
             autoComplete="name"
             autoFocus
             aria-invalid={errors.full_name ? true : undefined}
+            aria-describedby={errors.full_name ? "signup-full-name-error" : undefined}
             {...register("full_name")}
           />
           {errors.full_name && (
-            <p className="text-xs text-destructive">{t(errors.full_name.message ?? "")}</p>
+            <p id="signup-full-name-error" role="alert" className="text-xs text-error-fg">
+              {t(errors.full_name.message ?? "")}
+            </p>
           )}
         </div>
       )}
@@ -228,17 +231,24 @@ export function SignupForm({
             autoComplete="organization"
             autoFocus
             aria-invalid={errors.org_name ? true : undefined}
+            aria-describedby={errors.org_name ? "signup-org-name-error" : undefined}
             {...register("org_name")}
           />
           {errors.org_name && (
-            <p className="text-xs text-destructive">{t(errors.org_name.message ?? "")}</p>
+            <p id="signup-org-name-error" role="alert" className="text-xs text-error-fg">
+              {t(errors.org_name.message ?? "")}
+            </p>
           )}
         </div>
       )}
       {!convite && planos.length > 0 && (
         <div className="space-y-1.5">
           <Label htmlFor="cobranca_plan_id">{t("Plano")}</Label>
-          <select id="cobranca_plan_id" className="h-10 w-full rounded-md border bg-background px-3 text-sm" {...register("cobranca_plan_id")}>
+          <select
+            id="cobranca_plan_id"
+            className="h-10 min-h-11 w-full rounded-md border border-border bg-surface px-3 text-base text-text shadow-xs transition-[border-color,box-shadow] duration-fast ease-out hover:border-border-strong focus-visible:border-accent-500 focus-visible:ring-2 focus-visible:ring-accent-soft focus-visible:outline-hidden md:text-sm lg:min-h-0"
+            {...register("cobranca_plan_id")}
+          >
             {planos.map((plano) => (
               <option key={plano.id} value={plano.id}>
                 {plano.nome} — {new Intl.NumberFormat(undefined, { style: "currency", currency: "BRL" }).format(plano.preco_cents / 100)} / {plano.intervalo === "ano" ? t("ano") : t("mês")}
@@ -258,10 +268,13 @@ export function SignupForm({
           // trocar e receber "email_divergente" depois de preencher tudo.
           readOnly={Boolean(convite)}
           aria-invalid={errors.email ? true : undefined}
+          aria-describedby={errors.email ? "signup-email-error" : undefined}
           {...register("email")}
         />
         {errors.email && (
-          <p className="text-xs text-destructive">{t(errors.email.message ?? "")}</p>
+          <p id="signup-email-error" role="alert" className="text-xs text-error-fg">
+            {t(errors.email.message ?? "")}
+          </p>
         )}
       </div>
       <div className="space-y-1.5">
@@ -273,11 +286,12 @@ export function SignupForm({
             autoComplete="new-password"
             className="pr-12"
             aria-invalid={errors.password ? true : undefined}
+            aria-describedby={errors.password ? "signup-password-error" : undefined}
             {...register("password")}
           />
           <button
             type="button"
-            className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden focus-visible:ring-inset"
+            className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-md text-text-muted transition-colors duration-fast ease-out hover:text-text focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden focus-visible:ring-inset"
             aria-pressed={showPassword}
             onClick={() => setShowPassword((visible) => !visible)}
           >
@@ -287,7 +301,9 @@ export function SignupForm({
           </button>
         </div>
         {errors.password && (
-          <p className="text-xs text-destructive">{t(errors.password.message ?? "")}</p>
+          <p id="signup-password-error" role="alert" className="text-xs text-error-fg">
+            {t(errors.password.message ?? "")}
+          </p>
         )}
         <PasswordStrength password={password} />
       </div>
@@ -300,11 +316,12 @@ export function SignupForm({
             autoComplete="new-password"
             className="pr-12"
             aria-invalid={errors.password_confirm ? true : undefined}
+            aria-describedby={errors.password_confirm ? "signup-password-confirm-error" : undefined}
             {...register("password_confirm")}
           />
           <button
             type="button"
-            className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden focus-visible:ring-inset"
+            className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-md text-text-muted transition-colors duration-fast ease-out hover:text-text focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden focus-visible:ring-inset"
             aria-pressed={showPasswordConfirm}
             onClick={() => setShowPasswordConfirm((visible) => !visible)}
           >
@@ -323,7 +340,9 @@ export function SignupForm({
           </button>
         </div>
         {errors.password_confirm && (
-          <p className="text-xs text-destructive">{t(errors.password_confirm.message ?? "")}</p>
+          <p id="signup-password-confirm-error" role="alert" className="text-xs text-error-fg">
+            {t(errors.password_confirm.message ?? "")}
+          </p>
         )}
       </div>
       {serverError && (

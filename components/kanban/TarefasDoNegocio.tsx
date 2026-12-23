@@ -68,14 +68,14 @@ export function TarefasDoNegocio({ leadId, contactId, podeEditar, aberto }: Prop
       <div className="mb-2 flex items-center justify-between gap-2">
         <h3
           id="dossie-tarefas"
-          className="text-xs font-medium uppercase tracking-wide text-text-muted"
+          className="text-xs font-semibold text-text-muted"
         >
           {t("Tarefas")}
           {resumo.abertas > 0 ? (
-            <span className="ml-1.5 normal-case tracking-normal">
+            <span className="ml-1.5 font-normal tabular-nums">
               · {resumo.abertas} {resumo.abertas === 1 ? t("aberta") : t("abertas")}
               {resumo.atrasadas > 0 ? (
-                <span className="font-semibold text-destructive">
+                <span className="font-semibold text-error-fg tabular-nums">
                   {" "}
                   · {resumo.atrasadas}{" "}
                   {resumo.atrasadas === 1 ? t("atrasada") : t("atrasadas")}
@@ -88,7 +88,7 @@ export function TarefasDoNegocio({ leadId, contactId, podeEditar, aberto }: Prop
           <button
             type="button"
             onClick={abrirNova}
-            className="flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+            className="flex items-center gap-1 rounded-xs text-xs font-medium text-accent transition-colors duration-fast ease-out hover:text-accent-hover hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Plus size={12} aria-hidden />
             {t("Nova tarefa")}
@@ -97,7 +97,7 @@ export function TarefasDoNegocio({ leadId, contactId, podeEditar, aberto }: Prop
       </div>
 
       {falhou ? (
-        <p className="text-xs text-destructive">{t("Não foi possível carregar as tarefas.")}</p>
+        <p role="alert" className="text-xs text-error-fg">{t("Não foi possível carregar as tarefas.")}</p>
       ) : carregando ? (
         <p className="text-xs text-text-muted" aria-busy>
           {t("Carregando…")}

@@ -209,7 +209,7 @@ export function CaseChatPanel({ caseId }: { caseId: string }) {
                     // `t(s)`, não `s`: quem lê em espanhol clicaria num botão em
                     // espanhol e veria o campo preencher em português.
                     onClick={() => setPergunta(t(s))}
-                    className="rounded-sm border border-border px-3 py-1.5 text-left text-xs text-text transition-colors hover:border-accent hover:text-accent"
+                    className="rounded-sm border border-border px-3 py-1.5 text-left text-xs text-text transition-colors hover:border-accent hover:text-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {t(s)}
                   </button>
@@ -262,7 +262,10 @@ export function CaseChatPanel({ caseId }: { caseId: string }) {
               "Nenhum provedor de IA está configurado. Peça a quem administra para configurar em IA › Provedores.",
             )}
           </p>
-          <a className="text-sm text-accent underline underline-offset-2" href="/app/ai/providers">
+          <a
+            className="rounded-sm text-sm text-accent underline underline-offset-2 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            href="/app/ai/providers"
+          >
             {t("Abrir IA › Provedores")}
           </a>
         </div>
@@ -408,7 +411,7 @@ function Bolha({
         {/* O nome do agente vem do banco e NÃO passa por t(): traduzir o nome
             que o operador cadastrou seria reescrever o dado dele. */}
         <span>{daIa ? nomeDaIa : t("Pergunta da equipe")}</span>
-        <time dateTime={mensagem.created_at} className="font-mono">
+        <time dateTime={mensagem.created_at} className="font-mono tabular-nums">
           {format(new Date(mensagem.created_at), "HH:mm", { locale })}
         </time>
       </div>
@@ -450,7 +453,7 @@ function ErroDaPergunta({ erro, t }: { erro: unknown; t: (s: string) => string }
           daApi.message;
 
   return (
-    <div className="flex flex-col gap-1 rounded-sm border border-destructive/40 px-3 py-2">
+    <div role="alert" className="flex flex-col gap-1 rounded-sm border border-destructive/40 px-3 py-2">
       <p className="text-sm">{texto}</p>
       {daApi !== null && daApi.code !== "rate_limited" ? (
         // O identificador é ANEXO, não a mensagem: quem lê não sabe o que é um

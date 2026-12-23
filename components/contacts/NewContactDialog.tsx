@@ -338,9 +338,9 @@ export function NewContactDialog({
             </div>
           )}
           {serverError && (
-            <p className="text-sm text-error-fg">{serverError}</p>
+            <p role="alert" className="text-sm text-error-fg">{serverError}</p>
           )}
-          <DialogFooter>
+          <DialogFooter className="gap-2">
             <Button
               type="button"
               variant="ghost"

@@ -373,91 +373,100 @@ export function EstudioClient() {
   function classeAba(rota: RotaDoEstudio): string {
     const ativa = rotaAtiva === rota;
     return ativa
-      ? "inline-flex items-center gap-1.5 rounded-md bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground shadow-xs transition-colors"
-      : "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors";
+      ? "inline-flex shrink-0 items-center gap-1.5 rounded-md bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground shadow-xs transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+      : "inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-surface-elevated hover:text-foreground active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring";
   }
 
   return (
-    <div className="flex h-[calc(100dvh-7.5rem)] min-h-[640px] flex-col overflow-hidden rounded-xl border bg-card shadow-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-3 py-2">
+    <div className="flex h-[calc(100dvh-8.5rem)] min-h-[540px] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-xs sm:h-[calc(100dvh-7.5rem)] sm:min-h-[640px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-elevated/50 px-3 py-2">
         <nav
           aria-label={t("Áreas do Estúdio de Conteúdo")}
-          className="flex flex-wrap items-center gap-1"
+          className="flex min-w-0 items-center gap-1 overflow-x-auto pb-0.5 sm:pb-0"
         >
           <button
             type="button"
+            aria-current={rotaAtiva === "/overview" ? "page" : undefined}
             onClick={() => navegarParaRota("/overview")}
             className={classeAba("/overview")}
           >
-            <LayoutDashboard className="size-3.5" />
+            <LayoutDashboard className="size-3.5" aria-hidden="true" />
             {t("Visão geral")}
           </button>
           <button
             type="button"
+            aria-current={rotaAtiva === "/conteudos" ? "page" : undefined}
             onClick={() => navegarParaRota("/conteudos")}
             className={classeAba("/conteudos")}
           >
-            <Film className="size-3.5" />
+            <Film className="size-3.5" aria-hidden="true" />
             {t("Conteúdos")}
           </button>
           <button
             type="button"
+            aria-current={rotaAtiva === "/fila" ? "page" : undefined}
             onClick={() => navegarParaRota("/fila")}
             className={classeAba("/fila")}
           >
-            <ListVideo className="size-3.5" />
+            <ListVideo className="size-3.5" aria-hidden="true" />
             {t("Fila")}
           </button>
           <button
             type="button"
+            aria-current={rotaAtiva === "/cerebro" ? "page" : undefined}
             onClick={() => navegarParaRota("/cerebro")}
             className={classeAba("/cerebro")}
           >
-            <Brain className="size-3.5" />
+            <Brain className="size-3.5" aria-hidden="true" />
             {t("Cérebro")}
           </button>
           <button
             type="button"
+            aria-current={rotaAtiva === "/projects" ? "page" : undefined}
             onClick={() => navegarParaRota("/projects")}
             className={classeAba("/projects")}
           >
-            <Clapperboard className="size-3.5" />
+            <Clapperboard className="size-3.5" aria-hidden="true" />
             {t("Editor")}
           </button>
           <button
             type="button"
+            aria-current={rotaAtiva === "/agenda" ? "page" : undefined}
             onClick={() => navegarParaRota("/agenda")}
             className={classeAba("/agenda")}
           >
-            <CalendarDays className="size-3.5" />
+            <CalendarDays className="size-3.5" aria-hidden="true" />
             {t("Agenda")}
           </button>
           <button
             type="button"
+            aria-current={rotaAtiva === "/insights" ? "page" : undefined}
             onClick={() => navegarParaRota("/insights")}
             className={classeAba("/insights")}
           >
-            <TrendingUp className="size-3.5" />
+            <TrendingUp className="size-3.5" aria-hidden="true" />
             {t("Insights")}
           </button>
           <button
             type="button"
+            aria-current={rotaAtiva === "/configuracoes" ? "page" : undefined}
             onClick={() => navegarParaRota("/configuracoes")}
             className={classeAba("/configuracoes")}
           >
-            <Settings2 className="size-3.5" />
+            <Settings2 className="size-3.5" aria-hidden="true" />
             {t("Configurações")}
           </button>
         </nav>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Badge variant={online ? "secondary" : "outline"} className="gap-1.5">
             <span
+              aria-hidden="true"
               className={`size-2 rounded-full ${
                 online
-                  ? "bg-emerald-500"
+                  ? "bg-success"
                   : carregandoStatus
-                    ? "bg-amber-500"
+                    ? "bg-warning"
                     : "bg-muted-foreground"
               }`}
             />
@@ -470,7 +479,7 @@ export function EstudioClient() {
 
           <Button asChild size="sm" variant="outline">
             <Link href="/app/aprovacao-videos">
-              <CheckCircle2 className="mr-1.5 size-3.5" />
+              <CheckCircle2 className="mr-1.5 size-3.5" aria-hidden="true" />
               {rotuloFilaAprovacao}
             </Link>
           </Button>
@@ -481,7 +490,7 @@ export function EstudioClient() {
             variant="outline"
             onClick={() => abrirModalWhatsapp()}
           >
-            <Send className="mr-1.5 size-3.5" />
+            <Send className="mr-1.5 size-3.5" aria-hidden="true" />
             {t("Enviar no WhatsApp")}
           </Button>
 
@@ -498,7 +507,7 @@ export function EstudioClient() {
               void consultarStatus();
             }}
           >
-            <RefreshCw className="size-3.5" />
+            <RefreshCw className="size-3.5" aria-hidden="true" />
           </Button>
         </div>
       </div>
@@ -672,7 +681,7 @@ export function EstudioClient() {
             ) : null}
 
             {sucessoEnvio ? (
-              <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+              <p className="text-xs font-medium text-success-fg" role="status">
                 {t("Vídeo enviado na conversa com sucesso!")}
               </p>
             ) : null}

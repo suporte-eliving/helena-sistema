@@ -37,16 +37,16 @@ export function SegmentError({ error, reset, segment }: SegmentErrorProps) {
   }
 
   return (
-    <main className="flex min-h-[60vh] items-center justify-center p-8">
-      <Card className="w-full max-w-md p-8 text-center">
-        <h1 className="text-xl font-semibold">{t("Algo deu errado")}</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
+    <main className="flex min-h-[60dvh] items-center justify-center p-6 sm:p-8">
+      <Card className="w-full max-w-md p-8 text-center shadow-md">
+        <h1 className="text-xl font-semibold tracking-tight text-text">{t("Algo deu errado")}</h1>
+        <p className="mt-2 text-sm leading-relaxed text-text-muted">
           {t("Tente novamente em instantes. Se persistir, contate o suporte com o ID abaixo.")}
         </p>
-        <div className="mt-4 break-all rounded-md bg-muted px-3 py-2 font-mono text-xs">
+        <div className="mt-4 break-all rounded-md border border-border/80 bg-surface-elevated px-3 py-2 font-mono text-xs text-text-muted tabular-nums">
           ID: {displayId}
         </div>
-        <div className="mt-4 flex justify-center gap-2">
+        <div className="mt-5 flex flex-wrap justify-center gap-2.5">
           <Button type="button" variant="outline" onClick={copyId}>
             {copied ? t("Copiado!") : t("Copiar ID")}
           </Button>

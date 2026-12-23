@@ -108,8 +108,9 @@ export function FormularioDeConversoes({
             value={datasetId}
             onChange={(e) => setDatasetId(e.target.value)}
             placeholder="123456789012345"
+            aria-describedby="dataset_id_hint"
           />
-          <p className="text-xs text-muted-foreground">
+          <p id="dataset_id_hint" className="text-xs text-muted-foreground">
             {t("Só números. Você encontra no gerenciador de anúncios, na fonte de dados que recebe as conversões.")}
           </p>
         </div>
@@ -122,13 +123,14 @@ export function FormularioDeConversoes({
             autoComplete="off"
             value={token}
             onChange={(e) => setToken(e.target.value)}
+            aria-describedby="access_token_hint"
             placeholder={
               estado.temToken
                 ? t("Gravado. Deixe em branco para manter.")
                 : t("Cole o token gerado na plataforma")
             }
           />
-          <p className="text-xs text-muted-foreground">
+          <p id="access_token_hint" className="text-xs text-muted-foreground">
             {t("Guardado criptografado. Ele nunca volta para esta tela depois de salvo.")}
           </p>
         </div>
@@ -140,23 +142,30 @@ export function FormularioDeConversoes({
             value={codigoDeTeste}
             onChange={(e) => setCodigoDeTeste(e.target.value)}
             placeholder="TEST12345"
+            aria-describedby="test_event_code_hint"
           />
-          <p className="text-xs text-muted-foreground">
+          <p id="test_event_code_hint" className="text-xs text-muted-foreground">
             {t("Enquanto preenchido, as vendas vão marcadas como teste e não contam para a otimização. Apague quando terminar de conferir.")}
           </p>
         </div>
 
-        <div className="flex items-center justify-between rounded-md border p-4">
+        <div className="flex items-center justify-between gap-4 rounded-md border border-border bg-surface-elevated/40 p-4">
           <div className="flex flex-col gap-1">
             <Label htmlFor="enabled">{t("Reportar vendas automaticamente")}</Label>
-            <p className="text-xs text-muted-foreground">
+            <p id="enabled_hint" className="text-xs text-muted-foreground">
               {t("Desligar pausa o envio e mantém a credencial gravada.")}
             </p>
           </div>
-          <Switch id="enabled" checked={habilitada} onCheckedChange={setHabilitada} />
+          <Switch
+            id="enabled"
+            aria-label={t("Reportar vendas automaticamente")}
+            checked={habilitada}
+            onCheckedChange={setHabilitada}
+            aria-describedby="enabled_hint"
+          />
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" disabled={isPending || !podeSalvar}>
             {isPending ? t("Salvando…") : t("Salvar conexão")}
           </Button>

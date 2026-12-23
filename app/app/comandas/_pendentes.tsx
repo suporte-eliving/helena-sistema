@@ -95,34 +95,37 @@ export function AtendimentosSemComanda({
   const escolhida = formas.find((f) => f.id === formaId);
 
   return (
-    <section className="rounded-md border border-border p-3">
-      <h2 className="mb-1 text-sm font-semibold">{t("Atendimentos sem comanda")}</h2>
-      <p className="mb-2 text-xs text-text-muted">
+    <section className="rounded-lg border border-border bg-surface p-4 shadow-xs">
+      <h2 className="mb-1 text-sm font-semibold text-text">{t("Atendimentos sem comanda")}</h2>
+      <p className="mb-3 text-xs text-text-muted">
         {t("Já aconteceram e ninguém faturou. Marque o que quer cobrar.")}
       </p>
 
-      <ul className="mb-3 space-y-1">
+      <ul className="mb-3 divide-y divide-border/50">
         {pendentes.map((p) => {
           const semPreco = p.suggested_price_cents === null;
           return (
-            <li key={p.appointment_id} className="flex items-center gap-2 text-sm">
+            <li key={p.appointment_id} className="flex items-center gap-2.5 py-2 text-sm first:pt-0 last:pb-0">
               <input
                 type="checkbox"
+                aria-label={p.service_name ?? p.title}
                 checked={marcados.has(p.appointment_id)}
                 disabled={semPreco || !podeLancar}
                 onChange={() => alternar(p.appointment_id)}
                 data-testid={`pendente-${p.appointment_id}`}
                 className="size-4 rounded-sm border-border accent-accent disabled:opacity-40"
               />
-              <span className="flex-1">
+              <span className="min-w-0 flex-1 truncate text-text">
                 {p.service_name ?? p.title}
-                <span className="ml-2 text-xs text-text-muted">
+                <span className="ml-2 text-xs text-text-muted tabular-nums">
                   {new Date(p.starts_at).toLocaleDateString()}
                 </span>
               </span>
-              <span className="tabular-nums">
+              <span className="shrink-0 font-medium text-text tabular-nums">
                 {semPreco ? (
-                  <span className="text-xs text-danger">{t("sem preço no serviço")}</span>
+                  <span className="text-xs font-normal text-[color:var(--color-error-fg)]">
+                    {t("sem preço no serviço")}
+                  </span>
                 ) : (
                   formatCents(p.suggested_price_cents ?? 0, p.currency ?? moeda)
                 )}
@@ -139,7 +142,7 @@ export function AtendimentosSemComanda({
             value={formaId}
             data-testid="forma-do-lote"
             onChange={(e) => setFormaId(e.target.value)}
-            className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             <option value="">{t("Forma de pagamento")}</option>
             {formas.map((f) => (
@@ -170,7 +173,7 @@ export function AtendimentosSemComanda({
             ele evita um erro multiplicado por trinta.
           */}
           {escolhida && !escolhida.account_id ? (
-            <p className="w-full text-xs text-danger">
+            <p role="alert" className="w-full text-xs text-[color:var(--color-error-fg)]">
               {t(
                 "Esta forma de pagamento ainda não tem conta de destino. Defina em Configurações › Financeiro.",
               )}

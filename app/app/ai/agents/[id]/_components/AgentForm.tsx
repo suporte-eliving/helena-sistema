@@ -920,7 +920,7 @@ export function AgentForm(props: Props) {
   })();
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex w-full max-w-6xl min-w-0 flex-col gap-4">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -998,7 +998,7 @@ export function AgentForm(props: Props) {
         vocabulário interno; quem configura pensa em "quem fala com meu cliente" e
         "quem organiza minha casa".
       */}
-      <div className="flex flex-wrap gap-1 border-b" role="tablist" aria-label={t("Papéis do agente")}>
+      <div className="flex max-w-full gap-1 overflow-x-auto border-b" role="tablist" aria-label={t("Papéis do agente")}>
         {(
           [
             ["conversa", t("Conversa com o cliente")],
@@ -1018,8 +1018,8 @@ export function AgentForm(props: Props) {
             onClick={() => setPapel(id)}
             className={
               papel === id
-                ? "border-b-2 border-foreground px-3 py-2 text-sm font-medium"
-                : "border-b-2 border-transparent px-3 py-2 text-sm text-muted-foreground hover:text-foreground"
+                ? "shrink-0 border-b-2 border-foreground px-3 py-2 text-sm font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                : "shrink-0 border-b-2 border-transparent px-3 py-2 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             }
           >
             {t(rotulo)}
@@ -1078,10 +1078,16 @@ export function AgentForm(props: Props) {
                 disabled={disabled}
                 maxLength={120}
                 aria-invalid={!!validation.name || !!erroDoServidorNoNome}
-                aria-describedby={erroDoServidorNoNome ? ID_DO_ERRO_DO_NOME : undefined}
+                aria-describedby={
+                  erroDoServidorNoNome
+                    ? ID_DO_ERRO_DO_NOME
+                    : validation.name
+                      ? "agent-name-error"
+                      : undefined
+                }
               />
               {validation.name ? (
-                <p className="text-xs text-destructive">{validation.name}</p>
+                <p id="agent-name-error" className="text-xs text-destructive">{validation.name}</p>
               ) : null}
               {/*
                 A recusa do SERVIDOR, embaixo do campo que a causou — e não no
@@ -1123,9 +1129,11 @@ export function AgentForm(props: Props) {
                 onChange={(e) => patch({ priority: Number(e.target.value) })}
                 disabled={disabled}
                 aria-invalid={!!validation.priority}
+                aria-describedby={validation.priority ? "agent-priority-error" : undefined}
+                className="tabular-nums"
               />
               {validation.priority ? (
-                <p className="text-xs text-destructive">{validation.priority}</p>
+                <p id="agent-priority-error" className="text-xs text-destructive">{validation.priority}</p>
               ) : null}
               <p className="text-xs text-muted-foreground">
                 {t(
@@ -1264,13 +1272,13 @@ export function AgentForm(props: Props) {
                           className="rounded-md border border-border/70 bg-background/80 px-2.5 py-1.5"
                         >
                           <p className="truncate font-medium text-foreground">{spec.agentName}</p>
-                          <p className="truncate text-[11px] text-muted-foreground">
+                          <p className="truncate text-xs text-muted-foreground">
                             {spec.shortRole}
                           </p>
                         </div>
                       ))}
                     </div>
-                    <div className="rounded-md border border-accent/25 bg-background/70 px-2.5 py-1.5 text-[11px] font-medium text-foreground">
+                    <div className="rounded-md border border-accent/25 bg-background/70 px-2.5 py-1.5 text-xs font-medium text-foreground">
                       {t("Inspetor de Qualidade · Auditoria automática de recibos")}
                     </div>
                   </>
@@ -1286,7 +1294,7 @@ export function AgentForm(props: Props) {
                         <p className="font-medium text-foreground">
                           {t("Domínio do especialista:")} {especialistaMeta.agentName}
                         </p>
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        <p className="mt-0.5 text-xs text-muted-foreground">
                           {especialistaMeta.shortRole}
                         </p>
                       </div>
@@ -1403,7 +1411,7 @@ export function AgentForm(props: Props) {
           {/* Limits */}
           <Card className="space-y-3 p-4">
             <h3 className="text-sm font-medium">{t("Freios de segurança")}</h3>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <Label htmlFor="max_steps">{t("Ações por atendimento (1 a 25)")}</Label>
                 <Input
@@ -1414,6 +1422,7 @@ export function AgentForm(props: Props) {
                   value={form.max_steps}
                   onChange={(e) => patch({ max_steps: Number(e.target.value) })}
                   disabled={disabled}
+                  className="tabular-nums"
                 />
               </div>
               <div className="space-y-1">
@@ -1427,6 +1436,7 @@ export function AgentForm(props: Props) {
                   value={form.token_budget}
                   onChange={(e) => patch({ token_budget: Number(e.target.value) })}
                   disabled={disabled}
+                  className="tabular-nums"
                 />
               </div>
               <div className="space-y-1">
@@ -1439,6 +1449,7 @@ export function AgentForm(props: Props) {
                   value={form.cost_budget_cents}
                   onChange={(e) => patch({ cost_budget_cents: Number(e.target.value) })}
                   disabled={disabled}
+                  className="tabular-nums"
                 />
               </div>
               <div className="space-y-1">
@@ -1453,9 +1464,10 @@ export function AgentForm(props: Props) {
                     patch({ history_message_window: Number(e.target.value) })
                   }
                   disabled={disabled}
+                  className="tabular-nums"
                 />
               </div>
-              <div className="col-span-2 space-y-1">
+              <div className="space-y-1 sm:col-span-2">
                 <Label htmlFor="history_token_window">{t("Tamanho máximo desse histórico")}</Label>
                 <Input
                   id="history_token_window"
@@ -1468,9 +1480,10 @@ export function AgentForm(props: Props) {
                     patch({ history_token_window: Number(e.target.value) })
                   }
                   disabled={disabled}
+                  className="tabular-nums"
                 />
               </div>
-              <div className="col-span-2 space-y-1">
+              <div className="space-y-1 sm:col-span-2">
                 <Label htmlFor="inbound_debounce_ms">
                   {t("Esperar antes de responder (segundos)")}
                 </Label>
@@ -1499,6 +1512,7 @@ export function AgentForm(props: Props) {
                     });
                   }}
                   disabled={disabled}
+                  className="tabular-nums"
                 />
                 <p className="text-xs text-muted-foreground">
                   {t(
@@ -1506,7 +1520,7 @@ export function AgentForm(props: Props) {
                   )}
                 </p>
               </div>
-              <div className="col-span-2 space-y-1">
+              <div className="space-y-1 sm:col-span-2">
                 <Label htmlFor="reply_min_interval_ms">
                   {t("Pausa entre uma resposta e a próxima (segundos)")}
                 </Label>
@@ -1535,6 +1549,7 @@ export function AgentForm(props: Props) {
                     });
                   }}
                   disabled={disabled}
+                  className="tabular-nums"
                 />
                 <p className="text-xs text-muted-foreground">
                   {t(
@@ -1560,8 +1575,8 @@ export function AgentForm(props: Props) {
                   data-testid="contador-do-prompt"
                   className={
                     form.system_prompt.trim().length > 20000
-                      ? "text-xs text-destructive"
-                      : "text-xs text-muted-foreground"
+                      ? "text-xs text-destructive tabular-nums"
+                      : "text-xs text-muted-foreground tabular-nums"
                   }
                 >
                   {form.system_prompt.trim().length.toLocaleString("pt-BR")}/20.000
@@ -1569,11 +1584,12 @@ export function AgentForm(props: Props) {
                 <TokenCounter
                   text={form.system_prompt}
                   contextWindow={modelMeta?.context_window ?? null}
-                  className="text-xs"
+                  className="text-xs tabular-nums"
                 />
               </div>
             </div>
             <Textarea
+              aria-label={t("As instruções dele")}
               value={form.system_prompt}
               onChange={(e) => patch({ system_prompt: e.target.value })}
               disabled={disabled}
@@ -1595,9 +1611,10 @@ export function AgentForm(props: Props) {
               spellCheck={false}
               className="font-mono text-xs"
               aria-invalid={!!validation.system_prompt}
+              aria-describedby={validation.system_prompt ? "agent-prompt-error" : undefined}
             />
             {validation.system_prompt ? (
-              <p className="text-xs text-destructive">{validation.system_prompt}</p>
+              <p id="agent-prompt-error" className="text-xs text-destructive">{validation.system_prompt}</p>
             ) : null}
           </Card>
 
@@ -1633,9 +1650,11 @@ export function AgentForm(props: Props) {
                   onChange={(e) => patch({ split_max_chars: Number(e.target.value) })}
                   disabled={disabled}
                   aria-invalid={!!validation.split_max_chars}
+                  aria-describedby={validation.split_max_chars ? "split-max-chars-error" : undefined}
+                  className="tabular-nums"
                 />
                 {validation.split_max_chars ? (
-                  <p className="text-xs text-destructive">{validation.split_max_chars}</p>
+                  <p id="split-max-chars-error" className="text-xs text-destructive">{validation.split_max_chars}</p>
                 ) : null}
               </div>
             ) : null}

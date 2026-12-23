@@ -463,14 +463,18 @@ export function NewLeadDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
+      <DialogContent className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+        <DialogHeader className="shrink-0 border-b border-border px-6 py-4 pr-12">
           <DialogTitle>{t("Novo negócio")}</DialogTitle>
           <DialogDescription>
             {t("Abra um negócio para um contato neste funil.")}
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+        <form
+          onSubmit={form.handleSubmit(onSubmit)}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          <div className="flex-1 space-y-4 overflow-y-auto px-6 py-4">
           {!contactId && (
             <>
               <SeletorDeContato escolhido={contato} onEscolher={escolherContato} />
@@ -502,12 +506,12 @@ export function NewLeadDialog({
           </div>
 
           <div className="space-y-2">
-            <Label>{t("Etapa")}</Label>
+            <Label htmlFor="new-lead-stage">{t("Etapa")}</Label>
             <Select
               value={stageId}
               onValueChange={(v) => form.setValue("stage_id", v)}
             >
-              <SelectTrigger>
+              <SelectTrigger id="new-lead-stage">
                 <SelectValue placeholder={t("Selecione a etapa")} />
               </SelectTrigger>
               <SelectContent>
@@ -522,7 +526,7 @@ export function NewLeadDialog({
             </Select>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-2">
               {/* Negócio novo: o rótulo segue a moeda da organização, que é onde ele
                   vai nascer. `R$` em duro mentia para quem opera em euro. */}
@@ -531,11 +535,14 @@ export function NewLeadDialog({
                 id="valueReais"
                 inputMode="decimal"
                 placeholder="0,00"
+                className="tabular-nums"
+                aria-invalid={Boolean(form.formState.errors.valueReais) || undefined}
+                aria-describedby={form.formState.errors.valueReais ? "new-lead-value-error" : undefined}
                 {...form.register("valueReais")}
               />
               <EcoDoValor control={form.control} moeda={moedaDoValor} />
               {form.formState.errors.valueReais && (
-                <p className="text-xs text-error-fg">
+                <p id="new-lead-value-error" role="alert" className="text-xs text-error-fg">
                   {form.formState.errors.valueReais.message}
                 </p>
               )}
@@ -545,6 +552,7 @@ export function NewLeadDialog({
               <Input
                 id="expected_close_date"
                 type="date"
+                className="tabular-nums"
                 {...form.register("expected_close_date")}
               />
             </div>
@@ -556,7 +564,7 @@ export function NewLeadDialog({
               isso que ia para a descrição ou para uma etiqueta, onde nenhum
               relatório enxerga. Opcional: quem vende uma vez só não preenche
               nada e a tela fica como era. */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="valorRecorrenteReais">
                 {t("Valor recorrente (mensal)")} ({simboloDaMoeda(moedaDoValor)})
@@ -565,6 +573,11 @@ export function NewLeadDialog({
                 id="valorRecorrenteReais"
                 inputMode="decimal"
                 placeholder="0,00"
+                className="tabular-nums"
+                aria-invalid={Boolean(form.formState.errors.valorRecorrenteReais) || undefined}
+                aria-describedby={
+                  form.formState.errors.valorRecorrenteReais ? "new-lead-recurring-error" : undefined
+                }
                 {...form.register("valorRecorrenteReais")}
               />
               {/* O eco é a MESMA promessa do valor único: dinheiro não é
@@ -575,7 +588,7 @@ export function NewLeadDialog({
                 campo="valorRecorrenteReais"
               />
               {form.formState.errors.valorRecorrenteReais && (
-                <p className="text-xs text-error-fg">
+                <p id="new-lead-recurring-error" role="alert" className="text-xs text-error-fg">
                   {form.formState.errors.valorRecorrenteReais.message}
                 </p>
               )}
@@ -586,10 +599,15 @@ export function NewLeadDialog({
                 id="recorrenciaMeses"
                 inputMode="numeric"
                 placeholder={t("sem prazo")}
+                className="tabular-nums"
+                aria-invalid={Boolean(form.formState.errors.recorrenciaMeses) || undefined}
+                aria-describedby={
+                  form.formState.errors.recorrenciaMeses ? "new-lead-months-error" : undefined
+                }
                 {...form.register("recorrenciaMeses")}
               />
               {form.formState.errors.recorrenciaMeses && (
-                <p className="text-xs text-error-fg">
+                <p id="new-lead-months-error" role="alert" className="text-xs text-error-fg">
                   {form.formState.errors.recorrenciaMeses.message}
                 </p>
               )}
@@ -615,8 +633,8 @@ export function NewLeadDialog({
               a MESMA do servidor (`recusaDeCamposObrigatorios`), agora ao lado
               do campo — o aviso antigo aparecia sem nada para preencher. */}
           {camposExigidos.length > 0 && (
-            <div className="space-y-3 rounded-md border border-border p-3">
-              <p className="text-sm font-medium">
+            <div className="space-y-3 rounded-lg border border-border bg-surface-elevated/40 p-3">
+              <p className="text-sm font-medium text-text">
                 {t("A etapa escolhida exige alguns dados. Preencha para continuar.")}
               </p>
               <CustomFieldsEditor
@@ -643,7 +661,7 @@ export function NewLeadDialog({
           {aviso && (
             <div
               role="alert"
-              className="rounded-md border border-amber-300 bg-amber-100 p-3 text-sm text-amber-950"
+              className="rounded-md border border-warning/35 bg-warning-bg p-3 text-sm text-warning-fg"
             >
               <p className="font-medium">
                 {t("Este contato já tem um negócio aberto neste funil.")}
@@ -656,11 +674,11 @@ export function NewLeadDialog({
                 href={`/app/pipelines/${pipelineId}?lead=${aviso.existente.id}`}
                 target="_blank"
                 rel="noreferrer"
-                className="mt-1 inline-block underline"
+                className="mt-1 inline-block rounded-xs font-medium underline underline-offset-2 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {aviso.existente.title}
               </a>
-              <div className="mt-3 flex justify-end gap-2">
+              <div className="mt-3 flex flex-wrap justify-end gap-2">
                 <Button type="button" variant="ghost" onClick={() => setAviso(null)}>
                   {t("Não criar")}
                 </Button>
@@ -671,7 +689,9 @@ export function NewLeadDialog({
             </div>
           )}
 
-          <DialogFooter>
+          </div>
+
+          <DialogFooter className="shrink-0 flex-wrap gap-2 border-t border-border bg-surface px-6 py-4 sm:space-x-0">
             <Button
               type="button"
               variant="ghost"

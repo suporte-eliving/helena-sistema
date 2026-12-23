@@ -2,16 +2,21 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export default function KanbanLoading() {
   return (
-    <div className="p-6">
-      <Skeleton className="h-8 w-64 mb-6" />
-      <div className="flex gap-4 overflow-x-auto">
-        {Array.from({ length: 5 }).map((_, col) => (
-          <div key={col} className="w-72 shrink-0 space-y-3">
-            <Skeleton className="h-6 w-32" />
-            {Array.from({ length: 3 }).map((_, card) => (
-              <Skeleton key={card} className="h-24 w-full" />
-            ))}
-          </div>
+    <div className="flex flex-col gap-5 p-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3">
+          <Skeleton className="h-6 w-6 rounded-md" />
+          <Skeleton className="h-7 w-28" />
+          <Skeleton className="h-4 w-24" />
+        </div>
+        <div className="flex items-center gap-2">
+          <Skeleton className="h-9 w-36 rounded-md" />
+          <Skeleton className="h-9 w-28 rounded-md" />
+        </div>
+      </div>
+      <div className="flex flex-col gap-3">
+        {Array.from({ length: 3 }).map((_, idx) => (
+          <Skeleton key={idx} className="h-[76px] w-full rounded-xl" />
         ))}
       </div>
     </div>

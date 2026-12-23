@@ -72,17 +72,20 @@ export default async function ConexaoExternaPage({
   const abertoInicial = fontes === "1" || (conexao.source_mode === "list" && conexao.sources_count === 0);
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto p-6">
+    <div className="flex h-full min-h-0 flex-col gap-4">
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{conexao.label}</h1>
-        <p className="text-sm text-muted-foreground">
+        <h1 className="text-2xl font-semibold tracking-tight text-text">{conexao.label}</h1>
+        <p className="mt-1 text-sm text-muted-foreground tabular-nums">
           {conexao.host}:{conexao.port}/{conexao.database_name} · {conexao.username} ·{" "}
           {traduzir("somente leitura", idioma)}
         </p>
       </header>
 
       {!conexao.enabled && (
-        <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+        <div
+          role="status"
+          className="rounded-md border border-warning/40 bg-warning-bg p-3 text-sm text-warning-fg"
+        >
           {traduzir("Esta conexão está desativada. Ative-a na lista para consultar os dados.", idioma)}
         </div>
       )}

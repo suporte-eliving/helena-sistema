@@ -81,32 +81,32 @@ export function ListaDeCampanhas() {
   }, [campanhas]);
 
   return (
-    <div className="space-y-5 p-6">
+    <div className="space-y-5">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-start gap-3">
           <span
-            aria-hidden
+            aria-hidden="true"
             className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-elevated text-accent shadow-xs"
           >
-            <Megaphone size={20} weight="duotone" />
+            <Megaphone size={20} weight="duotone" aria-hidden="true" />
           </span>
           <div className="min-w-0">
             <h1 className="text-2xl font-semibold tracking-tight text-text">{t("Campanhas")}</h1>
-            <p className="text-sm text-muted-foreground">
+            <p className="mt-0.5 max-w-3xl text-sm text-muted-foreground">
               {t("Escolha o público, escreva a mensagem e acompanhe quem recebeu.")}
             </p>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button variant="outline" asChild>
             <Link href="/app/campaigns/settings">
-              <Gear size={16} aria-hidden />
+              <Gear size={16} aria-hidden="true" />
               <span>{t("Configuração")}</span>
             </Link>
           </Button>
           <Button asChild>
             <Link href="/app/campaigns/new">
-              <Plus size={16} weight="bold" aria-hidden />
+              <Plus size={16} weight="bold" aria-hidden="true" />
               <span>{t("Nova campanha")}</span>
             </Link>
           </Button>
@@ -119,12 +119,12 @@ export function ListaDeCampanhas() {
             className="inline-flex items-center gap-1.5 text-xs font-medium text-text-muted"
             htmlFor="filtro-status"
           >
-            <Funnel size={14} aria-hidden />
+            <Funnel size={14} aria-hidden="true" />
             {t("Situação")}
           </label>
           <select
             id="filtro-status"
-            className="h-9 rounded-md border border-border bg-surface px-2.5 text-sm text-text transition-colors hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-500"
+            className="h-9 rounded-md border border-border bg-surface px-2.5 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             value={status}
             onChange={(e) => setStatus(e.target.value)}
           >
@@ -142,7 +142,7 @@ export function ListaDeCampanhas() {
           )}
         </div>
         {!q.isLoading && !q.isError && campanhas.length > 0 && (
-          <span className="inline-flex items-center rounded-full border border-border bg-surface-elevated px-2.5 py-0.5 text-xs font-medium text-text-muted tabular-nums">
+          <span className="text-xs font-medium text-text-muted tabular-nums">
             {campanhas.length.toLocaleString(idioma)}{" "}
             {campanhas.length === 1 ? t("campanha") : t("campanhas")}
           </span>
@@ -198,7 +198,7 @@ export function ListaDeCampanhas() {
               value={resumo.total.toLocaleString(idioma)}
               tone="accent"
               prominent
-              icon={<Megaphone className="h-4 w-4" />}
+              icon={<Megaphone className="h-4 w-4" aria-hidden="true" />}
               hint={
                 resumo.rascunhoOuProntas > 0
                   ? `${resumo.rascunhoOuProntas.toLocaleString(idioma)} ${t("em rascunho ou prontas")}`
@@ -212,7 +212,7 @@ export function ListaDeCampanhas() {
               value={resumo.ativasOuAgendadas.toLocaleString(idioma)}
               tone={resumo.ativasOuAgendadas > 0 ? "info" : "default"}
               prominent
-              icon={<PaperPlaneTilt className="h-4 w-4" />}
+              icon={<PaperPlaneTilt className="h-4 w-4" aria-hidden="true" />}
               hint={`${resumo.enviando.toLocaleString(idioma)} ${t("enviando")} · ${resumo.agendadas.toLocaleString(idioma)} ${t("agendadas")}`}
             />
             <KpiMetricCard
@@ -220,7 +220,7 @@ export function ListaDeCampanhas() {
               value={resumo.concluidas.toLocaleString(idioma)}
               tone={resumo.concluidas > 0 ? "success" : "default"}
               prominent
-              icon={<CheckCircle className="h-4 w-4" />}
+              icon={<CheckCircle className="h-4 w-4" aria-hidden="true" />}
               hint={`${Math.round((resumo.concluidas / resumo.total) * 100)}% ${t("das exibidas")}`}
             />
             <KpiMetricCard
@@ -228,7 +228,7 @@ export function ListaDeCampanhas() {
               value={resumo.contatosNaLista.toLocaleString(idioma)}
               tone="default"
               prominent
-              icon={<Users className="h-4 w-4" />}
+              icon={<Users className="h-4 w-4" aria-hidden="true" />}
               hint={
                 resumo.excluidos > 0
                   ? `${resumo.excluidos.toLocaleString(idioma)} ${t("fora da lista")}`
@@ -242,38 +242,38 @@ export function ListaDeCampanhas() {
               <Link
                 key={c.id}
                 href={`/app/campaigns/${c.id}`}
-                className="group flex flex-col gap-3 px-4 py-3.5 transition-all duration-150 hover:bg-surface-elevated/70 sm:flex-row sm:items-center sm:justify-between"
+                className="group flex flex-col gap-3 px-4 py-3.5 transition-[background-color,border-color,color] duration-150 ease-out hover:bg-surface-elevated/70 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <span
-                    aria-hidden
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-elevated/70 text-text-muted transition-colors duration-150 group-hover:border-border-strong group-hover:text-accent"
+                    aria-hidden="true"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-elevated/70 text-text-muted transition-[border-color,color] duration-150 ease-out group-hover:border-border-strong group-hover:text-accent"
                   >
-                    <Megaphone size={16} />
+                    <Megaphone size={16} aria-hidden="true" />
                   </span>
                   <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="truncate font-medium text-text transition-colors group-hover:text-accent">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <p className="truncate font-medium text-text transition-colors duration-150 ease-out group-hover:text-accent">
                         {c.name}
                       </p>
                       {c.message_mode === "template" && (
-                        <span className="inline-flex shrink-0 items-center rounded-full border border-border bg-surface-elevated px-2 py-0.5 text-[11px] font-medium text-text-muted">
-                          {t("Modelo aprovado")}
+                        <span className="shrink-0 text-xs text-text-muted">
+                          · {t("Modelo aprovado")}
                         </span>
                       )}
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
                       {c.snapshot_eligible > 0 ? (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-surface-elevated/60 px-2 py-0.5 font-medium text-text">
-                          <Users size={12} className="text-text-muted" aria-hidden />
+                        <span className="inline-flex items-center gap-1 font-medium text-text">
+                          <Users size={12} className="text-text-muted" aria-hidden="true" />
                           {c.snapshot_eligible.toLocaleString(idioma)} {t("contatos na lista")}
                         </span>
                       ) : (
                         <span>{t("lista ainda não preparada")}</span>
                       )}
                       {c.snapshot_excluded > 0 && (
-                        <span className="inline-flex items-center rounded-full border border-border/60 bg-surface px-2 py-0.5 text-text-muted">
-                          {c.snapshot_excluded.toLocaleString(idioma)} {t("fora")}
+                        <span className="text-text-muted">
+                          · {c.snapshot_excluded.toLocaleString(idioma)} {t("fora")}
                         </span>
                       )}
                     </div>
@@ -281,15 +281,15 @@ export function ListaDeCampanhas() {
                 </div>
                 <div className="flex shrink-0 items-center justify-between gap-3 sm:justify-end">
                   <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
-                    <Clock size={13} aria-hidden />
+                    <Clock size={13} aria-hidden="true" />
                     {quando(c, t, idioma)}
                   </span>
                   <div className="flex items-center gap-2">
                     <EstadoDaCampanha status={c.status} />
                     <CaretRight
                       size={14}
-                      aria-hidden
-                      className="text-text-muted transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-text"
+                      aria-hidden="true"
+                      className="text-text-muted transition-[transform,color] duration-150 ease-out group-hover:translate-x-0.5 group-hover:text-text"
                     />
                   </div>
                 </div>

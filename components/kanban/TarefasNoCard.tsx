@@ -34,7 +34,7 @@ export function TarefasNoCard({ tarefas }: { tarefas?: ResumoDasTarefas }) {
       title={descricao}
       className={cn(
         "flex shrink-0 items-center gap-0.5 text-[11px] tabular-nums",
-        tarefas.atrasadas > 0 ? "font-semibold text-destructive" : "text-text-muted",
+        tarefas.atrasadas > 0 ? "font-semibold text-error-fg" : "text-text-muted",
       )}
     >
       <ListChecks size={12} aria-hidden />

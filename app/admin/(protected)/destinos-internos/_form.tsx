@@ -70,8 +70,11 @@ export function FormularioDeDestinosInternos({ listaInicial, vemDoPiso }: Props)
             onChange={(e) => setTexto(e.target.value)}
             placeholder={"10.1.2.7\n10.1.0.0/16"}
             spellCheck={false}
+            className="font-mono text-sm"
+            aria-invalid={Boolean(erro)}
+            aria-describedby={erro ? "destinos-erro destinos-ajuda" : "destinos-ajuda"}
           />
-          <p className="text-xs text-muted-foreground">
+          <p id="destinos-ajuda" className="text-xs text-muted-foreground">
             {t(
               "Aceita um IP (10.1.2.7) ou uma faixa (10.1.0.0/16). Nome de máquina não entra: o que se confere é o endereço para o qual o nome aponta na hora, e não o nome.",
             )}
@@ -95,24 +98,24 @@ export function FormularioDeDestinosInternos({ listaInicial, vemDoPiso }: Props)
           </p>
         ) : null}
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Button onClick={salvar} disabled={pendente} data-testid="salvar-destinos">
             {pendente ? t("Salvando…") : t("Salvar")}
           </Button>
           {salvo && !erro ? (
-            <span className="text-sm text-muted-foreground" role="status">
+            <span className="text-sm text-success-fg" role="status">
               {t("Lista salva.")}
             </span>
           ) : null}
         </div>
 
         {erro ? (
-          <p className="text-sm text-destructive" role="alert">
+          <p id="destinos-erro" className="text-sm text-error-fg" role="alert">
             {erro}
           </p>
         ) : null}
 
-        <p className="rounded-md border border-amber-300/60 bg-amber-50 px-4 py-3 text-sm dark:border-amber-500/30 dark:bg-amber-950/20">
+        <p className="rounded-md border border-warning/35 bg-warning-bg px-4 py-3 text-sm text-warning-fg">
           {t(
             "Cada endereço aqui é uma porta que este servidor passa a poder abrir para dentro da própria rede, levando junto a chave da instalação. Declare o endereço do serviço que você mesmo colocou lá — nunca uma faixa inteira por conveniência.",
           )}

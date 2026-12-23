@@ -97,7 +97,7 @@ export function PesoDaMemoria({
   const tokens = pesoDaMemoriaEmTokens(content, entries, hoje);
   return (
     <div className="flex flex-col gap-1">
-      <span className="text-xs text-muted-foreground" data-testid="memoria-peso">
+      <span className="text-xs text-muted-foreground tabular-nums" data-testid="memoria-peso">
         {content.length} {t("caracteres")} · ≈{tokens} {t("tokens")}
       </span>
       {tokens > limite ? (
@@ -140,7 +140,7 @@ export function LimiteDoAviso({
   const [salvando, startTransition] = React.useTransition();
   const recomendacao = (
     <>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-xs text-muted-foreground tabular-nums">
         {t("Recomendado:")} {LIMITE_RECOMENDADO_DO_PESO_DA_MEMORIA.toLocaleString(tagDoIdioma)} {t("tokens")}.{" "}
         {t("A memória vai inteira em toda resposta de todo agente; o aviso só informa, nada é cortado.")}
       </p>
@@ -153,7 +153,7 @@ export function LimiteDoAviso({
   if (!podeEditar) {
     return (
       <div className="flex flex-col gap-1">
-        <p className="text-xs text-muted-foreground" data-testid="memoria-limite">
+        <p className="text-xs text-muted-foreground tabular-nums" data-testid="memoria-limite">
           {t("Mostrar o aviso de peso acima de")} {limite.toLocaleString(tagDoIdioma)} {t("tokens")}
         </p>
         {recomendacao}
@@ -191,7 +191,7 @@ export function LimiteDoAviso({
           required
           value={texto}
           onChange={(e) => setTexto(e.target.value)}
-          className="w-28"
+          className="w-28 tabular-nums"
         />
         <span className="text-xs text-muted-foreground">{t("tokens")}</span>
         <Button type="submit" size="sm" variant="outline" disabled={salvando || Number(texto) === limite}>
@@ -237,7 +237,7 @@ export function ValidadeDaLinha({
       onKeyDown={(e) => {
         if (e.key === "Enter") e.currentTarget.blur();
       }}
-      className="w-full sm:w-44"
+      className="w-full tabular-nums sm:w-44"
     />
   );
 }
@@ -370,7 +370,7 @@ export function OrgMemoryClient({ initialState, hoje, limiteDoAviso, podeEditarO
   const visibleEntries = entries.filter((e) => (showArchived ? e.status === "archived" : e.status === "active"));
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex w-full max-w-5xl min-w-0 flex-col gap-6">
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -393,6 +393,7 @@ export function OrgMemoryClient({ initialState, hoje, limiteDoAviso, podeEditarO
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <Textarea
+            aria-label={t("Documento da organização")}
             value={content}
             onChange={(e) => setContent(e.target.value)}
             placeholder={t(
@@ -429,12 +430,12 @@ export function OrgMemoryClient({ initialState, hoje, limiteDoAviso, podeEditarO
                     <button
                       type="button"
                       onClick={() => setHistoryTarget(v)}
-                      className="flex w-full items-center gap-3 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent-soft"
+                      className="flex w-full items-center gap-3 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent-soft focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <span className="font-mono text-xs">v{v.version_number}</span>
-                      <span className="text-xs text-muted-foreground">{formatDate(v.created_at, tagDoIdioma)}</span>
+                      <span className="font-mono text-xs tabular-nums">v{v.version_number}</span>
+                      <span className="text-xs text-muted-foreground tabular-nums">{formatDate(v.created_at, tagDoIdioma)}</span>
                       {document?.version_id === v.id && (
-                        <Badge variant="success" className="text-[10px]">
+                        <Badge variant="success" className="text-xs">
                           {t("ativa")}
                         </Badge>
                       )}
@@ -459,7 +460,7 @@ export function OrgMemoryClient({ initialState, hoje, limiteDoAviso, podeEditarO
               </CardDescription>
             </div>
             <Button variant="secondary" size="sm" onClick={() => setFormOpen((v) => !v)}>
-              <Plus /> {t("Novo aprendizado")}
+              <Plus aria-hidden="true" /> {t("Novo aprendizado")}
             </Button>
           </div>
         </CardHeader>
@@ -498,7 +499,7 @@ export function OrgMemoryClient({ initialState, hoje, limiteDoAviso, podeEditarO
                   type="date"
                   value={validUntil}
                   onChange={(e) => setValidUntil(e.target.value)}
-                  className="w-full sm:w-56"
+                  className="w-full tabular-nums sm:w-56"
                 />
                 <p className="text-xs text-muted-foreground">
                   {t(
@@ -521,7 +522,7 @@ export function OrgMemoryClient({ initialState, hoje, limiteDoAviso, podeEditarO
             <button
               type="button"
               onClick={() => setShowArchived((v) => !v)}
-              className="self-start text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+              className="self-start rounded-xs text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               {showArchived ? t("Ver aprendizados ativos") : t("Ver aprendizados arquivados")}
             </button>
@@ -544,10 +545,10 @@ export function OrgMemoryClient({ initialState, hoje, limiteDoAviso, podeEditarO
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{entry.title}</span>
-                    <Badge variant={entry.source === "manual" ? "neutral" : "info"} className="text-[10px]">
+                    <Badge variant={entry.source === "manual" ? "neutral" : "info"} className="text-xs">
                       {rotuloDaOrigem[entry.source]}
                     </Badge>
-                    <span className="ml-auto text-xs text-muted-foreground">{formatDate(entry.created_at, tagDoIdioma)}</span>
+                    <span className="ml-auto text-xs text-muted-foreground tabular-nums">{formatDate(entry.created_at, tagDoIdioma)}</span>
                   </div>
                   <p className="whitespace-pre-wrap text-text-muted">{entry.body}</p>
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
@@ -562,7 +563,7 @@ export function OrgMemoryClient({ initialState, hoje, limiteDoAviso, podeEditarO
                           valor={entry.valid_until ?? ""}
                           onSalvar={(dia) => handleSetValidity(entry.id, dia)}
                         />
-                        <Badge variant={entry.valid_until ? "info" : "neutral"} className="text-[10px]">
+                        <Badge variant={entry.valid_until ? "info" : "neutral"} className="text-xs tabular-nums">
                           {entry.valid_until
                             ? `${t("vale até")} ${formatDateOnly(entry.valid_until, tagDoIdioma)}`
                             : t("sem prazo")}
@@ -580,11 +581,11 @@ export function OrgMemoryClient({ initialState, hoje, limiteDoAviso, podeEditarO
                     >
                       {entry.status === "active" ? (
                         <>
-                          <Archive /> {t("Arquivar")}
+                          <Archive aria-hidden="true" /> {t("Arquivar")}
                         </>
                       ) : (
                         <>
-                          <ArrowsClockwise /> {t("Reativar")}
+                          <ArrowsClockwise aria-hidden="true" /> {t("Reativar")}
                         </>
                       )}
                     </Button>

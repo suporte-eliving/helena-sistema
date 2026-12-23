@@ -184,7 +184,7 @@ export function KanbanCard({
           className={cn(
             "group relative overflow-hidden rounded-md border border-border bg-surface",
             denso ? "py-1.5 pl-2.5 pr-2" : "py-2.5 pl-3 pr-3",
-            "shadow-xs transition-colors",
+            "shadow-xs transition-[border-color,box-shadow] duration-fast ease-out",
             "hover:border-border-strong",
             snapshot.isDragging && "rotate-1 shadow-md ring-1 ring-accent/40",
             isSelected && "ring-2 ring-accent",
@@ -242,7 +242,7 @@ export function KanbanCard({
                     /* estado vem de `isSelected`; quem decide é o onClick acima */
                   }}
                   className={cn(
-                    "mt-1 h-4 w-4 shrink-0 cursor-pointer accent-accent transition-opacity",
+                    "mt-1 h-4 w-4 shrink-0 cursor-pointer accent-accent transition-opacity duration-fast ease-out",
                     "focus:opacity-100 focus-visible:outline-2 focus-visible:outline-accent",
                     isSelected || isSelecting
                       ? "opacity-100"
@@ -286,7 +286,7 @@ export function KanbanCard({
                     e.stopPropagation();
                     decidirClique(e);
                   }}
-                  className="text-left hover:underline"
+                  className="rounded-xs text-left hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {card.title}
                 </button>

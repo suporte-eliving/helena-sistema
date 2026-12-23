@@ -256,7 +256,7 @@ export function FollowupDoContato({
           <select
             aria-label={t("Fluxo de follow-up")}
             data-testid="escolher-fluxo-followup"
-            className="h-11 w-full rounded-md border bg-background p-2 text-xs lg:h-auto"
+            className="h-11 w-full rounded-md border border-input bg-background p-2 text-xs text-foreground transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:h-auto"
             value={escolhido}
             onChange={(e) => setEscolhido(e.target.value)}
           >

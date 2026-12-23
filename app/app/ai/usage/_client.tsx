@@ -147,7 +147,7 @@ export function UsageDashboardClient({ agents, initial }: Props) {
   const daysCount = q.data?.series.cost_cents.length ?? 0;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-6">
       <section
         aria-label={t("Filtros")}
         className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4 shadow-xs"
@@ -155,11 +155,11 @@ export function UsageDashboardClient({ agents, initial }: Props) {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 text-sm font-medium text-text">
-              <Funnel className="h-4 w-4 text-text-muted" aria-hidden />
+              <Funnel className="h-4 w-4 text-text-muted" aria-hidden="true" />
               {t("Filtros")}
             </span>
             {activeFiltersCount > 0 ? (
-              <Badge variant="default" className="px-2 py-0 text-[11px] tabular-nums">
+              <Badge variant="default" className="px-2 py-0 text-xs tabular-nums">
                 {activeFiltersCount}
               </Badge>
             ) : null}
@@ -206,9 +206,9 @@ export function UsageDashboardClient({ agents, initial }: Props) {
               value={formatCentsUSD(q.data.totals.cost_cents)}
               tone="success"
               prominent
-              icon={<Receipt className="h-4 w-4" />}
+              icon={<Receipt className="h-4 w-4" aria-hidden="true" />}
               badge={
-                <Badge variant="neutral" className="px-2 py-0 text-[11px]">
+                <Badge variant="neutral" className="px-2 py-0 text-xs">
                   USD
                 </Badge>
               }
@@ -225,7 +225,7 @@ export function UsageDashboardClient({ agents, initial }: Props) {
               value={q.data.totals.invocations.toLocaleString("pt-BR")}
               tone="accent"
               prominent
-              icon={<Sparkle className="h-4 w-4" />}
+              icon={<Sparkle className="h-4 w-4" aria-hidden="true" />}
               hint={t("cada resposta do agente pode fazer várias")}
             />
             {/*
@@ -240,7 +240,7 @@ export function UsageDashboardClient({ agents, initial }: Props) {
               value={q.data.totals.agent_turns.toLocaleString("pt-BR")}
               tone="default"
               prominent
-              icon={<Robot className="h-4 w-4" />}
+              icon={<Robot className="h-4 w-4" aria-hidden="true" />}
               hint={
                 q.data.totals.avg_cost_per_turn_cents === null
                   ? t("sem turnos no período")
@@ -254,7 +254,7 @@ export function UsageDashboardClient({ agents, initial }: Props) {
               })}%`}
               tone={q.data.totals.cache_hit_rate >= 0.3 ? "success" : "info"}
               prominent
-              icon={<ArrowsClockwise className="h-4 w-4" />}
+              icon={<ArrowsClockwise className="h-4 w-4" aria-hidden="true" />}
               hint={t("do texto enviado à IA veio do cache, que custa bem menos")}
             />
             <KpiMetricCard
@@ -262,7 +262,7 @@ export function UsageDashboardClient({ agents, initial }: Props) {
               value={`${(q.data.totals.handoff_rate * 100).toFixed(2)}%`}
               tone={q.data.totals.handoff_rate > 0 ? "warning" : "default"}
               prominent
-              icon={<Users className="h-4 w-4" />}
+              icon={<Users className="h-4 w-4" aria-hidden="true" />}
               hint={t("quanto mais alto, mais a IA precisou de ajuda")}
             />
             {/*
@@ -280,7 +280,7 @@ export function UsageDashboardClient({ agents, initial }: Props) {
               })} s`}
               tone={q.data.totals.p95_latency_ms >= 10_000 ? "error" : "info"}
               prominent
-              icon={<Clock className="h-4 w-4" />}
+              icon={<Clock className="h-4 w-4" aria-hidden="true" />}
               hint={`${t("a maioria responde em")} ${(
                 q.data.totals.p50_latency_ms / 1000
               ).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s; ${t("este é o pior caso comum")}`}

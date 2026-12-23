@@ -111,7 +111,7 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
         });
       }}
     >
-      <div className="space-y-5 rounded-lg border bg-background p-6">
+      <div className="space-y-5 rounded-xl border border-border/90 bg-surface p-6 shadow-xs">
         <div className="space-y-2">
           <Label htmlFor="name">{t("Como ele vai se chamar")}</Label>
           <Input
@@ -135,8 +135,8 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
               <label
                 key={j.id}
                 className={cn(
-                  "flex cursor-pointer items-start gap-3 rounded-md border p-3 transition-colors",
-                  jeito === j.id ? "border-primary bg-primary/5" : "hover:bg-muted/40",
+                  "flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-[border-color,background-color] duration-fast ease-out",
+                  jeito === j.id ? "border-accent bg-accent-soft/45" : "border-border hover:bg-surface-elevated/70",
                 )}
               >
                 <input
@@ -186,22 +186,22 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
         exatamente essa.
       */}
       <div className="grid gap-3 sm:grid-cols-2">
-        <section className="rounded-lg border bg-background p-4">
-          <h3 className="text-sm font-medium">{t("Ele já vem sabendo")}</h3>
-          <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+        <section className="rounded-xl border border-border/90 bg-surface p-4 shadow-xs">
+          <h3 className="text-sm font-semibold text-text">{t("Ele já vem sabendo")}</h3>
+          <ul className="mt-2 space-y-1 text-xs text-text-muted">
             {capacidades.map((c) => (
               <li key={c}>· {c}</li>
             ))}
           </ul>
         </section>
-        <section className="rounded-lg border bg-background p-4">
-          <h3 className="text-sm font-medium">{t("E nunca vai fazer")}</h3>
-          <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+        <section className="rounded-xl border border-border/90 bg-surface p-4 shadow-xs">
+          <h3 className="text-sm font-semibold text-text">{t("E nunca vai fazer")}</h3>
+          <ul className="mt-2 space-y-1 text-xs text-text-muted">
             {conferencias.map((c) => (
               <li key={c}>· {c}</li>
             ))}
           </ul>
-          <p className="mt-2 text-xs text-muted-foreground">
+          <p className="mt-2 text-xs text-text-muted">
             {t("Essas conferências acontecem antes de cada mensagem sair, e não têm interruptor.")}
           </p>
         </section>
@@ -210,7 +210,7 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
       {regrasNaoSalvas && (
         <div
           role="alert"
-          className="space-y-2 rounded-md border border-amber-300/60 bg-amber-50 p-4 dark:border-amber-500/30 dark:bg-amber-950/20"
+          className="space-y-2 rounded-lg border border-warning/40 bg-warning-bg p-4 text-warning-fg"
         >
           <p className="text-sm font-medium">
             {t("O atendente foi criado, mas as")} <strong>{t("regras da casa")}</strong>{" "}
@@ -226,7 +226,7 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
       {causa === "chave" && (
         <div
           role="alert"
-          className="space-y-3 rounded-md border border-amber-300/60 bg-amber-50 p-4 dark:border-amber-500/30 dark:bg-amber-950/20"
+          className="space-y-3 rounded-lg border border-warning/40 bg-warning-bg p-4 text-warning-fg"
         >
           <p className="text-sm font-medium">
             {t("Seu atendente foi criado, mas ficou como")} <strong>{t("rascunho")}</strong>{" "}
@@ -273,7 +273,7 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
       {causa === "modelo" && (
         <div
           role="alert"
-          className="space-y-3 rounded-md border border-amber-300/60 bg-amber-50 p-4 dark:border-amber-500/30 dark:bg-amber-950/20"
+          className="space-y-3 rounded-lg border border-warning/40 bg-warning-bg p-4 text-warning-fg"
         >
           <p className="text-sm font-medium">
             {t("Seu atendente foi criado, mas ficou como")} <strong>{t("rascunho")}</strong>{" "}
@@ -318,7 +318,7 @@ export function SetupAiForm({ capacidades, conferencias }: Props) {
       {naoPublicado && (
         <div
           role="alert"
-          className="space-y-3 rounded-md border border-amber-300/60 bg-amber-50 p-4 dark:border-amber-500/30 dark:bg-amber-950/20"
+          className="space-y-3 rounded-lg border border-warning/40 bg-warning-bg p-4 text-warning-fg"
         >
           <p className="text-sm font-medium">
             {t("Seu agente foi criado, mas ficou como")} <strong>{t("rascunho")}</strong>:{" "}

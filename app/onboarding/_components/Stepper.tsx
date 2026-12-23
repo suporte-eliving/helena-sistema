@@ -50,10 +50,10 @@ export function Stepper({ passos }: { passos: PassoVisivel[] }) {
           >
             <div
               className={cn(
-                "flex h-7 w-7 items-center justify-center rounded-full border text-[11px] font-medium",
-                isActive && "border-primary bg-primary text-primary-foreground",
-                !isActive && p.cumprido && "border-primary/40 bg-primary/10 text-primary",
-                !isActive && !p.cumprido && "border-muted-foreground/20 text-muted-foreground",
+                "flex h-7 w-7 items-center justify-center rounded-full border text-xs font-medium tabular-nums transition-[border-color,background-color,color] duration-fast ease-out",
+                isActive && "border-accent bg-accent text-accent-foreground shadow-xs",
+                !isActive && p.cumprido && "border-accent/40 bg-accent-soft text-accent",
+                !isActive && !p.cumprido && "border-border bg-surface text-text-muted",
               )}
             >
               {i + 1}

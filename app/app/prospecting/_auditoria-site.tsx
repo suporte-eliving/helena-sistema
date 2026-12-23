@@ -113,7 +113,7 @@ export function AuditoriaDoCandidato({
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="outline">
+        <Badge variant="outline" className="tabular-nums">
           Score {score.valor}
         </Badge>
         {mostraMotivo && (
@@ -193,7 +193,7 @@ export function AuditoriaDoCandidato({
             </p>
           )}
           {previa && (
-            <div ref={previaRef} className="rounded-md border p-3 text-xs leading-relaxed">
+            <div ref={previaRef} className="rounded-md bg-surface-elevated/60 p-3 text-xs leading-relaxed">
               <p className="whitespace-pre-wrap">{previa.mensagem}</p>
             </div>
           )}

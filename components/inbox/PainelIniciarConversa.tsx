@@ -179,7 +179,7 @@ function CorpoDoPainel({
           ) : telefone ? (
             <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">
               <UserCircle size={16} weight="regular" aria-hidden className="shrink-0" />
-              <span className="min-w-0 flex-1 truncate">
+              <span className="min-w-0 flex-1 truncate tabular-nums">
                 {t("Novo contato")}: {phoneForDisplay(telefone)}
               </span>
             </div>
@@ -192,7 +192,7 @@ function CorpoDoPainel({
                   key={c.id}
                   type="button"
                   className={cn(
-                    "flex w-full items-center gap-2 rounded-lg border border-border px-3 py-2 text-left text-sm",
+                    "flex w-full items-center gap-2 rounded-lg border border-border px-3 py-2 text-left text-sm transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                     "hover:border-accent hover:bg-accent-soft",
                   )}
                   onClick={() => setContatoEscolhido(c)}
@@ -200,7 +200,7 @@ function CorpoDoPainel({
                   <Users size={16} weight="regular" aria-hidden className="shrink-0" />
                   <span className="min-w-0 flex-1 truncate">{rotuloDoContato(c, t)}</span>
                   {c.phone_number && (
-                    <span className="shrink-0 text-xs text-muted-foreground">
+                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                       {phoneForDisplay(c.phone_number)}
                     </span>
                   )}

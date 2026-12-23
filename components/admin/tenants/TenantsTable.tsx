@@ -90,13 +90,13 @@ function shortCnpj(cnpj: string | null): string {
 export function TenantsTableSkeleton() {
   const t = useT();
   return (
-    <div className="rounded-md border">
+    <div className="overflow-x-auto rounded-lg border bg-card">
       <Table>
         <TableHeader>
           <TableRow>
             {["Slug", t("Nome"), "CNPJ", t("Status"), t("Users"), t("Conversas"), t("Criado em"), ""].map(
               (h) => (
-                <TableHead key={h}>{h}</TableHead>
+                <TableHead key={h} className="normal-case tracking-normal">{h}</TableHead>
               ),
             )}
           </TableRow>
@@ -150,17 +150,17 @@ export function TenantsTable({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-md border">
+      <div className="overflow-x-auto rounded-lg border bg-card">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="w-[140px]">Slug</TableHead>
-              <TableHead>{t("Nome")}</TableHead>
-              <TableHead className="w-[130px]">CNPJ</TableHead>
-              <TableHead className="w-[110px]">{t("Status")}</TableHead>
-              <TableHead className="w-[70px] text-right">{t("Users")}</TableHead>
-              <TableHead className="w-[90px] text-right">{t("Conversas")}</TableHead>
-              <TableHead className="w-[90px]">{t("Criado em")}</TableHead>
+              <TableHead className="w-[140px] normal-case tracking-normal">Slug</TableHead>
+              <TableHead className="normal-case tracking-normal">{t("Nome")}</TableHead>
+              <TableHead className="w-[130px] normal-case tracking-normal">CNPJ</TableHead>
+              <TableHead className="w-[110px] normal-case tracking-normal">{t("Status")}</TableHead>
+              <TableHead className="w-[70px] text-right normal-case tracking-normal">{t("Users")}</TableHead>
+              <TableHead className="w-[90px] text-right normal-case tracking-normal">{t("Conversas")}</TableHead>
+              <TableHead className="w-[100px] text-right normal-case tracking-normal">{t("Criado em")}</TableHead>
               <TableHead className="w-[124px]">
                 <span className="sr-only">{t("Ações")}</span>
               </TableHead>
@@ -171,7 +171,7 @@ export function TenantsTable({
               <TableRow key={row.id}>
                 <TableCell className="font-mono text-xs">{row.slug}</TableCell>
                 <TableCell className="font-medium">{row.display_name}</TableCell>
-                <TableCell className="font-mono text-xs text-muted-foreground">
+                <TableCell className="font-mono text-xs text-muted-foreground tabular-nums">
                   {shortCnpj(row.cnpj)}
                 </TableCell>
                 <TableCell>
@@ -183,7 +183,7 @@ export function TenantsTable({
                 <TableCell className="text-right tabular-nums">
                   {extractCount(row.conversations_count)}
                 </TableCell>
-                <TableCell className="text-xs text-muted-foreground">
+                <TableCell className="text-right text-xs text-muted-foreground whitespace-nowrap tabular-nums">
                   {formatDate(row.created_at, tagDoIdioma)}
                 </TableCell>
                 <TableCell>

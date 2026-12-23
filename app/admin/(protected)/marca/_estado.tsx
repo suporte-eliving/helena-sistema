@@ -77,7 +77,7 @@ function LinhaDeContraste({ rotulo, tokens }: { rotulo: string; tokens: TokensDo
   return (
     <li className="flex flex-wrap items-baseline gap-x-2">
       <span className="text-text-muted">{rotulo}:</span>
-      <span className="font-mono text-text">{par.razao.toFixed(1).replace(".", ",")}:1</span>
+      <span className="font-mono text-text tabular-nums">{par.razao.toFixed(1).replace(".", ",")}:1</span>
       <span className={par.passa ? "text-success-fg" : "text-error-fg"}>
         {par.passa ? t("passa em AA") : t("abaixo do mínimo AA")}
       </span>

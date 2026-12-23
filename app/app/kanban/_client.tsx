@@ -302,7 +302,7 @@ export function FunisClient({
         <Archive size={16} className="mr-1.5" aria-hidden />
         <span>
           {t("Funis arquivados")}{" "}
-          <span className="font-mono text-[11px] text-text-subtle">({arquivados.length})</span>
+          <span className="text-xs text-text-subtle tabular-nums">({arquivados.length})</span>
         </span>
         {arquivoAberto ? (
           <CaretUp size={15} className="ml-1.5 text-text-subtle" aria-hidden />
@@ -331,7 +331,7 @@ export function FunisClient({
               return (
                 <li
                   key={funil.id}
-                  className="flex flex-col gap-3 px-4 py-3.5 transition-colors duration-fast hover:bg-surface sm:px-5"
+                  className="flex flex-col gap-3 px-4 py-3.5 transition-colors duration-fast ease-out hover:bg-surface sm:px-5"
                   data-testid={`arquivado-${funil.id}`}
                 >
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -345,13 +345,13 @@ export function FunisClient({
                     */}
                     <Link
                       href={`/app/pipelines/${funil.id}`}
-                      className="group flex min-h-6 min-w-0 flex-1 items-center gap-2.5 py-0.5 text-sm text-text-muted transition-colors duration-fast hover:text-text"
+                      className="group flex min-h-6 min-w-0 flex-1 items-center gap-2.5 rounded-md py-0.5 text-sm text-text-muted transition-colors duration-fast ease-out hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                       aria-label={`${t("Abrir")} «${funil.name}» ${t("sem tirar do arquivo")}`}
                       data-testid={`abrir-arquivado-${funil.id}`}
                     >
                       <span
                         aria-hidden
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface-elevated text-text-subtle transition-colors duration-fast group-hover:border-border-strong group-hover:text-text-muted"
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface-elevated text-text-subtle transition-colors duration-fast ease-out group-hover:border-border-strong group-hover:text-text-muted"
                       >
                         <Archive size={15} />
                       </span>
@@ -359,7 +359,7 @@ export function FunisClient({
                         {funil.name}
                       </span>
                     </Link>
-                    <span className="shrink-0 rounded-md border border-border/60 bg-surface-elevated/70 px-2 py-0.5 font-mono text-[11px] text-text-subtle">
+                    <span className="shrink-0 rounded-md border border-border/60 bg-surface-elevated/70 px-2 py-0.5 font-mono text-xs text-text-subtle">
                       /{funil.slug}
                     </span>
                     <div className="flex shrink-0 flex-wrap items-center gap-1">
@@ -392,6 +392,7 @@ export function FunisClient({
 
                   {erro?.id === funil.id && (
                     <p
+                      role="alert"
                       className="rounded-lg border border-error/25 bg-error-bg/50 px-3.5 py-2.5 text-sm leading-relaxed text-error-fg"
                       data-testid={`erro-arquivado-${funil.id}`}
                     >
@@ -442,6 +443,7 @@ export function FunisClient({
                         // negócios o funil tem, ou qual formulário aponta para
                         // ele. Trocá-la por "erro ao excluir" seria um beco.
                         <p
+                          role="alert"
                           className="rounded-lg border border-error/25 bg-error-bg/50 px-3.5 py-2.5 text-sm leading-relaxed text-error-fg"
                           data-testid={`excluir-erro-${funil.id}`}
                         >
@@ -486,76 +488,91 @@ export function FunisClient({
     </div>
   );
 
+  const cabecalhoDaPagina = (
+    <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex min-w-0 items-center gap-3">
+        <Kanban size={24} className="shrink-0 text-text-muted" weight="duotone" aria-hidden />
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+          {/* Era "Pipelines" — nome de quem construiu o sistema, não de quem
+              vende. Mantido como `<h1>Funis</h1>` para as specs e2e e leitores
+              de tela; contador e CTAs ficam na mesma linha sem barra-card extra. */}
+          <h1 className="text-2xl font-semibold tracking-tight text-text">{t("Funis")}</h1>
+          {funis.length > 0 && (
+            <span className="text-sm text-text-muted tabular-nums">
+              {funis.length} {funis.length === 1 ? t("funil ativo") : t("funis ativos")}
+            </span>
+          )}
+        </div>
+      </div>
+      {funis.length > 0 && (podeGerenciar || podeImportar) && (
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          {/* A porta da importação fica AQUI, e não numa tela própria: é desta
+              lista que se escolhe o funil, e a planilha precisa de um destino.
+              Uma rota nova exigiria um item de menu para uma coisa que se faz
+              uma vez por mês — ruído permanente para um gesto ocasional. */}
+          {podeImportar ? <ImportarLeads funis={funis} /> : null}
+          {podeGerenciar && novo === null ? (
+            <Button
+              onClick={() => setNovo("")}
+              disabled={ocupado}
+              data-testid="novo-funil"
+              className="w-full sm:w-auto"
+            >
+              <Plus size={16} className="mr-1.5" aria-hidden /> {t("Novo funil")}
+            </Button>
+          ) : null}
+        </div>
+      )}
+    </header>
+  );
+
   if (funis.length === 0) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-5 py-6">
-        <div className="w-full max-w-2xl">{formularioDeCriacao}</div>
-        {novo === null && (
-          // ⚠️ O BOTÃO CRIA AQUI MESMO. O texto anterior mandava "Ir para
-          // Configurações", e lá a tela de funis mandava de volta para o quadro:
-          // pingue-pongue fechado, com o usuário procurando um botão que não
-          // existia em lugar nenhum. Este é o estado de toda instalação em que o
-          // gatilho de seed não rodou.
-          <EmptyPipeline
-            primary={
-              podeGerenciar
-                ? { label: t("Criar meu primeiro funil"), onClick: () => setNovo("") }
-                : undefined
-            }
-          />
-        )}
-        {erro && (
-          <p
-            className="w-full max-w-2xl rounded-lg border border-error/25 bg-error-bg/50 px-3.5 py-2.5 text-sm leading-relaxed text-error-fg"
-            data-testid="erro-geral"
-          >
-            {erro.texto}
-          </p>
-        )}
-        {/* Sem nenhum funil vivo, a gaveta é a ÚNICA saída de quem tem tudo
-            arquivado — e sem ela a tela mandaria criar um funil novo por cima
-            de um arquivo que o usuário não consegue ver. */}
-        <div className="w-full max-w-2xl">{gavetaDeArquivados}</div>
+      <div className="flex flex-1 flex-col gap-5">
+        {cabecalhoDaPagina}
+        <div className="flex flex-1 flex-col items-center justify-center gap-5 py-6">
+          <div className="w-full max-w-2xl">{formularioDeCriacao}</div>
+          {novo === null && (
+            // ⚠️ O BOTÃO CRIA AQUI MESMO. O texto anterior mandava "Ir para
+            // Configurações", e lá a tela de funis mandava de volta para o quadro:
+            // pingue-pongue fechado, com o usuário procurando um botão que não
+            // existia em lugar nenhum. Este é o estado de toda instalação em que o
+            // gatilho de seed não rodou.
+            <EmptyPipeline
+              primary={
+                podeGerenciar
+                  ? { label: t("Criar meu primeiro funil"), onClick: () => setNovo("") }
+                  : undefined
+              }
+            />
+          )}
+          {erro && (
+            <p
+              role="alert"
+              className="w-full max-w-2xl rounded-lg border border-error/25 bg-error-bg/50 px-3.5 py-2.5 text-sm leading-relaxed text-error-fg"
+              data-testid="erro-geral"
+            >
+              {erro.texto}
+            </p>
+          )}
+          {/* Sem nenhum funil vivo, a gaveta é a ÚNICA saída de quem tem tudo
+              arquivado — e sem ela a tela mandaria criar um funil novo por cima
+              de um arquivo que o usuário não consegue ver. */}
+          <div className="w-full max-w-2xl">{gavetaDeArquivados}</div>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-3 rounded-xl border border-border/80 bg-surface/80 px-4 py-3 shadow-xs sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2">
-          <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-accent-soft px-2 font-mono text-xs font-semibold text-accent">
-            {funis.length}
-          </span>
-          <span className="text-sm font-medium text-text-muted">
-            {funis.length === 1 ? t("funil ativo") : t("funis ativos")}
-          </span>
-        </div>
-        {(podeGerenciar || podeImportar) && (
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            {/* A porta da importação fica AQUI, e não numa tela própria: é desta
-                lista que se escolhe o funil, e a planilha precisa de um destino.
-                Uma rota nova exigiria um item de menu para uma coisa que se faz
-                uma vez por mês — ruído permanente para um gesto ocasional. */}
-            {podeImportar ? <ImportarLeads funis={funis} /> : null}
-            {podeGerenciar && novo === null ? (
-              <Button
-                onClick={() => setNovo("")}
-                disabled={ocupado}
-                data-testid="novo-funil"
-                className="w-full sm:w-auto"
-              >
-                <Plus size={16} className="mr-1.5" aria-hidden /> {t("Novo funil")}
-              </Button>
-            ) : null}
-          </div>
-        )}
-      </div>
+    <div className="flex flex-col gap-5">
+      {cabecalhoDaPagina}
 
       {formularioDeCriacao}
 
       {erro?.id === null && (
         <p
+          role="alert"
           className="rounded-lg border border-error/25 bg-error-bg/50 px-3.5 py-2.5 text-sm leading-relaxed text-error-fg"
           data-testid="erro-geral"
         >
@@ -659,24 +676,24 @@ export function FunisClient({
                         aria-hidden
                         className={
                           funil.is_default
-                            ? "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-accent/20 bg-accent-soft text-accent transition-colors duration-fast"
-                            : "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-surface-elevated text-text-muted transition-colors duration-fast group-hover:border-accent/20 group-hover:bg-accent-soft group-hover:text-accent"
+                            ? "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-accent/20 bg-accent-soft text-accent transition-colors duration-fast ease-out"
+                            : "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-surface-elevated text-text-muted transition-colors duration-fast ease-out group-hover:border-accent/20 group-hover:bg-accent-soft group-hover:text-accent"
                         }
                       >
                         <Kanban size={18} weight="duotone" />
                       </span>
                       <span className="flex flex-col gap-0.5">
                         <span className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-semibold tracking-tight text-text transition-colors duration-fast group-hover:text-accent group-hover:underline underline-offset-4">
+                          <span className="text-sm font-semibold tracking-tight text-text transition-colors duration-fast ease-out group-hover:text-accent group-hover:underline underline-offset-4">
                             {funil.name}
                           </span>
                           {funil.is_default && (
-                            <Badge variant="default" className="px-2 py-0 text-[11px] font-medium">
+                            <Badge variant="secondary" className="px-2 py-0 text-xs font-medium">
                               {t("Padrão")}
                             </Badge>
                           )}
                           {clientesLigado && funil.is_client_pipeline && (
-                            <Badge variant="info" className="px-2 py-0 text-[11px] font-medium">
+                            <Badge variant="info" className="px-2 py-0 text-xs font-medium">
                               {t("Clientes")}
                             </Badge>
                           )}
@@ -691,7 +708,7 @@ export function FunisClient({
                   )}
                 </div>
 
-                <span className="shrink-0 self-start rounded-md border border-border/70 bg-surface-elevated/80 px-2 py-0.5 font-mono text-[11px] text-text-subtle sm:self-auto">
+                <span className="shrink-0 self-start rounded-md border border-border/70 bg-surface-elevated/80 px-2 py-0.5 font-mono text-xs text-text-subtle sm:self-auto">
                   /{funil.slug}
                 </span>
 
@@ -773,6 +790,7 @@ export function FunisClient({
 
               {erroDaLinha && (
                 <p
+                  role="alert"
                   className="rounded-lg border border-error/25 bg-error-bg/50 px-3.5 py-2.5 text-sm leading-relaxed text-error-fg"
                   data-testid={`erro-${funil.id}`}
                 >
@@ -781,11 +799,11 @@ export function FunisClient({
               )}
 
               {arquivandoAqui && (
-                <Card
+                <div
                   className={
                     arquivandoAqui.erro
-                      ? "space-y-3 rounded-lg border-error/25 bg-error-bg/40 p-4 shadow-none"
-                      : "space-y-3 rounded-lg border-border-strong/70 bg-surface-elevated/80 p-4 shadow-none"
+                      ? "space-y-3 rounded-lg border border-error/25 bg-error-bg/40 p-4"
+                      : "space-y-3 rounded-lg border border-border-strong/70 bg-surface-elevated/80 p-4"
                   }
                   data-testid={`arquivar-painel-${funil.id}`}
                 >
@@ -795,6 +813,7 @@ export function FunisClient({
                     <div className="flex items-start gap-2.5">
                       <Warning size={16} className="mt-0.5 shrink-0 text-error-fg" aria-hidden />
                       <p
+                        role="alert"
                         className="text-sm leading-relaxed text-error-fg"
                         data-testid={`arquivar-erro-${funil.id}`}
                       >
@@ -842,7 +861,7 @@ export function FunisClient({
                       {t("Cancelar")}
                     </Button>
                   </div>
-                </Card>
+                </div>
               )}
             </li>
           );
@@ -875,7 +894,7 @@ export function FunisClient({
             )}{" "}
             <Link
               href="/app/settings/tenant/agenda"
-              className="font-medium text-accent underline underline-offset-4 transition-colors duration-fast hover:text-accent-hover"
+              className="font-medium text-accent underline underline-offset-4 transition-colors duration-fast ease-out hover:text-accent-hover"
               data-testid="funis-rodape-ligar"
             >
               {t("Abrir Tipos de agendamento")}

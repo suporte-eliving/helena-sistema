@@ -34,15 +34,15 @@ export function BuscaDoAdmin({
       <Button
         variant="outline"
         size="sm"
-        className="gap-2 text-muted-foreground"
+        className="h-9 gap-2 text-muted-foreground transition-[color,background-color,border-color] duration-fast ease-out hover:text-foreground"
         onClick={() => setOpen(true)}
         // O rótulo visível some no celular (só o ícone cabe na barra), então o
         // nome acessível precisa existir fora do texto escondido.
         aria-label={t("Buscar telas da instalação")}
       >
-        <MagnifyingGlass size={14} aria-hidden />
+        <MagnifyingGlass size={15} aria-hidden />
         <span className="max-lg:sr-only">{t("Buscar...")}</span>
-        <kbd className="ml-2 hidden rounded-md border bg-muted px-1.5 py-0.5 text-[10px] lg:inline">
+        <kbd className="ml-1.5 hidden rounded-sm border border-border bg-surface-elevated px-1.5 py-0.5 font-sans text-xs font-medium text-text-muted tabular-nums lg:inline">
           ⌘K
         </kbd>
       </Button>

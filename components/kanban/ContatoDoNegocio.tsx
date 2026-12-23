@@ -222,9 +222,9 @@ function SeletorDeVinculo({
           onChange={(e) => setBusca(e.target.value)}
         />
       </div>
-      {isLoading && <p className="text-[11px] text-text-muted">{t("Carregando…")}</p>}
+      {isLoading && <p className="text-xs text-text-muted">{t("Carregando…")}</p>}
       {!isLoading && contatos.length === 0 && (
-        <p className="text-[11px] text-text-muted">{t("Nenhum contato encontrado.")}</p>
+        <p className="text-xs text-text-muted">{t("Nenhum contato encontrado.")}</p>
       )}
       <ul className="space-y-1">
         {contatos.map((contato) => {
@@ -236,7 +236,7 @@ function SeletorDeVinculo({
                 type="button"
                 size="sm"
                 variant="ghost"
-                className="ml-auto px-2 text-[11px] lg:h-6"
+                className="ml-auto px-2 text-xs lg:h-7"
                 disabled={editar.isPending}
                 // Numa lista de pessoas, "Vincular" sozinho não diz a quem.
                 aria-label={`${t("Vincular")} ${nome}`.trim()}
@@ -256,7 +256,7 @@ function SeletorDeVinculo({
 /** O motivo da falha, no próprio bloco. `role="alert"` para quem não vê o toast. */
 function MensagemDeErro({ texto }: { texto: string }) {
   return (
-    <p role="alert" data-testid="erro-ao-vincular" className="text-[11px] text-destructive">
+    <p role="alert" data-testid="erro-ao-vincular" className="text-xs text-error-fg">
       {texto}
     </p>
   );
@@ -352,7 +352,7 @@ function RodapeDoVinculo({
         type="button"
         size="sm"
         variant="ghost"
-        className="px-2 text-[11px] text-text-muted hover:text-destructive lg:h-6"
+        className="px-2 text-xs text-text-muted hover:text-error-fg lg:h-7"
         disabled={editar.isPending}
         onClick={desvincular}
       >
@@ -402,7 +402,7 @@ function PessoasRelacionadas({ leadId }: { leadId: string | null }) {
   if (!leadId) return null;
   if (isError) {
     return (
-      <p className="mt-2 text-xs text-destructive">
+      <p role="alert" className="mt-2 text-xs text-error-fg">
         {t("Não consegui carregar as pessoas relacionadas.")}
       </p>
     );
@@ -410,8 +410,8 @@ function PessoasRelacionadas({ leadId }: { leadId: string | null }) {
   if (isLoading) return null;
   const pessoas = data?.data ?? [];
   return (
-    <div className="mt-3 space-y-1" data-testid="pessoas-relacionadas">
-      <p className="text-[11px] font-medium tracking-wide text-text-muted uppercase">
+    <div className="mt-3 space-y-1.5" data-testid="pessoas-relacionadas">
+      <p className="text-xs font-semibold text-text-muted">
         {t("Pessoas relacionadas")}
       </p>
       {pessoas.length === 0 ? (
@@ -555,7 +555,7 @@ function FormularioDoTelefone({ leadId, onFechar }: { leadId: string; onFechar: 
           type="button"
           size="sm"
           variant="ghost"
-          className="h-7 px-2 text-[11px] text-text-muted"
+          className="h-7 px-2 text-xs text-text-muted"
           onClick={onFechar}
         >
           {t("Cancelar")}
@@ -584,7 +584,7 @@ function RemoverParticipante({ leadId, pessoa }: { leadId: string; pessoa: Conta
       type="button"
       size="sm"
       variant="ghost"
-      className="ml-auto h-6 px-2 text-[11px] text-text-muted hover:text-destructive"
+      className="ml-auto h-7 px-2 text-xs text-text-muted hover:text-error-fg"
       disabled={remover.isPending}
       aria-label={`${t("Remover")} ${alvo}`.trim()}
       onClick={() =>
@@ -684,9 +684,9 @@ function FormularioDeParticipante({ leadId, onFechar }: { leadId: string; onFech
           onChange={(e) => setBusca(e.target.value)}
         />
       </div>
-      {isLoading && <p className="text-[11px] text-text-muted">{t("Carregando…")}</p>}
+      {isLoading && <p className="text-xs text-text-muted">{t("Carregando…")}</p>}
       {!isLoading && contatos.length === 0 && (
-        <p className="text-[11px] text-text-muted">{t("Nenhum contato encontrado.")}</p>
+        <p className="text-xs text-text-muted">{t("Nenhum contato encontrado.")}</p>
       )}
       <ul className="space-y-1">
         {contatos.map((contato) => (
@@ -696,7 +696,7 @@ function FormularioDeParticipante({ leadId, onFechar }: { leadId: string; onFech
               type="button"
               size="sm"
               variant="ghost"
-              className="ml-auto h-6 px-2 text-[11px]"
+              className="ml-auto h-7 px-2 text-xs"
               disabled={adicionar.isPending}
               onClick={() => incluir(contato.id)}
             >
@@ -709,7 +709,7 @@ function FormularioDeParticipante({ leadId, onFechar }: { leadId: string; onFech
         type="button"
         size="sm"
         variant="ghost"
-        className="h-6 px-2 text-[11px] text-text-muted"
+        className="h-7 px-2 text-xs text-text-muted"
         onClick={onFechar}
       >
         {t("Cancelar")}
@@ -827,7 +827,8 @@ function FormularioDeLinks({ contato, pipelineId }: { contato: Contact; pipeline
                   maxLength={1000}
                   placeholder={EXEMPLO_DE_LINK}
                   aria-invalid={erro || undefined}
-                  className={erro ? "border-destructive" : undefined}
+                  aria-describedby={erro ? `link-${id}-erro` : undefined}
+                  className={erro ? "border-error" : undefined}
                 />
                 {href && (
                   <a
@@ -835,13 +836,17 @@ function FormularioDeLinks({ contato, pipelineId }: { contato: Contact; pipeline
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label={`${t("Abrir")} ${t(rotulo)}`}
-                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border text-text-muted hover:text-text"
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border text-text-muted transition-colors duration-fast ease-out hover:bg-surface-elevated hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    ↗
+                    <span aria-hidden>↗</span>
                   </a>
                 )}
               </div>
-              {erro && <p className="text-[11px] text-destructive">{t("Endereço inválido.")}</p>}
+              {erro && (
+                <p id={`link-${id}-erro`} role="alert" className="text-xs text-error-fg">
+                  {t("Endereço inválido.")}
+                </p>
+              )}
             </div>
           );
         })}

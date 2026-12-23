@@ -94,16 +94,16 @@ export function SlaTimeline({ received_at, due_at, request_type }: SlaTimelinePr
 
   const progressColor =
     progress >= 1
-      ? "bg-red-500"
+      ? "bg-error"
       : progress >= 0.75
-        ? "bg-yellow-500"
-        : "bg-emerald-500";
+        ? "bg-warning"
+        : "bg-success";
 
   return (
     <div className="space-y-4">
       {/* Progress bar */}
       <div className="space-y-1">
-        <div className="flex justify-between text-xs text-muted-foreground">
+        <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
           <span>D+{daysElapsed} ({t("hoje")})</span>
           <span>
             {diasRestantes > 0
@@ -115,7 +115,7 @@ export function SlaTimeline({ received_at, due_at, request_type }: SlaTimelinePr
         </div>
         <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
           <div
-            className={`h-full rounded-full transition-all ${progressColor}`}
+            className={`h-full rounded-full transition-[width] duration-200 ease-out ${progressColor}`}
             style={{ width: `${progressPct}%` }}
             role="progressbar"
             aria-valuenow={progressPct}
@@ -130,16 +130,16 @@ export function SlaTimeline({ received_at, due_at, request_type }: SlaTimelinePr
         {milestones.map((m, idx) => {
           const dotColor =
             m.status === "completed"
-              ? "bg-emerald-500 border-emerald-500"
+              ? "bg-success border-success"
               : m.status === "current"
-                ? "bg-yellow-500 border-yellow-500 ring-2 ring-yellow-200 dark:ring-yellow-900"
+                ? "bg-warning border-warning ring-2 ring-warning/30"
                 : "bg-muted border-border";
 
           const labelColor =
             m.status === "completed"
-              ? "text-emerald-700 dark:text-emerald-400"
+              ? "text-success-fg"
               : m.status === "current"
-                ? "text-yellow-700 dark:text-yellow-400 font-medium"
+                ? "text-warning-fg font-medium"
                 : "text-muted-foreground";
 
           const isLast = idx === milestones.length - 1;
@@ -149,17 +149,17 @@ export function SlaTimeline({ received_at, due_at, request_type }: SlaTimelinePr
               <div className="flex flex-col items-center">
                 <div
                   className={`mt-0.5 h-3 w-3 rounded-full border-2 ${dotColor}`}
-                  aria-hidden
+                  aria-hidden="true"
                 />
                 {!isLast && (
-                  <div className="mt-1 h-8 w-px bg-border" aria-hidden />
+                  <div className="mt-1 h-8 w-px bg-border" aria-hidden="true" />
                 )}
               </div>
               <div className={`pb-1 text-sm ${isLast ? "" : "pb-3"}`}>
-                <p className={`leading-tight ${labelColor}`}>
+                <p className={`leading-tight tabular-nums ${labelColor}`}>
                   D+{m.targetDay} — {t(m.label)}
                 </p>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs tabular-nums text-muted-foreground">
                   {format(m.date, "dd 'de' MMM yyyy", { locale: localeDaData })}
                 </p>
               </div>

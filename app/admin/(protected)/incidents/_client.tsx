@@ -50,7 +50,7 @@ export function IncidentsClient() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">{t("Incidentes")}</h1>
-          <p className="text-sm text-muted-foreground mt-1">
+          <p className="mt-1 text-sm text-muted-foreground tabular-nums">
             {isLoading
               ? t("Carregando...")
               : `${total} ${total !== 1 ? t("incidentes") : t("incidente")}${hasNextPage ? "+" : ""}`}
@@ -59,14 +59,14 @@ export function IncidentsClient() {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
         <Select
           value={filters.status ?? "open"}
           onValueChange={(v) =>
             setFilters((f) => ({ ...f, status: v as IncidentStatus }))
           }
         >
-          <SelectTrigger className="w-[160px]">
+          <SelectTrigger className="w-full sm:w-[160px]" aria-label={t("Filtrar por status")}>
             <SelectValue placeholder={t("Status")} />
           </SelectTrigger>
           <SelectContent>
@@ -87,7 +87,7 @@ export function IncidentsClient() {
             }))
           }
         >
-          <SelectTrigger className="w-[160px]">
+          <SelectTrigger className="w-full sm:w-[180px]" aria-label={t("Severidade")}>
             <SelectValue placeholder={t("Severidade")} />
           </SelectTrigger>
           <SelectContent>

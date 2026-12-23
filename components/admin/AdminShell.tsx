@@ -85,13 +85,13 @@ export function AdminShell({
 
   return (
     <TooltipProvider>
-      <div className="flex min-h-screen w-full flex-col bg-background">
+      <div className="flex min-h-dvh w-full flex-col bg-background">
         <PlatformModeBanner />
         {/* Logo abaixo da tarja do modo plataforma: as duas são o topo
             persistente deste painel — ver a medição de largura em
             `PlatformModeBanner.tsx` e a decisão de lugar em `AvisoSemSmtp.tsx`. */}
         {semSmtp ? <AvisoSemSmtp /> : null}
-        <div className="flex flex-1">
+        <div className="flex min-h-0 flex-1">
           <AdminSidebar userEmail={userEmail} modulosLigados={modulosLigados} />
           <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
             <SheetContent side="left" className="w-72 max-w-[85vw] gap-0 p-0 lg:hidden">
@@ -105,7 +105,7 @@ export function AdminShell({
                 carrega também a BUSCA (⌘K), que é o que o painel não tinha e o
                 app do tenant já tinha. Ela existe nos dois tamanhos: no desktop
                 a busca fica à direita e o hambúrguer some. */}
-            <header className="flex h-14 items-center gap-2 border-b bg-background px-3">
+            <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-surface px-4 sm:px-6">
               <Button
                 type="button"
                 variant="ghost"
@@ -116,10 +116,10 @@ export function AdminShell({
               >
                 <List size={20} aria-hidden />
               </Button>
-              <span className="text-sm font-semibold tracking-tight lg:hidden">
+              <span className="truncate text-sm font-semibold tracking-tight lg:hidden">
                 {t("Admin Plataforma")}
               </span>
-              <div className="ml-auto">
+              <div className="ml-auto flex items-center">
                 <BuscaDoAdmin modulosLigados={modulosLigados} />
               </div>
             </header>
@@ -127,7 +127,7 @@ export function AdminShell({
                 `AppShell` (ver comentário lá): se algo estourar a largura, a
                 PÁGINA não rola de lado; quem precisa de scroll horizontal é
                 o componente específico, contido nele mesmo. */}
-            <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6">{children}</main>
+            <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:px-8">{children}</main>
           </div>
         </div>
       </div>

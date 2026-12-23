@@ -139,7 +139,7 @@ export function FormularioDaDefinicao({
         data-contador={campo}
         data-excedido={estourou ? "true" : undefined}
         className={cn(
-          "self-end text-[10px]",
+          "self-end text-xs tabular-nums",
           estourou ? "font-semibold text-destructive" : "text-muted-foreground",
         )}
       >
@@ -197,7 +197,7 @@ export function FormularioDaDefinicao({
             placeholder="nome_do_modelo"
             aria-label={t("Nome do modelo")}
             disabled={!!editando}
-            className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm disabled:opacity-60"
+            className="h-9 min-w-0 flex-1 rounded-md border border-input bg-surface px-2.5 text-sm text-text transition-colors duration-150 ease-out focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
           />
           {/* LISTA, e não campo livre. O contrato descreve o formato e não
               enumera os valores; digitar é onde o erro nasce — `esp`, `ES`,
@@ -208,7 +208,7 @@ export function FormularioDaDefinicao({
             onChange={(e) => setIdioma(e.target.value)}
             aria-label={t("Idioma")}
             disabled={!!editando}
-            className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm disabled:opacity-60 sm:w-56"
+            className="h-9 w-full min-w-0 rounded-md border border-input bg-surface px-2.5 text-sm text-text transition-colors duration-150 ease-out focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:w-56"
           >
             {IDIOMAS_DA_DEFINICAO.map((i) => (
               <option key={i.codigo} value={i.codigo}>
@@ -227,7 +227,7 @@ export function FormularioDaDefinicao({
           onChange={(e) => setCategoria(e.target.value)}
           aria-label={t("Categoria")}
           disabled={!!editando}
-          className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm disabled:opacity-60"
+          className="h-9 w-full min-w-0 rounded-md border border-input bg-surface px-2.5 text-sm text-text transition-colors duration-150 ease-out focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
         >
           <option value="UTILITY">
             {t("Utilidade — aviso de pedido, agendamento, cobrança")}
@@ -444,8 +444,8 @@ export function FormularioDaDefinicao({
              é recusada, e a recusa chega horas depois sem ninguém ligar uma
              coisa à outra. O formulário deixava digitar `{{1}}` e nunca
              pedia o exemplo. */
-          <div className="flex flex-col gap-1.5 rounded-md border border-amber-300 bg-amber-50/50 p-2 dark:border-amber-800/60 dark:bg-amber-950/20">
-            <p className="text-[11px] text-amber-900 dark:text-amber-200">
+          <div className="flex flex-col gap-1.5 rounded-md border border-warning/40 bg-warning-bg p-2.5">
+            <p className="text-xs text-warning-fg">
               {t("A revisão exige um exemplo de cada valor. Sem eles o modelo é recusado.")}
             </p>
             {Array.from({ length: nVariaveis }, (_, i) => {

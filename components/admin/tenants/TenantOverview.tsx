@@ -56,9 +56,9 @@ export const NUVEMSHOP_VARIANT: Record<string, "success" | "warning" | "error" |
 
 function InfoRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-4 py-2 border-b last:border-0">
-      <span className="text-sm text-muted-foreground whitespace-nowrap">{label}</span>
-      <span className="text-sm font-medium text-right">{value ?? "—"}</span>
+    <div className="flex items-start justify-between gap-4 border-b border-border/75 py-2.5 last:border-0">
+      <span className="whitespace-nowrap text-sm text-muted-foreground">{label}</span>
+      <span className="text-right text-sm font-medium tabular-nums">{value ?? "—"}</span>
     </div>
   );
 }
@@ -67,13 +67,13 @@ function StatCard({ label, value, warning }: { label: string; value: number; war
   const t = useT();
   return (
     <div className={[
-      "rounded-lg border p-4 flex flex-col gap-1",
-      warning && value > 0 ? "border-amber-300 bg-amber-50/50 dark:border-amber-700 dark:bg-amber-950/20" : "bg-card",
+      "flex flex-col gap-1 rounded-lg border p-4",
+      warning && value > 0 ? "border-warning/40 bg-warning-bg" : "bg-card",
     ].join(" ")}>
-      <span className="text-2xl font-bold tabular-nums">{value.toLocaleString("pt-BR")}</span>
-      <span className="text-xs text-muted-foreground leading-tight">{label}</span>
+      <span className="text-2xl font-semibold tracking-tight tabular-nums">{value.toLocaleString("pt-BR")}</span>
+      <span className="text-xs leading-tight text-muted-foreground">{label}</span>
       {warning && value > 0 && (
-        <Warning size={14} weight="fill" className="text-amber-500 mt-0.5" aria-label={t("Atenção")} />
+        <Warning size={14} weight="fill" className="mt-0.5 text-warning" aria-label={t("Atenção")} />
       )}
     </div>
   );
@@ -114,7 +114,7 @@ export function TenantOverview({ organization, counts, integrations, cobrancaLig
     <div className="space-y-6">
       {/* Info card */}
       <div className="rounded-lg border bg-card p-5">
-        <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3">
+        <h2 className="mb-3 text-sm font-semibold text-foreground">
           {t("Informações")}
         </h2>
         <div>
@@ -133,7 +133,7 @@ export function TenantOverview({ organization, counts, integrations, cobrancaLig
 
       {/* Counts row */}
       <div>
-        <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3">
+        <h2 className="mb-3 text-sm font-semibold text-foreground">
           {t("Volumes")}
         </h2>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
@@ -148,7 +148,7 @@ export function TenantOverview({ organization, counts, integrations, cobrancaLig
       {/* Integrations + WAHA */}
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="rounded-lg border bg-card p-5">
-          <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3">
+          <h2 className="mb-3 text-sm font-semibold text-foreground">
             {t("Integrações")}
           </h2>
           <div>
@@ -170,19 +170,19 @@ export function TenantOverview({ organization, counts, integrations, cobrancaLig
 
         {/* LGPD + AI */}
         <div className="rounded-lg border bg-card p-5">
-          <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3">
+          <h2 className="mb-3 text-sm font-semibold text-foreground">
             {t("Compliance & IA")}
           </h2>
           <div>
             <InfoRow
               label={t("Solicitações LGPD pendentes")}
               value={
-                <span className="flex items-center gap-1.5">
-                  <span className={counts.lgpd_requests_pending > 0 ? "text-amber-600 font-semibold" : ""}>
+                <span className="inline-flex items-center gap-1.5 tabular-nums">
+                  <span className={counts.lgpd_requests_pending > 0 ? "font-semibold text-warning-fg" : ""}>
                     {counts.lgpd_requests_pending}
                   </span>
                   {counts.lgpd_requests_pending > 0 && (
-                    <Warning size={14} weight="fill" className="text-amber-500" aria-label={t("Pendências LGPD")} />
+                    <Warning size={14} weight="fill" className="text-warning" aria-label={t("Pendências LGPD")} />
                   )}
                 </span>
               }

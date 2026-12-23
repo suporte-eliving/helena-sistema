@@ -19,12 +19,16 @@ export function SearchTrigger() {
       <Button
         variant="outline"
         size="sm"
-        className="gap-2 text-muted-foreground"
+        className="gap-2 border-border/90 bg-surface-elevated/70 text-text-muted shadow-none hover:border-border-strong hover:bg-surface-elevated hover:text-text md:h-9 md:w-72 md:justify-between md:px-3"
         onClick={() => setOpen(true)}
       >
-        <MagnifyingGlass size={14} aria-hidden />
-        <span className="max-md:sr-only">{t("Buscar...")}</span>
-        <kbd className="ml-2 hidden md:inline rounded-md border bg-muted px-1.5 py-0.5 text-[10px]">⌘K</kbd>
+        <span className="flex min-w-0 items-center gap-2">
+          <MagnifyingGlass size={15} aria-hidden />
+          <span className="truncate text-[13px] font-normal max-md:sr-only">{t("Buscar...")}</span>
+        </span>
+        <kbd className="hidden rounded-sm border border-border bg-surface px-1.5 py-0.5 font-mono text-xs font-medium text-text-muted tabular-nums md:inline">
+          ⌘K
+        </kbd>
       </Button>
       <CommandPalette open={open} onOpenChange={setOpen} />
     </>

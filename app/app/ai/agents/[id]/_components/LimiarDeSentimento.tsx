@@ -95,10 +95,10 @@ export function LimiarDeSentimento({ agentId, inicial, disabled }: Props) {
               if (e.key === "Enter") e.currentTarget.blur();
             }}
             disabled={disabled || salvando}
-            className="w-28"
+            className="w-28 tabular-nums"
           />
         </div>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground tabular-nums">
           {`${t("Padrão")}: ${DEFAULT_SENTIMENT_THRESHOLD}`}
         </p>
       </div>

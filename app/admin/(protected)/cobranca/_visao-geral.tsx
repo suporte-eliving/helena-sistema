@@ -63,7 +63,7 @@ export function VisaoGeral({
   ] as const;
 
   return (
-    <div className="space-y-6">
+    <div className="max-w-4xl space-y-6">
       <Card className="space-y-3 p-6">
         <h2 className="text-base font-semibold">{t("Primeira cobrança: o que falta")}</h2>
         <ol className="space-y-3">
@@ -76,7 +76,7 @@ export function VisaoGeral({
                 <p className={p.feito ? "text-sm text-muted-foreground line-through" : "text-sm font-medium"}>{t(p.titulo)}</p>
                 {!p.feito && <p className="text-sm text-muted-foreground">{t(p.comoFazer)}</p>}
                 {p === proximo && p.href && (
-                  <Link href={p.href} className="text-sm font-medium underline">
+                  <Link href={p.href} className="rounded-sm text-sm font-medium underline underline-offset-2 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
                     {t("Fazer agora")}
                   </Link>
                 )}
@@ -87,15 +87,15 @@ export function VisaoGeral({
       </Card>
 
       <Card className="space-y-2 p-6">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-base font-semibold">{t("Situação da cobrança")}</h2>
           {dados.modo && <Badge variant={dados.modo === "producao" ? "success" : "warning"}>{t(dados.modo === "producao" ? "PRODUÇÃO" : "MODO DE TESTE")}</Badge>}
         </div>
-        <p className="text-sm">
+        <p className="text-sm tabular-nums">
           {t("Último aviso do provedor:")}{" "}
           {dados.ultimoAvisoEm ? quando.format(new Date(dados.ultimoAvisoEm)) : t("nenhum nos últimos 90 dias")}
         </p>
-        <p className={atrasada ? "text-sm text-error-fg" : "text-sm"}>
+        <p className={atrasada ? "text-sm text-error-fg tabular-nums" : "text-sm tabular-nums"}>
           {t("Última leitura bem-sucedida:")}{" "}
           {dados.ultimaLeituraEm ? quando.format(new Date(dados.ultimaLeituraEm)) : t("nenhuma ainda")}
           {atrasada && ` — ${t("mais de 7 horas: confira se o agendador está rodando.")}`}
@@ -105,7 +105,7 @@ export function VisaoGeral({
       {problemas.some(([n]) => n > 0) && (
         <Card className="space-y-2 p-6" role="region" aria-label={t("Problemas para resolver")}>
           <h2 className="text-base font-semibold">{t("Problemas para resolver")}</h2>
-          <ul className="list-disc space-y-1 pl-5 text-sm">
+          <ul className="list-disc space-y-1 pl-5 text-sm tabular-nums">
             {problemas
               .filter(([n]) => n > 0)
               .map(([n, frase]) => (

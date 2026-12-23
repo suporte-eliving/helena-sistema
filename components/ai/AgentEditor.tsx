@@ -174,16 +174,16 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
   const disabled = readOnly || update.isPending;
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-4">
-        <div>
+    <div className="flex w-full max-w-4xl min-w-0 flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0">
           <h2 className="text-xl font-semibold tracking-tight">{agent.name}</h2>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground tabular-nums">
             {agent.is_default ? `${t("Agent default")} · ` : ""}
             {t("Criado em")} {new Date(agent.created_at).toLocaleDateString(tagDoIdioma)}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={handleReset} disabled={!dirty || disabled}>
             {t("Descartar")}
           </Button>
@@ -193,8 +193,8 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
         </div>
       </div>
 
-      <Tabs defaultValue="general">
-        <TabsList>
+      <Tabs defaultValue="general" className="min-w-0">
+        <TabsList className="max-w-full overflow-x-auto">
           <TabsTrigger value="general">{t("Geral")}</TabsTrigger>
           <TabsTrigger value="model">{t("Modelo")}</TabsTrigger>
           <TabsTrigger value="rag">RAG</TabsTrigger>
@@ -251,13 +251,13 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
               </p>
             ) : (
               <div className="space-y-1">
-                <Label>{t("Modelo")}</Label>
+                <Label htmlFor="agent-model">{t("Modelo")}</Label>
                 <Select
                   value={formState.model}
                   onValueChange={(v) => patchForm({ model: v as AgentModel })}
                   disabled={disabled}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="agent-model">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -279,8 +279,9 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
 
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               <div className="space-y-1">
-                <Label>Temperature (0–2)</Label>
+                <Label htmlFor="agent-temperature">Temperature (0–2)</Label>
                 <Input
+                  id="agent-temperature"
                   type="number"
                   step="0.05"
                   min={0}
@@ -288,11 +289,13 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
                   value={formState.config.temperature}
                   onChange={(e) => patchConfig({ temperature: Number(e.target.value) })}
                   disabled={disabled}
+                  className="tabular-nums"
                 />
               </div>
               <div className="space-y-1">
-                <Label>Max tokens (64–4096)</Label>
+                <Label htmlFor="agent-max-tokens">Max tokens (64–4096)</Label>
                 <Input
+                  id="agent-max-tokens"
                   type="number"
                   step="1"
                   min={64}
@@ -300,11 +303,13 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
                   value={formState.config.max_tokens}
                   onChange={(e) => patchConfig({ max_tokens: Number(e.target.value) })}
                   disabled={disabled}
+                  className="tabular-nums"
                 />
               </div>
               <div className="space-y-1">
-                <Label>{t("Janela de contexto (msgs, 1–50)")}</Label>
+                <Label htmlFor="agent-context-window">{t("Janela de contexto (msgs, 1–50)")}</Label>
                 <Input
+                  id="agent-context-window"
                   type="number"
                   step="1"
                   min={1}
@@ -314,6 +319,7 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
                     patchConfig({ context_message_window: Number(e.target.value) })
                   }
                   disabled={disabled}
+                  className="tabular-nums"
                 />
               </div>
             </div>
@@ -332,8 +338,9 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
                 ausente — ver tests/unit/controle-confidence-threshold-nao-miente.test.ts. */}
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div className="space-y-1">
-                <Label>Top K (1–20)</Label>
+                <Label htmlFor="agent-rag-top-k">Top K (1–20)</Label>
                 <Input
+                  id="agent-rag-top-k"
                   type="number"
                   step="1"
                   min={1}
@@ -341,11 +348,13 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
                   value={formState.config.rag_top_k}
                   onChange={(e) => patchConfig({ rag_top_k: Number(e.target.value) })}
                   disabled={disabled}
+                  className="tabular-nums"
                 />
               </div>
               <div className="space-y-1">
-                <Label>Similarity threshold (0–1)</Label>
+                <Label htmlFor="agent-rag-similarity">Similarity threshold (0–1)</Label>
                 <Input
+                  id="agent-rag-similarity"
                   type="number"
                   step="0.01"
                   min={0}
@@ -355,6 +364,7 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
                     patchConfig({ rag_similarity_threshold: Number(e.target.value) })
                   }
                   disabled={disabled}
+                  className="tabular-nums"
                 />
               </div>
             </div>
@@ -370,13 +380,13 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
           <TabsContent value="voz">
             <Card className="space-y-4 p-4">
               <div className="space-y-1">
-                <Label>{t("Modelo de voz")}</Label>
+                <Label htmlFor="agent-voice-model">{t("Modelo de voz")}</Label>
                 <Select
                   value={formState.config.voice_model}
                   onValueChange={(v) => patchConfig({ voice_model: v as AgentConfig["voice_model"] })}
                   disabled={disabled}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="agent-voice-model">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -390,13 +400,13 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
               </div>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <div className="space-y-1">
-                  <Label>{t("Voz do modelo")}</Label>
+                  <Label htmlFor="agent-voice">{t("Voz do modelo")}</Label>
                   <Select
                     value={formState.config.voice}
                     onValueChange={(v) => patchConfig({ voice: v as AgentConfig["voice"] })}
                     disabled={disabled}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger id="agent-voice">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -409,8 +419,9 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
                   </Select>
                 </div>
                 <div className="space-y-1">
-                  <Label>{t("Velocidade da fala (0,25–1,5)")}</Label>
+                  <Label htmlFor="agent-voice-speed">{t("Velocidade da fala (0,25–1,5)")}</Label>
                   <Input
+                    id="agent-voice-speed"
                     type="number"
                     step="0.05"
                     min={0.25}
@@ -418,6 +429,7 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
                     value={formState.config.voice_speed}
                     onChange={(e) => patchConfig({ voice_speed: Number(e.target.value) })}
                     disabled={disabled}
+                    className="tabular-nums"
                   />
                 </div>
               </div>

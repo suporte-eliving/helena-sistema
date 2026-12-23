@@ -63,23 +63,23 @@ const STATUS_LABELS: Record<AdminLgpdStatus, string> = {
 
 const STATUS_VARIANT: Record<
   AdminLgpdStatus,
-  "default" | "secondary" | "destructive" | "outline"
+  "info" | "neutral" | "success" | "error" | "warning"
 > = {
-  received: "secondary",
-  processing: "default",
-  completed: "outline",
-  failed: "destructive",
-  pending_review: "secondary",
+  received: "neutral",
+  processing: "info",
+  completed: "success",
+  failed: "error",
+  pending_review: "warning",
 };
 
 const RISK_VARIANT: Record<
   AdminLgpdRiskLevel,
-  "default" | "secondary" | "destructive" | "outline"
+  "error" | "warning" | "success" | "neutral"
 > = {
-  expired: "destructive",
-  at_risk: "destructive",
-  warning: "secondary",
-  ok: "outline",
+  expired: "error",
+  at_risk: "error",
+  warning: "warning",
+  ok: "success",
 };
 
 const RISK_LABELS: Record<AdminLgpdRiskLevel, string> = {
@@ -96,13 +96,13 @@ const RISK_LABELS: Record<AdminLgpdRiskLevel, string> = {
 export function LgpdRequestsTableSkeleton() {
   const t = useT();
   return (
-    <div className="rounded-md border">
+    <div className="overflow-x-auto rounded-lg border bg-card">
       <Table>
         <TableHeader>
           <TableRow>
             {["ID", t("Tipo"), "Tenant", t("Recebido em"), t("Vence em"), t("Risco"), t("Status"), ""].map(
               (h) => (
-                <TableHead key={h}>{h}</TableHead>
+                <TableHead key={h} className="normal-case tracking-normal">{h}</TableHead>
               ),
             )}
           </TableRow>
@@ -162,30 +162,30 @@ export function LgpdRequestsTable({
 
   return (
     <div className="space-y-3">
-      <div className="rounded-md border">
+      <div className="overflow-x-auto rounded-lg border bg-card">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="w-[90px]">ID</TableHead>
-              <TableHead>{t("Tipo")}</TableHead>
-              <TableHead className="w-[160px]">Tenant</TableHead>
-              <TableHead className="w-[130px]">{t("Recebido em")}</TableHead>
-              <TableHead className="w-[130px]">{t("Vence em")}</TableHead>
-              <TableHead className="w-[80px]">{t("Risco")}</TableHead>
-              <TableHead className="w-[100px]">{t("Status")}</TableHead>
-              <TableHead className="w-[60px]" />
+              <TableHead className="w-[96px] normal-case tracking-normal">ID</TableHead>
+              <TableHead className="normal-case tracking-normal">{t("Tipo")}</TableHead>
+              <TableHead className="w-[160px] normal-case tracking-normal">Tenant</TableHead>
+              <TableHead className="w-[130px] normal-case tracking-normal">{t("Recebido em")}</TableHead>
+              <TableHead className="w-[130px] normal-case tracking-normal">{t("Vence em")}</TableHead>
+              <TableHead className="w-[90px] normal-case tracking-normal">{t("Risco")}</TableHead>
+              <TableHead className="w-[110px] normal-case tracking-normal">{t("Status")}</TableHead>
+              <TableHead className="w-[64px]">
+                <span className="sr-only">{t("Ações")}</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {data.map((row) => (
               <TableRow key={row.id}>
-                <TableCell className="font-mono text-xs text-muted-foreground">
+                <TableCell className="font-mono text-xs text-muted-foreground tabular-nums">
                   #{shortId(row.id)}
                 </TableCell>
-                <TableCell>
-                  <Badge variant="outline" className="text-xs font-normal">
-                    {t(TYPE_LABELS[row.request_type] ?? row.request_type)}
-                  </Badge>
+                <TableCell className="text-sm">
+                  {t(TYPE_LABELS[row.request_type] ?? row.request_type)}
                 </TableCell>
                 <TableCell>
                   {row.tenant_name && row.tenant_slug ? (
@@ -194,26 +194,23 @@ export function LgpdRequestsTable({
                     <span className="text-xs text-muted-foreground">—</span>
                   )}
                 </TableCell>
-                <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                <TableCell className="text-xs text-muted-foreground whitespace-nowrap tabular-nums">
                   {relativeDate(row.received_at, localeDaData)}
                 </TableCell>
-                <TableCell className="text-xs whitespace-nowrap">
+                <TableCell className="text-xs whitespace-nowrap tabular-nums">
                   {contagemDoPrazo(row.due_at, row.status, t)}
                 </TableCell>
                 <TableCell>
-                  <Badge variant={RISK_VARIANT[row.risk_level]} className="text-[10px]">
+                  <Badge variant={RISK_VARIANT[row.risk_level]}>
                     {t(RISK_LABELS[row.risk_level])}
                   </Badge>
                 </TableCell>
                 <TableCell>
-                  <Badge
-                    variant={STATUS_VARIANT[row.status]}
-                    className="text-[10px]"
-                  >
+                  <Badge variant={STATUS_VARIANT[row.status]}>
                     {t(STATUS_LABELS[row.status] ?? row.status)}
                   </Badge>
                 </TableCell>
-                <TableCell>
+                <TableCell className="text-right">
                   <Button asChild variant="ghost" size="sm" className="h-7 px-2 text-xs">
                     <Link href={`/admin/lgpd/requests/${row.id}`}>{t("Ver")}</Link>
                   </Button>

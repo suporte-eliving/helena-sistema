@@ -20328,6 +20328,17 @@ export const DICIONARIO: Traducoes = {
     {
       es: "La conexión con la Agenda puede deshacerse en cualquier momento en Agenda → Desconectar, y las de Google Ads y Google Drive las retira el operador, a pedido. En cualquier caso, la persona también puede revocar el acceso directamente en",
     },
+  "Aguarde o carregamento do dossiê antes de salvar.": {
+    es: "Espera a que se cargue el dossier antes de guardar.",
+  },
+  "Carregando dossiê da marca…": { es: "Cargando dossier de la marca…" },
+  "Não foi possível carregar o dossiê da marca": {
+    es: "No fue posible cargar el dossier de la marca",
+  },
+  "Para evitar a perda de dados já cadastrados, o salvamento fica bloqueado até que o dossiê seja carregado com sucesso.":
+    {
+      es: "Para evitar la pérdida de datos ya registrados, el guardado permanece bloqueado hasta que el dossier se cargue correctamente.",
+    },
 };
 
 /**

@@ -56,11 +56,11 @@ export function TenantHealthClient({ id }: TenantHealthClientProps) {
   return (
     <div className="space-y-4">
       {/* Toolbar */}
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-foreground">
           {t("Status de Saúde")}
         </h2>
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
           {isFetching && (
             <ArrowsClockwise size={13} className="animate-spin" aria-hidden />
           )}

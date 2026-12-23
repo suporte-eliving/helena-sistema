@@ -91,8 +91,8 @@ export function Recorrencias({
   const pode = nome.trim().length >= 2 && cents !== null && cents > 0 && diaValido && contaId !== "";
 
   return (
-    <section className="space-y-3 rounded-xl border p-4">
-      <h2 className="font-semibold">{t("Todo mês")}</h2>
+    <section className="space-y-3 rounded-xl border border-border bg-surface p-5">
+      <h2 className="text-base font-semibold">{t("Todo mês")}</h2>
       <p className="text-sm text-text-muted">
         {t("Aluguel, internet, contador. O sistema abre a conta no dia certo.")}
       </p>
@@ -106,7 +106,7 @@ export function Recorrencias({
         <div className="flex flex-wrap items-end gap-2">
           <input
             aria-label={t("Nome do lançamento")}
-            className="min-h-11 rounded-md border p-2"
+            className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             placeholder={t("Ex.: Aluguel")}
             value={nome}
             onChange={(e) => setNome(e.target.value)}
@@ -114,7 +114,7 @@ export function Recorrencias({
 
           <select
             aria-label={t("Entrada ou saída")}
-            className="min-h-11 rounded-md border p-2"
+            className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             value={direcao}
             onChange={(e) => {
               setDirecao(e.target.value as "in" | "out");
@@ -127,7 +127,7 @@ export function Recorrencias({
 
           <select
             aria-label={t("Conta")}
-            className="min-h-11 rounded-md border p-2"
+            className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             value={contaId}
             onChange={(e) => setContaId(e.target.value)}
           >
@@ -142,7 +142,7 @@ export function Recorrencias({
           {planos.length > 0 ? (
             <select
               aria-label={t("Plano de contas")}
-              className="min-h-11 rounded-md border p-2"
+              className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               value={planoId}
               onChange={(e) => setPlanoId(e.target.value)}
             >
@@ -159,7 +159,7 @@ export function Recorrencias({
 
           <input
             aria-label={t("Valor")}
-            className="min-h-11 w-28 rounded-md border p-2"
+            className="min-h-11 w-28 rounded-md border border-input bg-background px-3 py-2 text-sm tabular-nums text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             placeholder="0,00"
             inputMode="decimal"
             value={valor}
@@ -169,7 +169,7 @@ export function Recorrencias({
           <label className="flex flex-col gap-1 text-xs text-text-muted">
             {t("Dia do mês")}
             <input
-              className="min-h-11 w-20 rounded-md border p-2"
+              className="min-h-11 w-20 rounded-md border border-input bg-background px-3 py-2 text-sm tabular-nums text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               inputMode="numeric"
               value={dia}
               onChange={(e) => setDia(e.target.value)}
@@ -222,13 +222,13 @@ export function Recorrencias({
       ) : recorrencias.length === 0 ? (
         <p className="text-sm text-text-muted">{t("Nenhum lançamento recorrente.")}</p>
       ) : (
-        <ul className="space-y-1">
+        <ul className="divide-y divide-border">
           {recorrencias.map((r) => (
             <li
               key={r.id}
-              className="flex items-center justify-between rounded-md border border-border p-2 text-sm"
+              className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm first:pt-0 last:pb-0"
             >
-              <span>
+              <span className="tabular-nums">
                 {r.name} · {r.direction === "out" ? t("Saída") : t("Entrada")} ·{" "}
                 {formatCents(r.amount_cents, r.currency)} · {t("dia")} {r.day_of_month}
               </span>
@@ -256,9 +256,9 @@ export function Recorrencias({
                     type="button"
                     aria-label={t("Remover lançamento recorrente")}
                     onClick={() => onInativar(r.id)}
-                    className="text-text-muted hover:text-text"
+                    className="inline-flex size-9 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-muted hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    ×
+                    <span aria-hidden="true">×</span>
                   </button>
                 </span>
               ) : null}

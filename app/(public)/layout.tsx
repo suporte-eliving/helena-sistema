@@ -59,8 +59,14 @@ export default async function PublicLayout({ children }: { children: React.React
 
   return (
     <IdiomaProvider locale={locale}>
-      <div className="flex min-h-screen items-center justify-center bg-background p-6">
-        <div className="w-full max-w-sm space-y-6">
+      <div
+        className="flex min-h-dvh items-center justify-center bg-bg px-4 py-10 sm:px-6"
+        style={{
+          backgroundImage:
+            "radial-gradient(ellipse 80% 50% at 50% -10%, color-mix(in oklab, var(--color-accent-soft) 65%, transparent), transparent 70%)",
+        }}
+      >
+        <div className="w-full max-w-[420px] space-y-6">
           {marca.logoUrl || marca.logoDarkUrl ? (
             <div className="flex justify-center">
               {/*
@@ -117,7 +123,9 @@ export default async function PublicLayout({ children }: { children: React.React
               <LogotipoDoProduto nome={marca.nome} className="h-12 w-auto" />
             </div>
           ) : null}
-          {children}
+          <main className="rounded-xl border border-border/90 bg-surface p-6 shadow-md sm:p-8">
+            {children}
+          </main>
         </div>
       </div>
     </IdiomaProvider>

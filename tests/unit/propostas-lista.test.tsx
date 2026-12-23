@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -64,10 +64,17 @@ describe("lista de propostas", () => {
       moeda: "MXN", numero: 7, ano: 2026, versao: 2, created_at: "2026-09-17T00:00:00Z",
     }] });
     render(await ProposalsPage());
-    expect(await screen.findByText("0007/2026 v2")).toBeInTheDocument();
-    expect(screen.getByText("Enviada")).toBeInTheDocument();
-    expect(screen.getByText("$249.90")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Consultoria" })).toHaveAttribute("href", "/app/proposals/proposta-a");
+    const numero = await screen.findByText("0007/2026 v2");
+    expect(numero).toBeInTheDocument();
+    const linha = numero.closest("tr");
+    expect(linha).not.toBeNull();
+    const celulas = within(linha!);
+    expect(celulas.getByText("Enviada")).toBeInTheDocument();
+    expect(celulas.getByText("$249.90")).toBeInTheDocument();
+    expect(celulas.getByRole("link", { name: "Consultoria" })).toHaveAttribute(
+      "href",
+      "/app/proposals/proposta-a",
+    );
   });
 
   it("distingue erro de lista vazia e permite tentar novamente", async () => {

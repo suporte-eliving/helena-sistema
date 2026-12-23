@@ -200,7 +200,7 @@ export function EditorDeSkill({ nome, aberto, aoMudarAberto }: Props) {
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between">
                 <Label htmlFor="skill-body">{t("Corpo (o procedimento que o agente segue)")}</Label>
-                <span className={excedeTeto ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+                <span className={excedeTeto ? "text-xs text-destructive tabular-nums" : "text-xs text-muted-foreground tabular-nums"}>
                   {linhas}/{MAX_LINHAS} {t("linhas")}
                 </span>
               </div>
@@ -210,6 +210,7 @@ export function EditorDeSkill({ nome, aberto, aoMudarAberto }: Props) {
                 onChange={(e) => setCorpo(e.target.value)}
                 className="min-h-[320px] font-mono text-xs"
                 spellCheck={false}
+                aria-invalid={excedeTeto || undefined}
               />
             </div>
 
@@ -222,7 +223,7 @@ export function EditorDeSkill({ nome, aberto, aoMudarAberto }: Props) {
                 <ul className="flex flex-col gap-1">
                   {versoes.data.map((v) => (
                     <li key={v.id} className="flex items-center justify-between gap-2 text-xs">
-                      <span>
+                      <span className="tabular-nums">
                         {new Date(v.created_at).toLocaleString(tagDoIdioma, {
                           day: "2-digit",
                           month: "2-digit",

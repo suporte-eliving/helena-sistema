@@ -148,11 +148,10 @@ export function CatalogAdmission({
   const t = useT();
   const fileInput = useRef<HTMLInputElement>(null);
   return (
-    <Card className="overflow-hidden border-accent-200" data-testid="extension-catalog-admission">
+    <Card className="overflow-hidden border-accent/30" data-testid="extension-catalog-admission">
       <div className="grid md:grid-cols-[1.15fr_0.85fr]">
         <div className="p-5 sm:p-6">
-          <Badge variant="info">{t("Responsável pela instalação")}</Badge>
-          <h2 className="mt-3 text-lg font-semibold">{t("Oriente o trabalho com novos guias")}</h2>
+          <h2 className="text-lg font-semibold">{t("Oriente o trabalho com novos guias")}</h2>
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
             {t(
               "Adicione guias que orientam o trabalho e só podem abrir Tarefas, sem receber dados do CRM. Escolha um catálogo revisado de uma fonte em que você confia.",
@@ -185,7 +184,7 @@ export function CatalogAdmission({
               }}
             />
             {file ? (
-              <span className="min-w-0 truncate text-sm text-muted-foreground">
+              <span className="min-w-0 truncate text-sm tabular-nums text-muted-foreground">
                 {file.name} ·{" "}
                 {new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(
                   file.size / 1024,
@@ -215,7 +214,7 @@ export function CatalogAdmission({
             <p className="mt-2 text-xs text-muted-foreground">{blockedReason}</p>
           ) : null}
         </div>
-        <div className="border-t border-accent-200 bg-accent-soft/45 p-5 sm:p-6 md:border-t-0 md:border-l">
+        <div className="border-t border-accent/30 bg-accent-soft/45 p-5 sm:p-6 md:border-t-0 md:border-l">
           <h3 className="text-sm font-semibold">{t("Antes de admitir")}</h3>
           <ul className="mt-3 space-y-3 text-sm text-muted-foreground">
             <li className="flex gap-2">
@@ -374,7 +373,7 @@ export function CatalogExtensionCard({
                 {t("Instalada hoje: versão {versao}.").replace("{versao}", installed.version)}
               </p>
             ) : identity.kind === "removed" ? (
-              <p className="mb-2 text-xs text-muted-foreground">
+              <p className="mb-2 text-xs tabular-nums text-muted-foreground">
                 {t("Removida da instalação em {data}.").replace(
                   "{data}",
                   new Date(identity.removedAt).toLocaleDateString(locale),

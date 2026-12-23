@@ -200,7 +200,7 @@ export function BudgetCard({ initialData, isAdmin }: Props) {
       </div>
 
       {chave && (
-        <p className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-900 dark:text-amber-200">
+        <p className="mt-3 rounded-md border border-warning/40 bg-warning-bg p-2.5 text-xs text-warning-fg">
           {chave}
         </p>
       )}
@@ -208,7 +208,7 @@ export function BudgetCard({ initialData, isAdmin }: Props) {
       {status.gasto_incompleto && (
         <p
           data-testid="aviso-medicao-incompleta"
-          className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-900 dark:text-amber-200"
+          className="mt-3 rounded-md border border-warning/40 bg-warning-bg p-2.5 text-xs text-warning-fg"
         >
           {t(AVISO_DE_MEDICAO)}
         </p>
@@ -217,21 +217,22 @@ export function BudgetCard({ initialData, isAdmin }: Props) {
       <div className="mt-4 space-y-2">
         <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
           <div
-            className={`h-full transition-all ${
+            className={`h-full transition-[width] duration-200 ease-out ${
               status.pct >= 100
                 ? "bg-destructive"
                 : status.pct >= status.alarm_threshold_pct
-                  ? "bg-amber-500"
+                  ? "bg-warning"
                   : "bg-primary"
             }`}
             style={{ width: `${pct}%` }}
             aria-valuenow={pct}
             aria-valuemin={0}
             aria-valuemax={100}
+            aria-label={t("Orçamento mensal de IA")}
             role="progressbar"
           />
         </div>
-        <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm tabular-nums">
           <span>
             <strong>{fmtCents(consumed)}</strong>
             {limit > 0 ? (
@@ -453,9 +454,11 @@ function EditBudgetDialog({ status }: { status: BudgetStatus }) {
               value={limitUsd}
               onChange={(e) => setLimitUsd(e.target.value)}
               aria-invalid={tetoInsuficiente || !centsValidos}
+              aria-describedby={tetoInsuficiente ? "limit-usd-error" : undefined}
+              className="tabular-nums"
             />
             {tetoInsuficiente && (
-              <p className="text-xs text-destructive">
+              <p id="limit-usd-error" role="alert" className="text-xs text-destructive">
                 {t("Para avisar ou parar no limite, ele precisa ser de pelo menos")}{" "}
                 {fmtCents(PISO_DE_TETO_CENTS)} {t("por mês. Abaixo disso não é orçamento de")}{" "}
                 {t(
@@ -476,14 +479,15 @@ function EditBudgetDialog({ status }: { status: BudgetStatus }) {
                 step={1}
                 value={thresholdPct}
                 onChange={(e) => setThresholdPct(Number(e.target.value))}
+                className="tabular-nums"
               />
             </div>
           )}
 
           {armando && (
-            <div className="space-y-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+            <div className="space-y-1.5 rounded-lg border border-warning/40 bg-warning-bg p-3 text-text">
               <p className="text-xs">
-                {t("A parada começa a valer")} <strong>72 {t("horas")}</strong> {t("depois de salvar. É o tempo de você ver o aviso chegar antes que alguma conversa pare.")}
+                {t("A parada começa a valer")} <strong className="tabular-nums">72 {t("horas")}</strong> {t("depois de salvar. É o tempo de você ver o aviso chegar antes que alguma conversa pare.")}
               </p>
               <label className="flex cursor-pointer items-center gap-2 text-xs">
                 <input

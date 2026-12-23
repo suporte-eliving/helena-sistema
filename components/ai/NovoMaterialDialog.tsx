@@ -168,10 +168,11 @@ export function NovoMaterialDialog({ aberto, onFechar, onCriado, podeIndexar }: 
                     key={tf.id}
                     type="button"
                     disabled={rotina || enviando}
+                    aria-pressed={marcado}
                     onClick={() => setTipo(tf.id)}
                     data-testid={`material-tipo-${tf.id}`}
                     className={[
-                      "rounded-lg border p-3 text-left text-sm transition",
+                      "rounded-lg border p-3 text-left text-sm transition-[background-color,border-color] duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                       marcado ? "border-accent bg-accent/10" : "border-border hover:bg-surface",
                       rotina ? "cursor-not-allowed opacity-50" : "",
                     ].join(" ")}

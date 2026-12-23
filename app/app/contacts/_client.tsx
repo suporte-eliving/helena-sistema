@@ -212,11 +212,11 @@ export function ContactsListClient() {
             um trabalho que se faz de vez em quando.
           */}
           <Button variant="outline" onClick={() => setDuplicadosOpen(true)}>
-            <UsersThree size={16} weight="bold" aria-hidden />
+            <UsersThree size={16} weight="bold" aria-hidden="true" />
             <span>{t("Duplicados")}</span>
           </Button>
           <Button variant="outline" onClick={() => setImportOpen(true)}>
-            <UploadSimple size={16} weight="bold" aria-hidden />
+            <UploadSimple size={16} weight="bold" aria-hidden="true" />
             <span>{t("Importar CSV")}</span>
           </Button>
           {/*
@@ -227,7 +227,7 @@ export function ContactsListClient() {
             parecer um recurso que o outro não é.
           */}
           <Button variant="outline" onClick={() => setSyncOpen(true)}>
-            <ArrowsClockwise size={16} weight="bold" aria-hidden />
+            <ArrowsClockwise size={16} weight="bold" aria-hidden="true" />
             <span>{t("Sincronizar agenda")}</span>
           </Button>
           {/*
@@ -241,7 +241,7 @@ export function ContactsListClient() {
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline">
-                  <DownloadSimple size={16} weight="bold" aria-hidden />
+                  <DownloadSimple size={16} weight="bold" aria-hidden="true" />
                   <span>{t("Exportar")}</span>
                 </Button>
               </DropdownMenuTrigger>
@@ -256,7 +256,7 @@ export function ContactsListClient() {
             </DropdownMenu>
           )}
           <Button onClick={() => setCreateOpen(true)}>
-            <Plus size={16} weight="bold" aria-hidden />
+            <Plus size={16} weight="bold" aria-hidden="true" />
             <span>{t("Novo contato")}</span>
           </Button>
         </div>
@@ -266,11 +266,12 @@ export function ContactsListClient() {
         <div className="relative w-full sm:w-72">
           <MagnifyingGlass
             size={16}
-            className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground"
-            aria-hidden
+            className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
           />
           <Input
             type="search"
+            aria-label={t("Buscar por nome, email ou telefone…")}
             placeholder={t("Buscar por nome, email ou telefone…")}
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
@@ -376,7 +377,7 @@ export function ContactsListClient() {
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm">
+            <Button variant="outline" size="sm" className="tabular-nums">
               {limit} {t("por página")}
             </Button>
           </DropdownMenuTrigger>
@@ -433,7 +434,7 @@ export function ContactsListClient() {
           ))}
         </div>
       ) : q.isError ? (
-        <Card className="p-6 text-center">
+        <Card role="alert" className="p-6 text-center">
           <p className="text-sm text-error-fg">{t("Erro ao carregar contatos.")}</p>
           <Button
             size="sm"
@@ -481,7 +482,7 @@ export function ContactsListClient() {
             />
           </Card>
           <div className="flex flex-col items-center gap-2 sm:flex-row sm:justify-between">
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm tabular-nums text-muted-foreground">
               {allContacts.length} {allContacts.length === 1 ? t("contato") : t("contatos")}
               {q.hasNextPage ? ` ${t("carregados — há mais resultados")}` : ""}
             </p>

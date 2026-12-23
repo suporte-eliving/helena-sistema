@@ -103,7 +103,7 @@ export function SonsDosAvisos() {
               {t("Ouvir")}
             </Button>
             {podeTrocar ? (
-              <label className="cursor-pointer rounded-md border px-3 py-1.5 text-sm">
+              <label className="cursor-pointer rounded-md border border-border px-3 py-1.5 text-sm transition-[color,background-color,border-color] duration-150 ease-out hover:bg-muted/60 focus-within:ring-2 focus-within:ring-ring">
                 {enviando === tipo ? t("Enviando…") : t("Trocar som")}
                 <input
                   type="file"

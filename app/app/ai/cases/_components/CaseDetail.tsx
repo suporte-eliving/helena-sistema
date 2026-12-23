@@ -41,9 +41,9 @@ export function CaseDetail({ caseId }: { caseId: string | null }) {
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-base font-semibold">{data.contact_name ?? t("Contato sem nome")}</h2>
-          <p className="text-xs text-muted-foreground">{data.contact_phone ?? t("Sem telefone")}</p>
+          <p className="text-xs text-muted-foreground tabular-nums">{data.contact_phone ?? t("Sem telefone")}</p>
           <Link
-            className="relative text-xs underline underline-offset-4 pointer-coarse:inline-block pointer-coarse:before:absolute pointer-coarse:before:-inset-3.5 pointer-coarse:before:content-['']"
+            className="relative rounded-sm text-xs underline underline-offset-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:inline-block pointer-coarse:before:absolute pointer-coarse:before:-inset-3.5 pointer-coarse:before:content-['']"
             href={`/app/inbox/${data.conversation_id}`}
           >
             {t("Ver conversa")}
@@ -92,7 +92,7 @@ export function CaseDetail({ caseId }: { caseId: string | null }) {
         <h3 className="mb-2 text-sm font-semibold">{t("Linha do tempo")}</h3>
         <ul className="space-y-2">
           {data.events.map((ev) => (
-            <li key={ev.id} className="text-xs text-muted-foreground">
+            <li key={ev.id} className="text-xs text-muted-foreground tabular-nums">
               <span className="text-text">{t(caseEventLabel(ev))}</span>
               {ev.body ? <>: {ev.body}</> : null}
               {" · "}

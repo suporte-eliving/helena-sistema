@@ -319,14 +319,14 @@ function GrupoEmPopup({
           // no gatilho também: um grupo que não abre sem explicação é pior que
           // um botão desligado.
           title={dica}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50 pointer-coarse:min-h-11"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-[color,background-color,transform] duration-fast ease-out hover:bg-muted active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 pointer-coarse:min-h-11"
         >
           {grupo.name}
           {/* A contagem é informação VISUAL: o nome acessível do gatilho é o
               nome do grupo ("Abordagem"), não "Abordagem 2". */}
           <span
             aria-hidden
-            className="rounded-full bg-muted px-1.5 text-[10px] tabular-nums text-muted-foreground"
+            className="rounded-full bg-muted px-1.5 text-[11px] leading-tight tabular-nums text-muted-foreground"
           >
             {respostas.length}
           </span>
@@ -402,8 +402,8 @@ function BotaoDeRecurso({
       title={motivos.length ? motivos.join(" — ") : t("Prepara no compositor — você revisa e envia")}
       className={
         bloco
-          ? "flex min-h-11 w-full items-center rounded-md px-2 py-1.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50 lg:min-h-0"
-          : "shrink-0 rounded-full border border-border bg-muted/60 px-2.5 py-1 text-xs font-medium transition-colors hover:bg-muted disabled:opacity-50"
+          ? "flex min-h-11 w-full items-center rounded-md px-2 py-1.5 text-left text-xs font-medium text-foreground transition-colors duration-fast ease-out hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 lg:min-h-0"
+          : "shrink-0 rounded-full border border-border bg-muted/60 px-2.5 py-1 text-xs font-medium transition-[color,background-color,transform] duration-fast ease-out hover:bg-muted active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
       }
     >
       {rotuloDoBotao(leitura, recurso.title)}

@@ -387,7 +387,13 @@ export function TriggerConfigControl({ flowId, triggerConfig }: Props) {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" size="sm" data-testid="trigger-config-button">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="max-w-full truncate tabular-nums"
+          data-testid="trigger-config-button"
+        >
           {summaryLabel(triggerConfig, etapaSalva ?? null, t)}
         </Button>
       </PopoverTrigger>
@@ -395,7 +401,7 @@ export function TriggerConfigControl({ flowId, triggerConfig }: Props) {
           numa tela de 720 px o «Salvar gatilho» ficava abaixo da dobra, sem rolagem.
           Mesma régua do `SelectContent` (altura disponível do Radix + rolagem). */}
       <PopoverContent
-        className="w-80 max-h-(--radix-popover-content-available-height) overflow-y-auto"
+        className="w-80 max-w-[calc(100vw-2rem)] max-h-(--radix-popover-content-available-height) overflow-y-auto"
         align="end"
         data-testid="trigger-config-panel"
       >
@@ -475,7 +481,11 @@ export function TriggerConfigControl({ flowId, triggerConfig }: Props) {
             <p className="text-xs text-muted-foreground">{t("Só começa após falta confirmada pela equipe. Remarcação, cancelamento ou nova resposta interrompem a recuperação. Outro acompanhamento ativo impede o início.")}</p>
             <p className="text-xs">{t("Tipos de compromisso (nenhum selecionado = todos)")}</p>
             {eventTypes.data?.map(type=><label key={type.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.eventTypeIds.includes(type.id)} onChange={e=>setForm(f=>({...f,eventTypeIds:e.target.checked?[...f.eventTypeIds,type.id]:f.eventTypeIds.filter(id=>id!==type.id)}))}/>{type.name}</label>)}
-            {eventTypes.isError?<p role="alert">{t("Não foi possível carregar os tipos de compromisso.")}</p>:null}
+            {eventTypes.isError ? (
+              <p role="alert" className="text-xs text-error-fg">
+                {t("Não foi possível carregar os tipos de compromisso.")}
+              </p>
+            ) : null}
           </div>}
           {form.kind === "case_opened" && (
             <div className="space-y-2">
@@ -528,15 +538,17 @@ export function TriggerConfigControl({ flowId, triggerConfig }: Props) {
                     id="trigger-retorno-valor"
                     type="number"
                     min={1}
+                    className="tabular-nums"
                     value={form.thresholdValor}
                     onChange={(e) => setForm((f) => ({ ...f, thresholdValor: Number(e.target.value) }))}
                     aria-invalid={retornoInvalid}
+                    aria-describedby={retornoInvalid ? "trigger-retorno-error" : undefined}
                   />
                   <Select
                     value={form.thresholdUnidade}
                     onValueChange={(v) => setForm((f) => ({ ...f, thresholdUnidade: v as UnidadeDeLimiar }))}
                   >
-                    <SelectTrigger id="trigger-retorno-unidade" className="w-32">
+                    <SelectTrigger id="trigger-retorno-unidade" className="w-32" aria-label={t("Tempo sem o cliente falar")}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -549,7 +561,7 @@ export function TriggerConfigControl({ flowId, triggerConfig }: Props) {
                   </Select>
                 </div>
                 {retornoInvalid && (
-                  <p className="text-xs text-error-fg">
+                  <p id="trigger-retorno-error" role="alert" className="text-xs text-error-fg">
                     {t("Mínimo de")} 1 {t("hora")}. {t("Máximo de")} 90 {t("dias")}.
                   </p>
                 )}
@@ -579,12 +591,16 @@ export function TriggerConfigControl({ flowId, triggerConfig }: Props) {
                   id="trigger-threshold"
                   type="number"
                   min={MIN_THRESHOLD_MINUTES}
+                  className="tabular-nums"
                   value={form.thresholdMinutes}
                   onChange={(e) => setForm((f) => ({ ...f, thresholdMinutes: Number(e.target.value) }))}
                   aria-invalid={thresholdInvalid}
+                  aria-describedby={thresholdInvalid && !tetoInvalid && !pausaInvalid ? "trigger-threshold-error" : undefined}
                 />
                 {thresholdInvalid && !tetoInvalid && !pausaInvalid && (
-                  <p className="text-xs text-error-fg">{t("Mínimo de")} {MIN_THRESHOLD_MINUTES} {t("minutos.")}</p>
+                  <p id="trigger-threshold-error" role="alert" className="text-xs text-error-fg">
+                    {t("Mínimo de")} {MIN_THRESHOLD_MINUTES} {t("minutos.")}
+                  </p>
                 )}
               </div>
               <div className="space-y-2">
@@ -594,13 +610,17 @@ export function TriggerConfigControl({ flowId, triggerConfig }: Props) {
                   type="number"
                   min={0}
                   max={MAX_SILENCIO_MINUTOS}
+                  className="tabular-nums"
                   value={form.maxSilenceMinutes}
                   onChange={(e) => setForm((f) => ({ ...f, maxSilenceMinutes: Number(e.target.value) }))}
                   aria-invalid={tetoInvalid}
+                  aria-describedby={tetoInvalid ? "trigger-max-silence-error" : undefined}
                   data-testid="trigger-max-silence"
                 />
                 {tetoInvalid && (
-                  <p className="text-xs text-error-fg">{t("Precisa ser maior que o mínimo e no máximo 10080 (7 dias).")}</p>
+                  <p id="trigger-max-silence-error" role="alert" className="text-xs text-error-fg">
+                    {t("Precisa ser maior que o mínimo e no máximo 10080 (7 dias).")}
+                  </p>
                 )}
                 <p className="text-xs text-muted-foreground">
                   {t(
@@ -624,13 +644,17 @@ export function TriggerConfigControl({ flowId, triggerConfig }: Props) {
                   type="number"
                   min={0}
                   max={MAX_PAUSA_HORAS}
+                  className="tabular-nums"
                   value={form.reentryPauseHours}
                   onChange={(e) => setForm((f) => ({ ...f, reentryPauseHours: Number(e.target.value) }))}
                   aria-invalid={pausaInvalid}
+                  aria-describedby={pausaInvalid ? "trigger-reentry-pause-error" : undefined}
                   data-testid="trigger-reentry-pause"
                 />
                 {pausaInvalid && (
-                  <p className="text-xs text-error-fg">{t("Use de 0 a 2160 horas (90 dias).")}</p>
+                  <p id="trigger-reentry-pause-error" role="alert" className="text-xs text-error-fg">
+                    {t("Use de 0 a 2160 horas (90 dias).")}
+                  </p>
                 )}
                 <p className="text-xs text-muted-foreground">
                   {t(
@@ -660,6 +684,7 @@ export function TriggerConfigControl({ flowId, triggerConfig }: Props) {
                   type="number"
                   min={0}
                   max={50}
+                  className="tabular-nums"
                   value={form.maxEnrollments}
                   onChange={(e) => setForm((f) => ({ ...f, maxEnrollments: Number(e.target.value) }))}
                   data-testid="trigger-max-enrollments"

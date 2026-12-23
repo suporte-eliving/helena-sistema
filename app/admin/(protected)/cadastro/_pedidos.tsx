@@ -41,14 +41,14 @@ export function PedidosPendentes({ pedidos }: { pedidos: PedidoPendente[] }) {
           {t("Aprovar cria a empresa e torna quem pediu administrador dela.")}
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent className="divide-y divide-border pt-0">
         {pedidos.length === 0 && (
-          <p className="text-sm text-muted-foreground">{t("Nenhum pedido aguardando.")}</p>
+          <p className="py-2 text-sm text-muted-foreground">{t("Nenhum pedido aguardando.")}</p>
         )}
         {pedidos.map((pedido) => (
           <div
             key={pedido.id}
-            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4"
+            className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
           >
             <div className="min-w-0 space-y-0.5">
               <p className="truncate font-medium">{pedido.organizationName}</p>
@@ -70,7 +70,7 @@ export function PedidosPendentes({ pedidos }: { pedidos: PedidoPendente[] }) {
           </div>
         ))}
         {erro && (
-          <p className="text-sm text-destructive" role="alert">
+          <p className="pt-3 text-sm text-error-fg" role="alert">
             {erro}
           </p>
         )}

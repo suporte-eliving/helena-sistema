@@ -166,7 +166,7 @@ export function AbaGatewaysPagamento({
 
   return (
     <div className="flex flex-col gap-5" data-testid="aba-gateways-pagamento">
-      <section className="rounded-xl border border-border bg-surface p-5 shadow-xs">
+      <section className="rounded-lg border border-border bg-surface p-5 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex flex-col gap-1">
             <div className="flex items-center gap-2">
@@ -186,7 +186,7 @@ export function AbaGatewaysPagamento({
               type="button"
               data-testid="btn-novo-gateway-pagamento"
               onClick={() => setCriando((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-90 max-md:min-h-11"
+              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-2 text-xs font-semibold text-accent-foreground shadow-xs transition-[opacity,transform] duration-150 ease-out hover:opacity-90 active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
             >
               <Plus size={14} aria-hidden />
               {t("Adicionar gateway de pagamento")}
@@ -212,7 +212,7 @@ export function AbaGatewaysPagamento({
                 isActive: true,
               });
             }}
-            className="mt-4 grid gap-3 rounded-lg border border-border bg-surface-elevated/50 p-4 md:grid-cols-2"
+            className="mt-5 grid max-w-4xl gap-3.5 border-t border-border pt-5 md:grid-cols-2"
           >
             <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
               {t("Identificação do webhook")}
@@ -221,7 +221,7 @@ export function AbaGatewaysPagamento({
                 value={nome}
                 onChange={(e) => setNome(e.target.value)}
                 placeholder={GATEWAY_LABELS[gateway]}
-                className="rounded-md border border-border bg-surface px-3 py-2 text-sm text-text focus:border-accent focus:outline-none max-md:min-h-11"
+                className="rounded-md border border-border bg-surface-elevated/60 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
               />
             </label>
 
@@ -230,7 +230,7 @@ export function AbaGatewaysPagamento({
               <select
                 value={gateway}
                 onChange={(e) => setGateway(e.target.value as GatewayProvider)}
-                className="rounded-md border border-border bg-surface px-3 py-2 text-sm text-text focus:border-accent focus:outline-none max-md:min-h-11"
+                className="rounded-md border border-border bg-surface-elevated/60 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
               >
                 <option value="pagseguro">PagSeguro / PagBank</option>
                 <option value="asaas">Asaas</option>
@@ -246,7 +246,7 @@ export function AbaGatewaysPagamento({
                 value={contaSelecionada}
                 onChange={(e) => setContaId(e.target.value)}
                 required
-                className="rounded-md border border-border bg-surface px-3 py-2 text-sm text-text focus:border-accent focus:outline-none max-md:min-h-11"
+                className="rounded-md border border-border bg-surface-elevated/60 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
               >
                 {contas.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -263,7 +263,7 @@ export function AbaGatewaysPagamento({
                 value={segredo}
                 onChange={(e) => setSegredo(e.target.value)}
                 placeholder="••••••••••••"
-                className="rounded-md border border-border bg-surface px-3 py-2 text-sm text-text focus:border-accent focus:outline-none max-md:min-h-11"
+                className="rounded-md border border-border bg-surface-elevated/60 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
               />
             </label>
 
@@ -273,7 +273,7 @@ export function AbaGatewaysPagamento({
                 <select
                   value={pipelineSelecionado}
                   onChange={(e) => setPipelineId(e.target.value)}
-                  className="rounded-md border border-border bg-surface px-3 py-2 text-sm text-text focus:border-accent focus:outline-none max-md:min-h-11"
+                  className="rounded-md border border-border bg-surface-elevated/60 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
                 >
                   {pipelines.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -289,7 +289,7 @@ export function AbaGatewaysPagamento({
                 type="checkbox"
                 checked={enviarBoasVindas}
                 onChange={(e) => setEnviarBoasVindas(e.target.checked)}
-                className="h-4 w-4 rounded border-border text-accent focus:ring-accent"
+                className="h-4 w-4 rounded-sm border-border accent-accent"
               />
               {t("Disparar mensagem automática de boas-vindas ao confirmar pagamento")}
             </label>
@@ -304,7 +304,7 @@ export function AbaGatewaysPagamento({
                   placeholder={t(
                     "Olá {{nome}}! Recebemos a confirmação do seu pagamento de {{valor}}. Seja bem-vindo(a)!",
                   )}
-                  className="rounded-md border border-border bg-surface px-3 py-2 text-sm text-text focus:border-accent focus:outline-none max-md:min-h-11"
+                  className="rounded-md border border-border bg-surface-elevated/60 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
                 />
               </label>
             ) : null}
@@ -313,14 +313,14 @@ export function AbaGatewaysPagamento({
               <button
                 type="button"
                 onClick={() => setCriando(false)}
-                className="rounded-md border border-border bg-surface px-3.5 py-2 text-xs font-medium text-text-muted hover:text-text max-md:min-h-11"
+                className="rounded-md border border-border bg-surface px-3.5 py-2 text-xs font-medium text-text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-surface-elevated hover:text-text active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
               >
                 {t("Fechar painel")}
               </button>
               <button
                 type="submit"
                 disabled={salvar.isPending || contas.length === 0}
-                className="rounded-md bg-accent px-4 py-2 text-xs font-semibold text-white shadow-xs disabled:opacity-50 max-md:min-h-11"
+                className="rounded-md bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground shadow-xs transition-[opacity,transform] duration-150 ease-out hover:opacity-90 active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 max-md:min-h-11"
               >
                 {t("Criar endpoint de pagamento")}
               </button>
@@ -328,95 +328,97 @@ export function AbaGatewaysPagamento({
           </form>
         ) : null}
 
-        <div className="mt-4 flex flex-col gap-3">
+        <div className="mt-5 border-t border-border/70 pt-4">
           {endpoints.length === 0 ? (
             <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-text-muted">
               {t("Nenhum gateway de pagamento conectado ainda.")}
             </p>
           ) : (
-            endpoints.map((ep) => (
-              <div
-                key={ep.id}
-                data-testid={`payment-webhook-card-${ep.id}`}
-                className="flex flex-col gap-2.5 rounded-lg border border-border bg-surface-elevated/40 p-4"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="divide-y divide-border/70">
+              {endpoints.map((ep) => (
+                <div
+                  key={ep.id}
+                  data-testid={`payment-webhook-card-${ep.id}`}
+                  className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-baseline gap-2.5">
+                      <span className="text-sm font-semibold text-text">{ep.name}</span>
+                      <span className="text-xs text-text-muted">
+                        {GATEWAY_LABELS[ep.gateway_provider] ?? ep.gateway_provider}
+                      </span>
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-xs font-medium ${
+                          ep.is_active
+                            ? "bg-[color:var(--color-success-bg)] text-[color:var(--color-success-fg)]"
+                            : "bg-surface-elevated text-text-muted"
+                        }`}
+                      >
+                        {ep.is_active ? t("Recebimento ativo") : t("Recebimento pausado")}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-text-muted tabular-nums">
+                        {ep.events_processed} {t("pagamentos conciliados")}
+                      </span>
+                      {podeGerir ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => alternarAtivo.mutate(ep)}
+                            className="rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-surface-elevated hover:text-text active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+                          >
+                            {ep.is_active ? t("Pausar gateway") : t("Reativar gateway")}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={t("Remover gateway de pagamento")}
+                            onClick={() => excluir.mutate(ep.id)}
+                            className="inline-flex items-center justify-center rounded-md border border-border bg-surface p-1.5 text-text-muted transition-[color,background-color,transform] duration-150 ease-out hover:bg-surface-elevated hover:text-[color:var(--color-error-fg)] active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:min-w-11"
+                          >
+                            <Trash size={14} aria-hidden />
+                          </button>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-text">{ep.name}</span>
-                    <span className="rounded-full border border-border bg-surface px-2.5 py-0.5 text-[11px] font-medium text-text-muted">
-                      {GATEWAY_LABELS[ep.gateway_provider] ?? ep.gateway_provider}
-                    </span>
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                        ep.is_active
-                          ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                          : "bg-zinc-500/15 text-text-muted"
-                      }`}
+                    <input
+                      type="text"
+                      readOnly
+                      aria-label={t("URL do webhook de pagamento")}
+                      value={ep.webhook_url}
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="min-w-0 flex-1 rounded-md border border-border bg-surface-elevated/60 px-3 py-1.5 font-mono text-xs text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void copiarUrl(ep.id, ep.webhook_url)}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-3 py-1.5 text-xs font-medium text-text transition-[color,background-color,transform] duration-150 ease-out hover:bg-surface-elevated active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
                     >
-                      {ep.is_active ? t("Recebimento ativo") : t("Recebimento pausado")}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-text-muted tabular-nums">
-                      {ep.events_processed} {t("pagamentos conciliados")}
-                    </span>
-                    {podeGerir ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => alternarAtivo.mutate(ep)}
-                          className="rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-text-muted hover:text-text max-md:min-h-11"
-                        >
-                          {ep.is_active ? t("Pausar gateway") : t("Reativar gateway")}
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={t("Remover gateway de pagamento")}
-                          onClick={() => excluir.mutate(ep.id)}
-                          className="inline-flex items-center justify-center rounded-md border border-border bg-surface p-1.5 text-text-muted hover:text-[color:var(--color-error)] max-md:min-h-11 max-md:min-w-11"
-                        >
-                          <Trash size={14} aria-hidden />
-                        </button>
-                      </>
-                    ) : null}
+                      {copiadoId === ep.id ? (
+                        <>
+                          <Check size={14} className="text-[color:var(--color-success-fg)]" aria-hidden />
+                          {t("URL copiada")}
+                        </>
+                      ) : (
+                        <>
+                          <Copy size={14} aria-hidden />
+                          {t("Copiar URL do webhook")}
+                        </>
+                      )}
+                    </button>
                   </div>
                 </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="text"
-                    readOnly
-                    aria-label={t("URL do webhook de pagamento")}
-                    value={ep.webhook_url}
-                    onFocus={(e) => e.currentTarget.select()}
-                    className="min-w-0 flex-1 rounded-md border border-border bg-surface px-3 py-1.5 font-mono text-xs text-text"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void copiarUrl(ep.id, ep.webhook_url)}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-3 py-1.5 text-xs font-medium text-text hover:bg-surface-elevated max-md:min-h-11"
-                  >
-                    {copiadoId === ep.id ? (
-                      <>
-                        <Check size={14} className="text-emerald-500" aria-hidden />
-                        {t("URL copiada")}
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={14} aria-hidden />
-                        {t("Copiar URL do webhook")}
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            ))
+              ))}
+            </div>
           )}
         </div>
       </section>
 
-      <section className="rounded-xl border border-border bg-surface p-5 shadow-xs">
+      <section className="rounded-lg border border-border bg-surface p-5 shadow-xs">
         <div className="mb-3 flex items-center gap-2">
           <Receipt size={17} className="text-accent" aria-hidden />
           <h3 className="text-sm font-semibold tracking-tight text-text">
@@ -429,24 +431,37 @@ export function AbaGatewaysPagamento({
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-border text-text-muted">
-                  <th className="pb-2 font-medium">{t("Provedor de pagamento")}</th>
-                  <th className="pb-2 font-medium">{t("Transação externa")}</th>
-                  <th className="pb-2 font-medium">{t("Valor conciliado")}</th>
-                  <th className="pb-2 font-medium">{t("Boas-vindas")}</th>
+                <tr className="border-b border-border text-xs font-medium text-text-muted">
+                  <th scope="col" className="pb-2.5 pr-4">
+                    {t("Provedor de pagamento")}
+                  </th>
+                  <th scope="col" className="pb-2.5 pr-4">
+                    {t("Transação externa")}
+                  </th>
+                  <th scope="col" className="pb-2.5 pr-4 text-right">
+                    {t("Valor conciliado")}
+                  </th>
+                  <th scope="col" className="pb-2.5 text-right">
+                    {t("Boas-vindas")}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
                 {recibos.map((rec) => (
-                  <tr key={rec.id}>
-                    <td className="py-2 font-medium text-text">{rec.gateway_provider}</td>
-                    <td className="py-2 font-mono text-text-muted">{rec.external_charge_id}</td>
-                    <td className="py-2 font-semibold text-text tabular-nums">
+                  <tr
+                    key={rec.id}
+                    className="transition-colors hover:bg-surface-elevated/40"
+                  >
+                    <td className="py-2.5 pr-4 font-medium text-text">{rec.gateway_provider}</td>
+                    <td className="py-2.5 pr-4 font-mono text-xs text-text-muted">
+                      {rec.external_charge_id}
+                    </td>
+                    <td className="py-2.5 pr-4 text-right font-semibold text-text tabular-nums">
                       {formatCents(rec.amount_cents, rec.currency || moedaDaOrg)}
                     </td>
-                    <td className="py-2 text-text-muted">
+                    <td className="py-2.5 text-right text-xs text-text-muted">
                       {rec.welcome_sent ? t("Enviada") : t("Apenas conciliação")}
                     </td>
                   </tr>

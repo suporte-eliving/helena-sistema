@@ -109,15 +109,15 @@ export function IncomingCallBanner() {
           onClick={() => void rejectCall()}
           aria-label={t("Recusar chamada")}
         >
-          <PhoneX size={18} weight="bold" aria-hidden />
+          <PhoneX size={18} weight="bold" aria-hidden="true" />
         </Button>
         <Button
           size="icon"
-          className="rounded-full bg-success text-white hover:brightness-95"
+          className="rounded-full bg-success text-accent-foreground hover:brightness-95"
           onClick={() => void acceptCall()}
           aria-label={t("Atender chamada")}
         >
-          <Phone size={18} weight="bold" aria-hidden />
+          <Phone size={18} weight="bold" aria-hidden="true" />
         </Button>
       </div>
     </div>

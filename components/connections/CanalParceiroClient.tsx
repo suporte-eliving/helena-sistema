@@ -89,7 +89,7 @@ function ParaColar({ rotulo, valor }: { rotulo: string; valor: string }) {
   const t = useT();
   return (
     <div className="flex flex-col gap-1">
-      <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+      <span className="text-xs font-medium text-muted-foreground">
         {rotulo}
       </span>
       <div className="flex items-center gap-2">
@@ -218,14 +218,14 @@ export function CanalParceiroClient() {
     !(estado?.um_clique ?? false) || usarChavePropria || (conectado && !pelaInstalacao);
 
   return (
-    <div className="flex flex-col gap-4">
-      <Card className="flex flex-col gap-4 p-4">
+    <div className="flex max-w-3xl flex-col gap-4">
+      <Card className="flex flex-col gap-4 p-5">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h3 className="text-sm font-semibold">
+            <h3 className="text-sm font-semibold text-text">
               {t("Conectar por")} {rotulo}
             </h3>
-            <p className="text-xs text-muted-foreground">
+            <p className="mt-0.5 text-xs text-muted-foreground">
               {t(
                 "Um número oficial (WhatsApp Business) conectado através do seu provedor. As mensagens entram e saem pelo CRM, e os modelos aprovados são os mesmos da sua conta.",
               )}
@@ -239,9 +239,9 @@ export function CanalParceiroClient() {
         </div>
 
         {conectado && (
-          <div className="rounded-md border border-border bg-muted/40 p-3 text-sm">
-            <p className="font-medium">{estado?.display_name ?? t("Número conectado")}</p>
-            <p className="text-xs text-muted-foreground">
+          <div className="rounded-md bg-surface-elevated/70 p-3 text-sm">
+            <p className="font-medium text-text">{estado?.display_name ?? t("Número conectado")}</p>
+            <p className="text-xs text-muted-foreground tabular-nums">
               {estado?.phone_number ?? t("sem número informado")} · {estado?.status ?? "—"}
             </p>
           </div>
@@ -322,7 +322,7 @@ export function CanalParceiroClient() {
             {!conectado && !usarChavePropria && (
               <button
                 type="button"
-                className="self-start text-xs text-muted-foreground underline underline-offset-4"
+                className="self-start rounded-sm text-xs text-muted-foreground underline underline-offset-4 transition-colors duration-150 ease-out hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={() => setUsarChavePropria(true)}
               >
                 {t("Já tenho conta no")} {rotulo}
@@ -338,12 +338,13 @@ export function CanalParceiroClient() {
               <Label htmlFor="parceiro-conta">{t("Conta")}</Label>
               <Input
                 id="parceiro-conta"
+                aria-describedby="parceiro-conta-ajuda"
                 value={accountId}
                 onChange={(e) => setAccountId(e.target.value)}
                 placeholder={t("id da conta conectada no provedor")}
                 autoComplete="off"
               />
-              <p className="text-xs text-muted-foreground">
+              <p id="parceiro-conta-ajuda" className="text-xs text-muted-foreground">
                 {t("É o identificador do número no painel do provedor — não o da Meta.")}
               </p>
             </div>
@@ -353,6 +354,7 @@ export function CanalParceiroClient() {
               <Input
                 id="parceiro-chave"
                 type="password"
+                aria-describedby="parceiro-chave-ajuda"
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
                 placeholder={
@@ -360,7 +362,7 @@ export function CanalParceiroClient() {
                 }
                 autoComplete="off"
               />
-              <p className="text-xs text-muted-foreground">
+              <p id="parceiro-chave-ajuda" className="text-xs text-muted-foreground">
                 {t(
                   "Guardada cifrada. Depois de gravar ela não é mostrada de novo — para trocar, cole a nova.",
                 )}

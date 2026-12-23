@@ -120,6 +120,8 @@ const QUEM_LE_A_AGENDA: Record<string, string> = {
   "hooks/inbox/useConversationsRealtime.ts": "tipo do contato da caixa de entrada",
   "app/api/v1/conversations/_handler.ts": "select da caixa de entrada (tela da equipe)",
   "app/api/v1/contacts/_handler.ts": "select da ficha e da lista (tela da equipe)",
+  "app/api/v1/estudio/whatsapp-destinos/route.ts":
+    "GET lista conversas para o operador interno escolher o destino de envio no Estúdio; o POST nunca lê nem envia o campo ao cliente",
   "app/app/contacts/[id]/_client.tsx": "a ficha mostra o campo, marcado como só da equipe",
   "lib/lgpd/export-collector.ts":
     "o acesso do TITULAR (LGPD Art. 18 II, data.json): é dado pessoal dele, apagado na anonimização — não é mensagem, é o que ele pediu",
@@ -135,7 +137,7 @@ const QUEM_LE_A_AGENDA: Record<string, string> = {
 
 function arquivos(dir: string): string[] {
   return readdirSync(dir).flatMap((nome) => {
-    const caminho = join(dir, nome);
+    const caminho = join(dir, nome).replace(/\\/g, "/");
     if (nome === "node_modules" || nome.startsWith(".")) return [];
     if (statSync(caminho).isDirectory()) return arquivos(caminho);
     return /\.(ts|tsx)$/.test(nome) && !/\.test\.tsx?$/.test(nome) ? [caminho] : [];

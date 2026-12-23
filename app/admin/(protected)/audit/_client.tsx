@@ -32,7 +32,7 @@ export function AuditClient() {
       {/* Header */}
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">{t("Audit Log")}</h1>
-        <p className="text-sm text-muted-foreground mt-1">
+        <p className="mt-1 text-sm text-muted-foreground tabular-nums">
           {isLoading
             ? t("Carregando...")
             : `${total} ${total !== 1 ? t("eventos") : t("evento")}${hasNextPage ? "+" : ""}`}

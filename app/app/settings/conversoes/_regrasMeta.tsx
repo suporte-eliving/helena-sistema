@@ -138,7 +138,7 @@ export function RegrasDeConversaoMeta({
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <span className="text-sm text-muted-foreground" data-testid="etapas-meta-enviando">
+          <span className="text-sm tabular-nums text-muted-foreground" data-testid="etapas-meta-enviando">
             {ligadas} {t("de")} {etapas.length} {t("etapas enviando")}
           </span>
           <Button type="button" variant="outline" onClick={usarRecomendado}>
@@ -147,11 +147,11 @@ export function RegrasDeConversaoMeta({
         </div>
       </div>
 
-      <ul className="flex flex-col gap-3">
+      <ul className="divide-y divide-border border-t border-border">
         {etapas.map((e) => {
           const r = rascunhos[e.id]!;
           return (
-            <li key={e.id} className="rounded-md border p-4" data-testid={`regra-meta-${e.id}`}>
+            <li key={e.id} className="py-4 first:pt-4 last:pb-0" data-testid={`regra-meta-${e.id}`}>
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="truncate font-medium">{e.nome}</p>
@@ -173,7 +173,7 @@ export function RegrasDeConversaoMeta({
                   <Label htmlFor={`evento-meta-${e.id}`}>{t("Evento enviado à Meta")}</Label>
                   <select
                     id={`evento-meta-${e.id}`}
-                    className="rounded-md border bg-background p-2 text-sm"
+                    className="rounded-md border border-input bg-background p-2 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     value={r.metaEvent}
                     onChange={(ev) => mudar(e.id, { metaEvent: ev.target.value as EventoDaMeta })}
                   >
@@ -184,7 +184,7 @@ export function RegrasDeConversaoMeta({
                     ))}
                   </select>
                   {r.metaEvent === "LeadSubmitted" && (
-                    <p className="text-xs text-amber-700 dark:text-amber-300">
+                    <p className="text-xs text-warning-fg">
                       {t(
                         "Leads de anúncio Click-to-WhatsApp elegíveis já informam o nascimento. Esta regra informa separadamente a entrada nesta etapa.",
                       )}
@@ -204,7 +204,7 @@ export function RegrasDeConversaoMeta({
                 <p
                   role="alert"
                   data-testid={`aviso-evento-fora-do-canal-${e.id}`}
-                  className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+                  className="mt-2 rounded-md border border-warning/40 bg-warning-bg p-3 text-sm text-warning-fg"
                 >
                   {t(
                     "Este evento não sai pelo canal da conversa. Para esta etapa, escolha um destes",

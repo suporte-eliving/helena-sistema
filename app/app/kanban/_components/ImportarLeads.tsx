@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -106,15 +107,14 @@ export function ImportarLeads({
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{t("Importar leads de uma planilha")}</DialogTitle>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            <p className="text-sm text-muted-foreground">
+            <DialogDescription>
               {t(
                 "Um arquivo CSV com uma linha por lead. Os leads entram na primeira etapa aberta do funil escolhido.",
               )}
-            </p>
+            </DialogDescription>
+          </DialogHeader>
 
+          <div className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="funil-de-destino">{t("Funil de destino")}</Label>
               <Select value={funilId} onValueChange={setFunilId}>
@@ -157,31 +157,37 @@ export function ImportarLeads({
             <a
               href="/api/v1/leads/import"
               download="modelo-leads.csv"
-              className="block text-xs text-muted-foreground underline"
+              className="inline-block rounded-xs text-xs text-text-muted underline underline-offset-2 transition-colors duration-fast ease-out hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               data-testid="modelo-de-leads"
             >
               {t("Baixar planilha modelo")}
             </a>
 
             {erro ? (
-              <p role="alert" className="rounded-md bg-destructive/10 p-2 text-xs font-medium text-destructive">
+              <p
+                role="alert"
+                className="rounded-md border border-error/30 bg-error-bg px-3 py-2 text-xs font-medium text-error-fg"
+              >
                 {erro}
               </p>
             ) : null}
 
             {resumo ? (
-              <div className="rounded-lg border p-3 text-sm" data-testid="resumo-da-importacao">
-                <p className="font-medium">
+              <div
+                className="rounded-lg border border-border bg-surface-elevated/40 p-3 text-sm"
+                data-testid="resumo-da-importacao"
+              >
+                <p className="font-medium text-text tabular-nums">
                   {resumo.criados} {t("leads criados")} · {resumo.contatos_criados}{" "}
                   {t("contatos novos")} · {resumo.total_linhas} {t("linhas na planilha")}
                 </p>
                 {resumo.colunas_ignoradas.length > 0 ? (
-                  <p className="mt-2 text-xs text-muted-foreground">
+                  <p className="mt-2 text-xs text-text-muted">
                     {t("Colunas que não reconheci:")} {resumo.colunas_ignoradas.join(", ")}
                   </p>
                 ) : null}
                 {resumo.erros.length > 0 ? (
-                  <ul className="mt-2 max-h-40 space-y-0.5 overflow-y-auto text-xs text-muted-foreground">
+                  <ul className="mt-2 max-h-40 space-y-0.5 overflow-y-auto text-xs text-text-muted tabular-nums">
                     {resumo.erros.map((e) => (
                       <li key={`${e.linha}-${e.motivo}`}>
                         {t("Linha")} {e.linha}: {e.motivo}

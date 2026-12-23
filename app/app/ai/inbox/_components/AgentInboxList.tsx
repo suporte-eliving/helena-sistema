@@ -73,7 +73,7 @@ export function AgentInboxList({ canResolve }: { canResolve: boolean }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Tabs value={tab} onValueChange={(v) => setTab(v as "open" | "resolved")}>
           <TabsList>
-            <TabsTrigger value="open">
+            <TabsTrigger value="open" className="tabular-nums">
               {t("Abertos")}{data ? ` (${data.open_count})` : ""}
             </TabsTrigger>
             <TabsTrigger value="resolved">{t("Resolvidos")}</TabsTrigger>
@@ -179,22 +179,26 @@ function InboxRow({
             O que continua traduzido é o que é NOSSO: severidade, rótulo do kind,
             orientação e rótulo do destino. */}
         <p className="text-sm font-medium">{item.title}</p>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground tabular-nums">
           {kindLabel(item.kind, t)} · {when}
         </p>
         {item.body ? <p className="mt-1 text-xs text-muted-foreground">{item.body}</p> : null}
         {item.destination.orientacao ? <p className="mt-2 text-xs text-muted-foreground">{t(item.destination.orientacao)}</p> : null}
-        {item.destination.estado === "disponivel" ? (
-          <Button asChild size="sm" variant="link" className="mt-1 h-auto whitespace-normal px-0 text-left max-md:min-h-11">
-            <Link href={item.destination.href}>{t(item.destination.rotulo)}</Link>
-          </Button>
-        ) : null}
-        {linkDePagamentoSeguro(item.link_de_pagamento) ? (
-          <Button asChild size="sm" className="ml-3 mt-1">
-            <a href={linkDePagamentoSeguro(item.link_de_pagamento) ?? undefined} target="_blank" rel="noopener noreferrer">
-              {t("Pagar agora")}
-            </a>
-          </Button>
+        {item.destination.estado === "disponivel" || linkDePagamentoSeguro(item.link_de_pagamento) ? (
+          <div className="mt-1 flex flex-wrap items-center gap-3">
+            {item.destination.estado === "disponivel" ? (
+              <Button asChild size="sm" variant="link" className="h-auto whitespace-normal px-0 text-left max-md:min-h-11">
+                <Link href={item.destination.href}>{t(item.destination.rotulo)}</Link>
+              </Button>
+            ) : null}
+            {linkDePagamentoSeguro(item.link_de_pagamento) ? (
+              <Button asChild size="sm">
+                <a href={linkDePagamentoSeguro(item.link_de_pagamento) ?? undefined} target="_blank" rel="noopener noreferrer">
+                  {t("Pagar agora")}
+                </a>
+              </Button>
+            ) : null}
+          </div>
         ) : null}
       </div>
       {canResolve ? (

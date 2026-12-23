@@ -23,20 +23,20 @@ export function FaixaAtencaoOperacional({
   return (
     <section
       data-testid="faixa-atencao-operacional"
-      className="flex flex-col gap-3 rounded-lg border border-border bg-surface-elevated/60 p-4"
+      className="flex flex-col gap-3"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold">{t("Faixa de Atenção Imediata")}</h2>
+          <h2 className="text-sm font-semibold text-text">{t("Faixa de Atenção Imediata")}</h2>
           <p className="text-xs text-text-muted">
             {t("Prazos fiscais, renovações contratuais, licenças e entregas que pedem ação.")}
           </p>
         </div>
         <span
-          className={`rounded-full px-2.5 py-0.5 text-xs font-medium tabular-nums ${
+          className={`rounded-md px-2.5 py-1 text-xs font-medium tabular-nums ${
             atencao.total_alertas > 0
-              ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-              : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+              ? "bg-[color:var(--color-warning-bg)] text-[color:var(--color-warning-fg)]"
+              : "bg-[color:var(--color-success-bg)] text-[color:var(--color-success-fg)]"
           }`}
         >
           {atencao.total_alertas > 0
@@ -49,13 +49,17 @@ export function FaixaAtencaoOperacional({
         <button
           type="button"
           onClick={() => onSelecionarAba("obrigacoes")}
-          className="flex flex-col items-start gap-1 rounded-md border border-border bg-surface p-3 text-left transition-colors hover:border-accent"
+          className="flex flex-col items-start justify-between gap-1.5 rounded-lg border border-border bg-surface p-4 text-left shadow-xs transition-[border-color,background-color,transform] duration-150 ease-out hover:border-border-strong hover:bg-surface-elevated/40 active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span className="text-xs text-text-muted">{t("Obrigações e Impostos")}</span>
-          <span className="text-lg font-semibold tabular-nums">
+          <span className="text-xs font-medium text-text-muted">{t("Obrigações e Impostos")}</span>
+          <span
+            className={`text-xl font-semibold tracking-tight tabular-nums ${
+              atencao.obrigacoes_vencidas > 0 ? "text-[color:var(--color-error-fg)]" : "text-text"
+            }`}
+          >
             {atencao.obrigacoes_vencidas + atencao.obrigacoes_proximos_7d}
           </span>
-          <span className="text-xs text-text-muted">
+          <span className="text-xs text-text-muted tabular-nums">
             {atencao.obrigacoes_vencidas} {t("vencida(s)")} · {atencao.obrigacoes_proximos_7d}{" "}
             {t("em 7 dias")}
           </span>
@@ -64,49 +68,63 @@ export function FaixaAtencaoOperacional({
         <button
           type="button"
           onClick={() => onSelecionarAba("contratos")}
-          className="flex flex-col items-start gap-1 rounded-md border border-border bg-surface p-3 text-left transition-colors hover:border-accent"
+          className="flex flex-col items-start justify-between gap-1.5 rounded-lg border border-border bg-surface p-4 text-left shadow-xs transition-[border-color,background-color,transform] duration-150 ease-out hover:border-border-strong hover:bg-surface-elevated/40 active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span className="text-xs text-text-muted">{t("Contratos em Renovação")}</span>
-          <span className="text-lg font-semibold tabular-nums">{atencao.contratos_renovacao}</span>
+          <span className="text-xs font-medium text-text-muted">
+            {t("Contratos em Renovação")}
+          </span>
+          <span className="text-xl font-semibold tracking-tight text-text tabular-nums">
+            {atencao.contratos_renovacao}
+          </span>
           <span className="text-xs text-text-muted">{t("Dentro do prazo de aviso prévio")}</span>
         </button>
 
         <button
           type="button"
           onClick={() => onSelecionarAba("ativos")}
-          className="flex flex-col items-start gap-1 rounded-md border border-border bg-surface p-3 text-left transition-colors hover:border-accent"
+          className="flex flex-col items-start justify-between gap-1.5 rounded-lg border border-border bg-surface p-4 text-left shadow-xs transition-[border-color,background-color,transform] duration-150 ease-out hover:border-border-strong hover:bg-surface-elevated/40 active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span className="text-xs text-text-muted">{t("Licenças e Domínios (15d)")}</span>
-          <span className="text-lg font-semibold tabular-nums">{atencao.ativos_expirando_15d}</span>
+          <span className="text-xs font-medium text-text-muted">
+            {t("Licenças e Domínios (15d)")}
+          </span>
+          <span className="text-xl font-semibold tracking-tight text-text tabular-nums">
+            {atencao.ativos_expirando_15d}
+          </span>
           <span className="text-xs text-text-muted">{t("Expirando nos próximos 15 dias")}</span>
         </button>
 
         <button
           type="button"
           onClick={() => onSelecionarAba("entregas")}
-          className="flex flex-col items-start gap-1 rounded-md border border-border bg-surface p-3 text-left transition-colors hover:border-accent"
+          className="flex flex-col items-start justify-between gap-1.5 rounded-lg border border-border bg-surface p-4 text-left shadow-xs transition-[border-color,background-color,transform] duration-150 ease-out hover:border-border-strong hover:bg-surface-elevated/40 active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span className="text-xs text-text-muted">{t("Entregas em Atraso")}</span>
-          <span className="text-lg font-semibold tabular-nums">{atencao.entregas_atrasadas}</span>
+          <span className="text-xs font-medium text-text-muted">{t("Entregas em Atraso")}</span>
+          <span
+            className={`text-xl font-semibold tracking-tight tabular-nums ${
+              atencao.entregas_atrasadas > 0 ? "text-[color:var(--color-warning-fg)]" : "text-text"
+            }`}
+          >
+            {atencao.entregas_atrasadas}
+          </span>
           <span className="text-xs text-text-muted">{t("Pendentes além do prazo")}</span>
         </button>
       </div>
 
       {atencao.itens_criticos.length > 0 ? (
-        <div className="flex flex-wrap gap-2 pt-1">
+        <div className="flex flex-wrap gap-2">
           {atencao.itens_criticos.slice(0, 6).map((item) => (
             <button
               key={`${item.aba}-${item.id}`}
               type="button"
               onClick={() => onSelecionarAba(item.aba)}
-              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-[opacity,transform] duration-150 ease-out hover:opacity-90 active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
                 item.severidade === "critico"
-                  ? "border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400"
-                  : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                  ? "border-[color:var(--color-error)]/30 bg-[color:var(--color-error-bg)] text-[color:var(--color-error-fg)]"
+                  : "border-[color:var(--color-warning)]/30 bg-[color:var(--color-warning-bg)] text-[color:var(--color-warning-fg)]"
               }`}
             >
               <span className="font-medium">{item.titulo}</span>
-              <span className="tabular-nums opacity-80">({item.data_referencia})</span>
+              <span className="tabular-nums opacity-85">({item.data_referencia})</span>
             </button>
           ))}
         </div>

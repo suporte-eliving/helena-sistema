@@ -41,7 +41,7 @@ export function AgentSetupSummary({
             : t("Seu agente está tomando forma")}
         </p>
         <h3 className="mt-1 text-lg font-semibold break-words">{draft.name || t("Novo agente")}</h3>
-        <p className="mt-1 text-xs text-muted-foreground">
+        <p className="mt-1 text-xs text-muted-foreground tabular-nums">
           {filled} {t("de")} {fields.length} {t("definições preenchidas")}
         </p>
       </div>

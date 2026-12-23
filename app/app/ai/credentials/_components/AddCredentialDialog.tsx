@@ -296,8 +296,14 @@ export function AddCredentialDialog({ open, onOpenChange, providerInicial = "ant
                 placeholder={t("Obrigatório — ex.: https://seu-gateway.example/v1")}
                 autoComplete="off"
                 required
+                aria-invalid={!!errors.base_url}
+                aria-describedby={errors.base_url ? "cred-base-url-error" : undefined}
               />
-              {errors.base_url && <p className="text-xs text-destructive">{errors.base_url}</p>}
+              {errors.base_url && (
+                <p id="cred-base-url-error" role="alert" className="text-xs text-destructive">
+                  {errors.base_url}
+                </p>
+              )}
               {conexao && !conexao.ok && (
                 <p className="text-xs text-destructive">
                   {conexao.erro === null
@@ -326,8 +332,14 @@ export function AddCredentialDialog({ open, onOpenChange, providerInicial = "ant
               onChange={(e) => setLabel(e.target.value)}
               placeholder={t("Opcional — ex.: Chave da clínica")}
               maxLength={80}
+              aria-invalid={!!errors.label}
+              aria-describedby={errors.label ? "cred-label-error" : undefined}
             />
-            {errors.label && <p className="text-xs text-destructive">{errors.label}</p>}
+            {errors.label && (
+              <p id="cred-label-error" role="alert" className="text-xs text-destructive">
+                {errors.label}
+              </p>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -355,12 +367,16 @@ export function AddCredentialDialog({ open, onOpenChange, providerInicial = "ant
               placeholder={provedor.prefixoDaChave}
               autoComplete="off"
               required={!ehAssinatura}
+              aria-invalid={!!errors.api_key}
+              aria-describedby={errors.api_key ? "cred-key-error" : undefined}
             />
             {ehAssinatura && (
               <p className="text-xs text-muted-foreground">{t(MENSAGEM_DA_ASSINATURA)}</p>
             )}
             {errors.api_key && (
-              <p className="text-xs text-destructive">{errors.api_key}</p>
+              <p id="cred-key-error" role="alert" className="text-xs text-destructive">
+                {errors.api_key}
+              </p>
             )}
           </div>
 

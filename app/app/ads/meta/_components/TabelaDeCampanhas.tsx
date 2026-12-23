@@ -242,7 +242,7 @@ export function TabelaDeCampanhas({ linhas, moeda, avisos }: Props) {
           id="ordem-das-campanhas"
           value={criterio}
           onChange={(evento) => setCriterio(evento.target.value as CriterioDeOrdenacao)}
-          className="h-9 rounded-md border border-border bg-surface px-3 py-1.5 text-sm text-text shadow-xs transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+          className="h-9 rounded-md border border-border bg-surface px-3 py-1.5 text-sm text-text shadow-xs transition-colors hover:border-border-strong focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/40"
         >
           {/*
             O rótulo diz o que a ordem SIGNIFICA para quem opera, não o nome do
@@ -263,28 +263,28 @@ export function TabelaDeCampanhas({ linhas, moeda, avisos }: Props) {
         <Table>
           <TableHeader>
             <TableRow className="border-b border-border bg-surface-elevated/70 hover:bg-surface-elevated/70">
-              <TableHead className="sticky left-0 z-10 border-r border-border/60 bg-surface-elevated font-medium text-text-muted">
+              <TableHead className="sticky left-0 z-10 whitespace-nowrap border-r border-border/60 bg-surface-elevated font-medium text-text-muted">
                 {t("Campanha")}
               </TableHead>
-              <TableHead className="font-medium text-text-muted">{t("Status")}</TableHead>
-              <TableHead className="font-medium text-text-muted">{t("Veiculação")}</TableHead>
-              <TableHead className="text-right font-medium text-text-muted">
+              <TableHead className="whitespace-nowrap font-medium text-text-muted">{t("Status")}</TableHead>
+              <TableHead className="whitespace-nowrap font-medium text-text-muted">{t("Veiculação")}</TableHead>
+              <TableHead className="whitespace-nowrap text-right font-medium text-text-muted">
                 {t("Resultado")}
               </TableHead>
-              <TableHead className="text-right font-medium text-text-muted">
+              <TableHead className="whitespace-nowrap text-right font-medium text-text-muted">
                 {t("Custo por Resultado")}
               </TableHead>
-              <TableHead className="text-right font-medium text-text-muted">
+              <TableHead className="whitespace-nowrap text-right font-medium text-text-muted">
                 {t("Valor Gasto")}
               </TableHead>
-              <TableHead className="text-right font-medium text-text-muted">
+              <TableHead className="whitespace-nowrap text-right font-medium text-text-muted">
                 {t("Impressões")}
               </TableHead>
-              <TableHead className="text-right font-medium text-text-muted">
+              <TableHead className="whitespace-nowrap text-right font-medium text-text-muted">
                 {t("Alcance")}
               </TableHead>
-              <TableHead className="text-right font-medium text-text-muted">{t("CPM")}</TableHead>
-              <TableHead className="text-right font-medium text-text-muted">{t("CTR")}</TableHead>
+              <TableHead className="whitespace-nowrap text-right font-medium text-text-muted">{t("CPM")}</TableHead>
+              <TableHead className="whitespace-nowrap text-right font-medium text-text-muted">{t("CTR")}</TableHead>
               {/*
                 Coluna nova, logo depois do CTR — e a ÚNICA das duas derivadas que
                 fica sem o numerador escrito no rótulo. Não é inconsistência: o
@@ -299,15 +299,15 @@ export function TabelaDeCampanhas({ linhas, moeda, avisos }: Props) {
                 período faz a tabela pular, e "—" já diz o que precisa dizer.
               */}
               <TableHead
-                className="text-right font-medium text-text-muted"
+                className="whitespace-nowrap text-right font-medium text-text-muted"
                 title={t("Visualizações da página ÷ cliques no link")}
               >
                 {t("Connect rate")}
               </TableHead>
-              <TableHead className="text-right font-medium text-text-muted">
+              <TableHead className="whitespace-nowrap text-right font-medium text-text-muted">
                 {t("Frequência")}
               </TableHead>
-              <TableHead className="text-right font-medium text-text-muted">{t("CPC")}</TableHead>
+              <TableHead className="whitespace-nowrap text-right font-medium text-text-muted">{t("CPC")}</TableHead>
               {/*
                 O rótulo diz o numerador de propósito. O Hook Rate de mercado usa
                 reproduções de 3 segundos, e esse campo FOI REMOVIDO da v22.0 —
@@ -316,7 +316,7 @@ export function TabelaDeCampanhas({ linhas, moeda, avisos }: Props) {
                 por quê; com o numerador escrito, bate a conta na hora.
               */}
               <TableHead
-                className="text-right font-medium text-text-muted"
+                className="whitespace-nowrap text-right font-medium text-text-muted"
                 title={t("Reproduções de vídeo ÷ impressões")}
               >
                 {t("Hook Rate")}
@@ -324,7 +324,7 @@ export function TabelaDeCampanhas({ linhas, moeda, avisos }: Props) {
                   {t("(reproduções)")}
                 </span>
               </TableHead>
-              <TableHead className="text-right font-medium text-text-muted">
+              <TableHead className="whitespace-nowrap text-right font-medium text-text-muted">
                 {t("ThruPlays")}
               </TableHead>
             </TableRow>

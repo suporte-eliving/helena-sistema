@@ -74,7 +74,7 @@ export function AcervoClient({ initialSources, initialChave, agentes }: Props) {
       <StatusDaBase materiais={lista} podeIndexar={estado.pode_indexar} />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-text-muted">
+        <p className="text-sm text-text-muted tabular-nums">
           {lista.length === 0
             ? t("Nenhum material ainda.")
             : `${lista.length} ${lista.length === 1 ? t("material") : t("materiais")} ${t("no acervo.")}`}
@@ -142,7 +142,7 @@ export function AcervoClient({ initialSources, initialChave, agentes }: Props) {
 
       {arquivados.length > 0 ? (
         <details className="rounded-lg border border-border p-4" data-testid="acervo-arquivados">
-          <summary className="cursor-pointer text-sm font-medium">
+          <summary className="cursor-pointer text-sm font-medium tabular-nums">
             {arquivados.length}{" "}
             {arquivados.length === 1 ? t("arquivado") : t("arquivados")}
           </summary>

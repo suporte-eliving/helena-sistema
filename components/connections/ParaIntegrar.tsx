@@ -67,10 +67,10 @@ export function ParaIntegrar({
             <TooltipTrigger asChild>
               <button
                 type="button"
-                className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground"
+                className="mt-0.5 shrink-0 rounded-sm text-muted-foreground transition-colors duration-150 ease-out hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label={t("Onde obter o token")}
               >
-                <Info size={18} aria-hidden />
+                <Info size={18} aria-hidden="true" />
               </button>
             </TooltipTrigger>
             <TooltipContent className="max-w-xs space-y-2 text-wrap">{ajuda}</TooltipContent>
@@ -81,10 +81,10 @@ export function ParaIntegrar({
       <dl className="flex flex-col gap-2">
         {preenchidos.map((c, i) => (
           <div key={i} className="flex flex-col gap-0.5">
-            <dt className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            <dt className="text-xs font-medium text-muted-foreground">
               {c.rotulo}
             </dt>
-            <dd className="break-all font-mono text-xs">{c.valor}</dd>
+            <dd className="break-all font-mono text-xs tabular-nums">{c.valor}</dd>
           </div>
         ))}
       </dl>

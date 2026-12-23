@@ -65,17 +65,19 @@ export function FormularioDaMeta({
   }
 
   return (
-    <Card className="max-w-xl p-6">
+    <Card className="w-full max-w-2xl p-6">
       <form onSubmit={salvar} className="flex flex-col gap-5">
         <div className="flex flex-col gap-2">
           <Label htmlFor="periodo">{t("Mês")}</Label>
           <Input
             id="periodo"
             type="month"
+            className="tabular-nums"
+            aria-describedby="periodo-hint"
             value={periodo}
             onChange={(e) => setPeriodo(e.target.value)}
           />
-          <p className="text-xs text-muted-foreground">
+          <p id="periodo-hint" className="text-xs text-muted-foreground">
             {t("A meta vale para o mês escolhido, do dia 1º ao último.")}
           </p>
         </div>
@@ -86,12 +88,14 @@ export function FormularioDaMeta({
             id="alvo"
             type="number"
             inputMode="numeric"
+            className="tabular-nums"
+            aria-describedby="alvo-hint"
             min={1}
             step={1}
             value={alvo}
             onChange={(e) => setAlvo(e.target.value)}
           />
-          <p className="text-xs text-muted-foreground">
+          <p id="alvo-hint" className="text-xs text-muted-foreground">
             {alvoAtual === null
               ? t("Ainda não há meta para este mês.")
               : t("Salvar de novo corrige a meta deste mês — nada é duplicado.")}

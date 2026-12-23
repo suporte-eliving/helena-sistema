@@ -1277,7 +1277,7 @@ function Ligado({
       </ul>
 
       <div>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground tabular-nums">
           {t("Nos últimos")} {n.dias} {t("dias")}
         </p>
         {/* As colunas seguem a largura do CARTÃO, não a da tela: com a barra
@@ -1524,7 +1524,7 @@ function Numero({ rotulo, valor }: { rotulo: string; valor: string }) {
   return (
     <div>
       <dt className="text-xs text-muted-foreground">{rotulo}</dt>
-      <dd className="mt-0.5 font-mono text-lg break-words">{valor}</dd>
+      <dd className="mt-0.5 font-mono text-lg tabular-nums break-words">{valor}</dd>
     </div>
   );
 }

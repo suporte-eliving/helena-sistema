@@ -22,7 +22,6 @@ import {
   ChartTooltip,
   type ChartTooltipItem,
 } from "@/components/charts";
-import { Badge } from "@/components/ui/badge";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
 import { formatCentsUSD } from "@/lib/money";
@@ -89,13 +88,13 @@ export function UsageCharts({ series }: UsageChartsProps) {
         title={t("Mensagens / dia")}
         action={
           hasMessages ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant="default" className="tabular-nums">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
+              <span className="font-medium text-foreground">
                 {t("Total")}: {formatNumber(totalMessages)}
-              </Badge>
-              <Badge variant="neutral" className="tabular-nums">
+              </span>
+              <span className="text-muted-foreground">
                 {t("Pico")}: {formatNumber(peakMessages)}
-              </Badge>
+              </span>
             </div>
           ) : null
         }
@@ -103,7 +102,8 @@ export function UsageCharts({ series }: UsageChartsProps) {
         {!hasMessages ? (
           <EmptyChart />
         ) : (
-          <ResponsiveContainer width="100%" height={200}>
+          <div className="min-w-0 w-full">
+            <ResponsiveContainer width="100%" height={200} minWidth={0}>
             <AreaChart data={series.messages} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
               <defs>
                 <linearGradient id={msgGradId} x1="0" y1="0" x2="0" y2="1">
@@ -150,7 +150,8 @@ export function UsageCharts({ series }: UsageChartsProps) {
                 activeDot={{ r: 4, strokeWidth: 2, stroke: CHART_COLORS.surface }}
               />
             </AreaChart>
-          </ResponsiveContainer>
+            </ResponsiveContainer>
+          </div>
         )}
       </ChartCard>
 
@@ -159,13 +160,13 @@ export function UsageCharts({ series }: UsageChartsProps) {
         title={t("Custo AI / dia (US$)")}
         action={
           hasCost ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant="success" className="tabular-nums">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
+              <span className="font-medium text-success-fg">
                 {t("Total")}: {formatCurrency(totalCostCents)}
-              </Badge>
-              <Badge variant="neutral" className="tabular-nums">
+              </span>
+              <span className="text-muted-foreground">
                 {t("Pico")}: {formatCurrency(peakCostCents)}
-              </Badge>
+              </span>
             </div>
           ) : null
         }
@@ -173,7 +174,8 @@ export function UsageCharts({ series }: UsageChartsProps) {
         {!hasCost ? (
           <EmptyChart />
         ) : (
-          <ResponsiveContainer width="100%" height={200}>
+          <div className="min-w-0 w-full">
+            <ResponsiveContainer width="100%" height={200} minWidth={0}>
             <AreaChart data={series.ai_cost} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
               <defs>
                 <linearGradient id={costGradId} x1="0" y1="0" x2="0" y2="1">
@@ -220,7 +222,8 @@ export function UsageCharts({ series }: UsageChartsProps) {
                 activeDot={{ r: 4, strokeWidth: 2, stroke: CHART_COLORS.surface }}
               />
             </AreaChart>
-          </ResponsiveContainer>
+            </ResponsiveContainer>
+          </div>
         )}
       </ChartCard>
 
@@ -230,13 +233,13 @@ export function UsageCharts({ series }: UsageChartsProps) {
           title={t("AI Tokens / dia")}
           action={
             hasTokens ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Badge variant="neutral" className="tabular-nums">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
+                <span className="font-medium text-foreground">
                   {t("Total")}: {formatTokens(totalTokens)}
-                </Badge>
-                <Badge variant="neutral" className="tabular-nums">
+                </span>
+                <span className="text-muted-foreground">
                   {t("Pico")}: {formatTokens(peakTokens)}
-                </Badge>
+                </span>
               </div>
             ) : null
           }
@@ -244,7 +247,8 @@ export function UsageCharts({ series }: UsageChartsProps) {
           {!hasTokens ? (
             <EmptyChart />
           ) : (
-            <ResponsiveContainer width="100%" height={200}>
+            <div className="min-w-0 w-full">
+              <ResponsiveContainer width="100%" height={200} minWidth={0}>
               <AreaChart data={series.ai_tokens} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
                 <defs>
                   <linearGradient id={tokensGradId} x1="0" y1="0" x2="0" y2="1">
@@ -291,7 +295,8 @@ export function UsageCharts({ series }: UsageChartsProps) {
                   activeDot={{ r: 4, strokeWidth: 2, stroke: CHART_COLORS.surface }}
                 />
               </AreaChart>
-            </ResponsiveContainer>
+              </ResponsiveContainer>
+            </div>
           )}
         </ChartCard>
       </div>

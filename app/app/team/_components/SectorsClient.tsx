@@ -258,8 +258,8 @@ export function SectorsClient({
         </Card>
       ) : null}
 
-      <div className="rounded-md border" data-testid="lista-de-setores">
-        <div className="border-b px-4 py-3">
+      <div className="rounded-lg border border-border bg-surface" data-testid="lista-de-setores">
+        <div className="border-b border-border px-4 py-3">
           <h2 className="text-sm font-semibold">{t("Setores")}</h2>
         </div>
         {sectors.isLoading ? (
@@ -269,7 +269,7 @@ export function SectorsClient({
             ))}
           </div>
         ) : sectors.isError ? (
-          <p className="p-4 text-sm text-destructive">{t("Erro ao carregar os setores.")}</p>
+          <p role="alert" className="p-4 text-sm text-error-fg">{t("Erro ao carregar os setores.")}</p>
         ) : list.length === 0 ? (
           <p className="p-4 text-sm text-muted-foreground">
             {t("Nenhum setor cadastrado ainda.")}
@@ -301,7 +301,7 @@ export function SectorsClient({
                         ) : (
                           <span className="font-medium wrap-anywhere">{s.name}</span>
                         )}
-                        <Badge variant={s.member_count > 0 ? "default" : "outline"}>
+                        <Badge variant={s.member_count > 0 ? "default" : "outline"} className="tabular-nums">
                           {s.member_count === 1
                             ? t("1 atendente")
                             : `${s.member_count} ${t("atendentes")}`}
@@ -316,7 +316,7 @@ export function SectorsClient({
                         o diálogo de cada uma — e "por que ninguém recebeu depois das
                         18h?" voltaria a ser pergunta sem resposta na tela.
                       */}
-                      <p className="mt-0.5 text-xs text-muted-foreground">
+                      <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
                         {s.schedule?.windows?.length
                           ? resumoDaJornada(s.schedule.windows, t).join(" · ")
                           : t("24 horas, todos os dias")}
@@ -330,7 +330,7 @@ export function SectorsClient({
                           aria-label={`${t("Horário do setor")} ${s.name}`}
                           onClick={() => setHorario(s)}
                         >
-                          <Clock size={16} />
+                          <Clock size={16} aria-hidden="true" />
                         </Button>
                         <Button
                           variant="ghost"
@@ -338,7 +338,7 @@ export function SectorsClient({
                           aria-label={`${t("Editar setor")} ${s.name}`}
                           onClick={() => setEditing(s)}
                         >
-                          <PencilSimple size={16} />
+                          <PencilSimple size={16} aria-hidden="true" />
                         </Button>
                         <Button
                           variant="ghost"
@@ -346,7 +346,7 @@ export function SectorsClient({
                           aria-label={`${t("Apagar setor")} ${s.name}`}
                           onClick={() => setDeleting(s)}
                         >
-                          <Trash size={16} />
+                          <Trash size={16} aria-hidden="true" />
                         </Button>
                       </div>
                     ) : null}
@@ -382,9 +382,9 @@ export function SectorsClient({
                                   aria-label={`${t("Remover do setor")} ${nomeDoAtendente(a)}`}
                                   onClick={() => alternarMembro(a, s.id, false)}
                                   disabled={assign.isPending}
-                                  className="inline-flex size-11 items-center justify-center rounded-full text-muted-foreground hover:text-destructive disabled:opacity-50 lg:size-6"
+                                  className="inline-flex size-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-error-fg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 lg:size-6"
                                 >
-                                  <X size={12} />
+                                  <X size={12} aria-hidden="true" />
                                 </button>
                               ) : null}
                             </li>
@@ -401,7 +401,7 @@ export function SectorsClient({
                           const escolhido = deFora.find((a) => a.user_id === e.target.value);
                           if (escolhido) alternarMembro(escolhido, s.id, true);
                         }}
-                        className="mt-1.5 h-11 w-full max-w-xs rounded-md border bg-surface px-2 text-xs text-text disabled:opacity-50 sm:w-auto lg:h-8"
+                        className="mt-1.5 h-11 w-full max-w-xs rounded-md border border-input bg-surface px-2 text-xs text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 sm:w-auto lg:h-8"
                       >
                         <option value="">{t("+ Adicionar pessoa")}</option>
                         {deFora.map((a) => (

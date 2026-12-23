@@ -90,11 +90,11 @@ export function AnonymizeDialog({ contactId, open, onOpenChange }: Props) {
                 placeholder={t("Ex.: Solicitação formal do titular via email em DD/MM/YYYY")}
                 rows={4}
               />
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs tabular-nums text-muted-foreground">
                 {justification.trim().length}/10 {t("caracteres mínimos")}
               </p>
             </div>
-            <DialogFooter>
+            <DialogFooter className="gap-2">
               <Button variant="ghost" onClick={() => handleOpenChange(false)}>
                 {t("Cancelar")}
               </Button>
@@ -122,7 +122,7 @@ export function AnonymizeDialog({ contactId, open, onOpenChange }: Props) {
                 autoComplete="off"
               />
             </div>
-            <DialogFooter>
+            <DialogFooter className="gap-2">
               <Button variant="ghost" onClick={() => setStep(1)} disabled={anon.isPending}>
                 {t("Voltar")}
               </Button>

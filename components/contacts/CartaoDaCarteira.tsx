@@ -81,7 +81,7 @@ export function CartaoDaCarteira({ contactId }: Props) {
   return (
     <Card className="p-4" data-testid="carteira-do-contato">
       <div className="flex items-start gap-3">
-        <UsersThree size={20} weight="duotone" aria-hidden className="mt-0.5 text-muted-foreground" />
+        <UsersThree size={20} weight="duotone" aria-hidden="true" className="mt-0.5 shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-semibold">{t("Carteira")}</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
@@ -118,7 +118,7 @@ export function CartaoDaCarteira({ contactId }: Props) {
                     e leitor de tela sem mais uma camada de JS. */}
                 <select
                   id={idDoSeletor}
-                  className="h-11 w-full lg:h-9 max-w-xs rounded-md border bg-background px-2 text-sm"
+                  className="h-11 w-full max-w-xs rounded-md border border-border bg-surface px-2.5 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:h-9"
                   value={selecionado}
                   data-testid="carteira-seletor"
                   onChange={(e) => setSelecionado(e.target.value)}

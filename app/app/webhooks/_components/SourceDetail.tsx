@@ -323,7 +323,7 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
                     disabled={update.isPending || !nomeFonteRascunho.trim()}
                     onClick={() => void salvarNomeFonte()}
                   >
-                    <Check />
+                    <Check aria-hidden="true" />
                   </Button>
                   <Button
                     type="button"
@@ -336,13 +336,13 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
                       setEditandoNome(false);
                     }}
                   >
-                    <X />
+                    <X aria-hidden="true" />
                   </Button>
                 </div>
               </>
             ) : (
               <div className="flex min-w-0 items-center gap-2">
-                <SheetTitle>{nomeFonteSalvo}</SheetTitle>
+                <SheetTitle className="truncate">{nomeFonteSalvo}</SheetTitle>
                 <Button
                   type="button"
                   size="icon"
@@ -354,7 +354,7 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
                     setEditandoNome(true);
                   }}
                 >
-                  <PencilSimple />
+                  <PencilSimple aria-hidden="true" />
                 </Button>
               </div>
             )}
@@ -378,9 +378,10 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
                 type="button"
                 variant="secondary"
                 size="icon"
+                aria-label={t("Copiar endereço")}
                 onClick={() => copy(url, t("Endereço copiado."), t)}
               >
-                <Copy />
+                <Copy aria-hidden="true" />
               </Button>
             </div>
           </section>
@@ -467,21 +468,27 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
             <p className="text-sm font-medium text-text">
               {t("Formulário pronto para colar no seu site")}
             </p>
-            <Textarea readOnly rows={Math.min(24, 8 + formFields.length * 3)} value={formSnippet(url, formFields, t)} className="font-mono text-xs" />
+            <Textarea
+              aria-label={t("Formulário pronto para colar no seu site")}
+              readOnly
+              rows={Math.min(24, 8 + formFields.length * 3)}
+              value={formSnippet(url, formFields, t)}
+              className="font-mono text-xs"
+            />
             <Button
               type="button"
               variant="secondary"
               onClick={() => copy(formSnippet(url, formFields, t), t("Formulário copiado."), t)}
             >
-              <Copy /> {t("Copiar formulário")}
+              <Copy aria-hidden="true" /> {t("Copiar formulário")}
             </Button>
           </section>
 
           <section className="space-y-2 rounded-sm border border-border">
             <details className="group p-3">
-              <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-medium text-text">
+              <summary className="flex cursor-pointer list-none items-center justify-between rounded-sm text-sm font-medium text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
                 {t("Como conectar no seu caso")}
-                <CaretDown className="transition-transform group-open:rotate-180" />
+                <CaretDown aria-hidden="true" className="transition-transform duration-150 ease-out group-open:rotate-180" />
               </summary>
               <div className="mt-3 space-y-4 text-sm text-muted-foreground">
                 <div>
@@ -519,7 +526,7 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
           </section>
 
           <details className="rounded-sm border border-border p-3">
-            <summary className="cursor-pointer list-none text-sm font-medium text-text">
+            <summary className="cursor-pointer list-none rounded-sm text-sm font-medium text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
               {t("Para desenvolvedores")}
             </summary>
             <pre className="mt-3 overflow-x-auto rounded-sm bg-muted p-3 text-xs">
@@ -582,12 +589,13 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
                     type="button"
                     variant="secondary"
                     size="icon"
+                    aria-label={t("Copiar segredo")}
                     onClick={() => copy(secretRevelado, t("Segredo copiado."), t)}
                   >
-                    <Copy />
+                    <Copy aria-hidden="true" />
                   </Button>
                 </div>
-                <p className="text-xs text-error">
+                <p role="alert" className="text-xs text-error-fg">
                   {t("Guarde agora. Ele não será mostrado de novo.")}
                 </p>
               </div>
@@ -682,11 +690,11 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
                         ev.valid_signature === false ? "bg-error" : "bg-success",
                       )}
                     />
-                    <span className="text-muted-foreground">
+                    <span className="text-muted-foreground tabular-nums">
                       {relativeReceivedAt(ev.created_at, localeDaData)}
                     </span>
                     {ev.valid_signature === false ? (
-                      <span className="text-xs text-error">{t("assinatura inválida")}</span>
+                      <span className="text-xs text-error-fg">{t("assinatura inválida")}</span>
                     ) : null}
                   </li>
                 ))}
@@ -694,14 +702,17 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
             )}
           </section>
 
-          <section className="flex items-center justify-between rounded-sm border border-border p-3">
+          <section className="flex items-center justify-between gap-3 rounded-sm border border-border p-3">
             <div>
-              <p className="text-sm font-medium text-text">{t("Fonte ativa")}</p>
+              <label htmlFor="source-is-active" className="block text-sm font-medium text-text">
+                {t("Fonte ativa")}
+              </label>
               <p className="text-xs text-muted-foreground">
                 {t("Pausada, ela para de aceitar novos envios.")}
               </p>
             </div>
             <Switch
+              id="source-is-active"
               checked={source.is_active}
               disabled={update.isPending}
               onCheckedChange={(checked) =>
@@ -719,7 +730,7 @@ export function SourceDetail({ source, open, onOpenChange }: Props) {
           <AlertDialog>
             <AlertDialogTrigger asChild>
               <Button type="button" variant="destructive">
-                <Trash /> {t("Excluir fonte")}
+                <Trash aria-hidden="true" /> {t("Excluir fonte")}
               </Button>
             </AlertDialogTrigger>
             <AlertDialogContent>

@@ -46,7 +46,7 @@ export function AvisoSemSmtp() {
         </span>
         <Link
           href="/admin/email"
-          className="rounded-md px-2 py-1 font-medium underline underline-offset-2"
+          className="rounded-md px-2 py-1 font-medium underline underline-offset-2 transition-colors duration-fast ease-out hover:opacity-85 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           {t("Configurar em /admin/email")}
         </Link>

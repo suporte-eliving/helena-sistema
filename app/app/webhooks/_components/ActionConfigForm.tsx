@@ -399,6 +399,7 @@ function SendWhatsappForm({
   const { data: sessions } = useChannelSessions();
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
   // Uma regra pode ter mais de uma ação de WhatsApp: id fixo repetiria na página.
+  const mensagemId = React.useId();
   const midiaId = React.useId();
   // Os campos cadastrados no funil (Configurações › Funis) viram botões: quem
   // monta a mensagem clica em "Serviço" em vez de adivinhar o nome interno. O
@@ -447,7 +448,7 @@ function SendWhatsappForm({
         ) : null}
       </div>
       <div className="space-y-1">
-        <Label>{t("Mensagem")}</Label>
+        <Label htmlFor={mensagemId}>{t("Mensagem")}</Label>
         <div className="flex flex-wrap gap-1">
           {[...TEMPLATE_VARS.map((v) => ({ ...v, label: t(v.label) })), ...camposDoFormulario].map((v) => (
             <Button
@@ -462,6 +463,7 @@ function SendWhatsappForm({
           ))}
         </div>
         <Textarea
+          id={mensagemId}
           ref={textareaRef}
           rows={4}
           value={config.template}
@@ -528,6 +530,9 @@ function SendEmailForm({
   formato: string;
 }>) {
   const t = useT();
+  const assuntoId = React.useId();
+  const emailFixoId = React.useId();
+  const corpoId = React.useId();
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
   const { data: membros } = useAssignableMembers(true);
   const pipeline = useDefaultPipeline(true);
@@ -574,8 +579,9 @@ function SendEmailForm({
           </Select>
         </div>
         <div className="space-y-1">
-          <Label>{t("Assunto")}</Label>
+          <Label htmlFor={assuntoId}>{t("Assunto")}</Label>
           <Input
+            id={assuntoId}
             value={config.assunto}
             onChange={(e) => onChange({ ...config, assunto: e.target.value })}
             placeholder={t("Sua viagem para {{destino}}")}
@@ -584,8 +590,9 @@ function SendEmailForm({
       </div>
       {config.destinatario === "fixo" ? (
         <div className="space-y-1">
-          <Label>{t("Endereço de e-mail")}</Label>
+          <Label htmlFor={emailFixoId}>{t("Endereço de e-mail")}</Label>
           <Input
+            id={emailFixoId}
             value={config.email_fixo}
             onChange={(e) => onChange({ ...config, email_fixo: e.target.value })}
             placeholder="nome@empresa.com"
@@ -621,7 +628,7 @@ function SendEmailForm({
         </div>
       ) : null}
       <div className="space-y-1">
-        <Label>{t("Corpo do e-mail")}</Label>
+        <Label htmlFor={corpoId}>{t("Corpo do e-mail")}</Label>
         <div className="flex flex-wrap gap-1">
           {[
             ...TEMPLATE_VARS.map((v) => ({ ...v, label: t(v.label) })),
@@ -644,6 +651,7 @@ function SendEmailForm({
           ))}
         </div>
         <Textarea
+          id={corpoId}
           ref={textareaRef}
           rows={5}
           value={config.corpo}
@@ -796,12 +804,14 @@ function AddTagForm({
   onChange,
 }: FormProps<{ tags: string[]; destino?: "card" | "contato" }>) {
   const t = useT();
+  const tagsId = React.useId();
   const [text, setText] = React.useState(config.tags.join(", "));
   return (
     <div className="space-y-2">
       <div className="space-y-1">
-        <Label>{t("Tags (separadas por vírgula)")}</Label>
+        <Label htmlFor={tagsId}>{t("Tags (separadas por vírgula)")}</Label>
         <Input
+          id={tagsId}
           value={text}
           onChange={(e) => {
             setText(e.target.value);
@@ -1290,23 +1300,28 @@ function CreateTaskForm({
   prioridade: string;
 }>) {
   const t = useT();
+  const tituloId = React.useId();
   const { data: members } = useAssignableMembers(true);
   const atribuido =
     typeof config.atribuir_a === "object" ? config.atribuir_a.usuario_id : "dono_do_lead";
   return (
     <div className="grid gap-2 sm:grid-cols-2">
       <div className="space-y-1 sm:col-span-2">
-        <Label>{t("Título da tarefa")}</Label>
+        <Label htmlFor={tituloId}>{t("Título da tarefa")}</Label>
         <Input
+          id={tituloId}
           value={config.titulo}
           onChange={(e) => onChange({ ...config, titulo: e.target.value })}
           placeholder={t("Ligar para {{contact.name}} sobre {{lead.title}}")}
         />
       </div>
       <div className="space-y-1">
-        <Label>{t("Vence em (dias)")}</Label>
+        <Label htmlFor="task-due-days">{t("Vence em (dias)")}</Label>
         <Input
+          id="task-due-days"
           type="number"
+          inputMode="numeric"
+          className="tabular-nums"
           min={0}
           max={365}
           value={config.vence_em_dias}
@@ -1357,6 +1372,9 @@ function CallWebhookForm({
   onChange,
 }: FormProps<{ url: string; secret?: string; secret_enc?: string; include_owner?: boolean }>) {
   const t = useT();
+  const urlId = React.useId();
+  const secretId = React.useId();
+  const includeOwnerId = React.useId();
   // O segredo é write-only: o servidor guarda cifrado (secret_enc) e nunca
   // devolve o valor. Digitar aqui envia `secret` novo; deixar em branco
   // preserva o secret_enc existente no round-trip do editor.
@@ -1364,8 +1382,9 @@ function CallWebhookForm({
   return (
     <div className="space-y-2">
       <div className="space-y-1">
-        <Label>{t("Endereço (URL)")}</Label>
+        <Label htmlFor={urlId}>{t("Endereço (URL)")}</Label>
         <Input
+          id={urlId}
           type="url"
           value={config.url}
           onChange={(e) => onChange({ ...config, url: e.target.value })}
@@ -1373,8 +1392,9 @@ function CallWebhookForm({
         />
       </div>
       <div className="space-y-1">
-        <Label>{t("Segredo (opcional)")}</Label>
+        <Label htmlFor={secretId}>{t("Segredo (opcional)")}</Label>
         <Input
+          id={secretId}
           type="password"
           value={config.secret ?? ""}
           onChange={(e) => {
@@ -1404,7 +1424,7 @@ function CallWebhookForm({
           para o rótulo e o campo não parecerem coisas diferentes. */}
       <div className="flex items-center justify-between gap-3 rounded-md border p-3">
         <div className="space-y-0.5">
-          <Label>{t("Incluir o responsável no corpo")}</Label>
+          <Label htmlFor={includeOwnerId}>{t("Incluir o responsável no corpo")}</Label>
           <p className="text-xs text-muted-foreground">
             {t(
               "Padrão: o aviso não diz quem atende. Ligue só se o outro sistema precisar do nome da equipe.",
@@ -1412,6 +1432,8 @@ function CallWebhookForm({
           </p>
         </div>
         <Switch
+          id={includeOwnerId}
+          aria-label={t("Incluir o responsável no corpo")}
           checked={config.include_owner === true}
           onCheckedChange={(v) => onChange({ ...config, include_owner: v ? true : undefined })}
         />

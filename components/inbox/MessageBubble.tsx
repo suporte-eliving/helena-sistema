@@ -393,7 +393,7 @@ export function MessageBubble({
             <DropdownMenuTrigger asChild>
               <button type="button" aria-label={t("Opções da mensagem")} disabled={ocupado}
                 className={cn(
-                  "absolute right-1 top-1 z-10 rounded-md p-0.5 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-1",
+                  "absolute right-1 top-1 z-10 rounded-md p-0.5 transition-opacity duration-fast ease-out focus-visible:outline-2 focus-visible:outline-offset-1",
                   // No toque, a área que pega o dedo passa a ~48px sem mudar o desenho:
                   // a setinha é o único caminho para "Responder a esta mensagem".
                   "pointer-coarse:before:absolute pointer-coarse:before:-inset-3.5 pointer-coarse:before:content-['']",
@@ -543,7 +543,7 @@ export function MessageBubble({
                 (`textoDaApagadaApareceNaInbox`). */}
             {textoApagadoVisivel && message.body && (
               <div className="border-t border-current/20 pt-1">
-                <p className="text-[10px] opacity-70">{t("Visível só aqui no CRM")}</p>
+                <p className="text-[11px] leading-snug opacity-70">{t("Visível só aqui no CRM")}</p>
                 <p className="whitespace-pre-wrap wrap-anywhere leading-snug">{message.body}</p>
               </div>
             )}
@@ -579,7 +579,7 @@ export function MessageBubble({
             {porModelo && (
               <div
                 data-testid="selo-do-modelo"
-                className="mb-1 inline-flex max-w-full items-center gap-1 rounded-sm bg-current/10 px-1.5 py-0.5 text-[10px] font-medium"
+                className="mb-1 inline-flex max-w-full items-center gap-1 rounded-sm bg-current/10 px-1.5 py-0.5 text-[11px] leading-tight font-medium"
               >
                 <FileText size={11} weight="bold" aria-hidden />
                 <span className="truncate">
@@ -616,7 +616,7 @@ export function MessageBubble({
 
         <div
           className={cn(
-            "mt-1 flex items-center justify-end gap-1 text-[10px]",
+            "mt-1 flex items-center justify-end gap-1 text-[11px] leading-tight tabular-nums",
             // O carimbo acompanha o FUNDO: numa bolha apagada (cinza) o
             // `primary-foreground` do envio sumiria — hora e check invisíveis
             // numa bolha que existe justamente para deixar registro.
@@ -688,7 +688,7 @@ export function MessageBubble({
                     {t("Abrir compromisso")}
                   </Link>
                 )}
-                <p className="text-[10px] leading-snug opacity-70">
+                <p className="text-[11px] leading-snug opacity-70">
                   {t("Para mandar mesmo assim, mude a escolha do fluxo ou escreva pelo campo de resposta.")}
                 </p>
               </div>
@@ -714,7 +714,7 @@ export function MessageBubble({
             )}
           >
             {[...new Set(reacoes.map((r) => r.emoji))].join("")}
-            {reacoes.length > 1 && <span className="text-[10px] text-muted-foreground">{reacoes.length}</span>}
+            {reacoes.length > 1 && <span className="text-[11px] leading-none tabular-nums text-muted-foreground">{reacoes.length}</span>}
           </span>
         ) : null}
       </div>

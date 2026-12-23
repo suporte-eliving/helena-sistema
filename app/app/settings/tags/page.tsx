@@ -100,9 +100,9 @@ export default async function TagsPage({ searchParams }: { searchParams: Promise
   const t = (texto: string) => traduzir(texto, idioma);
 
   return (
-    <div className="flex h-full flex-col gap-6 overflow-y-auto md:p-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{t("Tags")}</h1>
+    <div className="mx-auto flex h-full w-full max-w-5xl flex-col gap-6 overflow-y-auto p-4 sm:p-6">
+      <header className="space-y-1">
+        <h1 className="text-balance text-2xl font-semibold tracking-tight">{t("Tags")}</h1>
         <p className="max-w-2xl text-sm text-muted-foreground">
           {t(
             "As etiquetas que os agentes, o Inbox e o funil usam nesta organização. Renomear ou juntar corrige também as regras de agente que escrevem a etiqueta, na mesma operação.",
@@ -110,7 +110,7 @@ export default async function TagsPage({ searchParams }: { searchParams: Promise
         </p>
       </header>
 
-      <form method="get" className="flex max-w-xl items-center gap-2">
+      <form method="get" className="flex w-full max-w-xl items-center gap-2">
         <Input name="busca" aria-label={t("Buscar etiquetas")} placeholder={t("Buscar etiquetas")}
           defaultValue={search} maxLength={60}/>
         <Button type="submit">{t("Buscar")}</Button>
@@ -118,15 +118,15 @@ export default async function TagsPage({ searchParams }: { searchParams: Promise
       {error || !result.success ? (
         // A falha NÃO vira lista vazia: "nenhuma etiqueta" e "não consegui ler"
         // levam o operador a decisões opostas (uma convida a criar tudo de novo).
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm">
+        <div role="alert" className="rounded-md border border-error/40 bg-error-bg p-4 text-sm text-error-fg">
           {t("Não foi possível carregar as etiquetas agora. Recarregue a página.")}
         </div>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-3 text-sm">
+          <div className="flex flex-wrap items-center gap-3 text-sm tabular-nums text-muted-foreground">
             <span>{total} {total === 1 ? t("Etiqueta") : t("etiquetas")} · {t("Página")} {pageNumber} / {pageCount}</span>
-            {pageNumber > 1 && <Link className="underline" href={pageUrl(pageNumber-1)}>{t("Anterior")}</Link>}
-            {pageNumber < pageCount && <Link className="underline" href={pageUrl(pageNumber+1)}>{t("Próxima")}</Link>}
+            {pageNumber > 1 && <Link className="font-medium text-foreground underline underline-offset-4" href={pageUrl(pageNumber-1)}>{t("Anterior")}</Link>}
+            {pageNumber < pageCount && <Link className="font-medium text-foreground underline underline-offset-4" href={pageUrl(pageNumber+1)}>{t("Próxima")}</Link>}
           </div>
           {total === 0 ? <p>{t("Nenhuma etiqueta encontrada.")}</p> :
             <PainelDeTags key={pageNumber+":"+search} tags={result.data.items as LinhaDeVocabulario[]} idioma={idioma} paginado />}

@@ -34,9 +34,9 @@ export function CartaoDaIaDoMolde({ ia }: { ia: IaDoMolde }) {
         {ia.nomeDoMolde
           ? t("Esta empresa nasceu com a IA de {empresa}.").replace(EMPRESA, ia.nomeDoMolde)
           : t("Esta empresa nasceu com a IA de uma empresa que já foi excluída.")}{" "}
-        <span className="text-muted-foreground">{ia.quando}</span>
+        <span className="text-muted-foreground tabular-nums">{ia.quando}</span>
       </p>
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm text-muted-foreground tabular-nums">
         {ia.funcoes === 1
           ? t("1 função de IA copiada")
           : t("{n} funções de IA copiadas").replace(N, String(ia.funcoes))}

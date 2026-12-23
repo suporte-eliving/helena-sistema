@@ -76,8 +76,8 @@ export function PreviaDaDefinicao({
               {cabecalho && <p className="mb-1 break-words text-sm font-semibold">{cabecalho}</p>}
               {corpo && <p className="whitespace-pre-wrap break-words text-sm leading-snug">{corpo}</p>}
               {rodape && <p className="mt-1 break-words text-[11px] text-muted-foreground">{rodape}</p>}
-              <p className="mt-1 flex items-center justify-end gap-0.5 text-[10px] text-muted-foreground">
-                12:00 <Checks size={12} aria-hidden />
+              <p className="mt-1 flex items-center justify-end gap-0.5 text-[11px] leading-tight text-muted-foreground tabular-nums">
+                12:00 <Checks size={12} aria-hidden="true" />
               </p>
             </div>
 
@@ -92,7 +92,7 @@ export function PreviaDaDefinicao({
                         key={i}
                         className="flex items-center justify-center gap-1.5 break-words rounded-lg bg-background px-2 py-2 text-center text-sm font-medium text-primary shadow-sm"
                       >
-                        <Icone size={14} aria-hidden />
+                        <Icone size={14} aria-hidden="true" />
                         {b.texto}
                       </span>
                     );

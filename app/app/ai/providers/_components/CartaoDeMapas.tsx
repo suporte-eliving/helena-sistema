@@ -165,7 +165,7 @@ export function CartaoDeMapas() {
         <p className="mt-3 text-sm text-destructive">{t("Não consegui ler a configuração de mapas.")}</p>
       )}
 
-      <div className="mt-4 space-y-2">
+      <div className="mt-4 max-w-xl space-y-2">
         <Label htmlFor="chave-de-mapas">
           {estado?.configurada ? t("Trocar a chave da Geocoding API") : t("Chave da Geocoding API")}
         </Label>
@@ -201,7 +201,7 @@ export function CartaoDeMapas() {
 
       {teste && (
         <div
-          className={`mt-3 rounded-md border p-3 text-sm ${teste.ok ? "border-emerald-500/40 bg-emerald-500/5" : "border-destructive/40 bg-destructive/5"}`}
+          className={`mt-3 rounded-md border p-3 text-sm ${teste.ok ? "border-success/40 bg-success-bg text-success-fg" : "border-destructive/40 bg-destructive/5 text-destructive"}`}
           data-testid="mapas-resultado"
         >
           {teste.ok ? (

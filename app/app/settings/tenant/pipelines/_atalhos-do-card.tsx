@@ -175,14 +175,14 @@ export function EditorDeAtalhos({
             <button
               type="button"
               aria-label={`${t("Remover atalho")} ${atalho.rotulo || i + 1}`}
-              className="justify-self-start rounded-md border border-border px-2 py-1 text-xs hover:bg-accent/10 disabled:opacity-50"
+              className="inline-flex h-9 w-9 items-center justify-center justify-self-start rounded-md border border-border text-xs transition-[color,background-color,border-color] hover:bg-surface-elevated focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
               disabled={!podeEditar}
               onClick={() => onChange(valor.filter((_, j) => j !== i))}
             >
-              <Trash size={12} weight="regular" aria-hidden />
+              <Trash size={14} weight="regular" aria-hidden="true" />
             </button>
             {recusa !== null && (
-              <p className="text-xs text-danger-fill lg:col-span-4" role="status">
+              <p className="text-xs text-error-fg lg:col-span-4" role="status">
                 {fraseDaRecusa(recusa, t)}
               </p>
             )}
@@ -192,11 +192,11 @@ export function EditorDeAtalhos({
 
       <button
         type="button"
-        className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs hover:bg-accent/10 disabled:opacity-50"
+        className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 text-xs transition-[color,background-color,border-color] hover:bg-surface-elevated focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
         disabled={!podeEditar || cheio}
         onClick={() => onChange([...valor, { rotulo: "", icone: "link", url: "" }])}
       >
-        <Plus size={12} weight="regular" aria-hidden />
+        <Plus size={12} weight="regular" aria-hidden="true" />
         {t("Adicionar atalho")}
       </button>
       {cheio && (

@@ -81,7 +81,7 @@ export default async function Page() {
     });
 
   return (
-    <div className="space-y-6" data-testid="tela-extensoes-da-instalacao">
+    <div className="max-w-4xl space-y-6" data-testid="tela-extensoes-da-instalacao">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">{t("Extensões da instalação")}</h1>
         <p className="mt-1 max-w-2xl text-sm text-text-muted">
@@ -96,22 +96,22 @@ export default async function Page() {
         <p className="text-sm text-text-muted">
           {t("O catálogo admitido neste servidor. É a origem que o instalador aceita.")}
         </p>
-        <div className="mt-3 space-y-3">
+        <div className="mt-3 divide-y divide-border">
           {(catalogos.data ?? []).length === 0 ? (
-            <p data-testid="extensoes-sem-catalogo" className="text-sm text-text-muted">
+            <p data-testid="extensoes-sem-catalogo" className="py-2 text-sm text-text-muted">
               {t(
                 "Nenhum catálogo admitido ainda — enquanto não houver, não há extensão para instalar.",
               )}
             </p>
           ) : (
             (catalogos.data ?? []).map((c) => (
-              <div key={c.id} data-testid={`catalogo-${c.id}`} className="text-sm">
-                <p className="font-medium break-all">{c.origin}</p>
-                <p className="text-xs text-text-muted">
+              <div key={c.id} data-testid={`catalogo-${c.id}`} className="py-3 text-sm first:pt-0 last:pb-0">
+                <p className="break-all font-medium">{c.origin}</p>
+                <p className="text-xs text-text-muted tabular-nums">
                   {t("Revisão")} {c.revision} · {t("admitido em")} {dataLegivel(c.admitted_at)} ·{" "}
                   {/* Os 12 primeiros do digest: identifica a revisão numa conversa de suporte
                       sem virar uma parede de 64 caracteres na tela. */}
-                  {t("impressão digital")} {c.digest.slice(0, 12)}
+                  {t("impressão digital")} <span className="font-mono">{c.digest.slice(0, 12)}</span>
                 </p>
               </div>
             ))
@@ -124,21 +124,21 @@ export default async function Page() {
         <p className="text-sm text-text-muted">
           {t("Cada extensão é instalada uma vez no servidor e ligada por empresa.")}
         </p>
-        <div className="mt-3 space-y-3">
+        <div className="mt-3 divide-y divide-border">
           {(instalacoes.data ?? []).length === 0 ? (
-            <p data-testid="extensoes-sem-instalacao" className="text-sm text-text-muted">
+            <p data-testid="extensoes-sem-instalacao" className="py-2 text-sm text-text-muted">
               {t("Nenhuma extensão instalada ainda.")}
             </p>
           ) : (
             (instalacoes.data ?? []).map((e) => {
               const uso = porInstalacao.get(e.id) ?? { ligadas: 0, total: 0 };
               return (
-                <div key={e.id} data-testid={`extensao-${e.publisher}-${e.name}`} className="text-sm">
+                <div key={e.id} data-testid={`extensao-${e.publisher}-${e.name}`} className="py-3 text-sm first:pt-0 last:pb-0">
                   <p className="font-medium">
                     {e.publisher}/{e.name}{" "}
-                    <span className="font-normal text-text-muted">v{e.version}</span>
+                    <span className="font-normal text-text-muted tabular-nums">v{e.version}</span>
                   </p>
-                  <p className="text-xs text-text-muted">
+                  <p className="text-xs text-text-muted tabular-nums">
                     {/* A contagem separa LIGADA de apenas vinculada: uma extensão
                         presente em dez empresas e ligada em nenhuma é um dado
                         diferente de "ninguém instalou", e some se a tela contar só
@@ -161,7 +161,7 @@ export default async function Page() {
         <Link
           href="/app/extensions"
           data-testid="ponteiro-extensoes-da-empresa"
-          className="font-medium text-text underline underline-offset-4"
+          className="rounded-sm font-medium text-text underline underline-offset-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           {t("Extensões da empresa →")}
         </Link>

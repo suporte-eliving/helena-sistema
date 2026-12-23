@@ -189,19 +189,28 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
   const motivoLabel = filters.lostReason ? rotuloDoMotivo(filters.lostReason) : t("Todos");
   const categoriaLabel = filters.lostCategory ?? t("Todas");
 
+  const filtroOwnerAtivo = Boolean(filters.owner && filters.owner !== "any");
+  const filtroStatusAtivo = Boolean(filters.status && filters.status !== "all");
+  const filtroTagAtivo = marcadoresEscolhidos.length > 0;
+
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface p-2">
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-2">
       <Input
         type="search"
         placeholder={t("Buscar por título…")}
+        aria-label={t("Buscar por título…")}
         value={searchInput}
         onChange={(e) => setSearchInput(e.target.value)}
-        className="h-9 w-full sm:w-64"
+        className="h-11 w-full text-sm sm:w-64 lg:h-8 lg:text-xs"
       />
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm">
+          <Button
+            variant="outline"
+            size="sm"
+            className={cn(filtroOwnerAtivo && "border-accent/60 bg-accent-soft/50 text-accent")}
+          >
             {t("Responsável")}: {ownerLabel}
           </Button>
         </DropdownMenuTrigger>
@@ -246,7 +255,11 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm">
+          <Button
+            variant="outline"
+            size="sm"
+            className={cn(filtroStatusAtivo && "border-accent/60 bg-accent-soft/50 text-accent")}
+          >
             {t("Status")}: {statusLabel}
           </Button>
         </DropdownMenuTrigger>
@@ -266,7 +279,13 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
         <>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm">
+              <Button
+                variant="outline"
+                size="sm"
+                className={cn(
+                  filters.lostReason && "border-accent/60 bg-accent-soft/50 text-accent",
+                )}
+              >
                 {t("Motivo")}: {motivoLabel}
               </Button>
             </DropdownMenuTrigger>
@@ -289,7 +308,13 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
           {categoriasPerdidas.length > 0 ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className={cn(
+                    filters.lostCategory && "border-accent/60 bg-accent-soft/50 text-accent",
+                  )}
+                >
                   {t("Categoria")}: {categoriaLabel}
                 </Button>
               </DropdownMenuTrigger>
@@ -316,11 +341,16 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm" disabled={tagOptions.length === 0}>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={tagOptions.length === 0}
+            className={cn(filtroTagAtivo && "border-accent/60 bg-accent-soft/50 text-accent")}
+          >
             {marcadoresEscolhidos[0] ? (
-              <PontoDaEtiqueta tag={marcadoresEscolhidos[0]} className="mr-2" />
+              <PontoDaEtiqueta tag={marcadoresEscolhidos[0]} className="mr-1.5" />
             ) : null}
-            {tagLabel}
+            <span className="tabular-nums">{tagLabel}</span>
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
@@ -367,14 +397,17 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
 
       <label
         className={cn(
-          "flex cursor-pointer select-none items-center gap-2 rounded-md border border-border px-3 py-1.5 text-sm",
-          filters.overdueOnly && "border-accent bg-accent/10",
+          "flex h-11 cursor-pointer select-none items-center gap-2 rounded-md border px-3 text-xs font-medium transition-colors duration-fast ease-out lg:h-8",
+          filters.overdueOnly
+            ? "border-accent/60 bg-accent-soft/50 text-accent"
+            : "border-border bg-surface text-text hover:border-border-strong hover:bg-surface-elevated",
         )}
       >
         <input
           type="checkbox"
           checked={!!filters.overdueOnly}
           onChange={(e) => onChange({ ...filters, overdueOnly: e.target.checked })}
+          className="h-3.5 w-3.5 accent-accent"
         />
         {t("Apenas atrasados")}
       </label>

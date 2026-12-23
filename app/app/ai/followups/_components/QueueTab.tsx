@@ -107,7 +107,7 @@ function NextFireCell({ iso }: { iso: string | null }) {
   const relative = formatDistanceToNowStrict(d, { addSuffix: true, locale: localeDaData });
   const absolute = format(d, "dd/MM/yyyy HH:mm", { locale: localeDaData });
   return (
-    <div title={absolute} className="flex flex-col">
+    <div title={absolute} className="flex flex-col tabular-nums">
       <span className="text-sm">{relative}</span>
       <span className="text-xs text-text-muted">{absolute}</span>
     </div>
@@ -163,7 +163,7 @@ export function QueueTab({ canWrite }: Props) {
         </div>
 
         <Select value={status} onValueChange={(v) => setStatus(v as FollowupEnrollmentStatus | "all")}>
-          <SelectTrigger className="h-9 w-48 text-sm" aria-label={t("Filtrar por status")}>
+          <SelectTrigger className="h-9 w-full text-sm sm:w-48" aria-label={t("Filtrar por status")}>
             <SelectValue placeholder={t("Todos os status")} />
           </SelectTrigger>
           <SelectContent>
@@ -177,7 +177,7 @@ export function QueueTab({ canWrite }: Props) {
         </Select>
 
         <Select value={pointerId} onValueChange={setPointerId}>
-          <SelectTrigger className="h-9 w-48 text-sm" aria-label={t("Filtrar por fluxo")}>
+          <SelectTrigger className="h-9 w-full text-sm sm:w-48" aria-label={t("Filtrar por fluxo")}>
             <SelectValue placeholder={t("Todos os fluxos")} />
           </SelectTrigger>
           <SelectContent>
@@ -200,7 +200,7 @@ export function QueueTab({ canWrite }: Props) {
           </p>
         </div>
       ) : (
-        <div className="rounded-md border border-border">
+        <div className="overflow-x-auto rounded-md border border-border">
           <Table className="max-md:block">
             <TableHeader className="max-md:hidden">
               <TableRow>
@@ -231,7 +231,7 @@ export function QueueTab({ canWrite }: Props) {
                       {row.source === "enrollment" ? (
                         <Link
                           href={`/app/ai/followups/enrollments/${row.id}`}
-                          className="underline-offset-2 hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center"
+                          className="rounded-sm underline-offset-2 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:inline-flex max-md:min-h-11 max-md:items-center"
                           data-testid="queue-abrir-dossie"
                         >
                           {row.contact.name}

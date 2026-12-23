@@ -59,9 +59,9 @@ export function AgentTabs(props: Props) {
     <Tabs
       value={tab}
       onValueChange={(v) => setTab(v as typeof tab)}
-      className="flex flex-col gap-4"
+      className="flex min-w-0 flex-col gap-4"
     >
-      <TabsList>
+      <TabsList className="max-w-full overflow-x-auto">
         <TabsTrigger value="configuration">{t("Configuração")}</TabsTrigger>
         <TabsTrigger value="test" disabled={!hasVersion}>
           {t("Teste")}

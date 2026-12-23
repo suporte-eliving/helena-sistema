@@ -349,6 +349,7 @@ export function ConditionForm({
                   inputMode="numeric"
                   min={0}
                   step={1}
+                  className="tabular-nums"
                   placeholder={t("0 = inclui hoje")}
                   value={String(check.value)}
                   // Número no motor, como "passos dados": gravar o texto faria
@@ -371,6 +372,7 @@ export function ConditionForm({
                 inputMode="numeric"
                 min={0}
                 step={1}
+                className="tabular-nums"
                 placeholder={t("Ex.: 3")}
                 value={String(check.value)}
                 // Passos é NÚMERO no motor. Gravar o texto digitado fazia
@@ -419,7 +421,7 @@ export function ConditionForm({
       >
         <Plus size={14} aria-hidden className="mr-1" /> {t("Condição")}
       </Button>
-      {error && <p className="text-xs text-error-fg">{error}</p>}
+      {error && <p role="alert" className="text-xs text-error-fg">{error}</p>}
     </div>
   );
 }

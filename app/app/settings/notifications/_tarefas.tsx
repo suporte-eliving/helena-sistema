@@ -84,6 +84,7 @@ export function TaskReminderPrefs() {
         </Label>
         <Switch
           id="lembrete-task-due"
+          aria-label={t("Avisar quando a tarefa está perto do vencimento")}
           checked={pref.task_due}
           disabled={salvando}
           onCheckedChange={(on) => void salvar({ ...pref, task_due: on })}
@@ -92,13 +93,13 @@ export function TaskReminderPrefs() {
       </div>
 
       {pref.task_due ? (
-        <div className="mt-3 flex items-center justify-between gap-4 pl-1">
+        <div className="mt-3 flex flex-col gap-2 pl-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <Label htmlFor="lembrete-antecedencia" className="text-sm font-normal text-muted-foreground">
             {t("Antecedência do aviso")}
           </Label>
           <select
             id="lembrete-antecedencia"
-            className="h-9 rounded-md border bg-background px-2 text-sm"
+            className="h-9 rounded-md border border-input bg-background px-2.5 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             value={pref.antecedencia_min}
             disabled={salvando}
             onChange={(e) => {
@@ -125,6 +126,7 @@ export function TaskReminderPrefs() {
         </Label>
         <Switch
           id="lembrete-task-overdue"
+          aria-label={t("Avisar quando a tarefa vence sem conclusão")}
           checked={pref.task_overdue}
           disabled={salvando}
           onCheckedChange={(on) => void salvar({ ...pref, task_overdue: on })}
@@ -143,6 +145,7 @@ export function TaskReminderPrefs() {
         </Label>
         <Switch
           id="lembrete-whatsapp"
+          aria-label={t("Receber também no WhatsApp")}
           checked={pref.whatsapp}
           disabled={salvando}
           onCheckedChange={(on) => void salvar({ ...pref, whatsapp: on, whatsapp_numero: on ? pref.whatsapp_numero : null })}
@@ -150,16 +153,18 @@ export function TaskReminderPrefs() {
         />
       </div>
       {pref.whatsapp ? (
-        <div className="mt-3 flex items-center justify-between gap-4 pl-1">
+        <div className="mt-3 flex flex-col gap-2 pl-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <Label htmlFor="lembrete-whatsapp-numero" className="text-sm font-normal text-muted-foreground">
             {t("Número com DDD, só dígitos")}
           </Label>
           <Input
             id="lembrete-whatsapp-numero"
-            className="w-52"
+            className="w-full tabular-nums sm:w-52"
             inputMode="numeric"
             value={pref.whatsapp_numero ?? ""}
             disabled={salvando}
+            aria-invalid={Boolean(erro)}
+            aria-describedby={erro ? "lembrete-erro-msg lembrete-whatsapp-hint" : "lembrete-whatsapp-hint"}
             placeholder={telefoneExemplo.replace(/\D/g, "")}
             onChange={(e) => setPref({ ...pref, whatsapp_numero: e.target.value })}
             onBlur={() => {
@@ -171,12 +176,12 @@ export function TaskReminderPrefs() {
       ) : null}
 
       {erro ? (
-        <p className="mt-3 text-sm text-destructive" data-testid="lembrete-erro">
+        <p id="lembrete-erro-msg" role="alert" className="mt-3 text-sm text-error-fg" data-testid="lembrete-erro">
           {t("Não foi possível salvar. Tente de novo.")}
         </p>
       ) : null}
 
-      <p className="mt-4 text-xs text-muted-foreground">
+      <p id="lembrete-whatsapp-hint" className="mt-4 text-xs text-muted-foreground">
         {t(
           "O WhatsApp sai pelo número da empresa, e só quando ele estiver conectado. O aviso vai para o seu contato cadastrado no CRM.",
         )}

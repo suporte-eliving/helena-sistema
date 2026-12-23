@@ -133,7 +133,7 @@ export function DetalheDaCampanha({ id }: { id: string }) {
 
   if (campanha.isLoading) {
     return (
-      <div className="space-y-4 p-6">
+      <div className="space-y-4">
         <Skeleton className="h-8 w-64" />
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[1, 2, 3, 4].map((i) => (
@@ -146,7 +146,7 @@ export function DetalheDaCampanha({ id }: { id: string }) {
   }
   if (campanha.isError || !campanha.data) {
     return (
-      <div className="p-6">
+      <div>
         <Card className="p-6 text-center">
           <p className="text-sm text-error-fg">{t("Não foi possível carregar a campanha.")}</p>
           <Button size="sm" variant="outline" className="mt-2" onClick={() => campanha.refetch()}>
@@ -193,13 +193,13 @@ export function DetalheDaCampanha({ id }: { id: string }) {
   disponiveis.push("duplicar");
 
   return (
-    <div className="space-y-5 p-6">
+    <div className="space-y-5">
       <div>
         <Link
           href="/app/campaigns"
-          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-text"
+          className="inline-flex items-center gap-1.5 rounded-sm text-sm text-muted-foreground transition-colors duration-150 ease-out hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <ArrowBendUpLeft size={14} aria-hidden />
+          <ArrowBendUpLeft size={14} aria-hidden="true" />
           {t("Campanhas")}
         </Link>
       </div>
@@ -247,8 +247,8 @@ export function DetalheDaCampanha({ id }: { id: string }) {
       </header>
 
       {confirmando && (
-        <Card className="space-y-3 border-warning-fg p-4">
-          <p className="text-sm">
+        <Card className="space-y-3 border-warning-fg p-4" role="alert">
+          <p className="text-sm tabular-nums">
             {confirmando === "iniciar"
               ? `${t("Começar a enviar para")} ${c.snapshot_eligible} ${c.snapshot_eligible === 1 ? t("pessoa?") : t("pessoas?")} ${c.velocidade === "rapida"
                 ? t("Envio rápido: sai tudo em cerca de {n} min.").replace(
@@ -297,7 +297,7 @@ export function DetalheDaCampanha({ id }: { id: string }) {
           label={t("Na lista")}
           value={elegiveis.toLocaleString(idioma)}
           tone="default"
-          icon={<Users className="h-4 w-4" />}
+          icon={<Users className="h-4 w-4" aria-hidden="true" />}
           hint={
             excluidos > 0
               ? `${excluidos.toLocaleString(idioma)} ${t("fora da lista")}`
@@ -310,21 +310,21 @@ export function DetalheDaCampanha({ id }: { id: string }) {
           label={t("Enviadas")}
           value={enviados.toLocaleString(idioma)}
           tone="accent"
-          icon={<PaperPlaneTilt className="h-4 w-4" />}
+          icon={<PaperPlaneTilt className="h-4 w-4" aria-hidden="true" />}
           hint={elegiveis > 0 ? `${percentual(enviados, elegiveis)} ${t("da lista")}` : "—"}
         />
         <IndicadorDaCampanha
           label={t("Entregues")}
           value={entregues.toLocaleString(idioma)}
           tone="info"
-          icon={<Checks className="h-4 w-4" />}
+          icon={<Checks className="h-4 w-4" aria-hidden="true" />}
           hint={enviados > 0 ? `${percentual(entregues, enviados)} ${t("das enviadas")}` : "—"}
         />
         <IndicadorDaCampanha
           label={t("Responderam")}
           value={responderam.toLocaleString(idioma)}
           tone={responderam > 0 ? "success" : "default"}
-          icon={<ChatsCircle className="h-4 w-4" />}
+          icon={<ChatsCircle className="h-4 w-4" aria-hidden="true" />}
           hint={entregues > 0 ? `${percentual(responderam, entregues)} ${t("das entregues")}` : "—"}
         />
       </section>
@@ -430,19 +430,19 @@ export function DetalheDaCampanha({ id }: { id: string }) {
 
             <div className="grid grid-cols-3 gap-2 border-t border-border/70 pt-3">
               <div className="rounded-md bg-surface-elevated/60 px-2.5 py-2">
-                <p className="text-[11px] font-medium text-text-muted">{t("Taxa de entrega")}</p>
+                <p className="text-xs font-medium text-text-muted">{t("Taxa de entrega")}</p>
                 <p className="mt-0.5 text-sm font-semibold text-text tabular-nums">
                   {formatarTaxa(m.taxas?.entrega)}
                 </p>
               </div>
               <div className="rounded-md bg-surface-elevated/60 px-2.5 py-2">
-                <p className="text-[11px] font-medium text-text-muted">{t("Taxa de leitura")}</p>
+                <p className="text-xs font-medium text-text-muted">{t("Taxa de leitura")}</p>
                 <p className="mt-0.5 text-sm font-semibold text-text tabular-nums">
                   {formatarTaxa(m.taxas?.leitura)}
                 </p>
               </div>
               <div className="rounded-md bg-surface-elevated/60 px-2.5 py-2">
-                <p className="text-[11px] font-medium text-text-muted">{t("Taxa de resposta")}</p>
+                <p className="text-xs font-medium text-text-muted">{t("Taxa de resposta")}</p>
                 <p className="mt-0.5 text-sm font-semibold text-text tabular-nums">
                   {formatarTaxa(m.taxas?.resposta)}
                 </p>
@@ -480,7 +480,7 @@ export function DetalheDaCampanha({ id }: { id: string }) {
             {t("Quem está na lista")}
           </h2>
           <select
-            className="h-9 rounded-md border border-border bg-surface px-2.5 text-sm text-text transition-colors hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-500"
+            className="h-9 rounded-md border border-border bg-surface px-2.5 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             value={filtroDeStatus}
             onChange={(e) => setFiltroDeStatus(e.target.value)}
             aria-label={t("Filtrar destinatários")}
@@ -726,7 +726,7 @@ function RitmoDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
           onChange={setTetoHora}
         />
         {/* Na rápida, sem o intervalo, os tetos já ocupam a linha inteira. */}
-        {!rapida && <div />}
+        {!rapida && <div className="hidden sm:block" aria-hidden="true" />}
         <CampoDeRitmo
           id="r-inicio"
           rotulo={t("Enviar só a partir das (hora)")}
@@ -774,7 +774,9 @@ function RitmoDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
           {editar.isPending ? t("Salvando…") : t("Salvar ritmo")}
         </Button>
         {editar.isSuccess && !editar.isPending && (
-          <span className="text-sm text-success-fg">{t("Ritmo salvo.")}</span>
+          <span className="text-sm text-success-fg" role="status" aria-live="polite">
+            {t("Ritmo salvo.")}
+          </span>
         )}
       </div>
     </Card>
@@ -799,6 +801,7 @@ function CampoDeRitmo({
         id={id}
         type="number"
         min={0}
+        className="tabular-nums"
         value={valor}
         onChange={(e) => onChange(e.target.value)}
       />

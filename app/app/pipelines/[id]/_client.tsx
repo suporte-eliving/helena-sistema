@@ -338,7 +338,7 @@ export function PipelinePageClient({
             <SelectTrigger
               aria-label={`${t("Trocar de funil")}: ${nomeAtual}`}
               data-testid="trocar-funil"
-              className="h-auto w-auto max-w-full min-w-0 gap-1.5 border-0 bg-transparent p-0 text-2xl font-semibold tracking-tight shadow-none focus:ring-1 focus:ring-ring sm:max-w-[60%] [&>span]:truncate"
+              className="-mx-1 h-auto w-auto max-w-full min-w-0 gap-1.5 rounded-md border-0 bg-transparent px-1 py-0.5 text-2xl font-semibold tracking-tight shadow-none transition-colors duration-fast ease-out hover:bg-surface-elevated/70 focus:ring-1 focus:ring-ring sm:max-w-[60%] [&>span]:truncate"
             >
               <SelectValue placeholder={nomeAtual} />
             </SelectTrigger>
@@ -377,6 +377,9 @@ export function PipelinePageClient({
               title={t("Cards compactos")}
               data-testid="densidade-do-quadro"
               onClick={alternarDensidade}
+              className={cn(
+                cardsCompactos && "border-accent/60 bg-accent-soft/60 text-accent hover:bg-accent-soft",
+              )}
             >
               {t("Compacta")}
             </Button>
@@ -386,17 +389,17 @@ export function PipelinePageClient({
               funil que não recebe mais escrita seria a mesma promessa falsa
               que o "Novo negócio" apagado. Por isso as abas nem aparecem. */}
           {!arquivado && (
-            <div className="flex items-center gap-0.5 rounded-md border bg-muted p-0.5">
+            <div className="flex h-11 items-center gap-0.5 rounded-md border border-border bg-surface-elevated p-0.5 lg:h-8">
               <button
                 type="button"
                 data-testid="visao-quadro"
                 aria-pressed={visao === "quadro"}
                 onClick={() => mudarVisao("quadro")}
                 className={cn(
-                  "rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
+                  "flex h-full items-center rounded-sm px-2.5 text-xs font-medium transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                   visao === "quadro"
-                    ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground",
+                    ? "bg-surface text-text shadow-xs"
+                    : "text-text-muted hover:text-text",
                 )}
               >
                 {t("Quadro")}
@@ -407,10 +410,10 @@ export function PipelinePageClient({
                 aria-pressed={visao === "lista"}
                 onClick={() => mudarVisao("lista")}
                 className={cn(
-                  "rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
+                  "flex h-full items-center rounded-sm px-2.5 text-xs font-medium transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                   visao === "lista"
-                    ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground",
+                    ? "bg-surface text-text shadow-xs"
+                    : "text-text-muted hover:text-text",
                 )}
               >
                 {t("Lista")}
@@ -421,10 +424,10 @@ export function PipelinePageClient({
                 aria-pressed={visao === "calendario"}
                 onClick={() => mudarVisao("calendario")}
                 className={cn(
-                  "rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
+                  "flex h-full items-center rounded-sm px-2.5 text-xs font-medium transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                   visao === "calendario"
-                    ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground",
+                    ? "bg-surface text-text shadow-xs"
+                    : "text-text-muted hover:text-text",
                 )}
               >
                 {t("Calendário")}
@@ -441,20 +444,24 @@ export function PipelinePageClient({
               disabled={etapasIniciais.length === 0}
               className="shrink-0"
             >
-              <Plus size={16} className="mr-2" /> {t("Novo negócio")}
+              <Plus size={16} className="mr-1.5" aria-hidden /> {t("Novo negócio")}
             </Button>
           )}
         </div>
       </header>
       {arquivado && (
         <p
-          className="rounded-md border border-border bg-surface-elevated/40 p-3 text-sm leading-relaxed text-text-muted"
+          className="rounded-lg border border-border bg-surface-elevated/50 px-3.5 py-2.5 text-sm leading-relaxed text-text-muted"
           data-testid="funil-arquivado-aviso"
         >
           {t(
             "Este funil está arquivado: o quadro abre em leitura, e nada aqui grava até você tirá-lo do arquivo em Funis.",
           )}{" "}
-          <Link href="/app/kanban" className="underline" data-testid="funil-arquivado-ir-para-funis">
+          <Link
+            href="/app/kanban"
+            className="font-medium text-accent underline underline-offset-4 transition-colors duration-fast ease-out hover:text-accent-hover"
+            data-testid="funil-arquivado-ir-para-funis"
+          >
             {t("Funis")}
           </Link>
         </p>
@@ -511,11 +518,11 @@ export function PipelinePageClient({
           filtros={filters}
         />
       ) : error ? (
-        <div className="rounded-md border border-destructive/30 bg-destructive/10 p-4 text-sm">
+        <div role="alert" className="rounded-lg border border-error/30 bg-error-bg p-4 text-sm text-error-fg">
           {t("Não consegui carregar este funil:")} {formatError(error, t)}
         </div>
       ) : isLoading || !data ? (
-        <div className="flex flex-1 animate-pulse items-center justify-center text-muted-foreground">
+        <div className="flex flex-1 animate-pulse items-center justify-center text-sm text-text-muted">
           {t("Carregando…")}
         </div>
       ) : visaoEfetiva === "calendario" ? (

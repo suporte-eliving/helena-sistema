@@ -33,7 +33,7 @@ function ParaColar({
   if (!valor) {
     return (
       <div className="flex flex-col gap-1">
-        <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        <span className="text-xs font-medium text-muted-foreground">
           {rotulo}
         </span>
         {semValor}
@@ -42,7 +42,7 @@ function ParaColar({
   }
   return (
     <div className="flex flex-col gap-1">
-      <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <span className="text-xs font-medium text-muted-foreground">
         {rotulo}
       </span>
       <div className="flex items-center gap-2">
@@ -83,13 +83,13 @@ export function CanalOficialClient() {
   if (isPending) return <p className="text-sm text-muted-foreground">{t("Carregando…")}</p>;
 
   return (
-    <div className="flex flex-col gap-4" data-testid="canal-oficial-root">
+    <div className="flex max-w-3xl flex-col gap-4" data-testid="canal-oficial-root">
       {estado?.connected ? (
-        <Card className="p-4" data-testid="canal-conectado">
+        <Card className="p-5" data-testid="canal-conectado">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium">{estado.displayName}</span>
+            <span className="font-medium text-text">{estado.displayName}</span>
             {estado.phoneNumber ? (
-              <Badge variant="outline" className="font-mono text-xs">
+              <Badge variant="outline" className="font-mono text-xs tabular-nums">
                 {estado.phoneNumber}
               </Badge>
             ) : null}
@@ -99,7 +99,7 @@ export function CanalOficialClient() {
               {estado.hasToken ? t("credencial guardada") : t("sem credencial")}
             </Badge>
           </div>
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="mt-1 text-xs text-muted-foreground tabular-nums">
             WABA <span className="font-mono">{estado.wabaId}</span> · {t("número")}{" "}
             <span className="font-mono">{estado.phoneNumberId}</span>
           </p>
@@ -108,7 +108,7 @@ export function CanalOficialClient() {
       {estado?.channel_session_id && <ChannelAiAccess channelId={estado.channel_session_id} />}
 
       {estado?.webhook ? (
-        <Card className="flex flex-col gap-3 p-4">
+        <Card className="flex flex-col gap-3 p-5">
           <div>
             <h2 className="font-medium">
               {estado.webhookRegistro?.registrado
@@ -137,10 +137,10 @@ export function CanalOficialClient() {
             verdadeiro — a tela nunca diz "registrado" sem ter registrado.
           */}
           {estado.webhookRegistro && !estado.webhookRegistro.registrado ? (
-            <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3">
+            <div className="flex flex-wrap items-center gap-2 rounded-md border border-warning/40 bg-warning-bg p-3">
               <Badge
                 variant="outline"
-                className="border-amber-500/60 font-normal text-amber-700 dark:text-amber-400"
+                className="border-warning/50 font-normal text-warning-fg"
               >
                 {t("Webhook pendente")}
               </Badge>
@@ -192,7 +192,7 @@ export function CanalOficialClient() {
             }
           />
           <div className="flex flex-col gap-1">
-            <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            <span className="text-xs font-medium text-muted-foreground">
               {t("Campos a assinar")}
             </span>
             <div className="flex flex-wrap gap-1">
@@ -236,8 +236,8 @@ export function CanalOficialClient() {
         />
       ) : null}
 
-      <Card className="p-4">
-        <h2 className="font-medium">
+      <Card className="p-5">
+        <h2 className="font-medium text-text">
           {estado?.connected ? t("Trocar credencial") : t("Conectar canal oficial")}
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -252,6 +252,7 @@ export function CanalOficialClient() {
             <Label htmlFor="pnid">{t("ID do número de telefone")}</Label>
             <Input
               id="pnid"
+              className="tabular-nums"
               value={form.phone_number_id}
               onChange={(e) => setForm((f) => ({ ...f, phone_number_id: e.target.value }))}
               placeholder="1103328999528818"
@@ -262,6 +263,7 @@ export function CanalOficialClient() {
             <Label htmlFor="waba">{t("ID da conta do WhatsApp Business")}</Label>
             <Input
               id="waba"
+              className="tabular-nums"
               value={form.waba_id}
               onChange={(e) => setForm((f) => ({ ...f, waba_id: e.target.value }))}
               placeholder="2434045433735175"
@@ -273,6 +275,7 @@ export function CanalOficialClient() {
             <Input
               id="tok"
               type="password"
+              aria-describedby="tok-ajuda"
               value={form.token}
               onChange={(e) => setForm((f) => ({ ...f, token: e.target.value }))}
               placeholder={
@@ -280,7 +283,7 @@ export function CanalOficialClient() {
               }
               required
             />
-            <span className="text-xs text-muted-foreground">
+            <span id="tok-ajuda" className="text-xs text-muted-foreground">
               {t("Guardado cifrado. Não é exibido de volta em nenhum momento.")}
             </span>
           </div>

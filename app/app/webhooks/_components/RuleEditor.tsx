@@ -633,6 +633,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                 <label className="mt-3 flex items-center gap-2 text-sm">
                   <input
                     type="checkbox"
+                    className="h-4 w-4 shrink-0 rounded-sm border-border accent-primary"
                     checked={umaVezPorContato}
                     onChange={(e) => setUmaVezPorContato(e.target.checked)}
                   />
@@ -655,6 +656,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                     id="dias-de-antecedencia"
                     type="number"
                     inputMode="numeric"
+                    className="tabular-nums"
                     value={antecedenciaDoAniversario}
                     min={0}
                     max={DIAS_DE_ANTECEDENCIA_MAX}
@@ -731,6 +733,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                       id="dias-da-data"
                       type="number"
                       inputMode="numeric"
+                      className="tabular-nums"
                       value={configDaData.dias}
                       min={DIAS_MIN}
                       max={DIAS_MAX}
@@ -772,6 +775,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                       id="dias-do-tempo"
                       type="number"
                       inputMode="numeric"
+                      className="tabular-nums"
                       value={configDoTempo.dias}
                       min={1}
                       max={3650}
@@ -879,6 +883,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                 <label className="flex items-center gap-2 text-sm">
                   <input
                     type="checkbox"
+                    className="h-4 w-4 shrink-0 rounded-sm border-border accent-primary"
                     checked={configDoTempo.proteger_pela_agenda}
                     onChange={(e) =>
                       setConfigDoTempo((prev) => ({
@@ -929,6 +934,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                   <div className="flex flex-wrap items-center gap-2">
                     {isAdvanced ? (
                       <Input
+                        aria-label={t("Campo")}
                         className="flex-1 basis-40"
                         value={cond.field}
                         onChange={(e) => updateCondition(idx, { field: e.target.value })}
@@ -995,6 +1001,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                       />
                     ) : (
                       <Input
+                        aria-label={t("Valor")}
                         className="flex-1 basis-40"
                         value={cond.value}
                         onChange={(e) => updateCondition(idx, { value: e.target.value })}
@@ -1008,12 +1015,12 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                       onClick={() => removeCondition(idx)}
                       aria-label={t("Remover condição")}
                     >
-                      <Trash />
+                      <Trash aria-hidden="true" />
                     </Button>
                   </div>
                   <button
                     type="button"
-                    className="text-xs text-muted-foreground underline underline-offset-4"
+                    className="rounded-sm text-xs text-muted-foreground underline underline-offset-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     onClick={() =>
                       setAdvancedRows((prev) => ({ ...prev, [idx]: !isAdvanced }))
                     }
@@ -1029,7 +1036,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
               onClick={addCondition}
               disabled={!triggerEvent || conditions.length >= 10}
             >
-              <Plus /> {t("Adicionar condição")}
+              <Plus aria-hidden="true" /> {t("Adicionar condição")}
             </Button>
           </section>
 
@@ -1048,7 +1055,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                       onClick={() => moveAction(idx, -1)}
                       aria-label={t("Mover ação para cima")}
                     >
-                      <CaretUp />
+                      <CaretUp aria-hidden="true" />
                     </Button>
                     <Button
                       type="button"
@@ -1058,7 +1065,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                       onClick={() => moveAction(idx, 1)}
                       aria-label={t("Mover ação para baixo")}
                     >
-                      <CaretDown />
+                      <CaretDown aria-hidden="true" />
                     </Button>
                     <Button
                       type="button"
@@ -1067,7 +1074,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                       onClick={() => removeAction(idx)}
                       aria-label={t("Remover ação")}
                     >
-                      <Trash />
+                      <Trash aria-hidden="true" />
                     </Button>
                   </div>
                 </div>

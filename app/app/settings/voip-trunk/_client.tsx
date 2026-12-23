@@ -137,31 +137,34 @@ retry_interval=60`
     : null;
 
   return (
-    <div className="flex max-w-2xl flex-col gap-6">
+    <div className="flex w-full max-w-2xl flex-col gap-6">
       <Card>
         <CardHeader>
           <CardTitle>{t("Provedor SIP")}</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="host">{t("Host")}</Label>
-            <Input
-              id="host"
-              placeholder="sip.provedor.example"
-              value={form.host}
-              disabled={!canWrite}
-              onChange={(e) => setForm((f) => ({ ...f, host: e.target.value }))}
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="port">{t("Porta")}</Label>
-            <Input
-              id="port"
-              type="number"
-              value={form.port}
-              disabled={!canWrite}
-              onChange={(e) => setForm((f) => ({ ...f, port: e.target.value }))}
-            />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_7.5rem]">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="host">{t("Host")}</Label>
+              <Input
+                id="host"
+                placeholder="sip.provedor.example"
+                value={form.host}
+                disabled={!canWrite}
+                onChange={(e) => setForm((f) => ({ ...f, host: e.target.value }))}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="port">{t("Porta")}</Label>
+              <Input
+                id="port"
+                type="number"
+                className="tabular-nums"
+                value={form.port}
+                disabled={!canWrite}
+                onChange={(e) => setForm((f) => ({ ...f, port: e.target.value }))}
+              />
+            </div>
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="username">{t("Usuário")}</Label>

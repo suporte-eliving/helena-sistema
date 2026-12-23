@@ -138,19 +138,19 @@ export function AbaOrcamento({
 
   return (
     <div className="flex flex-col gap-5" data-testid="aba-orcamento">
-      <div className="flex flex-wrap items-end justify-between gap-3 rounded-lg border border-border bg-surface p-4 shadow-xs">
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
-            {t("Competência")}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-4 shadow-xs">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 text-xs font-medium text-text-muted">
+            <span>{t("Competência")}</span>
             <input
               type="month"
               value={mes}
               data-testid="orcamento-mes"
               onChange={(e) => setMes(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-1.5 text-sm text-text tabular-nums transition-colors focus:border-accent focus:bg-surface focus:outline-none max-md:min-h-11"
+              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-1.5 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
             />
           </label>
-          <p className="pb-2 text-xs text-text-muted">
+          <p className="text-xs text-text-muted">
             {t("Compare metas de entrada e tetos de despesa com o realizado (pago + pendente).")}
           </p>
         </div>
@@ -212,9 +212,8 @@ export function AbaOrcamento({
           return (
             <section key={moeda} className="flex flex-col gap-4">
               {blocos.length > 1 ? (
-                <div className="flex items-center gap-2 border-b border-border/70 pb-1.5">
-                  <span className="h-2 w-2 rounded-full bg-accent" aria-hidden />
-                  <h3 className="text-base font-semibold tracking-tight">{moeda}</h3>
+                <div className="border-b border-border/70 pb-1.5">
+                  <h3 className="text-base font-semibold tracking-tight text-text">{moeda}</h3>
                 </div>
               ) : null}
 
@@ -365,15 +364,15 @@ export function AbaOrcamento({
                               </div>
                               <div className="mt-0.5 flex items-center gap-1.5 text-xs text-text-muted">
                                 <span
-                                  className={`rounded-sm px-1.5 py-0.5 text-[11px] font-medium ${
+                                  className={`font-medium ${
                                     linha.direction === "in"
-                                      ? "bg-[color:var(--color-success-bg)] text-[color:var(--color-success-fg)]"
-                                      : "bg-surface-elevated text-text-muted"
+                                      ? "text-[color:var(--color-success-fg)]"
+                                      : "text-text-muted"
                                   }`}
                                 >
                                   {linha.direction === "in" ? t("Entrada") : t("Saída")}
                                 </span>
-                                <span>·</span>
+                                <span aria-hidden>·</span>
                                 <span>{traduzirGrupoDre(linha.dre_group, t)}</span>
                               </div>
                             </td>
@@ -416,7 +415,7 @@ export function AbaOrcamento({
                                       inputMode="decimal"
                                       placeholder="0,00"
                                       onChange={(e) => setValorDigitado(e.target.value)}
-                                      className="w-24 rounded-md border border-border bg-surface px-2 py-1 text-right text-xs tabular-nums focus:border-accent focus:outline-none"
+                                      className="w-24 rounded-md border border-border bg-surface px-2 py-1 text-right text-xs tabular-nums focus-visible:border-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                                     />
                                     <Button
                                       size="sm"

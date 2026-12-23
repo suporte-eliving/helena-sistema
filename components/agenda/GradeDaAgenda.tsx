@@ -435,7 +435,7 @@ function FaixaFechada({
           style={{ backgroundColor: corDaTrilha(pessoa.trilha) }}
         />
       )}
-      <span className="ml-1 block truncate text-[10px] font-semibold leading-4 text-text-muted">
+      <span className="ml-1 block truncate text-[11px] font-semibold leading-4 text-text-muted">
         {texto}
         <span className="sr-only"> · {rotuloDoTrecho(trecho, t)}</span>
       </span>
@@ -588,7 +588,7 @@ function BlocoDeAgendamento({
         {agendamento.titulo}
       </span>
       {duracao >= 45 && (
-        <span className="ml-1 truncate text-[10px] leading-3 tabular-nums text-text-muted">
+        <span className="ml-1 truncate text-[11px] leading-3.5 tabular-nums text-text-muted">
           {rotuloHora(comeca, fuso)}
           {agendamento.quemSeraAtendido ? ` · ${agendamento.quemSeraAtendido}` : ""}
         </span>
@@ -605,7 +605,7 @@ function ReguaDoAgora({ agora, fuso }: { agora: Date; fuso: string }) {
     <div
       data-testid="regua-do-agora"
       aria-hidden
-      className="pointer-events-none absolute inset-x-0 z-10 flex items-center"
+      className="pointer-events-none absolute inset-x-0 z-[5] flex items-center"
       style={{ top: pixelsDe(minutos) }}
     >
       {/* Vermelho, e não a accent: a accent é trocável pelo revendedor e além
@@ -621,14 +621,14 @@ function ReguaDoAgora({ agora, fuso }: { agora: Date; fuso: string }) {
 function ColunaDeHoras() {
   return (
     <div className="w-12 shrink-0 select-none border-r border-border" aria-hidden>
-      <div className="h-8 border-b border-border" />
+      <div className="sticky top-0 z-10 h-8 border-b border-border bg-surface" />
       {HORAS.map((h) => (
         <div
           key={h}
           className="relative border-b border-border/50 text-right"
           style={{ height: ALTURA_DA_HORA }}
         >
-          <span className="absolute -top-1.5 right-1 text-[10px] tabular-nums text-text-subtle">
+          <span className="absolute -top-1.5 right-1 text-[11px] tabular-nums text-text-muted">
             {String(h).padStart(2, "0")}h
           </span>
         </div>
@@ -676,7 +676,7 @@ function FantasmaDoArraste({
         height: Math.max(pixelsDe(duracaoMin) - 2, 18),
       }}
     >
-      <span className="truncate text-[10px] font-semibold leading-4 text-text">
+      <span className="truncate text-[11px] font-semibold leading-4 tabular-nums text-text">
         {valido
           ? rotuloHora(new Date(proposta.instante!), fuso)
           : t(proposta.razao)}
@@ -741,10 +741,10 @@ function ColunaDeDia({
     >
       <div
         className={cn(
-          "sticky top-0 z-20 flex h-8 items-center justify-center gap-1.5 border-b border-border bg-surface px-2",
+          "sticky top-0 z-10 flex h-8 items-center justify-center gap-1.5 border-b border-border bg-surface px-2",
         )}
       >
-        <span className="truncate text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+        <span className="truncate text-xs font-medium text-text-muted first-letter:uppercase">
           {format(dia, "EEE", { locale: localeDaData }).replace(".", "")}
         </span>
         <span
@@ -863,7 +863,7 @@ function VisaoDeMes({
         {semanas[0]?.map((d) => (
           <div
             key={`cab-${d.toISOString()}`}
-            className="px-2 py-1.5 text-center text-[11px] font-semibold uppercase tracking-wide text-text-muted"
+            className="px-2 py-1.5 text-center text-xs font-medium text-text-muted first-letter:uppercase"
           >
             {format(d, "EEEEEE", { locale: localeDaData }).replace(".", "")}
           </div>
@@ -898,7 +898,7 @@ function VisaoDeMes({
                   {format(d, "d")}
                 </span>
                 {doDia.length > 2 && (
-                  <span className="text-[10px] tabular-nums text-text-subtle">
+                  <span className="text-[11px] tabular-nums text-text-subtle">
                     +{doDia.length - 2}
                   </span>
                 )}
@@ -913,7 +913,7 @@ function VisaoDeMes({
                     <div
                       key={`fechamento-${f.id}`}
                       data-testid={`fechamento-mes-${f.id}`}
-                      className="truncate rounded-sm px-1 py-0.5 text-[10px] leading-4 text-text-muted"
+                      className="truncate rounded-sm px-1 py-0.5 text-[11px] leading-4 text-text-muted"
                       style={{ background: HACHURA_DO_FECHAMENTO }}
                     >
                       {trecho.de === 0 && trecho.ate === 24 * 60
@@ -948,7 +948,7 @@ function VisaoDeMes({
                         className="h-1.5 w-1.5 shrink-0 rounded-full"
                         style={{ backgroundColor: corDaTrilha(trilha) }}
                       />
-                      <span className="truncate text-[10px] leading-4 text-text">
+                      <span className="truncate text-[11px] leading-4 tabular-nums text-text">
                         {rotuloHora(new Date(c.comeca), fuso)} {c.titulo}
                       </span>
                     </div>
@@ -1211,7 +1211,7 @@ export function GradeDaAgenda({
       data-testid="grade-da-agenda"
       data-visao={visao}
       className={cn(
-        "flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-surface",
+        "relative isolate flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-surface",
         className,
       )}
     >

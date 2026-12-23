@@ -388,7 +388,7 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground tabular-nums">
           {isError
             ? t("Não foi possível carregar seus números.")
             : list.length === 0
@@ -406,7 +406,7 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
               <ArrowsClockwise
                 size={14}
                 className={checking ? "animate-spin" : undefined}
-                aria-hidden
+                aria-hidden="true"
               />
               {t("Atualizar saúde")}
             </Button>
@@ -423,13 +423,14 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
             <Button
               variant="outline"
               size="sm"
+              className="tabular-nums"
               disabled={loteOcupado}
               onClick={() => void handleLote(true)}
             >
               {loteOcupado ? (
-                <CircleNotch size={14} className="animate-spin" aria-hidden />
+                <CircleNotch size={14} className="animate-spin" aria-hidden="true" />
               ) : (
-                <Pause size={14} aria-hidden />
+                <Pause size={14} aria-hidden="true" />
               )}
               {t("Pausar todas")} ({paraPausar.length})
             </Button>
@@ -438,13 +439,14 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
             <Button
               variant="outline"
               size="sm"
+              className="tabular-nums"
               disabled={loteOcupado}
               onClick={() => void handleLote(false)}
             >
               {loteOcupado ? (
-                <CircleNotch size={14} className="animate-spin" aria-hidden />
+                <CircleNotch size={14} className="animate-spin" aria-hidden="true" />
               ) : (
-                <Play size={14} aria-hidden />
+                <Play size={14} aria-hidden="true" />
               )}
               {t("Retomar todas")} ({paraRetomar.length})
             </Button>
@@ -456,9 +458,9 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
           <AgendaDePausa canais={list} />
           <Button size="sm" disabled={creating || !wahaConfigured} onClick={handleConnectNew}>
             {creating ? (
-              <CircleNotch size={14} className="animate-spin" aria-hidden />
+              <CircleNotch size={14} className="animate-spin" aria-hidden="true" />
             ) : (
-              <Plus size={14} aria-hidden />
+              <Plus size={14} aria-hidden="true" />
             )}
             {t("Conectar novo WhatsApp")}
           </Button>
@@ -498,7 +500,7 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
         if (await copyToClipboard(connectionDetail)) toast.success(t("Copiado!"));
         else toast.error(t("Não foi possível copiar. Selecione e copie manualmente."));
       }}>{t("Copiar detalhes")}</Button></details>}
-      <Link href="/app/settings/atendimento" className="text-sm underline max-md:flex max-md:min-h-11 max-md:items-center">{t("Configurar responsáveis por número")}</Link>
+      <Link href="/app/settings/atendimento" className="self-start rounded-sm text-sm underline underline-offset-4 transition-colors duration-150 ease-out hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:flex max-md:min-h-11 max-md:items-center">{t("Configurar responsáveis por número")}</Link>
       {!wahaConfigured && (
         <div className="rounded-md border border-warning bg-warning-bg p-4 text-sm text-warning-fg">
           <p className="font-medium">{t("O serviço do WhatsApp não está configurado.")}</p>
@@ -574,8 +576,8 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <Phone size={16} className="text-muted-foreground" aria-hidden />
-                      <span className="truncate text-sm font-medium">{channelLabel(c, t)}</span>
+                      <Phone size={16} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <span className="truncate text-sm font-medium text-text">{channelLabel(c, t)}</span>
                       {ehCanalOficial(c) && (
                         <Badge variant="default" className="shrink-0">
                           {t("API oficial")}
@@ -583,15 +585,17 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
                       )}
                     </div>
                     {c.phone_number && c.display_name && (
-                      <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+                      <p className="mt-0.5 font-mono text-xs text-muted-foreground tabular-nums">
                         {c.phone_number}
                       </p>
                     )}
                   </div>
-                  <Badge variant={info.variant}>{info.label}</Badge>
-                  {pausado && <Badge variant="neutral">{t("Pausado")}</Badge>}
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                    <Badge variant={info.variant}>{info.label}</Badge>
+                    {pausado && <Badge variant="neutral">{t("Pausado")}</Badge>}
+                  </div>
                 </div>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground tabular-nums">
                   {c.last_health_check_at
                     ? `${t("Verificado")} ${new Date(c.last_health_check_at).toLocaleString(tagDoIdioma)}`
                     : t("Ainda não verificado")}
@@ -971,11 +975,12 @@ function QrDialog({
             // Sem `key={tick}`: trocar só o src reaproveita o mesmo <img>, e o
             // browser segura o frame anterior até decodificar o novo. Remontar o
             // elemento a cada refresh é o que causaria o flash branco.
+            // Fundo branco óptico fixo (quiet zone do QR code nos temas claro e escuro).
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={`/api/v1/channel-sessions/${sessionId}/qr?t=${tick}`}
               alt={t("QR Code para conectar WhatsApp")}
-              className="h-64 w-64 rounded-md border bg-white p-2"
+              className="h-64 w-64 rounded-md border border-border bg-white p-2"
             />
             } />
           ) : status === "WORKING" ? (

@@ -226,7 +226,13 @@ export function AcoesDaAssinatura(p: PropsDasAcoes) {
             aria-invalid={documentoErrado}
             aria-describedby="documento-de-quem-paga-ajuda"
           />
-          <p id="documento-de-quem-paga-ajuda" className="text-xs text-muted-foreground">
+          <p
+            id="documento-de-quem-paga-ajuda"
+            role={documentoErrado ? "alert" : undefined}
+            className={`text-xs ${
+              documentoErrado ? "text-[color:var(--color-error-fg)]" : "text-muted-foreground"
+            }`}
+          >
             {documentoErrado
               ? t("Confira o CPF ou CNPJ: os dígitos não batem.")
               : t("Vai direto para o Asaas, que emite a cobrança neste documento; não fica guardado neste sistema. Confira antes de assinar: para trocar depois, fale com quem administra o sistema.")}
@@ -328,7 +334,12 @@ export function AcoesDaAssinatura(p: PropsDasAcoes) {
           <div className="flex flex-wrap items-end gap-2">
           <div className="space-y-1">
             <Label htmlFor="novo-plano">{t("Novo plano")}</Label>
-            <select id="novo-plano" className="h-9 rounded-md border bg-background px-2 text-sm" value={novo} onChange={(e) => setNovo(e.target.value)}>
+            <select
+              id="novo-plano"
+              className="h-9 rounded-md border border-border bg-surface px-2.5 text-sm text-text transition-colors focus-visible:border-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              value={novo}
+              onChange={(e) => setNovo(e.target.value)}
+            >
               {p.planosParaTroca.map((plano) => (
                 <option key={plano.id} value={plano.id}>
                   {plano.nome}
@@ -338,12 +349,16 @@ export function AcoesDaAssinatura(p: PropsDasAcoes) {
           </div>
           </div>
           {p.planoAtual && selecionado && (
-            <div className="grid gap-2 text-sm sm:grid-cols-2" aria-live="polite">
+            <div className="grid gap-3 text-sm sm:grid-cols-2" aria-live="polite">
               {[p.planoAtual, selecionado].map((plano, i) => (
-                <section key={plano.id} className="rounded-md bg-muted/40 p-3">
-                  <h3 className="font-medium">{i === 0 ? t("Plano atual") : t("Novo plano")}: {plano.nome}</h3>
-                  <p>{reais(plano.preco_cents)} / {plano.intervalo === "ano" ? t("ano") : t("mês")}</p>
-                  <ul className="mt-2 space-y-1 text-muted-foreground">
+                <section key={plano.id} className="rounded-md bg-surface-elevated/60 p-3.5">
+                  <h3 className="font-semibold text-text">
+                    {i === 0 ? t("Plano atual") : t("Novo plano")}: {plano.nome}
+                  </h3>
+                  <p className="mt-0.5 font-medium text-text tabular-nums">
+                    {reais(plano.preco_cents)} / {plano.intervalo === "ano" ? t("ano") : t("mês")}
+                  </p>
+                  <ul className="mt-2 space-y-1 text-xs text-muted-foreground tabular-nums">
                     <li>{t("Pessoas")}: {plano.max_assentos ?? t("sem limite")}</li>
                     <li>{t("Números conectados")}: {plano.max_canais ?? t("sem limite")}</li>
                     <li>{t("IA por mês")}: {plano.teto_ia_usd_cents === null ? t("sem limite") : dolares(plano.teto_ia_usd_cents)}</li>

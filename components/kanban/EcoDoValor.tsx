@@ -41,5 +41,5 @@ export function EcoDoValor<T extends FieldValues>({
   // enquanto `formatCents` lê unidades menores. Em moeda sem centavos as duas
   // réguas divergem por cem — o eco mostraria `Gs. 12.500.000` onde o card
   // mostra `Gs. 125.000`.
-  return <p className="text-xs text-muted-foreground">= {formatValorDoNegocio(centavos, moeda)}</p>;
+  return <p className="text-xs text-text-muted tabular-nums">= {formatValorDoNegocio(centavos, moeda)}</p>;
 }

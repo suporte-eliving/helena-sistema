@@ -83,7 +83,7 @@ export function TemplateMenu({ open, query, templates, grupos = [], onPick, onCl
             <button
               key={tpl.id}
               type="button"
-              className="flex w-full flex-col items-start gap-0.5 rounded-md px-3 py-2 text-left hover:bg-muted"
+              className="flex w-full flex-col items-start gap-0.5 rounded-md px-3 py-2 text-left transition-colors duration-fast ease-out hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               onClick={() => onPick(tpl)}
             >
               <span className="flex w-full items-baseline justify-between gap-2">

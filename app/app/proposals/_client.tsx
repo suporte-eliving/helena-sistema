@@ -152,17 +152,17 @@ export function ProposalsClient({ podeCriar }: { podeCriar: boolean }) {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <span
-            aria-hidden
+            aria-hidden="true"
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-elevated text-accent shadow-xs"
           >
-            <FileText size={20} weight="duotone" />
+            <FileText size={20} weight="duotone" aria-hidden="true" />
           </span>
           <h1 className="text-2xl font-semibold tracking-tight text-text">{t("Propostas")}</h1>
         </div>
         {podeCriar ? (
           <Button asChild>
             <Link href="/app/proposals/novo">
-              <Plus size={16} weight="bold" aria-hidden />
+              <Plus size={16} weight="bold" aria-hidden="true" />
               <span>{t("Nova proposta")}</span>
             </Link>
           </Button>
@@ -205,8 +205,8 @@ export function ProposalsClient({ podeCriar }: { podeCriar: boolean }) {
           </Button>
         </Card>
       ) : propostas.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-surface p-10 text-center">
-          <FileText size={28} weight="duotone" className="text-text-muted/60" aria-hidden />
+        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border bg-surface p-10 text-center">
+          <FileText size={28} weight="duotone" className="text-text-muted/60" aria-hidden="true" />
           <p className="text-sm text-text-muted">{t("Nenhuma proposta cadastrada ainda.")}</p>
         </div>
       ) : (
@@ -220,7 +220,7 @@ export function ProposalsClient({ podeCriar }: { podeCriar: boolean }) {
               value={resumo.total.toLocaleString("pt-BR")}
               tone="accent"
               prominent
-              icon={<FileText className="h-4 w-4" />}
+              icon={<FileText className="h-4 w-4" aria-hidden="true" />}
               hint={
                 resumo.paraRevisar > 0
                   ? `${resumo.paraRevisar.toLocaleString("pt-BR")} ${t("pendentes de revisão")}`
@@ -232,7 +232,7 @@ export function ProposalsClient({ podeCriar }: { podeCriar: boolean }) {
               value={resumo.emAberto.toLocaleString("pt-BR")}
               tone={resumo.emAberto > 0 ? "info" : "default"}
               prominent
-              icon={<PaperPlaneTilt className="h-4 w-4" />}
+              icon={<PaperPlaneTilt className="h-4 w-4" aria-hidden="true" />}
               hint={`${resumo.enviadas.toLocaleString("pt-BR")} ${t("enviadas")} · ${resumo.rascunhos.toLocaleString("pt-BR")} ${t("em rascunho")}`}
             />
             <KpiMetricCard
@@ -240,7 +240,7 @@ export function ProposalsClient({ podeCriar }: { podeCriar: boolean }) {
               value={resumo.aceitas.toLocaleString("pt-BR")}
               tone={resumo.aceitas > 0 ? "success" : "default"}
               prominent
-              icon={<CheckCircle className="h-4 w-4" />}
+              icon={<CheckCircle className="h-4 w-4" aria-hidden="true" />}
               hint={
                 resumo.aceitas > 0 && resumo.valorAceitas
                   ? `${resumo.valorAceitas} · ${Math.round((resumo.aceitas / resumo.total) * 100)}% ${t("do total")}`
@@ -255,14 +255,14 @@ export function ProposalsClient({ podeCriar }: { podeCriar: boolean }) {
                 htmlFor="filtro-status-proposta"
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-text-muted"
               >
-                <Funnel size={14} aria-hidden />
+                <Funnel size={14} aria-hidden="true" />
                 {t("Status")}
               </label>
               <select
                 id="filtro-status-proposta"
                 value={statusFiltro}
                 onChange={(e) => setStatusFiltro(e.target.value as ProposalStatus | "")}
-                className="h-9 rounded-md border border-border bg-surface px-2.5 text-sm text-text transition-colors hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-500"
+                className="h-9 rounded-md border border-border bg-surface px-2.5 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-500"
               >
                 <option value="">{t("Todas")}</option>
                 {PROPOSAL_STATUSES.map((s) => (
@@ -298,25 +298,25 @@ export function ProposalsClient({ podeCriar }: { podeCriar: boolean }) {
                     <tr className="border-b border-border text-left">
                       <th
                         scope="col"
-                        className="h-10 px-4 text-xs font-medium tracking-wide text-text-muted uppercase"
+                        className="h-10 px-4 text-xs font-medium text-text-muted"
                       >
                         {t("Número")}
                       </th>
                       <th
                         scope="col"
-                        className="h-10 px-4 text-xs font-medium tracking-wide text-text-muted uppercase"
+                        className="h-10 px-4 text-xs font-medium text-text-muted"
                       >
                         {t("Título")}
                       </th>
                       <th
                         scope="col"
-                        className="h-10 px-4 text-xs font-medium tracking-wide text-text-muted uppercase"
+                        className="h-10 px-4 text-xs font-medium text-text-muted"
                       >
                         {t("Status")}
                       </th>
                       <th
                         scope="col"
-                        className="h-10 px-4 text-right text-xs font-medium tracking-wide text-text-muted uppercase"
+                        className="h-10 px-4 text-right text-xs font-medium text-text-muted"
                       >
                         {t("Valor")}
                       </th>
@@ -326,7 +326,7 @@ export function ProposalsClient({ podeCriar }: { podeCriar: boolean }) {
                     {propostasFiltradas.map((p) => (
                       <tr
                         key={p.id}
-                        className="group transition-colors duration-150 hover:bg-surface-elevated/60 max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:gap-y-1 max-md:px-4 max-md:py-2.5"
+                        className="group transition-colors duration-150 ease-out hover:bg-surface-elevated/60 max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:gap-y-1 max-md:px-4 max-md:py-2.5"
                       >
                         <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-text-muted tabular-nums max-md:p-0">
                           {p.numero !== null && p.ano !== null
@@ -336,7 +336,7 @@ export function ProposalsClient({ podeCriar }: { podeCriar: boolean }) {
                         <td className="px-4 py-3 max-md:order-first max-md:basis-full max-md:p-0">
                           <Link
                             href={`/app/proposals/${p.id}`}
-                            className="font-medium text-text underline-offset-4 transition-colors group-hover:text-accent hover:underline max-md:flex max-md:min-h-11 max-md:items-center"
+                            className="font-medium text-text underline-offset-4 transition-colors duration-150 ease-out group-hover:text-accent hover:underline max-md:flex max-md:min-h-11 max-md:items-center"
                           >
                             {p.titulo}
                           </Link>

@@ -38,10 +38,8 @@ function MedidaLinha({ m }: { m: Medida }) {
         {m.nota ? <p className="mt-0.5 text-xs text-muted-foreground">{t(m.nota)}</p> : null}
       </div>
       <span
-        className={`shrink-0 rounded-full px-2 py-0.5 text-sm tabular-nums ${
-          ausente
-            ? "text-text-muted"
-            : "bg-surface-elevated/80 font-semibold text-text"
+        className={`shrink-0 text-sm tabular-nums ${
+          ausente ? "text-text-muted" : "font-semibold text-text"
         }`}
       >
         {formatado}
@@ -53,16 +51,13 @@ function MedidaLinha({ m }: { m: Medida }) {
 function ParCard({ par }: { par: Par }) {
   const t = useT();
   return (
-    <Card className="transition-[border-color,box-shadow] duration-150 hover:border-border-strong">
+    <Card>
       <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-text-muted">
-          <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
-          <span>{t(par.titulo)}</span>
-        </CardTitle>
+        <CardTitle className="text-sm font-semibold text-text">{t(par.titulo)}</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-5 sm:flex-row">
         {/* Eficiência — o que o sistema é empurrado a maximizar. */}
-        <div className="rounded-md border border-border/70 bg-surface-elevated/45 p-4 sm:w-56 sm:shrink-0">
+        <div className="sm:w-56 sm:shrink-0">
           <p className="text-3xl font-semibold tracking-tight tabular-nums text-text">
             {formatarMedida(par.eficiencia)}
           </p>
@@ -74,13 +69,7 @@ function ParCard({ par }: { par: Par }) {
 
         {/* O custo disso. Mesmo cartão, sempre. */}
         <div className="min-w-0 flex-1 border-t border-border/70 pt-3 sm:border-l sm:border-t-0 sm:pl-6 sm:pt-0">
-          <p className="mb-2 flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-text-muted">
-            <span
-              aria-hidden
-              className="h-1.5 w-1.5 shrink-0 rounded-full bg-[color:var(--color-warning)]"
-            />
-            {t("O que isso custou")}
-          </p>
+          <p className="mb-2 text-xs font-medium text-text-muted">{t("O que isso custou")}</p>
           <div className="divide-y divide-border/60">
             {par.danos.map((d) => (
               <MedidaLinha key={d.chave} m={d} />
@@ -124,6 +113,8 @@ function ReguaAbandono({ horas, padrao, podeEditar }: { horas: number; padrao: n
         value={valor}
         inputMode="numeric"
         aria-label={t("Horas de silêncio até considerar a conversa perdida")}
+        aria-invalid={sujo && !valido}
+        aria-describedby={sujo && !valido ? "regua-abandono-erro" : undefined}
         onChange={(e) => setValor(e.target.value)}
       />
       <span>{t("horas sem resposta.")}</span>
@@ -139,17 +130,19 @@ function ReguaAbandono({ horas, padrao, podeEditar }: { horas: number; padrao: n
         </Button>
       ) : null}
       {sujo && !valido ? (
-        <span className="text-destructive">{t("Use um número inteiro entre 1 e 2160.")}</span>
+        <span id="regua-abandono-erro" role="alert" className="text-[color:var(--color-error-fg)]">
+          {t("Use um número inteiro entre 1 e 2160.")}
+        </span>
       ) : null}
       {/* Falha VISÍVEL: sem isto, um erro de escrita deixaria a tela mostrando o
           valor digitado como se tivesse sido salvo. */}
       {salvar.isError ? (
-        <span className="text-destructive">{t("Não foi possível salvar. Tente de novo.")}</span>
+        <span role="alert" className="text-[color:var(--color-error-fg)]">
+          {t("Não foi possível salvar. Tente de novo.")}
+        </span>
       ) : null}
       {horas === padrao && !sujo ? (
-        <span className="rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] text-text-muted">
-          {t("(padrão do sistema)")}
-        </span>
+        <span className="text-xs text-text-muted">{t("(padrão do sistema)")}</span>
       ) : null}
     </div>
   );

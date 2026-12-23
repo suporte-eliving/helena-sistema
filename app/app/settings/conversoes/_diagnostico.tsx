@@ -7,9 +7,9 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 
 const ESTILO: Record<Saude, string> = {
-  ok: "border-emerald-500/40 bg-emerald-500/10",
-  atencao: "border-amber-500/40 bg-amber-500/10",
-  problema: "border-destructive/40 bg-destructive/10",
+  ok: "border-success/40 bg-success-bg text-success-fg",
+  atencao: "border-warning/40 bg-warning-bg text-warning-fg",
+  problema: "border-error/40 bg-error-bg text-error-fg",
 };
 
 const ROTULO: Record<Saude, string> = { ok: "OK", atencao: "Atenção", problema: "Problema" };

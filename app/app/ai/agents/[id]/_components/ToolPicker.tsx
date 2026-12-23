@@ -89,7 +89,7 @@ const TODOS_OS_PACOTES: ReadonlyArray<ToolBundle> = PACOTES.map((p) => p.id);
 
 const CLASSE_RISCO: Record<ToolRisk, string> = {
   seguro: "border-border/60 text-muted-foreground",
-  atencao: "border-amber-500/40 text-amber-700 dark:text-amber-400",
+  atencao: "border-warning/40 text-warning-fg",
   critico: "border-destructive/40 text-destructive",
 };
 
@@ -97,7 +97,7 @@ function BadgeRisco({ risco }: { risco: ToolRisk }) {
   const t = useT();
   const meta = riscoMeta(risco);
   return (
-    <Badge variant="outline" className={`text-[11px] ${CLASSE_RISCO[risco]}`} title={t(meta.explicacao)}>
+    <Badge variant="outline" className={`text-xs ${CLASSE_RISCO[risco]}`} title={t(meta.explicacao)}>
       {t(meta.rotulo)}
     </Badge>
   );
@@ -155,7 +155,7 @@ function FichaCapacidade({
           </span>
         ) : null}
         {mostrarNomeTecnico ? (
-          <code className="block font-mono text-[11px] text-muted-foreground">
+          <code className="block font-mono text-xs text-muted-foreground">
             {capacidade.name}
           </code>
         ) : null}
@@ -351,7 +351,7 @@ export function ToolPicker({ value: valorSalvo, onChange, disabled, ocultar }: P
     <div className="space-y-4" data-testid="tool-picker">
       {/* Consumo do teto — o número que impede a surpresa no salvar. */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/30 p-3">
-        <p className="text-sm">
+        <p className="text-sm tabular-nums">
           <strong data-testid="consumo-teto">
             {value.length} {t("de")} {TETO_TOOLS_POR_AGENTE}
           </strong>{" "}
@@ -403,13 +403,13 @@ export function ToolPicker({ value: valorSalvo, onChange, disabled, ocultar }: P
                       {t(pacote.rotulo)}
                     </label>
                     {estado === "parcial" ? (
-                      <Badge variant="outline" className="text-[11px]">
+                      <Badge variant="outline" className="text-xs">
                         {t("parcial")}
                       </Badge>
                     ) : null}
                   </div>
                   <p className="text-xs text-muted-foreground">{t(pacote.explicacao)}</p>
-                  <p className="text-xs text-muted-foreground" data-testid={`contagem-${pacote.id}`}>
+                  <p className="text-xs text-muted-foreground tabular-nums" data-testid={`contagem-${pacote.id}`}>
                     {textoDaContagem(total, ligadas, t)}
                   </p>
                 </div>
@@ -455,7 +455,7 @@ export function ToolPicker({ value: valorSalvo, onChange, disabled, ocultar }: P
           data-testid="toggle-avancado"
           aria-expanded={avancado}
           onClick={() => setAvancado((v) => !v)}
-          className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+          className="rounded-xs text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           {avancado ? t("Esconder a lista completa") : t("Escolher uma a uma (modo avançado)")}
         </button>
@@ -502,7 +502,7 @@ export function ToolPicker({ value: valorSalvo, onChange, disabled, ocultar }: P
       {orfas.length > 0 ? (
         <div
           data-testid="capacidades-orfas"
-          className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-400"
+          className="space-y-2 rounded-md border border-warning/40 bg-warning-bg p-3 text-xs text-warning-fg"
         >
           <p>
             {orfas.length === 1
@@ -522,7 +522,7 @@ export function ToolPicker({ value: valorSalvo, onChange, disabled, ocultar }: P
               // "desligar as órfãs" não pode levá-las junto.
               onChange(value.filter((id) => porNome.has(id) || remotas.includes(id)));
             }}
-            className="font-medium underline underline-offset-4 disabled:opacity-50"
+            className="rounded-xs font-medium underline underline-offset-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           >
             {t("Desligar")} {orfas.length === 1 ? t("essa capacidade") : t("essas capacidades")}
           </button>

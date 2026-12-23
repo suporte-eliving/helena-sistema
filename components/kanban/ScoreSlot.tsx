@@ -56,7 +56,7 @@ export function ScoreSlot({ probability, band, reason, factors }: ScoreSlotProps
           // O rótulo acessível carrega o número E a faixa: "72%" lido sozinho
           // não diz se é bom ou ruim para quem não vê a barra.
           aria-label={`${t("Probabilidade")} ${probability}%, ${bandLabel(band, t)}. ${t("Ver o porquê.")}`}
-          className="flex min-w-0 items-center gap-2 rounded-md text-left"
+          className="flex min-w-0 items-center gap-2 rounded-md text-left transition-colors duration-fast ease-out hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span
             className="h-[3px] w-16 shrink-0 overflow-hidden rounded-full bg-border"
@@ -82,7 +82,7 @@ export function ScoreSlot({ probability, band, reason, factors }: ScoreSlotProps
         onClick={pare}
         data-testid="score-evidencias"
       >
-        <p className="font-medium text-text">{bandLabel(band, t)} · {probability}%</p>
+        <p className="font-medium text-text tabular-nums">{bandLabel(band, t)} · {probability}%</p>
         {reason !== "" && <p className="mt-1 text-text-muted">{reason}</p>}
 
         {factors.length > 0 ? (

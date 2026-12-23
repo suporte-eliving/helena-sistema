@@ -182,35 +182,42 @@ export function Comandas({
   });
 
   return (
-    <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[320px_1fr]">
-      <section className="flex min-h-0 flex-col gap-2">
+    <div className="grid min-h-0 flex-1 gap-5 lg:grid-cols-[320px_1fr]">
+      <section className="flex min-h-0 flex-col gap-3">
         {podeLancar ? (
           <Button onClick={() => abrir.mutate()} disabled={abrir.isPending}>
             {t("Nova comanda")}
           </Button>
         ) : null}
 
-        <ul className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" data-testid="lista-de-comandas">
+        <ul className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" data-testid="lista-de-comandas">
           {(lista.data ?? []).map((c) => (
             <li key={c.id}>
               <button
                 type="button"
                 onClick={() => setAbertaId(c.id)}
+                aria-pressed={abertaId === c.id}
                 data-testid={`comanda-${c.number}`}
-                className={`flex w-full items-center justify-between rounded-md border p-2 text-left text-sm ${
-                  abertaId === c.id ? "border-accent bg-surface-elevated" : "border-border"
+                className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left text-sm transition-[border-color,background-color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
+                  abertaId === c.id
+                    ? "border-accent bg-surface-elevated shadow-xs"
+                    : "border-border bg-surface hover:border-border-strong hover:bg-surface-elevated/40"
                 }`}
               >
-                <span>
-                  <span className="font-medium">#{c.number}</span>{" "}
+                <span className="min-w-0 truncate">
+                  <span className="font-semibold text-text tabular-nums">#{c.number}</span>{" "}
                   <span className="text-xs text-text-muted">{t(ROTULO_DO_STATUS[c.status])}</span>
                 </span>
-                <span className="tabular-nums">{formatCents(c.total_cents, c.currency)}</span>
+                <span className="shrink-0 font-medium text-text tabular-nums">
+                  {formatCents(c.total_cents, c.currency)}
+                </span>
               </button>
             </li>
           ))}
           {lista.data?.length === 0 ? (
-            <li className="p-2 text-sm text-text-muted">{t("Nenhuma comanda ainda.")}</li>
+            <li className="rounded-lg border border-dashed border-border bg-surface p-4 text-center text-sm text-text-muted">
+              {t("Nenhuma comanda ainda.")}
+            </li>
           ) : null}
         </ul>
 
@@ -224,18 +231,20 @@ export function Comandas({
         />
       </section>
 
-      <section className="min-h-0 overflow-y-auto rounded-md border border-border p-3">
+      <section className="min-h-0 overflow-y-auto rounded-lg border border-border bg-surface p-5 shadow-xs">
         {!comanda ? (
-          <p className="text-sm text-text-muted">{t("Escolha uma comanda à esquerda.")}</p>
+          <p className="py-6 text-center text-sm text-text-muted">
+            {t("Escolha uma comanda à esquerda.")}
+          </p>
         ) : (
-          <div className="flex flex-col gap-4">
-            <header className="flex items-baseline justify-between">
-              <h2 className="text-lg font-semibold">
+          <div className="flex flex-col gap-5">
+            <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/60 pb-3">
+              <h2 className="text-lg font-semibold tracking-tight text-text tabular-nums">
                 {t("Comanda")} #{comanda.number}
               </h2>
-              <span className="text-sm text-text-muted">
+              <span className="text-sm text-text-muted tabular-nums">
                 {comanda.contact_id && fidelidade.data ? (
-                  <span className="mr-2" data-testid="saldo-de-fidelidade">
+                  <span className="mr-2 font-medium text-text" data-testid="saldo-de-fidelidade">
                     {fidelidade.data.saldo} {t("ponto(s)")}
                   </span>
                 ) : null}
@@ -244,47 +253,70 @@ export function Comandas({
               </span>
             </header>
 
-            <table className="w-full text-sm">
-              <tbody>
-                {(comanda.sale_items ?? []).map((i) => (
-                  <tr key={i.id} className="border-b border-border/60">
-                    <td className="py-1">
-                      {i.description}
-                      {i.quantity > 1 ? ` ×${i.quantity}` : ""}
-                      {i.commission_percent > 0 ? (
-                        <span className="ml-2 text-xs text-text-muted">
-                          {t("comissão")} {i.commission_percent}%
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="py-1 text-right tabular-nums">
-                      {formatCents(i.total_cents, moeda)}
-                    </td>
-                    <td className="w-8 text-right">
-                      {comanda.status === "open" && podeLancar ? (
-                        <button
-                          type="button"
-                          aria-label={t("Remover item")}
-                          onClick={() => removerItem.mutate(i.id)}
-                          className="text-text-muted hover:text-text"
-                        >
-                          ×
-                        </button>
-                      ) : null}
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left text-xs font-medium text-text-muted">
+                    <th scope="col" className="pb-2 pr-4">
+                      {t("Descrição")}
+                    </th>
+                    <th scope="col" className="pb-2 pr-2 text-right">
+                      {t("Valor")}
+                    </th>
+                    <th scope="col" className="w-8 pb-2">
+                      <span className="sr-only">{t("Ações")}</span>
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td className="pt-2 font-medium">{t("Total")}</td>
-                  <td className="pt-2 text-right font-medium tabular-nums" data-testid="total-da-comanda">
-                    {formatCents(comanda.total_cents, moeda)}
-                  </td>
-                  <td />
-                </tr>
-              </tfoot>
-            </table>
+                </thead>
+                <tbody>
+                  {(comanda.sale_items ?? []).map((i) => (
+                    <tr
+                      key={i.id}
+                      className="border-b border-border/50 transition-colors hover:bg-surface-elevated/40"
+                    >
+                      <td className="py-2.5 pr-4 text-text">
+                        <span className="font-medium">{i.description}</span>
+                        {i.quantity > 1 ? (
+                          <span className="ml-1 text-text-muted tabular-nums">×{i.quantity}</span>
+                        ) : null}
+                        {i.commission_percent > 0 ? (
+                          <span className="ml-2 text-xs text-text-muted tabular-nums">
+                            {t("comissão")} {i.commission_percent}%
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="whitespace-nowrap py-2.5 pr-2 text-right font-medium text-text tabular-nums">
+                        {formatCents(i.total_cents, moeda)}
+                      </td>
+                      <td className="w-8 py-2.5 text-right">
+                        {comanda.status === "open" && podeLancar ? (
+                          <button
+                            type="button"
+                            aria-label={t("Remover item")}
+                            onClick={() => removerItem.mutate(i.id)}
+                            className="rounded-sm px-1 text-text-muted transition-colors hover:text-[color:var(--color-error-fg)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            ×
+                          </button>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t border-border">
+                    <td className="pt-3 pr-4 font-semibold text-text">{t("Total")}</td>
+                    <td
+                      className="pt-3 pr-2 text-right text-base font-semibold text-text tabular-nums"
+                      data-testid="total-da-comanda"
+                    >
+                      {formatCents(comanda.total_cents, moeda)}
+                    </td>
+                    <td />
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
 
             {comanda.status === "open" && podeLancar ? (
               <FormularioDeItem
@@ -360,7 +392,7 @@ function FormularioDeItem({
         setTipoId("");
       }}
     >
-      <label className="flex flex-col gap-1 text-xs text-text-muted">
+      <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
         {t("Serviço")}
         <select
           value={tipoId}
@@ -379,7 +411,7 @@ function FormularioDeItem({
               setPreco((escolhido.default_price_cents / 100).toFixed(2));
             }
           }}
-          className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
+          className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           <option value="">{t("Avulso")}</option>
           {tipos.map((x) => (
@@ -390,17 +422,17 @@ function FormularioDeItem({
         </select>
       </label>
 
-      <label className="flex flex-col gap-1 text-xs text-text-muted">
+      <label className="flex min-w-[180px] flex-1 flex-col gap-1 text-xs font-medium text-text-muted">
         {t("Descrição")}
         <input
           value={descricao}
           data-testid="item-descricao"
           onChange={(e) => setDescricao(e.target.value)}
-          className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
+          className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         />
       </label>
 
-      <label className="flex flex-col gap-1 text-xs text-text-muted">
+      <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
         {t("Valor")}
         <input
           value={preco}
@@ -408,7 +440,7 @@ function FormularioDeItem({
           placeholder="0,00"
           data-testid="item-valor"
           onChange={(e) => setPreco(e.target.value)}
-          className="w-28 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
+          className="w-28 rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-right text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         />
       </label>
 
@@ -445,13 +477,13 @@ function Fechamento({
 
   return (
     <div className="flex flex-wrap items-end gap-2 border-t border-border pt-3">
-      <label className="flex flex-col gap-1 text-xs text-text-muted">
+      <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
         {t("Forma de pagamento")}
         <select
           value={formaId}
           data-testid="forma-de-pagamento"
           onChange={(e) => setFormaId(e.target.value)}
-          className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
+          className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           <option value="">{t("Escolha")}</option>
           {formas.map((f) => (
@@ -463,7 +495,7 @@ function Fechamento({
       </label>
 
       {temContato ? (
-        <label className="flex flex-col gap-1 text-xs text-text-muted">
+        <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
           {t("Pontos de fidelidade")}
           <input
             value={pontos}
@@ -471,7 +503,7 @@ function Fechamento({
             placeholder="0"
             data-testid="pontos-de-fidelidade"
             onChange={(e) => setPontos(e.target.value)}
-            className="w-24 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
+            className="w-24 rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-right text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
       ) : null}
@@ -499,7 +531,11 @@ function Fechamento({
         frente. Aqui ela vê antes de tentar, e o texto diz onde resolver.
       */}
       {escolhida && !escolhida.account_id ? (
-        <p className="w-full text-xs text-danger" data-testid="aviso-forma-sem-conta">
+        <p
+          role="alert"
+          className="w-full text-xs text-[color:var(--color-error-fg)]"
+          data-testid="aviso-forma-sem-conta"
+        >
           {t(
             "Esta forma de pagamento ainda não tem conta de destino. Defina em Configurações › Financeiro.",
           )}
@@ -529,7 +565,7 @@ function Estorno({
         setMotivo("");
       }}
     >
-      <label className="flex flex-1 flex-col gap-1 text-xs text-text-muted">
+      <label className="flex flex-1 flex-col gap-1 text-xs font-medium text-text-muted">
         {/*
           O motivo é obrigatório na rota, e o rótulo diz por quê: um estorno sem
           motivo é um buraco no caixa que ninguém explica três meses depois.
@@ -539,7 +575,7 @@ function Estorno({
           value={motivo}
           data-testid="motivo-do-estorno"
           onChange={(e) => setMotivo(e.target.value)}
-          className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
+          className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         />
       </label>
       <Button

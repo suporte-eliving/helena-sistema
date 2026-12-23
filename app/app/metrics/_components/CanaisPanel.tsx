@@ -168,7 +168,7 @@ export function CanaisPanel({ owner }: Props) {
               </ResponsiveContainer>
             </div>
 
-            <div className="border-t border-border/70 pt-3">
+            <div className="overflow-x-auto border-t border-border/70 pt-3">
               <Table className="max-md:block">
                 <TableHeader className="max-md:hidden">
                   <TableRow>

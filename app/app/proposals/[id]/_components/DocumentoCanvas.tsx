@@ -128,7 +128,7 @@ function CampoQueFalta({
       <label htmlFor={idDoCampo} className="font-medium sm:w-56">
         {t(campo.rotulo)}
       </label>
-      <Input id={idDoCampo} value={valor} onChange={(e) => setValor(e.target.value)} className="flex-1 bg-white" />
+      <Input id={idDoCampo} value={valor} onChange={(e) => setValor(e.target.value)} className="flex-1 bg-surface" />
       <Button size="sm" disabled={ocupado || valor.trim().length === 0} onClick={() => onPreencher(valor.trim())}>
         {t("Preencher")}
       </Button>
@@ -273,30 +273,31 @@ export function DocumentoCanvas({ propostaId, podeRevisar = false, emRascunho = 
   if (!doc.modeloSlug) {
     const rotuloSugerido = doc.modeloSlugSugerido ? opcoesDeModelo.find(([s]) => s === doc.modeloSlugSugerido)?.[1] : null;
     return (
-      <div className="rounded-lg border border-dashed p-4 text-sm text-gray-600 space-y-3">
+      <div className="rounded-lg border border-dashed border-border bg-surface p-4 text-sm text-text-muted space-y-3">
         {doc.modeloSlugSugerido ? (
           <p>
-            {t("A IA sugeriu o modelo")} <strong>{rotuloSugerido ?? doc.modeloSlugSugerido}</strong>.
+            {t("A IA sugeriu o modelo")} <strong className="text-text">{rotuloSugerido ?? doc.modeloSlugSugerido}</strong>.
           </p>
         ) : (
           <p>{t("Nenhum modelo escolhido para esta proposta ainda.")}</p>
         )}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {doc.modeloSlugSugerido && (
             <button
               type="button"
               disabled={ocupado}
               onClick={() => void confirmarModelo(doc.modeloSlugSugerido!)}
-              className="rounded-md bg-gray-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
+              className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground transition-colors duration-150 ease-out hover:bg-accent-hover focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               {t("Usar este modelo")}
             </button>
           )}
           <select
+            aria-label={t("Ou escolha outro modelo")}
             disabled={ocupado}
             defaultValue=""
             onChange={(e) => e.target.value && void confirmarModelo(e.target.value)}
-            className="rounded-md border px-2 py-1.5 text-sm"
+            className="rounded-md border border-border bg-surface px-2.5 py-1.5 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             <option value="" disabled>
               {t("Ou escolha outro modelo")}
@@ -323,16 +324,16 @@ export function DocumentoCanvas({ propostaId, podeRevisar = false, emRascunho = 
   };
 
   return (
-    <div className="rounded-lg border p-4 space-y-4">
+    <div className="rounded-lg border border-border bg-surface p-4 space-y-4">
       {editavel && (
-        <div className="flex items-center gap-2 text-sm">
-          <span>{t("Modelo do documento")}</span>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-text-muted">{t("Modelo do documento")}</span>
           <select
             aria-label={t("Modelo do documento")}
             disabled={ocupado}
             value={doc.modeloSlug}
             onChange={(e) => trocarModelo(e.target.value)}
-            className="rounded-md border px-2 py-1.5 text-sm"
+            className="rounded-md border border-border bg-surface px-2.5 py-1.5 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             {opcoesDeModelo.map(([slug, rotulo]) => (
               <option key={slug} value={slug}>
@@ -344,7 +345,7 @@ export function DocumentoCanvas({ propostaId, podeRevisar = false, emRascunho = 
       )}
 
       {totalDePendencias > 0 && (
-        <div role="alert" className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 space-y-2">
+        <div role="alert" className="rounded-md border border-warning/35 bg-warning-bg p-3 text-sm text-warning-fg space-y-2">
           <p className="font-medium">
             {t("Não é possível enviar")} — {totalDePendencias} {t("pendência(s)")}
           </p>
@@ -352,11 +353,11 @@ export function DocumentoCanvas({ propostaId, podeRevisar = false, emRascunho = 
             <>
               <p>{t("O que falta preencher:")}</p>
               {editavel && camposFaltando.some((c) => c.onde === "briefing") && (
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Button size="sm" variant="outline" disabled={preenchendo || ocupado} onClick={preencherComConversa}>
                     {preenchendo ? t("Lendo a conversa…") : t("Preencher com a conversa")}
                   </Button>
-                  {avisoDeSugestao && <span className="text-gray-500">{avisoDeSugestao}</span>}
+                  {avisoDeSugestao && <span className="text-text-muted">{avisoDeSugestao}</span>}
                 </div>
               )}
               <ul className="space-y-2">

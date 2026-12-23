@@ -33,12 +33,12 @@ export default async function OperacoesPage() {
   const podeSocietario = ehPlatformAdminPleno || ROLE_RANK[activeOrg.role] >= ROLE_RANK.admin;
 
   return (
-    <div className="flex h-full flex-col gap-6 overflow-y-auto p-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">
+    <div className="flex min-h-0 flex-1 flex-col gap-5">
+      <header className="space-y-1">
+        <h1 className="text-2xl font-semibold tracking-tight text-balance text-text">
           {t("Operações e Retaguarda (ERP)")}
         </h1>
-        <p className="max-w-3xl text-sm text-muted-foreground">
+        <p className="max-w-3xl text-sm text-text-muted">
           {t(
             "Gestão operacional integrada ao caixa: fornecedores, obrigações e impostos, contratos, ativos e licenças, entregas e quadro societário com registro de decisões.",
           )}

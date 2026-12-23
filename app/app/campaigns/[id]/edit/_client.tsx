@@ -121,7 +121,7 @@ export function EditarCampanha({ id }: { id: string }) {
 
   if (campanha.isLoading || !carregado) {
     return (
-      <div className="space-y-3 p-6">
+      <div className="mx-auto max-w-3xl space-y-3">
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-64 w-full" />
       </div>
@@ -131,7 +131,7 @@ export function EditarCampanha({ id }: { id: string }) {
   const c = campanha.data;
   if (!c) {
     return (
-      <div className="p-6">
+      <div className="mx-auto max-w-3xl">
         <Card className="p-6 text-center">
           <p className="text-sm text-error-fg">{t("Não foi possível carregar a campanha.")}</p>
         </Card>
@@ -141,9 +141,9 @@ export function EditarCampanha({ id }: { id: string }) {
 
   if (c.status !== "draft") {
     return (
-      <div className="mx-auto max-w-3xl space-y-4 p-6">
-        <h1 className="text-2xl font-semibold tracking-tight">{t("Editar campanha")}</h1>
-        <Card className="space-y-3 p-4">
+      <div className="mx-auto max-w-3xl space-y-5">
+        <h1 className="text-2xl font-semibold tracking-tight text-text">{t("Editar campanha")}</h1>
+        <Card className="space-y-3 p-5">
           <p className="text-sm">
             {t(
               "Esta campanha já foi preparada: cada pessoa da lista tem o texto que vai receber guardado. Para mudar o texto ou o público, volte a campanha para rascunho — isso descarta a lista montada.",
@@ -181,16 +181,16 @@ export function EditarCampanha({ id }: { id: string }) {
     (baseLegal !== "legitimate_interest" || liaRef.trim() !== "");
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4 p-6">
+    <div className="mx-auto max-w-3xl space-y-5">
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{t("Editar campanha")}</h1>
-        <p className="text-sm text-muted-foreground">
+        <h1 className="text-2xl font-semibold tracking-tight text-text">{t("Editar campanha")}</h1>
+        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
           {t("Enquanto é rascunho, tudo muda. Depois de preparada, só o ritmo.")}
         </p>
       </header>
 
-      <Card className="space-y-4 p-4">
-        <h2 className="font-medium">{t("Informações")}</h2>
+      <Card className="space-y-4 p-5">
+        <h2 className="text-base font-medium text-text">{t("Informações")}</h2>
         <div className="space-y-2">
           <Label htmlFor="e-nome">{t("Nome da campanha")}</Label>
           <Input id="e-nome" value={nome} onChange={(e) => setNome(e.target.value)} />
@@ -199,7 +199,7 @@ export function EditarCampanha({ id }: { id: string }) {
           <Label htmlFor="e-canal">{t("Enviar pelo número")}</Label>
           <select
             id="e-canal"
-            className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
+            className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             value={canal}
             onChange={(e) => {
               setCanal(e.target.value);
@@ -243,8 +243,8 @@ export function EditarCampanha({ id }: { id: string }) {
         </fieldset>
       </Card>
 
-      <Card className="space-y-4 p-4">
-        <h2 className="font-medium">{t("Público")}</h2>
+      <Card className="space-y-4 p-5">
+        <h2 className="text-base font-medium text-text">{t("Público")}</h2>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="e-com-tags">{t("Com alguma destas etiquetas")}</Label>
@@ -270,6 +270,7 @@ export function EditarCampanha({ id }: { id: string }) {
               id="e-silencio"
               type="number"
               min={1}
+              className="tabular-nums"
               value={semInteracao}
               onChange={(e) => setSemInteracao(e.target.value)}
             />
@@ -280,6 +281,7 @@ export function EditarCampanha({ id }: { id: string }) {
               id="e-limite"
               type="number"
               min={1}
+              className="tabular-nums"
               value={limite}
               onChange={(e) => setLimite(e.target.value)}
             />
@@ -311,13 +313,13 @@ export function EditarCampanha({ id }: { id: string }) {
             {previa.isPending ? t("Contando…") : t("Ver quantas pessoas")}
           </Button>
           {previa.data && (
-            <p className="text-sm">
+            <p className="text-sm tabular-nums" aria-live="polite">
               <strong>{previa.data.elegiveis}</strong> {t("podem receber")}
               {previa.data.excluidos > 0 ? ` · ${previa.data.excluidos} ${t("ficam de fora")}` : ""}
             </p>
           )}
           {previa.data?.truncado && (
-            <p className="text-sm text-amber-600">
+            <p className="text-sm text-warning-fg" role="status">
               {t(
                 "O recorte bateu o teto de 20.000 negócios desta prévia — a lista pode estar incompleta. Refine o filtro para ver o todo.",
               )}
@@ -326,8 +328,8 @@ export function EditarCampanha({ id }: { id: string }) {
         </div>
       </Card>
 
-      <Card className="space-y-4 p-4">
-        <h2 className="font-medium">{t("Quem responder")}</h2>
+      <Card className="space-y-4 p-5">
+        <h2 className="text-base font-medium text-text">{t("Quem responder")}</h2>
         <p className="text-sm text-muted-foreground">
           {t(
             "Em branco, tudo segue como hoje: o card nasce no funil do número e quem atende é o agente publicado nele.",
@@ -338,7 +340,7 @@ export function EditarCampanha({ id }: { id: string }) {
             <Label htmlFor="e-funil">{t("Vira card no funil")}</Label>
             <select
               id="e-funil"
-              className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
+              className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               value={funil}
               onChange={(ev) => {
                 setFunil(ev.target.value);
@@ -357,7 +359,7 @@ export function EditarCampanha({ id }: { id: string }) {
             <Label htmlFor="e-etapa">{t("Na etapa")}</Label>
             <select
               id="e-etapa"
-              className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
+              className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
               value={etapa}
               onChange={(ev) => setEtapa(ev.target.value)}
               disabled={!funil}
@@ -377,7 +379,7 @@ export function EditarCampanha({ id }: { id: string }) {
           <Label htmlFor="e-agente">{t("Quem atende a resposta")}</Label>
           <select
             id="e-agente"
-            className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
+            className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             value={agente}
             onChange={(ev) => setAgente(ev.target.value)}
           >
@@ -391,8 +393,8 @@ export function EditarCampanha({ id }: { id: string }) {
         </div>
       </Card>
 
-      <Card className="space-y-4 p-4">
-        <h2 className="font-medium">{t("Mensagem")}</h2>
+      <Card className="space-y-4 p-5">
+        <h2 className="text-base font-medium text-text">{t("Mensagem")}</h2>
         {ehOficial ? (
           <ModeloDaCampanha
             channelSessionId={canal}
@@ -413,7 +415,7 @@ export function EditarCampanha({ id }: { id: string }) {
                 <li key={v}>
                   <button
                     type="button"
-                    className="rounded-md bg-surface-elevated px-1 font-mono text-xs"
+                    className="rounded-md border border-border/70 bg-surface-elevated px-1.5 py-0.5 font-mono text-xs text-text transition-colors duration-150 ease-out hover:border-border-strong hover:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     onClick={() => setTexto((atual) => `${atual}{{${v}}}`)}
                   >
                     {`{{${v}}}`}

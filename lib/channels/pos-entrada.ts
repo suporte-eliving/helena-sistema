@@ -59,6 +59,7 @@ import { origemDoNegocioPeloCanal } from "@/lib/channels/origem-do-negocio";
 import { autorizarContatoParaIA } from "@/lib/ai/elegibilidade/autorizacao";
 import { casarCampanha, lerCampanhas } from "@/lib/ai/elegibilidade/campanha";
 import { lerPessoalDoContato } from "@/lib/contacts/contato-pessoal";
+import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EventRow } from "@/lib/event-log/dispatcher";
 import { applyReactivityEvent, createSupabaseReactivityClient } from "@/lib/followup/reactivity";
@@ -1010,7 +1011,7 @@ export async function retomarAudioAdiadoDeMembroSemTranscricao(
       contactId: conv.contact_id,
       channelSessionId: conv.channel_session_id,
       messageId: params.messageId,
-      nomeDoContato: contato?.display_name ?? contato?.name ?? null,
+      nomeDoContato: nomeDoContato(contato),
       origem: "media_derive_audio_fallback",
       canal: conv.channel ?? undefined,
       messageType: "audio",

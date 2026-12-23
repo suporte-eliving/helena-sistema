@@ -69,28 +69,50 @@ export function AuditClient() {
       <Card className="p-4">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-5">
           <div className="space-y-1">
-            <label className="block text-xs text-muted-foreground">{t("Ação contém")}</label>
+            <label htmlFor="audit-action" className="block text-xs font-medium text-muted-foreground">
+              {t("Ação contém")}
+            </label>
             <Input
+              id="audit-action"
               value={actionInput}
               onChange={(e) => setActionInput(e.target.value)}
               placeholder="ex: lead.created"
             />
           </div>
           <div className="space-y-1">
-            <label className="block text-xs text-muted-foreground">{t("Tipo de recurso")}</label>
+            <label htmlFor="audit-resource" className="block text-xs font-medium text-muted-foreground">
+              {t("Tipo de recurso")}
+            </label>
             <Input
+              id="audit-resource"
               value={resourceType}
               onChange={(e) => setResourceType(e.target.value)}
               placeholder="ex: contact"
             />
           </div>
           <div className="space-y-1">
-            <label className="block text-xs text-muted-foreground">{t("De")}</label>
-            <Input type="datetime-local" value={from} onChange={(e) => setFrom(e.target.value)} />
+            <label htmlFor="audit-from" className="block text-xs font-medium text-muted-foreground">
+              {t("De")}
+            </label>
+            <Input
+              id="audit-from"
+              type="datetime-local"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+              className="tabular-nums"
+            />
           </div>
           <div className="space-y-1">
-            <label className="block text-xs text-muted-foreground">{t("Até")}</label>
-            <Input type="datetime-local" value={to} onChange={(e) => setTo(e.target.value)} />
+            <label htmlFor="audit-to" className="block text-xs font-medium text-muted-foreground">
+              {t("Até")}
+            </label>
+            <Input
+              id="audit-to"
+              type="datetime-local"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+              className="tabular-nums"
+            />
           </div>
           <div className="flex items-end">
             <Button variant="outline" className="w-full" onClick={handleExport}>
@@ -100,66 +122,76 @@ export function AuditClient() {
         </div>
       </Card>
 
-      <Card>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t("Quando")}</TableHead>
-              <TableHead>{t("Ator")}</TableHead>
-              <TableHead>{t("Ação")}</TableHead>
-              <TableHead>{t("Recurso")}</TableHead>
-              <TableHead>Request ID</TableHead>
-              <TableHead>Metadata</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {q.isLoading ? (
-              Array.from({ length: 6 }).map((_, i) => (
-                <TableRow key={i}>
-                  {Array.from({ length: 6 }).map((__, j) => (
-                    <TableCell key={j}>
-                      <Skeleton className="h-4 w-full" />
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))
-            ) : rows.length === 0 ? (
+      <Card className="overflow-hidden">
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
               <TableRow>
-                <TableCell colSpan={6} className="text-center text-sm text-muted-foreground">
-                  {t("Nenhum log no período.")}
-                </TableCell>
+                <TableHead>{t("Quando")}</TableHead>
+                <TableHead>{t("Ator")}</TableHead>
+                <TableHead>{t("Ação")}</TableHead>
+                <TableHead>{t("Recurso")}</TableHead>
+                <TableHead>Request ID</TableHead>
+                <TableHead>Metadata</TableHead>
               </TableRow>
-            ) : (
-              rows.map((r) => (
-                <TableRow key={r.id}>
-                  <TableCell className="whitespace-nowrap text-xs">
-                    {fmtDate(r.created_at, tagDoIdioma)}
-                  </TableCell>
-                  <TableCell className="text-xs font-mono">
-                    {r.acting_as_platform_admin
-                      ? "platform_admin"
-                      : r.actor_user_id
-                        ? r.actor_user_id.slice(0, 8)
-                        : r.actor_api_token_id
-                          ? `token:${r.actor_api_token_id.slice(0, 8)}`
-                          : "system"}
-                  </TableCell>
-                  <TableCell className="font-mono text-xs">{r.action}</TableCell>
-                  <TableCell className="font-mono text-xs">
-                    {r.resource_type ?? "—"}
-                    {r.resource_id ? `:${r.resource_id.slice(0, 8)}` : ""}
-                  </TableCell>
-                  <TableCell className="font-mono text-[10px] text-muted-foreground">
-                    {r.request_id ? r.request_id.slice(0, 8) : "—"}
-                  </TableCell>
-                  <TableCell className="font-mono text-[10px] text-muted-foreground">
-                    {truncJson(r.metadata)}
+            </TableHeader>
+            <TableBody>
+              {q.isLoading ? (
+                Array.from({ length: 6 }).map((_, i) => (
+                  <TableRow key={i}>
+                    {Array.from({ length: 6 }).map((__, j) => (
+                      <TableCell key={j}>
+                        <Skeleton className="h-4 w-full" />
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))
+              ) : rows.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
+                    {t("Nenhum log no período.")}
                   </TableCell>
                 </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
+              ) : (
+                rows.map((r) => {
+                  const metaResumo = truncJson(r.metadata);
+                  return (
+                    <TableRow key={r.id}>
+                      <TableCell className="whitespace-nowrap text-xs tabular-nums">
+                        {fmtDate(r.created_at, tagDoIdioma)}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap font-mono text-xs">
+                        {r.acting_as_platform_admin
+                          ? "platform_admin"
+                          : r.actor_user_id
+                            ? r.actor_user_id.slice(0, 8)
+                            : r.actor_api_token_id
+                              ? `token:${r.actor_api_token_id.slice(0, 8)}`
+                              : "system"}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap font-mono text-xs">
+                        {r.action}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap font-mono text-xs">
+                        {r.resource_type ?? "—"}
+                        {r.resource_id ? `:${r.resource_id.slice(0, 8)}` : ""}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground">
+                        {r.request_id ? r.request_id.slice(0, 8) : "—"}
+                      </TableCell>
+                      <TableCell
+                        className="max-w-[280px] truncate font-mono text-xs text-muted-foreground"
+                        title={metaResumo}
+                      >
+                        {metaResumo}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
+              )}
+            </TableBody>
+          </Table>
+        </div>
       </Card>
 
       {q.hasNextPage && (

@@ -16,8 +16,8 @@ export function ComoCriarAcesso({ motor }: { motor: "postgres" | "mysql" }) {
 
   return (
     <details className="group rounded-md border border-border bg-surface p-4" data-testid="como-criar-acesso">
-      <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium">
-        <Info size={16} aria-hidden className="text-accent" />
+      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm text-sm font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+        <Info size={16} aria-hidden="true" className="text-accent" />
         {t("Como criar um acesso só de leitura (guia rápido)")}
       </summary>
       <div className="mt-3 space-y-3 text-sm text-text-muted">
@@ -29,7 +29,7 @@ export function ComoCriarAcesso({ motor }: { motor: "postgres" | "mysql" }) {
         <ol className="list-decimal space-y-3 pl-5">
           <li>
             <p>{t("Crie um usuário novo. Troque a senha por uma forte, que você não use em nenhum outro lugar.")}</p>
-            <pre className="mt-2 overflow-x-auto rounded-md border border-border bg-surface p-3 text-xs text-text select-all">
+            <pre className="mt-2 overflow-x-auto rounded-md border border-border bg-surface-elevated p-3 text-xs text-text select-all">
               {SQL_MYSQL_CRIAR_USUARIO}
             </pre>
             <p className="mt-1 text-xs">
@@ -42,7 +42,7 @@ export function ComoCriarAcesso({ motor }: { motor: "postgres" | "mysql" }) {
                 "Crie uma view (uma tabela virtual) só com as colunas que o assistente pode ver, e libere somente ela. Troque os nomes em MAIÚSCULAS pelos do seu banco.",
               )}
             </p>
-            <pre className="mt-2 overflow-x-auto rounded-md border border-border bg-surface p-3 text-xs text-text select-all">
+            <pre className="mt-2 overflow-x-auto rounded-md border border-border bg-surface-elevated p-3 text-xs text-text select-all">
               {SQL_MYSQL_CRIAR_E_LIBERAR_VIEW}
             </pre>
             <p className="mt-1 text-xs">

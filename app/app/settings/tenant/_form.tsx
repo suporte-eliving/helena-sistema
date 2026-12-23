@@ -41,6 +41,7 @@ const TIMEZONES = FUSOS_OFERECIDOS.map((f) => f.codigo);
 export function TenantForm({ initial, onSave, onSaved }: Props) {
   const t = useT();
   const [form, setForm] = useState<TenantInput>(initial);
+  const [formError, setFormError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
   // O rótulo do nome legal e do número da empresa vem do PERFIL DO PAÍS
@@ -55,9 +56,12 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setFormError(null);
     const parsed = tenantSchema.safeParse(form);
     if (!parsed.success) {
-      toast.error(t("Dados inválidos."));
+      const msg = t("Dados inválidos.");
+      setFormError(msg);
+      toast.error(msg);
       return;
     }
     startTransition(async () => {
@@ -71,9 +75,9 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="max-w-2xl">
-      <Card className="space-y-4 p-6">
-        <div className="grid grid-cols-2 gap-4">
+    <form onSubmit={handleSubmit} className="w-full max-w-2xl">
+      <Card className="space-y-5 p-6">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="display_name">{t("Nome de exibição")}</Label>
             <Input
@@ -213,18 +217,28 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
             <Input
               id="media_retention_days"
               type="number"
+              className="tabular-nums"
               min={30}
               max={3650}
               value={form.media_retention_days}
               onChange={(e) => set("media_retention_days", Number(e.target.value))}
             />
           </div>
-          <div className="flex items-center justify-between rounded-lg border p-3">
-            <div>
+          <div className="space-y-2">
+            <Label htmlFor="privacy_policy_url">{t("URL política de privacidade")}</Label>
+            <Input
+              id="privacy_policy_url"
+              type="url"
+              value={form.privacy_policy_url ?? ""}
+              onChange={(e) => set("privacy_policy_url", e.target.value || null)}
+            />
+          </div>
+          <div className="col-span-full flex items-center justify-between gap-4 border-t border-border pt-4">
+            <div className="space-y-1">
               <Label htmlFor="media_retention_enforced">
                 {t("Limpeza automática de mídia antiga")}
               </Label>
-              <p className="text-xs text-muted-foreground">
+              <p id="media_retention_enforced_hint" className="text-xs tabular-nums text-muted-foreground">
                 {form.media_retention_enforced
                   ? t("Ligado: apaga a mídia e o anexo de nota interna com mais de {n} dias.").replace(
                       "{n}",
@@ -235,6 +249,7 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
             </div>
             <Switch
               id="media_retention_enforced"
+              aria-describedby="media_retention_enforced_hint"
               checked={form.media_retention_enforced}
               onCheckedChange={(v) => {
                 if (v && !form.media_retention_enforced) {
@@ -247,16 +262,13 @@ export function TenantForm({ initial, onSave, onSaved }: Props) {
               }}
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="privacy_policy_url">{t("URL política de privacidade")}</Label>
-            <Input
-              id="privacy_policy_url"
-              type="url"
-              value={form.privacy_policy_url ?? ""}
-              onChange={(e) => set("privacy_policy_url", e.target.value || null)}
-            />
-          </div>
         </div>
+
+        {formError ? (
+          <p role="alert" className="text-sm text-error-fg">
+            {formError}
+          </p>
+        ) : null}
 
         <div className="flex sm:justify-end">
           <Button type="submit" disabled={isPending} className="w-full sm:w-auto">

@@ -82,40 +82,51 @@ export default async function CobrancaPage({ searchParams }: { searchParams: Pro
     pagantes.length === 0 ? (
       <p className="text-sm text-muted-foreground">{t("Nenhuma empresa paga ainda. Atribua um plano no painel da empresa, em Tenants.")}</p>
     ) : (
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto rounded-lg border bg-card">
         <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-muted-foreground">
-              <th className="py-2 pr-4 font-medium">{t("Empresa")}</th>
-              <th className="pr-4 font-medium">{t("Plano")}</th>
-              <th className="pr-4 font-medium">{t("Situação")}</th>
-              <th className="pr-4 font-medium">{t("Próximo vencimento")}</th>
-              <th className="pr-4 font-medium">{t("Em atraso desde")}</th>
-              <th className="pr-4 font-medium">{t("Última leitura")}</th>
-              <th className="pr-4 font-medium">{t("Problema")}</th>
-              <th><span className="sr-only">{t("Abrir")}</span></th>
+          <thead className="border-b border-border bg-surface-elevated/45">
+            <tr className="text-left text-xs text-muted-foreground">
+              <th className="px-3 py-2.5 font-medium">{t("Empresa")}</th>
+              <th className="px-3 py-2.5 font-medium">{t("Plano")}</th>
+              <th className="px-3 py-2.5 font-medium">{t("Situação")}</th>
+              <th className="px-3 py-2.5 text-right font-medium">{t("Próximo vencimento")}</th>
+              <th className="px-3 py-2.5 text-right font-medium">{t("Em atraso desde")}</th>
+              <th className="px-3 py-2.5 text-right font-medium">{t("Última leitura")}</th>
+              <th className="px-3 py-2.5 font-medium">{t("Problema")}</th>
+              <th className="px-3 py-2.5"><span className="sr-only">{t("Abrir")}</span></th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="divide-y divide-border/75">
             {pagantes.map((c) => {
               const a = c.cobranca_assinaturas;
               const atrasada = a.provedor !== null && leituraAtrasada(a.relida_em, agora, 26);
               return (
-                <tr key={c.id} className="border-t">
-                  <td className="py-2 pr-4">{c.display_name}</td>
-                  <td className="pr-4">
+                <tr key={c.id} className="transition-colors duration-fast ease-out hover:bg-surface-elevated/60">
+                  <td className="px-3 py-2.5 font-medium">{c.display_name}</td>
+                  <td className="px-3 py-2.5">
                     {nomeDoPlano.get(a.plano_id) ?? "—"}
                     {a.plano_agendado_id && ` → ${nomeDoPlano.get(a.plano_agendado_id) ?? "—"}`}
                   </td>
-                  <td className="pr-4">{t(ROTULO_DO_ESTADO[a.estado])}</td>
-                  <td className="pr-4">{quando(a.estado === "trial" ? a.trial_ate : a.proximo_vencimento)}</td>
-                  <td className={a.estado === "em_atraso" ? "pr-4 text-error-fg" : "pr-4"}>{a.estado === "em_atraso" ? quando(a.vencida_desde) : "—"}</td>
-                  <td className={atrasada ? "pr-4 text-error-fg" : "pr-4"}>{a.provedor ? quando(a.relida_em) : "—"}</td>
-                  <td className="pr-4">{a.ultimo_erro ? t(ROTULO_DO_ERRO[a.ultimo_erro]) : "—"}</td>
-                  <td className="py-1">
-                    <div className="flex flex-wrap items-center gap-2">
+                  <td className="px-3 py-2.5">{t(ROTULO_DO_ESTADO[a.estado])}</td>
+                  <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">
+                    {quando(a.estado === "trial" ? a.trial_ate : a.proximo_vencimento)}
+                  </td>
+                  <td className={`px-3 py-2.5 text-right whitespace-nowrap tabular-nums ${a.estado === "em_atraso" ? "font-medium text-error-fg" : "text-muted-foreground"}`}>
+                    {a.estado === "em_atraso" ? quando(a.vencida_desde) : "—"}
+                  </td>
+                  <td className={`px-3 py-2.5 text-right whitespace-nowrap tabular-nums ${atrasada ? "font-medium text-error-fg" : "text-muted-foreground"}`}>
+                    {a.provedor ? quando(a.relida_em) : "—"}
+                  </td>
+                  <td className="px-3 py-2.5">{a.ultimo_erro ? t(ROTULO_DO_ERRO[a.ultimo_erro]) : "—"}</td>
+                  <td className="px-3 py-2.5 text-right">
+                    <div className="flex flex-wrap items-center justify-end gap-2">
                       {a.link_de_pagamento && <CopiarLinkDePagamento link={a.link_de_pagamento} />}
-                      <Link href={`/admin/tenants/${c.id}`} className="underline">{t("Abrir")}</Link>
+                      <Link
+                        href={`/admin/tenants/${c.id}`}
+                        className="rounded-sm text-xs font-medium text-accent underline-offset-2 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {t("Abrir")}
+                      </Link>
                     </div>
                   </td>
                 </tr>

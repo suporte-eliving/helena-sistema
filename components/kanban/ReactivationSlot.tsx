@@ -63,7 +63,7 @@ export function ReactivationSlot({
         title={t("Este negócio parou de responder")}
       >
         {t("Retomar contato?")}{" "}
-        <span className="text-text-muted" title={`${t("A sugestão vence em")} ${resta}`}>
+        <span className="text-text-muted tabular-nums" title={`${t("A sugestão vence em")} ${resta}`}>
           · {resta}
         </span>
       </span>
@@ -74,8 +74,9 @@ export function ReactivationSlot({
           onClick={(e) => decide(e, "accept")}
           aria-label={t("Retomar contato com este negócio")}
           className={cn(
-            "rounded-md px-1.5 py-0.5 text-[11px] font-medium transition-colors",
+            "rounded-md px-1.5 py-0.5 text-[11px] font-medium transition-[background-color,color,scale] duration-fast ease-out active:scale-[0.97]",
             "bg-warning-fg/10 text-warning-fg hover:bg-warning-fg/20",
+            "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
             "disabled:opacity-50",
           )}
         >
@@ -90,8 +91,9 @@ export function ReactivationSlot({
           // de negócio esquecido.
           aria-label={t("Encerrar: não retomar este negócio")}
           className={cn(
-            "rounded-md px-1.5 py-0.5 text-[11px] transition-colors",
+            "rounded-md px-1.5 py-0.5 text-[11px] transition-[background-color,color,scale] duration-fast ease-out active:scale-[0.97]",
             "text-text-muted hover:bg-surface-elevated hover:text-text",
+            "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
             "disabled:opacity-50",
           )}
         >

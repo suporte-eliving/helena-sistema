@@ -207,7 +207,7 @@ export function StageColumn({
                     : `${t("Selecionar todos em")} ${stage.name}`
                 }
                 className={cn(
-                  "h-4 w-4 shrink-0 cursor-pointer accent-accent transition-opacity",
+                  "h-4 w-4 shrink-0 cursor-pointer accent-accent transition-opacity duration-fast ease-out",
                   "focus:opacity-100 disabled:cursor-default",
                   // `pointer-coarse:opacity-100` pelo mesmo motivo da caixa do
                   // card (ver `components/kanban/KanbanCard.tsx`): no toque o
@@ -238,13 +238,13 @@ export function StageColumn({
             ) : (
               <h2 className="flex-1 truncate text-sm font-semibold text-text">{stage.name}</h2>
             )}
-            <span className="rounded-full bg-surface px-2 py-0.5 text-[11px] font-medium text-text-muted tabular-nums">
+            <span className="rounded-full bg-surface px-2 py-0.5 text-xs font-medium text-text-muted tabular-nums">
               {selecionadosAqui > 0 ? `${selecionadosAqui}/${leads.length}` : leads.length}
             </span>
           </div>
 
           {temTotal && (
-            <div className="border-b border-border px-3 py-1.5 text-[11px] text-text-muted tabular-nums">
+            <div className="border-b border-border px-3 py-1.5 text-xs text-text-muted tabular-nums">
               {formatSomaPorMoeda(totais, formatValorDoNegocio, { primeira })}
               {ponderados !== null && (
                 <span className="ml-2">
@@ -263,7 +263,7 @@ export function StageColumn({
             ref={provided.innerRef}
             {...provided.droppableProps}
             className={cn(
-              "flex flex-1 flex-col gap-2 p-2 transition-colors",
+              "flex flex-1 flex-col gap-2 p-2 transition-colors duration-fast ease-out",
               snapshot.isDraggingOver && "bg-accent/5",
             )}
           >
@@ -293,7 +293,7 @@ export function StageColumn({
             ))}
             {provided.placeholder}
             {leads.length === 0 && !snapshot.isDraggingOver && (
-              <div className="flex h-20 items-center justify-center text-[11px] text-text-muted">
+              <div className="flex h-20 items-center justify-center text-xs text-text-muted">
                 {t("vazio")}
               </div>
             )}
@@ -354,7 +354,7 @@ function NomeDaEtapaNoQuadro({
           e.currentTarget.blur();
         }
       }}
-      className="min-w-0 flex-1 truncate rounded-sm bg-transparent px-1 py-0.5 text-sm font-semibold text-text outline-hidden hover:bg-surface focus:bg-surface"
+      className="min-w-0 flex-1 truncate rounded-sm bg-transparent px-1 py-0.5 text-sm font-semibold text-text outline-hidden transition-colors duration-fast ease-out hover:bg-surface focus:bg-surface focus-visible:ring-2 focus-visible:ring-ring"
     />
   );
 }

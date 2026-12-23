@@ -68,10 +68,10 @@ export function ZonaDePerigoDaOrganizacao({ displayName }: Props) {
   return (
     <Card
       data-testid="zona-de-perigo"
-      className="max-w-2xl space-y-4 border-destructive/40 p-6"
+      className="w-full max-w-2xl space-y-4 border-error/40 p-6"
     >
       <div>
-        <h2 className="text-base font-semibold tracking-tight text-destructive">
+        <h2 className="text-base font-semibold tracking-tight text-error-fg">
           {t("Zona de perigo")}
         </h2>
         <p className="text-sm text-muted-foreground">
@@ -120,6 +120,7 @@ export function ZonaDePerigoDaOrganizacao({ displayName }: Props) {
               value={digitado}
               onChange={(e) => setDigitado(e.target.value)}
               autoComplete="off"
+              aria-invalid={digitado.length > 0 && !confere}
             />
           </div>
 

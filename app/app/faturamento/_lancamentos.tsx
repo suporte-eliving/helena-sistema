@@ -111,12 +111,14 @@ export function ListaDeLancamentos({
   const pode = podeLancar && descricao.trim().length > 0 && cents !== null && contaId !== "";
 
   return (
-    <section className="rounded-md border border-border p-3">
-      <h2 className="mb-2 text-sm font-semibold">{t("Lançamentos do período")}</h2>
+    <section className="rounded-lg border border-border bg-surface p-4 shadow-xs">
+      <h2 className="mb-3 border-b border-border/60 pb-2 text-sm font-semibold tracking-tight text-text">
+        {t("Lançamentos do período")}
+      </h2>
 
       {podeLancar ? (
         <form
-          className="mb-3 flex flex-wrap items-end gap-2 border-b border-border pb-3"
+          className="mb-4 grid gap-3 border-b border-border pb-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6"
           onSubmit={(e) => {
             e.preventDefault();
             if (!pode) return;
@@ -140,7 +142,7 @@ export function ListaDeLancamentos({
             setVencimento("");
           }}
         >
-          <label className="flex flex-col gap-1 text-xs text-text-muted">
+          <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
             {t("Tipo")}
             <select
               value={direcao}
@@ -151,20 +153,20 @@ export function ListaDeLancamentos({
                 setPlanoId("");
                 if (novaDirecao === "in") setFornecedorId("");
               }}
-              className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
+              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
             >
               <option value="out">{t("Saída")}</option>
               <option value="in">{t("Entrada")}</option>
             </select>
           </label>
 
-          <label className="flex flex-col gap-1 text-xs text-text-muted">
+          <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
             {t("Conta")}
             <select
               value={contaId}
               data-testid="lancamento-conta"
               onChange={(e) => setContaId(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
+              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
             >
               <option value="">{t("Escolha")}</option>
               {contas.map((c) => (
@@ -176,13 +178,13 @@ export function ListaDeLancamentos({
           </label>
 
           {planos.length > 0 ? (
-            <label className="flex flex-col gap-1 text-xs text-text-muted">
+            <label className="flex flex-col gap-1 text-xs font-medium text-text-muted sm:col-span-2">
               {t("Plano de contas")}
               <select
                 value={planoId}
                 data-testid="lancamento-plano"
                 onChange={(e) => setPlanoId(e.target.value)}
-                className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
+                className="w-full min-w-0 rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
               >
                 <option value="">{t("Sem plano (classificar depois)")}</option>
                 {planosCompativeis.map((p) => (
@@ -195,13 +197,13 @@ export function ListaDeLancamentos({
           ) : null}
 
           {direcao === "out" && fornecedores.length > 0 ? (
-            <label className="flex flex-col gap-1 text-xs text-text-muted">
+            <label className="flex flex-col gap-1 text-xs font-medium text-text-muted sm:col-span-2">
               {t("Fornecedor (opcional)")}
               <select
                 value={fornecedorId}
                 data-testid="lancamento-fornecedor"
                 onChange={(e) => setFornecedorId(e.target.value)}
-                className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
+                className="w-full min-w-0 rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
               >
                 <option value="">{t("Sem vínculo direto")}</option>
                 {fornecedores.map((f) => (
@@ -213,17 +215,17 @@ export function ListaDeLancamentos({
             </label>
           ) : null}
 
-          <label className="flex flex-col gap-1 text-xs text-text-muted">
+          <label className="flex flex-col gap-1 text-xs font-medium text-text-muted sm:col-span-2">
             {t("Descrição")}
             <input
               value={descricao}
               data-testid="lancamento-descricao"
               onChange={(e) => setDescricao(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
+              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
             />
           </label>
 
-          <label className="flex flex-col gap-1 text-xs text-text-muted">
+          <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
             {t("Valor")}
             <input
               value={valor}
@@ -231,146 +233,183 @@ export function ListaDeLancamentos({
               placeholder="0,00"
               data-testid="lancamento-valor"
               onChange={(e) => setValor(e.target.value)}
-              className="w-28 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
+              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-right text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
             />
           </label>
 
-          <label className="flex flex-col gap-1 text-xs text-text-muted">
+          <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
             {t("Data")}
             <input
               type="date"
               value={data}
               data-testid="lancamento-data"
               onChange={(e) => setData(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
+              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
             />
           </label>
 
           {planos.length > 0 ? (
             <>
-              <label className="flex flex-col gap-1 text-xs text-text-muted">
+              <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
                 {t("Competência")}
                 <input
                   type="date"
                   value={competencia}
                   data-testid="lancamento-competencia"
                   onChange={(e) => setCompetencia(e.target.value)}
-                  className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
+                  className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
                 />
               </label>
 
-              <label className="flex flex-col gap-1 text-xs text-text-muted">
+              <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
                 {t("Vencimento")}
                 <input
                   type="date"
                   value={vencimento}
                   data-testid="lancamento-vencimento"
                   onChange={(e) => setVencimento(e.target.value)}
-                  className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
+                  className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
                 />
               </label>
             </>
           ) : null}
 
-          <label className="flex items-center gap-2 text-xs text-text-muted max-md:min-h-11">
-            <input
-              type="checkbox"
-              checked={jaPago}
-              data-testid="lancamento-ja-pago"
-              onChange={(e) => setJaPago(e.target.checked)}
-              className="size-4 rounded-sm border-border accent-accent"
-            />
-            {t("Já pago")}
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-3 self-end sm:col-span-2">
+            <label className="flex items-center gap-2 text-xs font-medium text-text-muted max-md:min-h-11">
+              <input
+                type="checkbox"
+                checked={jaPago}
+                data-testid="lancamento-ja-pago"
+                onChange={(e) => setJaPago(e.target.checked)}
+                className="size-4 rounded-sm border-border accent-accent"
+              />
+              {t("Já pago")}
+            </label>
 
-          <Button type="submit" disabled={!pode} data-testid="incluir-lancamento">
-            {t("Lançar")}
-          </Button>
+            <Button type="submit" disabled={!pode} data-testid="incluir-lancamento">
+              {t("Lançar")}
+            </Button>
+          </div>
         </form>
       ) : null}
 
       {lancamentos.length === 0 ? (
-        <p className="text-sm text-text-muted">{t("Nenhum lançamento no período.")}</p>
+        <p className="py-4 text-center text-sm text-text-muted">
+          {t("Nenhum lançamento no período.")}
+        </p>
       ) : (
-        <table className="w-full text-sm max-md:block">
-          <tbody className="max-md:block">
-            {lancamentos.map((l) => (
-              <tr
-                key={l.id}
-                className="border-b border-border/60 max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:py-2"
-              >
-                <td className="py-1 text-text-muted">{l.entry_date}</td>
-                <td className="py-1 max-md:order-first max-md:basis-full">
-                  {l.description ?? "—"}
-                  {l.origin !== "manual" ? (
-                    <span className="ml-2 text-xs text-text-muted">{t("de comanda")}</span>
-                  ) : null}
-                  {nomeDoFornecedor(l.supplier_id) ? (
-                    <span className="ml-2 rounded-sm bg-surface-elevated px-1.5 py-0.5 text-xs text-text-muted">
-                      {nomeDoFornecedor(l.supplier_id)}
-                    </span>
-                  ) : null}
-                  {nomeDoPlano(l.account_plan_id) ? (
-                    <span className="ml-2 rounded-sm bg-surface-elevated px-1.5 py-0.5 text-xs text-text-muted">
-                      {nomeDoPlano(l.account_plan_id)}
-                    </span>
-                  ) : podeLancar && onClassificar && planos.length > 0 ? (
-                    <select
-                      aria-label={t("Classificar plano de contas")}
-                      value=""
-                      onChange={(e) => {
-                        if (e.target.value) {
-                          onClassificar(l.id, { account_plan_id: e.target.value });
-                        }
-                      }}
-                      className="ml-2 rounded-md border border-border bg-surface-elevated px-1.5 py-0.5 text-xs text-text-muted"
-                    >
-                      <option value="">{t("+ Plano de contas")}</option>
-                      {planos
-                        .filter((p) => p.direction === l.direction)
-                        .map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.code ? `${p.code} · ${p.name}` : p.name}
-                          </option>
-                        ))}
-                    </select>
-                  ) : null}
-                </td>
-                <td className="py-1 text-right tabular-nums">
-                  {l.direction === "out" ? "-" : "+"}
-                  {formatCents(l.amount_cents, l.currency)}
-                </td>
-                <td className="py-1 text-right text-xs text-text-muted">
-                  {l.status === "paid" ? t("pago") : t("pendente")}
-                </td>
-                <td className="py-1 text-right max-md:ml-auto md:w-24">
-                  {podeLancar && l.status === "pending" ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => onPagar(l.id)}
-                        className="text-xs text-accent max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center max-md:justify-center"
-                        data-testid={`pagar-${l.id}`}
-                      >
-                        {t("Pagar")}
-                      </button>
-                      {l.origin === "manual" ? (
-                        <button
-                          type="button"
-                          aria-label={t("Remover lançamento")}
-                          onClick={() => onRemover(l.id)}
-                          className="ml-2 text-text-muted hover:text-text max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center max-md:justify-center"
-                        >
-                          ×
-                        </button>
-                      ) : null}
-                    </>
-                  ) : null}
-                </td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm max-md:block">
+            <thead className="max-md:hidden">
+              <tr className="border-b border-border text-left text-xs font-medium text-text-muted">
+                <th scope="col" className="pb-2 pr-3">
+                  {t("Data")}
+                </th>
+                <th scope="col" className="pb-2 pr-3">
+                  {t("Descrição")}
+                </th>
+                <th scope="col" className="pb-2 pr-3 text-right">
+                  {t("Valor")}
+                </th>
+                <th scope="col" className="pb-2 pr-3 text-right">
+                  {t("Situação")}
+                </th>
+                {podeLancar ? (
+                  <th scope="col" className="pb-2 text-right">
+                    {t("Ações")}
+                  </th>
+                ) : null}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="max-md:block">
+              {lancamentos.map((l) => (
+                <tr
+                  key={l.id}
+                  className="border-b border-border/50 transition-colors last:border-b-0 hover:bg-surface-elevated/40 max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:py-2"
+                >
+                  <td className="whitespace-nowrap py-2 pr-3 text-text-muted tabular-nums">
+                    {l.entry_date}
+                  </td>
+                  <td className="py-2 pr-3 max-md:order-first max-md:basis-full">
+                    <span className="font-medium text-text">{l.description ?? "—"}</span>
+                    {l.origin !== "manual" ? (
+                      <span className="ml-2 text-xs text-text-muted">{t("de comanda")}</span>
+                    ) : null}
+                    {nomeDoFornecedor(l.supplier_id) ? (
+                      <span className="ml-2 text-xs text-text-muted">
+                        · {nomeDoFornecedor(l.supplier_id)}
+                      </span>
+                    ) : null}
+                    {nomeDoPlano(l.account_plan_id) ? (
+                      <span className="ml-2 text-xs text-text-muted">
+                        · {nomeDoPlano(l.account_plan_id)}
+                      </span>
+                    ) : podeLancar && onClassificar && planos.length > 0 ? (
+                      <select
+                        aria-label={t("Classificar plano de contas")}
+                        value=""
+                        onChange={(e) => {
+                          if (e.target.value) {
+                            onClassificar(l.id, { account_plan_id: e.target.value });
+                          }
+                        }}
+                        className="ml-2 rounded-md border border-border bg-surface-elevated px-2 py-0.5 text-xs text-text-muted transition-colors focus-visible:border-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <option value="">{t("+ Plano de contas")}</option>
+                        {planos
+                          .filter((p) => p.direction === l.direction)
+                          .map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.code ? `${p.code} · ${p.name}` : p.name}
+                            </option>
+                          ))}
+                      </select>
+                    ) : null}
+                  </td>
+                  <td
+                    className={`whitespace-nowrap py-2 pr-3 text-right font-medium tabular-nums ${
+                      l.direction === "in"
+                        ? "text-[color:var(--color-success-fg)]"
+                        : "text-text"
+                    }`}
+                  >
+                    {l.direction === "out" ? "-" : "+"}
+                    {formatCents(l.amount_cents, l.currency)}
+                  </td>
+                  <td className="whitespace-nowrap py-2 pr-3 text-right text-xs text-text-muted">
+                    {l.status === "paid" ? t("pago") : t("pendente")}
+                  </td>
+                  {podeLancar ? (
+                    <td className="whitespace-nowrap py-2 text-right max-md:ml-auto md:w-24">
+                      {l.status === "pending" ? (
+                        <div className="inline-flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onPagar(l.id)}
+                            className="rounded-sm text-xs font-medium text-accent transition-colors hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center max-md:justify-center"
+                            data-testid={`pagar-${l.id}`}
+                          >
+                            {t("Pagar")}
+                          </button>
+                          {l.origin === "manual" ? (
+                            <button
+                              type="button"
+                              aria-label={t("Remover lançamento")}
+                              onClick={() => onRemover(l.id)}
+                              className="rounded-sm px-1 text-text-muted transition-colors hover:text-[color:var(--color-error-fg)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center max-md:justify-center"
+                            >
+                              ×
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );

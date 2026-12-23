@@ -46,13 +46,15 @@ export default async function Page() {
   ]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-semibold">{t("Faturamento")}</h1>
-        <p className="text-sm text-text-muted">
+    <div className="flex min-h-0 flex-1 flex-col gap-5">
+      <header className="space-y-1">
+        <h1 className="text-2xl font-semibold tracking-tight text-balance text-text">
+          {t("Faturamento")}
+        </h1>
+        <p className="max-w-3xl text-sm text-text-muted">
           {t("Quanto entrou, de que forma, e quanto cada pessoa tem a receber.")}
         </p>
-      </div>
+      </header>
       <Faturamento
         podeLancar={ROLE_RANK[org.role] >= ROLE_RANK.agent}
         podeGerirOrcamento={ROLE_RANK[org.role] >= ROLE_RANK.manager}

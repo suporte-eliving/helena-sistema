@@ -133,13 +133,16 @@ export function LinksRastreaveis({
           {t("As métricas estão indisponíveis. Atualize a página para tentar novamente.")}
         </p>
       )}
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto rounded-lg border border-border bg-surface">
         <table className="w-full text-sm">
-          <thead>
+          <thead className="bg-muted/50">
             <tr>
               {[t("Nome"), t("Cliques"), t("Contatos"), t("Negócios"), t("Estado"), t("Ação")].map(
-                (h) => (
-                  <th key={h} className="p-2 text-left">
+                (h, i) => (
+                  <th
+                    key={h}
+                    className={`p-3 font-medium ${i === 1 || i === 2 || i === 3 || i === 5 ? "text-right" : "text-left"}`}
+                  >
                     {t(h)}
                   </th>
                 ),
@@ -150,13 +153,13 @@ export function LinksRastreaveis({
             {links.map((l) => {
               const m = metricas?.find((v) => v.link_id === l.id);
               return (
-                <tr key={l.id} className="border-t">
-                  <td className="p-2">{l.name}</td>
-                  <td>{metricas ? (m?.clicks ?? 0) : "—"}</td>
-                  <td>{metricas ? (m?.contacts ?? 0) : "—"}</td>
-                  <td>{metricas ? (m?.leads ?? 0) : "—"}</td>
-                  <td>{t(l.enabled ? "Ativo" : "Desativado")}</td>
-                  <td>
+                <tr key={l.id} className="border-t border-border/60">
+                  <td className="p-3 font-medium">{l.name}</td>
+                  <td className="p-3 text-right tabular-nums">{metricas ? (m?.clicks ?? 0) : "—"}</td>
+                  <td className="p-3 text-right tabular-nums">{metricas ? (m?.contacts ?? 0) : "—"}</td>
+                  <td className="p-3 text-right tabular-nums">{metricas ? (m?.leads ?? 0) : "—"}</td>
+                  <td className="p-3">{t(l.enabled ? "Ativo" : "Desativado")}</td>
+                  <td className="p-3 text-right">
                     <Button
                       variant="outline"
                       size="sm"
@@ -238,7 +241,7 @@ export function LinksRastreaveis({
           <Label htmlFor="link-use">{t("Onde será usado")}</Label>
           <select
             id="link-use"
-            className="w-full rounded-md border bg-background p-2"
+            className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             value={form.use_case}
             onChange={(e) =>
               setForm({ ...form, use_case: e.target.value as LinkInput["use_case"] })

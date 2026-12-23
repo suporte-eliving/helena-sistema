@@ -118,7 +118,7 @@ export function AbrirConversaDoLead({ contactId, phone, variante = "card" }: Pro
         disabled={!podeAbrir || abrindo}
         aria-busy={abrindo}
         title={podeAbrir ? t("Abrir conversa no Inbox") : semTelefone}
-        className="group mt-3 flex w-full items-center gap-2.5 rounded-md border border-border bg-muted/40 px-3 py-2 text-left transition-colors hover:border-primary/40 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-70"
+        className="group mt-3 flex w-full items-center gap-2.5 rounded-md border border-border bg-surface-elevated/60 px-3 py-2 text-left transition-colors duration-fast ease-out hover:border-accent/40 hover:bg-surface-elevated focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-70"
       >
         <ChatCircle size={16} weight="regular" className="shrink-0 text-text-muted" aria-hidden />
         <span className="min-w-0 flex-1">
@@ -130,14 +130,14 @@ export function AbrirConversaDoLead({ contactId, phone, variante = "card" }: Pro
                 : t("Abrir conversa")}
           </span>
           {!podeAbrir && (
-            <span className="block text-[11px] text-text-muted">{semTelefone}</span>
+            <span className="block text-xs text-text-muted">{semTelefone}</span>
           )}
         </span>
         {podeAbrir && !abrindo && (
           <ArrowRight
             size={14}
             weight="regular"
-            className="shrink-0 text-text-muted transition-transform group-hover:translate-x-0.5"
+            className="shrink-0 text-text-muted transition-transform duration-fast ease-out group-hover:translate-x-0.5"
             aria-hidden
           />
         )}
@@ -160,9 +160,9 @@ export function AbrirConversaDoLead({ contactId, phone, variante = "card" }: Pro
       title={podeAbrir ? t("Abrir conversa no Inbox") : semTelefone}
       className={cn(
         "group/conversa mt-1 flex w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-[11px]",
-        "transition-colors",
+        "transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
         podeAbrir
-          ? "text-text-muted hover:bg-muted hover:text-foreground"
+          ? "text-text-muted hover:bg-surface-elevated hover:text-text"
           : "cursor-not-allowed text-text-muted opacity-80",
         abrindo && "cursor-wait",
       )}

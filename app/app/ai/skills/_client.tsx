@@ -126,7 +126,7 @@ export function SkillsClient({ initialState }: Props) {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex w-full max-w-5xl min-w-0 flex-col gap-6">
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -153,7 +153,7 @@ export function SkillsClient({ initialState }: Props) {
                   disabled={importSkill.isPending}
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  <UploadSimple /> {importSkill.isPending ? t("Enviando…") : t("Enviar skill (.zip)")}
+                  <UploadSimple aria-hidden="true" /> {importSkill.isPending ? t("Enviando…") : t("Enviar skill (.zip)")}
                 </Button>
               </>
             )}
@@ -172,12 +172,12 @@ export function SkillsClient({ initialState }: Props) {
                   className="flex flex-col gap-1.5 rounded-md border border-border/60 p-3 text-sm"
                 >
                   <div className="flex flex-wrap items-center gap-2">
-                    <PuzzlePiece className="text-accent" aria-hidden />
+                    <PuzzlePiece className="text-accent" aria-hidden="true" />
                     <span className="font-medium">{skill.name}</span>
-                    <Badge variant={skill.source === "catalog" ? "info" : "neutral"} className="text-[10px]">
+                    <Badge variant={skill.source === "catalog" ? "info" : "neutral"} className="text-xs">
                       {skill.source === "catalog" ? t("do catálogo") : t("manual")}
                     </Badge>
-                    <span className="ml-auto text-xs text-muted-foreground">
+                    <span className="ml-auto text-xs text-muted-foreground tabular-nums">
                       {t("atualizada em")} {formatDate(skill.updated_at, tagDoIdioma)}
                     </span>
                   </div>
@@ -231,7 +231,7 @@ export function SkillsClient({ initialState }: Props) {
                                   </span>
                                 )}
                               {skill.comparativo.mudou_em.includes("corpo") && (
-                                <span>
+                                <span className="tabular-nums">
                                   • {t("Procedimento (corpo)")}: +{skill.comparativo.linhas_adicionadas} −
                                   {skill.comparativo.linhas_removidas}
                                 </span>
@@ -247,7 +247,7 @@ export function SkillsClient({ initialState }: Props) {
                           onClick={() => handleAdotarVersao(skill.name)}
                           className="w-full sm:w-auto"
                         >
-                          <ArrowsClockwise />
+                          <ArrowsClockwise aria-hidden="true" />
                           {install.isPending && pendingName === skill.name ? t("Adotando…") : t("Adotar versão nova")}
                         </Button>
                       )}
@@ -261,7 +261,7 @@ export function SkillsClient({ initialState }: Props) {
                         onClick={() => setEditando(skill.name)}
                         className="w-full sm:w-auto"
                       >
-                        <PencilSimple /> {t("Editar")}
+                        <PencilSimple aria-hidden="true" /> {t("Editar")}
                       </Button>
                       <Button
                         variant="ghost"
@@ -270,7 +270,7 @@ export function SkillsClient({ initialState }: Props) {
                         onClick={() => handleUninstall(skill.name)}
                         className="w-full sm:w-auto"
                       >
-                        <Trash /> {t("Desinstalar")}
+                        <Trash aria-hidden="true" /> {t("Desinstalar")}
                       </Button>
                     </div>
                   )}
@@ -322,7 +322,7 @@ export function SkillsClient({ initialState }: Props) {
                         onClick={() => handleInstall(skill.name)}
                         className="w-full sm:w-auto"
                       >
-                        <DownloadSimple />
+                        <DownloadSimple aria-hidden="true" />
                         {install.isPending && pendingName === skill.name ? t("Instalando…") : t("Instalar")}
                       </Button>
                     </div>
