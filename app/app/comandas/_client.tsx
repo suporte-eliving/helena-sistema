@@ -12,9 +12,10 @@
  * seria o que a pessoa acredita.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import { z } from "zod";
 
+import { useFocoDaConferencia } from "@/app/app/_components/useFocoDaConferencia";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
@@ -75,6 +76,8 @@ export function Comandas({
   const abrindo = useRef(false);
   const [conferirAbertura, setConferirAbertura] = useState(false);
   const [conferirItens, setConferirItens] = useState(false);
+  const { aviso: avisoAberturaRef, envio: envioAberturaRef } = useFocoDaConferencia(conferirAbertura);
+  const { aviso: avisoItemRef, envio: envioItemRef } = useFocoDaConferencia(conferirItens);
 
   const lista = useQuery({
     queryKey: ["comandas"],
@@ -225,6 +228,7 @@ export function Comandas({
       <section className="flex min-h-0 flex-col gap-3">
         {podeLancar ? (
           <Button
+            ref={envioAberturaRef}
             onClick={() => {
               if (abrindo.current || bloquearMudanca || conferirAbertura) return;
               abrindo.current = true;
@@ -245,7 +249,7 @@ export function Comandas({
           </div>
         ) : null}
         {conferirAbertura ? (
-          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+          <div ref={avisoAberturaRef} tabIndex={-1} role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
             {t("Não foi possível confirmar a abertura. Confira a lista de comandas antes de repetir.")}
             <Button type="button" variant="outline" disabled={!lista.isSuccess || lista.isFetching}
               onClick={() => setConferirAbertura(false)}>
@@ -306,7 +310,7 @@ export function Comandas({
           </div>
         ) : null}
         {conferirItens ? (
-          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+          <div ref={avisoItemRef} tabIndex={-1} role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
             {t("Não foi possível confirmar a inclusão. Confira os itens da comanda antes de repetir.")}
             <Button type="button" variant="outline" disabled={!detalhe.isSuccess || detalhe.isFetching}
               onClick={() => setConferirItens(false)}>
@@ -413,6 +417,7 @@ export function Comandas({
                 // uma comanda de antes da troca de moeda continua lida na dela.
                 moeda={moeda}
                 onIncluir={(corpo) => incluirItem.mutateAsync(corpo)}
+                botaoRef={envioItemRef}
                 pendente={bloquearMudanca || detalhe.isError}
               />
             ) : null}
@@ -441,12 +446,14 @@ function FormularioDeItem({
   tipos,
   moeda,
   onIncluir,
+  botaoRef,
   pendente,
 }: {
   tipos: Tipo[];
   /** A moeda em que o preço é digitado (#3367) — a da comanda aberta. */
   moeda: string;
   onIncluir: (corpo: Record<string, unknown>) => Promise<void>;
+  botaoRef: RefObject<HTMLButtonElement | null>;
   pendente: boolean;
 }) {
   const t = useT();
@@ -541,7 +548,7 @@ function FormularioDeItem({
         />
       </label>
 
-      <Button type="submit" disabled={!podeIncluir} data-testid="incluir-item">
+      <Button ref={botaoRef} type="submit" disabled={!podeIncluir} data-testid="incluir-item">
         {t("Incluir")}
       </Button>
     </form>

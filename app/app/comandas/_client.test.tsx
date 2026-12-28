@@ -93,9 +93,12 @@ describe("Comandas no PC", () => {
     expect(nova().disabled).toBe(true);
     expect(screen.queryByTestId("incluir-item")).toBeNull();
     await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Conferi a lista" }).disabled).toBe(false));
-    screen.getByText("Conferi a lista").focus();
+    expect(document.activeElement).toBe(screen.getByRole("alert"));
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByText("Conferi a lista"));
     await user.keyboard("{Enter}");
     expect(nova().disabled).toBe(false);
+    expect(document.activeElement).toBe(nova());
     expect(apiClient.post).toHaveBeenCalledTimes(1);
   });
 
@@ -136,8 +139,11 @@ describe("Comandas no PC", () => {
       expect((await screen.findByRole("alert")).textContent).toContain("Confira os itens da comanda");
       expect(incluir().disabled).toBe(true);
       await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Conferi a lista" }).disabled).toBe(false));
-      screen.getByText("Conferi a lista").focus();
+      expect(document.activeElement).toBe(screen.getByRole("alert"));
+      await user.tab();
+      expect(document.activeElement).toBe(screen.getByText("Conferi a lista"));
       await user.keyboard("{Enter}");
+      expect(document.activeElement).toBe(incluir());
     }
     expect(incluir().disabled).toBe(false);
     expect(post).toHaveBeenCalledTimes(1);

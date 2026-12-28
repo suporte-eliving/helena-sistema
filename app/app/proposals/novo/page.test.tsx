@@ -135,9 +135,14 @@ describe("Nova proposta no PC", () => {
       expect(screen.getByDisplayValue("Dois pagamentos")).toBeTruthy();
       expect(botao.disabled).toBe(true);
       fireEvent.submit(botao.form!);
-      screen.getByRole("button", { name: "Conferi a lista" }).focus();
+      expect(document.activeElement).toBe(screen.getByRole("alert"));
+      await user.tab();
+      expect(document.activeElement).toBe(screen.getByRole("link", { name: "Propostas" }));
+      await user.tab();
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Conferi a lista" }));
       await user.keyboard("{Enter}");
       expect(botao.disabled).toBe(false);
+      expect(document.activeElement).toBe(botao);
       expect(h.post).toHaveBeenCalledTimes(1);
       botao.focus();
       await user.keyboard("{Enter}");
@@ -145,6 +150,19 @@ describe("Nova proposta no PC", () => {
       expect(h.push).toHaveBeenCalledWith("/app/proposals/" + id(700));
     },
   );
+
+  it("respeita o foco escolhido enquanto o servidor ainda não respondeu", async () => {
+    const botao = await prepararProposta();
+    let falhar: ((erro: Error) => void) | undefined;
+    h.post.mockImplementationOnce(() => new Promise((_aceitar, recusar) => { falhar = recusar; }));
+    botao.focus();
+    fireEvent.click(botao);
+    const outro = screen.getByRole("link", { name: "Voltar às propostas" });
+    outro.focus();
+    await act(async () => { falhar?.(new Error("interrupção simulada")); });
+    expect(screen.getByRole("alert").textContent).toContain("Confira as propostas");
+    expect(document.activeElement).toBe(outro);
+  });
 
   it("libera correção após uma recusa definitiva", async () => {
     const botao = await prepararProposta();

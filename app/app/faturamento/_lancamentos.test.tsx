@@ -114,9 +114,12 @@ describe("Caixa e obrigações", () => {
       expect(botao.disabled).toBe(true);
       fireEvent.submit(botao.form!);
       expect(apiClient.post).toHaveBeenCalledTimes(1);
-      screen.getByRole("button", { name: "Conferi a lista" }).focus();
+      expect(document.activeElement).toBe(screen.getByRole("alert"));
+      await user.tab();
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Conferi a lista" }));
       await user.keyboard("{Enter}");
       expect(botao.disabled).toBe(false);
+      expect(document.activeElement).toBe(botao);
       expect(apiClient.post).toHaveBeenCalledTimes(1);
     },
   );

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { ArrowLeft, Loader2, Search } from "lucide-react";
 
+import { useFocoDaConferencia } from "@/app/app/_components/useFocoDaConferencia";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import {
@@ -95,6 +96,7 @@ export function NewProposalClient({
   const [criando, setCriando] = useState(false);
   const gravando = useRef(false);
   const [conferir, setConferir] = useState(false);
+  const { aviso: avisoRef, envio: envioRef } = useFocoDaConferencia(conferir);
 
   async function carregarMais() {
     if (pendente.current || criando) return;
@@ -349,7 +351,7 @@ export function NewProposalClient({
               />
             </div>
             {conferir ? (
-              <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
+              <div ref={avisoRef} tabIndex={-1} role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
                 {t("Não foi possível confirmar a criação. Confira as propostas antes de repetir.")}
                 <Button type="button" variant="outline" asChild>
                   <Link href="/app/proposals" target="_blank" rel="noopener noreferrer">
@@ -369,6 +371,7 @@ export function NewProposalClient({
             </Button>
 
             <Button
+              ref={envioRef}
               type="submit"
               disabled={criando || conferir || carregando || erroLeitura || !selecionado || !titulo.trim()}
             >

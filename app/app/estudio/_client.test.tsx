@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { EstudioClient } from "./_client";
@@ -85,6 +85,13 @@ async function abrir(enviar: Resposta = () => recibo("sent"), listar: Resposta =
 }
 
 describe("Envio de vídeo do Estúdio para o WhatsApp", () => {
+  it("devolve o foco ao atalho depois de fechar o diálogo", async () => {
+    await abrir();
+    await clicar("Fechar");
+    const atalho = screen.getByRole("button", { name: "Enviar no WhatsApp" });
+    await waitFor(() => expect(document.activeElement).toBe(atalho));
+  });
+
   it.each(["sent", "delivered", "read", "queued"])("distingue o recibo %s e impede nova submissão", async (status) => {
     const envios = await abrir(() => recibo(status));
     await escolherContato();

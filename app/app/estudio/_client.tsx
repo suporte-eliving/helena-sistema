@@ -117,6 +117,7 @@ export function EstudioClient() {
     : "Fila de Aprovação (Drive)";
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const atalhoWhatsapp = useRef<HTMLButtonElement | null>(null);
   const [rotaAtiva, setRotaAtiva] = useState<RotaDoEstudio>("/overview");
   const [rotaInicialIframe, setRotaInicialIframe] =
     useState<RotaDoEstudio>("/overview");
@@ -540,7 +541,10 @@ export function EstudioClient() {
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => abrirModalWhatsapp()}
+            onClick={(evento) => {
+              atalhoWhatsapp.current = evento.currentTarget;
+              abrirModalWhatsapp();
+            }}
           >
             <Send className="mr-1.5 size-3.5" aria-hidden="true" />
             {t("Enviar no WhatsApp")}
@@ -628,7 +632,18 @@ export function EstudioClient() {
       <Dialog open={modalAberto} onOpenChange={(aberto) => {
         if (!envioEmCurso.current) setModalAberto(aberto);
       }}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent
+          className="sm:max-w-lg"
+          onCloseAutoFocus={(evento) => {
+            const atalho = atalhoWhatsapp.current;
+            atalhoWhatsapp.current = null;
+            if (!atalho?.isConnected) return;
+            const ativo = document.activeElement;
+            if (ativo !== document.body && !(evento.target instanceof HTMLElement && evento.target.contains(ativo))) return;
+            evento.preventDefault();
+            atalho.focus();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>{t("Enviar vídeo no WhatsApp")}</DialogTitle>
             <DialogDescription>

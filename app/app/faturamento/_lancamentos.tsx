@@ -14,6 +14,7 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 
+import { useFocoDaConferencia } from "@/app/app/_components/useFocoDaConferencia";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -110,6 +111,7 @@ export function ListaDeLancamentos({
   const [salvando, setSalvando] = useState(false);
   const gravando = useRef(false);
   const [conferir, setConferir] = useState(false);
+  const { aviso: avisoRef, envio: envioRef } = useFocoDaConferencia(conferir);
   const [confirmacao, setConfirmacao] = useState<{
     item: Lancamento;
     remover: boolean;
@@ -348,12 +350,12 @@ export function ListaDeLancamentos({
               {t("Já pago")}
             </label>
 
-            <Button type="submit" disabled={!pode} data-testid="incluir-lancamento">
+            <Button ref={envioRef} type="submit" disabled={!pode} data-testid="incluir-lancamento">
               {salvando ? t("Aguarde…") : t("Lançar")}
             </Button>
           </div>
           {conferir ? (
-            <div role="alert" className="col-span-full flex flex-wrap items-center gap-3 text-sm text-destructive">
+            <div ref={avisoRef} tabIndex={-1} role="alert" className="col-span-full flex flex-wrap items-center gap-3 text-sm text-destructive">
               {t("Não foi possível confirmar a gravação. Confira os lançamentos antes de repetir.")}
               <Button type="button" variant="outline" onClick={() => setConferir(false)}>
                 {t("Conferi a lista")}
