@@ -65,7 +65,7 @@ type ResumoLote = z.infer<typeof reciboDoLote>;
 
 function ResumoDoLote({ dados }: { dados: ResumoLote }) {
   const t = useT();
-  const motivo = (codigo: string) => {
+  const motivo = (codigo: string, quantidade: number) => {
     switch (codigo) {
       case "indisponivel": return t("Atendimento indisponível");
       case "comanda_sem_valor": return t("Sem valor a cobrar");
@@ -73,9 +73,13 @@ function ResumoDoLote({ dados }: { dados: ResumoLote }) {
       case "sem_preco": return t("sem preço no serviço");
       case "ja_faturado": return t("Já faturado");
       case "appointment_human_confirmation_required":
-        return t("Confirme o atendimento na agenda com sua conta antes de finalizar a comanda.");
+        return quantidade === 1
+          ? t("Confirme o atendimento na agenda com sua conta antes de finalizar a comanda.")
+          : t("Confirme os atendimentos na agenda com sua conta antes de finalizar as comandas.");
       case "appointment_not_started":
-        return t("O horário do atendimento ainda não chegou. Confira a agenda antes de finalizar a comanda.");
+        return quantidade === 1
+          ? t("O horário do atendimento ainda não chegou. Confira a agenda antes de finalizar a comanda.")
+          : t("O horário dos atendimentos ainda não chegou. Confira a agenda antes de finalizar as comandas.");
       case "ja_aberta": return t("Comanda já aberta, sem cobrança confirmada");
       case "erro_ao_abrir": return t("Não foi possível abrir a comanda");
       case "erro_no_item": return t("Não foi possível incluir o item");
@@ -92,9 +96,14 @@ function ResumoDoLote({ dados }: { dados: ResumoLote }) {
     <div role="status" data-testid="resumo-faturamento-lote" className="rounded-lg border border-border p-3 text-sm">
       <p>{t("Atendimentos faturados")}: {dados.faturados}</p>
       {dados.numeros.length ? <p>{t("Números das comandas")}: {dados.numeros.join(", ")}</p> : null}
-      {Object.entries(dados.pulados).map(([codigo, quantidade]) =>
-        quantidade > 0 ? <p key={codigo}>{motivo(codigo)}: {quantidade}</p> : null,
-      )}
+      {Object.entries(dados.pulados).map(([codigo, quantidade]) => {
+        if (quantidade <= 0) return null;
+        const texto = motivo(codigo, quantidade);
+        if (codigo === "appointment_human_confirmation_required" || codigo === "appointment_not_started") {
+          return <p key={codigo}>{quantidade} {quantidade === 1 ? t("atendimento") : t("atendimentos")}. {texto}</p>;
+        }
+        return <p key={codigo}>{texto}: {quantidade}</p>;
+      })}
     </div>
   );
 }

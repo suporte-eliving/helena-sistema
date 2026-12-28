@@ -605,7 +605,9 @@ describe("ProposalEditorClient — itens e edição de documento", () => {
     const envio = screen.getByRole("button", { name: "Enviar ao cliente" });
     await waitFor(() => expect(envio).toBeDisabled());
     expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Ver como o cliente recebe" })).toBeDisabled();
+    const previa = screen.getByRole("button", { name: "Ver como o cliente recebe" });
+    expect(previa).toBeDisabled();
+    expect(previa.parentElement).toHaveClass("justify-start");
     fireEvent.click(envio);
     expect(apiClient.post).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("Escopo"), { target: { value: "Entrega mensal" } });

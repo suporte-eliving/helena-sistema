@@ -219,8 +219,25 @@ describe("Proteções do fechamento", () => {
     fireEvent.click(lote());
     const resumo = await screen.findByTestId("resumo-faturamento-lote");
     expect(resumo.textContent).toContain(motivo);
+    if (codigo.startsWith("appointment_")) {
+      expect(resumo.textContent).toContain("1 atendimento. " + motivo);
+      expect(resumo.textContent).not.toContain(".:");
+    }
     expect(resumo.textContent).toContain("Números das comandas");
     expect(resumo.textContent).toContain("43");
+    expect(apiClient.post).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["appointment_human_confirmation_required", "Confirme os atendimentos na agenda com sua conta antes de finalizar as comandas."],
+    ["appointment_not_started", "O horário dos atendimentos ainda não chegou. Confira a agenda antes de finalizar as comandas."],
+  ])("concorda a orientação de agenda no plural em %s", async (codigo, motivo) => {
+    await prepararLote();
+    vi.mocked(apiClient.post).mockResolvedValue({ data: { faturados: 0, numeros: [], pulados: { [codigo]: 2 } } });
+    fireEvent.click(lote());
+    const resumo = await screen.findByTestId("resumo-faturamento-lote");
+    expect(resumo.textContent).toContain("2 atendimentos. " + motivo);
+    expect(resumo.textContent).not.toContain(".:");
     expect(apiClient.post).toHaveBeenCalledTimes(1);
   });
 

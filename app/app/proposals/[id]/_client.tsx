@@ -819,7 +819,7 @@ export function ProposalEditorClient({
       {/* C2 — a prévia é leitura: serve em qualquer status, e o arquivo sai da
           MESMA função que monta o do envio. */}
       {podeVerPrevia && (
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-start gap-2">
           {sujo && <p className="text-sm text-text-muted">{t("Salve as alterações para conferir a prévia atualizada.")}</p>}
           <Button onClick={verPrevia} disabled={gerandoPrevia || sujo || documentoPendente} variant="outline">
             {t("Ver como o cliente recebe")}
