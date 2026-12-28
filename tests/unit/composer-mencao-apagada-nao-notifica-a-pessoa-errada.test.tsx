@@ -50,8 +50,14 @@ vi.mock("@/hooks/inbox/useMessageTemplates", () => ({
   // Sem grupo (#3245): a barra e o slash-menu são os de antes dos grupos.
   useGruposDeRespostas: () => ({ data: [] }),
   useMessageTemplates: () => ({ data: [], isLoading: false }) }));
+vi.mock("@/hooks/inbox/useRascunhoAssistido", () => ({
+  useRascunhoAssistido: () => ({ sugestao: undefined, invalidar: vi.fn() }),
+}));
 vi.mock("@/hooks/inbox/useDraftReply", () => ({
   useDraftReply: () => ({ mutate: vi.fn(), isPending: false }),
+}));
+vi.mock("@/hooks/contacts/useContactList", () => ({
+  useContactList: () => ({ data: { pages: [] }, isLoading: false, hasNextPage: false }),
 }));
 vi.mock("@/hooks/inbox/useAssignableMembers", () => ({
   useAssignableMembers: () => ({ data: membros, isLoading: false }),

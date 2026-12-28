@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+import { chaveDosParticipantes } from "@/hooks/inbox/useParticipantesDaConversa";
 import { ConversationHeader } from "@/components/inbox/ConversationHeader";
 
 /**
@@ -32,6 +33,10 @@ import { ConversationHeader } from "@/components/inbox/ConversationHeader";
  * da sonda. Enquanto isso, ele é a única coisa entre a regressão e a main.
  */
 
+// A geometria do cabeçalho independe de uma conexão com o servidor de eventos.
+vi.mock("@/hooks/realtime/useRealtimeChannel", () => ({
+  useRealtimeChannel: () => ({ status: "SUBSCRIBED", ultimaEntrega: null }),
+}));
 vi.mock("@/hooks/inbox/useClaimConversation", () => ({
   useClaimConversation: () => ({ mutate: vi.fn(), isPending: false }),
 }));
@@ -77,6 +82,10 @@ const conversation = {
 
 function renderHeader(conv = conversation) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["team", "assignable"], []);
+  client.setQueryData(["ai", "automatico-ativo"], true);
+  client.setQueryData(chaveDosParticipantes(conv.id), { data: { participantes: [] } });
+  client.setQueryData(["carteira-do-contato", "ct-1"], { contact_id: "ct-1", dono_user_id: null, qualificado: false });
   return render(
     <QueryClientProvider client={client}>
       <ConversationHeader conversation={conv} />

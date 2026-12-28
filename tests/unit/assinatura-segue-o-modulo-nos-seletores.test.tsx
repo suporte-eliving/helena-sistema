@@ -6,7 +6,7 @@
  * Quem decide é o SERVIDOR (`idsDosProvedoresOferecidos`), e a tela só desenha
  * a lista que recebe. Sem a lista, a tela fica sem a assinatura (falha fechada).
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -28,13 +28,14 @@ vi.mock("@/app/actions/onboarding/chaveDaIa", () => ({ salvarChaveDaIa: vi.fn() 
 import { AgentForm, provedorInicial } from "@/app/app/ai/agents/[id]/_components/AgentForm";
 import { InteligenciaDele } from "@/app/onboarding/setup-ai/_inteligencia";
 import { IDS_DE_PROVEDOR, PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
+import { cacheDoEditor } from "@/tests/helpers/cache-do-editor";
 
 const ROTULO = "OpenAI pela assinatura (ChatGPT)";
 const COM_ELA: readonly string[] = IDS_DE_PROVEDOR;
 const SEM_ELA: readonly string[] = IDS_DE_PROVEDOR.filter((id) => id !== PROVEDOR_POR_ASSINATURA);
 
 async function opcoesDoEditor(provedoresOferecidos?: readonly string[]) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const qc = cacheDoEditor();
   const { container } = render(
     <QueryClientProvider client={qc}>
       <AgentForm

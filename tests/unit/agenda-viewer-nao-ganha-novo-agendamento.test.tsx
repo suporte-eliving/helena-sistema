@@ -77,6 +77,9 @@ vi.mock("@/hooks/i18n/useLocaleDeData", async () => {
   return { useLocaleDeData: () => ptBR, useTagDeIdioma: () => "pt-BR" };
 });
 
+vi.mock("@/hooks/agenda/useFechamentosDaGrade", () => ({
+  useFechamentosDaGrade: () => ({ data: [], isLoading: false, isError: false }),
+}));
 vi.mock("@/hooks/agenda/useHorariosLivres", () => ({
   useHorariosLivres: () => ({
     data: { slots: [], fuso_da_regra: "America/Sao_Paulo", publicou_horarios: true },

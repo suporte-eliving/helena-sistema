@@ -68,6 +68,7 @@ vi.mock("@/hooks/contacts/useContactList", () => ({
 
 function renderLista() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(["contact-tag-vocabulary", "org-1", ""], []);
   render(
     <QueryClientProvider client={qc}>
       <ContactsListClient />

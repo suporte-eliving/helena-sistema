@@ -105,6 +105,9 @@ vi.mock("@/hooks/i18n/useLocaleDeData", async () => {
 const pedidos = vi.hoisted(
   () => [] as Array<{ event_type_id: string } | null>,
 );
+vi.mock("@/hooks/agenda/useFechamentosDaGrade", () => ({
+  useFechamentosDaGrade: () => ({ data: [], isLoading: false, isError: false }),
+}));
 vi.mock("@/hooks/agenda/useHorariosLivres", () => ({
   useHorariosLivres: (argumento: { event_type_id: string } | null) => {
     pedidos.push(argumento);

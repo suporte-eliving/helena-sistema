@@ -2,6 +2,9 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { asSchema, generateText, tool, type FlexibleSchema } from "ai";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { allTools } from "@/lib/mcp/tools";
+import { shapeToZodObject } from "@/lib/ai/runtime/tools";
+import { AGENT_TOOL_DEFS, SCHEDULE_FOLLOWUP_COM_NEGOCIO } from "@/lib/agent-engine/agent/inbound-turn";
 
 import { llmEdgeConfigFromEnv } from "./credentials";
 import { buildStablePrefix, ESQUEMA_SEM_PADRAO_PADRAO, esquemaParaOProvedor } from "./stable-prefix";
@@ -158,11 +161,6 @@ describe("o breakpoint de cache não mudou de lugar", () => {
  */
 describe("knob desligado: fora o `$schema`, o esquema no fio é o que o zod gera", () => {
   it("⭐ em todas as ferramentas do catálogo e nativas", async () => {
-    const { allTools } = await import("@/lib/mcp/tools");
-    const { shapeToZodObject } = await import("@/lib/ai/runtime/tools");
-    const { AGENT_TOOL_DEFS, SCHEDULE_FOLLOWUP_COM_NEGOCIO } = await import(
-      "@/lib/agent-engine/agent/inbound-turn"
-    );
     const esquemas: Array<[string, FlexibleSchema<unknown>]> = [
       ...allTools.map(
         (t) =>

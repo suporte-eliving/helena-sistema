@@ -38,7 +38,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
@@ -81,7 +81,7 @@ vi.mock("@/lib/ai/agents/escopo", () => ({
 
 import type * as AcoesAgente from "@/app/app/ai/agents/[id]/_actions";
 import { AgentForm } from "@/app/app/ai/agents/[id]/_components/AgentForm";
-import { followupFlowsListQueryKey } from "@/hooks/followup/useFollowupFlows";
+import { cacheDoEditor } from "@/tests/helpers/cache-do-editor";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { audit } from "@/lib/audit";
@@ -150,23 +150,6 @@ const VERSAO = {
   created_at: "2026-01-01T00:00:00Z",
   created_by: null,
 };
-
-// Cada montagem tem seus próprios catálogos de modelos, ferramentas e roteiros.
-// O editor não precisa consultar a instalação de quem executa o teste.
-function cacheDoEditor() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  qc.setQueryData(["ai", "providers", "anthropic", "models"], [{
-    provider: "anthropic",
-    model_id: "claude-sonnet-5",
-    display_name: "Claude Sonnet 5",
-    context_window: null,
-    is_default_for_provider: true,
-  }]);
-  qc.setQueryData(["mcp", "tools"], { tools: [], desligadas: [] });
-  qc.setQueryDefaults(followupFlowsListQueryKey, { staleTime: Infinity });
-  qc.setQueryData(followupFlowsListQueryKey, []);
-  return qc;
-}
 
 function abrirEditor(locale?: string) {
   const qc = cacheDoEditor();

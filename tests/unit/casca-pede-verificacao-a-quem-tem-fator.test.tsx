@@ -14,6 +14,8 @@
  * são fixadas); o que varia é o que o Supabase responde sobre fatores e sessão.
  */
 import type { ReactElement } from "react";
+import type * as SessaoDoServidor from "@/lib/auth/server";
+import type * as ServidorSupabase from "@supabase/ssr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -33,7 +35,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/auth/server", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/auth/server")>();
+  const real = await importOriginal<typeof SessaoDoServidor>();
   const user = {
     id: U,
     idioma: "pt-BR",
@@ -60,7 +62,7 @@ vi.mock("next/headers", () => ({
   },
 }));
 vi.mock("@supabase/ssr", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@supabase/ssr")>()),
+  ...(await importOriginal<typeof ServidorSupabase>()),
   createServerClient: () => ({
     auth: { getUser: async () => ({ data: { user: { id: U } }, error: null }) },
     rpc: async () => ({ data: true, error: null }),
@@ -163,8 +165,10 @@ function acha(no: unknown, nome: string): ReactElement<Record<string, unknown>> 
   return acha(el.props?.children, nome);
 }
 
+// Carrega o layout real depois dos mocks. Cada caso continua executando o proxy e a sessão.
+const { default: AppLayout } = await import("@/app/app/layout");
+
 async function casca() {
-  const { default: AppLayout } = await import("@/app/app/layout");
   return AppLayout({ children: null }) as Promise<ReactElement>;
 }
 

@@ -154,6 +154,48 @@ beforeAll(() => {
  * arquivo tem de EXISTIR: exceção que aponta para teste que sumiu não prova nada.
  */
 const PROVA_DE_MODULO: Record<string, { readonly arquivo: string; readonly razao: string }> = {
+  erp_suppliers: {
+    arquivo: "tests/invariants/erp-operacoes-por-papel.test.ts",
+    razao:
+      "Fornecedores com dados de duas empresas e quatro papéis. A sessão só lê na própria empresa " +
+      "e precisa de manager ou superior para criar, editar e apagar. A prova inclui anonimização.",
+  },
+  erp_tax_obligations: {
+    arquivo: "tests/invariants/erp-operacoes-por-papel.test.ts",
+    razao:
+      "Obrigações com dados de duas empresas e quatro papéis. A sessão só lê na própria empresa " +
+      "e precisa de manager ou superior para criar, editar e apagar.",
+  },
+  erp_contracts: {
+    arquivo: "tests/invariants/erp-operacoes-por-papel.test.ts",
+    razao:
+      "Contratos com dados de duas empresas e quatro papéis. A sessão só lê na própria empresa " +
+      "e precisa de manager ou superior para criar, editar e apagar. A prova inclui anonimização.",
+  },
+  erp_assets: {
+    arquivo: "tests/invariants/erp-operacoes-por-papel.test.ts",
+    razao:
+      "Ativos com dados de duas empresas e quatro papéis. A sessão só lê na própria empresa " +
+      "e precisa de manager ou superior para criar, editar e apagar.",
+  },
+  erp_deliveries: {
+    arquivo: "tests/invariants/erp-operacoes-por-papel.test.ts",
+    razao:
+      "Entregas com dados de duas empresas e quatro papéis. A sessão só lê na própria empresa " +
+      "e precisa de manager ou superior para criar, editar e apagar. A prova inclui anonimização.",
+  },
+  erp_corporate_partners: {
+    arquivo: "tests/invariants/erp-operacoes-por-papel.test.ts",
+    razao:
+      "Sócios com dados de duas empresas e quatro papéis. A sessão só lê na própria empresa " +
+      "e precisa de admin ou superior para criar, editar e apagar.",
+  },
+  erp_corporate_acts: {
+    arquivo: "tests/invariants/erp-operacoes-por-papel.test.ts",
+    razao:
+      "Atos societários com dados de duas empresas e quatro papéis. A sessão só lê na própria empresa " +
+      "e precisa de admin ou superior para criar, editar e apagar.",
+  },
   honorarios_contratos: {
     arquivo: "tests/invariants/honorarios-rls-por-operacao.test.ts",
     razao:
@@ -744,25 +786,21 @@ describe("D8 — as varreduras de RLS, security definer e cascata de LGPD com os
       expect(tabelasComDadoDePessoa()).toContain("contacts");
       expect(tabelasNaCascata()).toContain("contacts");
 
-      // Nenhum módulo real cai no escopo SEM decisão — e é pela RÉGUA (FK × coluna de dado
-      // pessoal), não por cegueira: a sonda do caso seguinte mostra que o escopo enxerga
-      // tabela de módulo. A única entrada real é `sales` (#1907): FK para `contacts` E
-      // `notes`, alcançada pela SEÇÃO declarada `financeiro/sales` (D8/0485) — a asserção
-      // seguinte cobra a cobertura de cada entrada; aqui se cobra que a comanda seja a ÚNICA
-      // e que a seção dela exista de fato no banco, para a exceção não virar esconderijo.
+      // A comanda (#1907) e os três cadastros do ERP com contato direto (9224)
+      // devem continuar entrando na varredura e declarar a seção do próprio módulo.
+      // Qualquer nova tabela exige outra decisão expressa e uma prova de comportamento.
+      const secoes = [
+        ["erp_operacoes", "erp_contracts"],
+        ["erp_operacoes", "erp_deliveries"],
+        ["erp_operacoes", "erp_suppliers"],
+        ["financeiro", "sales"],
+      ] as const;
       const escopoDeModulo = tabelasComDadoDePessoa().filter((t) => TABELAS_DE_MODULO.includes(t));
-      expect(
-        escopoDeModulo,
-        "tabela de módulo com dado de pessoa no escopo da cascata — a comanda (`sales`) é a " +
-          "única decisão escrita deste PR (#1907, seção declarada `financeiro/sales`); se outra " +
-          "entrou, a régua mudou e a decisão dela precisa ser reavaliada",
-      ).toEqual(["sales"]);
-      expect(
-        declarada("financeiro", "sales"),
-        "`sales` está no escopo do irmão mas a seção `financeiro/sales` não está declarada em " +
-          "`modulo_secoes_lgpd` — a D8 manda a cobertura ser SQL dinâmico declarado, não passo " +
-          "nomeado no corpo da cascata",
-      ).toBe(true);
+      expect(escopoDeModulo, "o conjunto de tabelas com FK de contato e dados pessoais mudou")
+        .toEqual(secoes.map(([, tabela]) => tabela));
+      for (const [modulo, tabela] of secoes) {
+        expect(declarada(modulo, tabela), `Falta a seção de anonimização de ${modulo}/${tabela}`).toBe(true);
+      }
 
       const violacoes = PROVISIONAMENTOS.flatMap((p) => violacoesLgpd(p));
       expect(

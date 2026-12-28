@@ -34,6 +34,12 @@ vi.mock("@/hooks/inbox/useMessageTemplates", () => ({
   useGruposDeRespostas: () => ({ data: [] }),
   useMessageTemplates: () => ({ data: [], isLoading: false }),
 }));
+vi.mock("@/hooks/inbox/useRascunhoAssistido", () => ({
+  useRascunhoAssistido: () => ({ sugestao: undefined, invalidar: vi.fn() }),
+}));
+vi.mock("@/hooks/contacts/useContactList", () => ({
+  useContactList: () => ({ data: { pages: [] }, isLoading: false, hasNextPage: false }),
+}));
 vi.mock("@/hooks/inbox/useDraftReply", () => ({
   useDraftReply: () => ({ mutate: vi.fn(), isPending: false }),
 }));

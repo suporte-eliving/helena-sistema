@@ -25,7 +25,8 @@
  * (com teste puro próprio); aqui só se prova que a frase CHEGA à tela e que o
  * botão aponta para ela.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cacheDoEditor } from "@/tests/helpers/cache-do-editor";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
@@ -107,7 +108,7 @@ function versao(n: number, status: string) {
  * fica desabilitado com "Sem rascunho para publicar.".
  */
 function renderizarEditorComPublicacaoBloqueada(locale?: string) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const qc = cacheDoEditor();
   const editor = (
     <QueryClientProvider client={qc}>
       <AgentForm
