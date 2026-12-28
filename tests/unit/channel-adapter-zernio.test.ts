@@ -17,6 +17,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * quando não há thread, e que continua sendo só um tradutor de formato.
  */
 
+// O transporte e o DNS são controlados em conjunto, mantendo a validação de IP do adaptador.
+const resolver = vi.hoisted(() => vi.fn());
+vi.mock("node:dns/promises", () => ({ default: { lookup: resolver }, lookup: resolver }));
+
 const fetchMock = vi.fn();
 vi.stubGlobal("fetch", fetchMock);
 
@@ -62,6 +66,7 @@ const corpo = () => JSON.parse(ultimaChamada().init.body ?? "{}") as Record<stri
 
 beforeEach(() => {
   fetchMock.mockReset();
+  resolver.mockReset().mockRejectedValue(new Error("Consulta de teste não programada"));
   credsRef.current = CREDS;
 });
 
@@ -435,7 +440,22 @@ describe("fetchInboundMedia não busca onde o payload mandar", () => {
     });
   }
 
+  it("recusa a mídia antes de enviar a credencial se a resolução incluir um endereço local", async () => {
+    resolver.mockResolvedValueOnce([
+      { address: "93.184.216.34", family: 4 },
+      { address: "127.0.0.1", family: 4 },
+    ]);
+    await expect(zernioAdapter.fetchInboundMedia!({
+      organizationId: ORG,
+      sessionRef: CREDS.accountId,
+      url: "https://zernio.com/api/v1/media/abc123",
+    })).rejects.toThrow("unsafe_url:private_ip");
+    expect(resolver).toHaveBeenCalledWith("zernio.com", { all: true });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("deixa passar uma URL pública do provedor (guarda de vacuidade)", async () => {
+    resolver.mockResolvedValueOnce([{ address: "93.184.216.34", family: 4 }]);
     // Sem este caso, um guard que recusasse TUDO deixaria os de cima verdes e
     // quebraria a feature em silêncio.
     credsRef.current = CREDS;
@@ -451,6 +471,7 @@ describe("fetchInboundMedia não busca onde o payload mandar", () => {
       sessionRef: CREDS.accountId,
       url: "https://zernio.com/api/v1/media/abc123",
     });
+    expect(resolver).toHaveBeenCalledWith("zernio.com", { all: true });
     expect(r.mime).toBe("image/png");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });

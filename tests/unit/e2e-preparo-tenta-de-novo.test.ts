@@ -11,7 +11,7 @@
  * (estourou) ou 0 conforme o roteiro, e registra o que lhe pediram para rodar.
  */
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -89,7 +89,30 @@ const BROWSER = "Instalar o browser";
 const FFMPEG = "Instalar o ffmpeg e sondar os encoders";
 const ESTOUROU = 124;
 
+// No Windows o Bash pode imprimir C:/..., /c/... ou /cygdrive/c/...
+// para o mesmo arquivo. Compare o destino existente, sem descartar o diretório.
+function caminhoDaFixture(valor: string): string {
+  if (process.platform !== "win32") return valor;
+  const nativo = valor.replace(/^\/(?:cygdrive\/)?([a-z])\//i, "$1:/");
+  if (!/^[a-z]:[\\/]/i.test(nativo) || nativo.split(/[\\/]/).includes("..")) {
+    throw new Error("Caminho do preparo fora do formato esperado");
+  }
+  return realpathSync.native(nativo);
+}
+
 describe("e2e.yml — o preparo não espera o espelho do apt para sempre", () => {
+  it("não confunde dois executáveis de mesmo nome em diretórios diferentes", () => {
+    const raiz = mkdtempSync(path.join(tmpdir(), "e2e-preparo-"));
+    dirs.push(raiz);
+    const outro = path.join(raiz, "outro");
+    mkdirSync(outro);
+    const correto = path.join(raiz, "ffmpeg");
+    const errado = path.join(outro, "ffmpeg");
+    writeFileSync(correto, "");
+    writeFileSync(errado, "");
+    expect(caminhoDaFixture(errado)).not.toBe(caminhoDaFixture(correto));
+  });
+
   it("browser: duas tentativas travadas e a terceira passa → verde, com limpeza entre elas", () => {
     const r = rodar(BROWSER, [ESTOUROU, ESTOUROU, 0]);
     expect(r.status, r.saida).toBe(0);
@@ -114,7 +137,12 @@ describe("e2e.yml — o preparo não espera o espelho do apt para sempre", () =>
     expect(tentativas).toHaveLength(2);
     expect(tentativas[0]).not.toContain("apt-get update");
     // Os .deb vão para a pasta que o cache do passo seguinte guarda — sem isso o cache fica vazio.
-    expect(tentativas[0]).toContain(`apt-get install -y -q --no-install-recommends -o Dir::Cache::Archives=${r.home}/.cache/ffmpeg-apt/ ffmpeg`);
+    const cache = caminhoDaFixture(`${r.home}/.cache/ffmpeg-apt`);
+    const instalacao = process.platform === "win32"
+      ? tentativas[0]?.replace(/Dir::Cache::Archives=(.+)\/ ffmpeg/, (_, pasta: string) =>
+          `Dir::Cache::Archives=${caminhoDaFixture(pasta)}/ ffmpeg`)
+      : tentativas[0];
+    expect(instalacao).toContain(`apt-get install -y -q --no-install-recommends -o Dir::Cache::Archives=${cache}/ ffmpeg`);
     expect(tentativas[1]).toContain("sudo apt-get update -q --error-on=any && sudo apt-get install");
   });
 
@@ -148,8 +176,12 @@ describe("e2e.yml — o preparo não espera o espelho do apt para sempre", () =>
       ],
       { env: { ...process.env, PATH: r.path }, encoding: "utf-8" },
     );
-    expect(sonda.stdout.trim().split("\n")).toEqual([
-      `ffmpeg=${path.join(r.home, "bin", "ffmpeg")}`,
+    const saida = sonda.stdout.trim().split("\n");
+    if (process.platform === "win32" && saida[0]?.startsWith("ffmpeg=")) {
+      saida[0] = `ffmpeg=${caminhoDaFixture(saida[0].slice("ffmpeg=".length))}`;
+    }
+    expect(saida).toEqual([
+      `ffmpeg=${caminhoDaFixture(path.join(r.home, "bin", "ffmpeg"))}`,
       "jq=-",
       "pnpm=-",
       expect.stringContaining("/sistema/grep"),

@@ -40,6 +40,8 @@ vi.mock("@/hooks/pipelines/useDefaultPipeline", () => ({
   useDefaultPipeline: () => ({ data: null }),
 }));
 vi.mock("@/components/contacts/TimelineView", () => ({ TimelineView: () => null }));
+vi.mock("@/components/contacts/CartaoDaCarteira", () => ({ CartaoDaCarteira: () => null }));
+vi.mock("@/components/contacts/RoteirosDoContato", () => ({ RoteirosDoContato: () => null }));
 vi.mock("@/components/contacts/EditContactDialog", () => ({ EditContactDialog: () => null }));
 vi.mock("@/components/contacts/AnonymizeDialog", () => ({ AnonymizeDialog: () => null }));
 vi.mock("@/components/contacts/PropostasDeDado", () => ({ PropostasDeDado: () => null }));
@@ -80,6 +82,8 @@ let contato: Contact = BASE;
 function abrirFicha(customFields: Record<string, unknown>) {
   contato = { ...BASE, custom_fields: customFields };
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(["contact-tag-vocabulary", ORG.orgId, ""], []);
+  qc.setQueryData(["ultimas-compras", "c-1"], []);
   const comQuery = (ui: ReactNode) => <QueryClientProvider client={qc}>{ui}</QueryClientProvider>;
   render(comQuery(<ContactDetailClient contactId="c-1" />));
   // Controle de vacuidade: a ficha renderizou, então a ausência abaixo é de verdade.
