@@ -145,12 +145,26 @@ describe("Permissões do Estúdio antes da cópia de mídia para o WhatsApp", ()
     semEfeito();
   });
 
+  it.each([
+    { status: "sent", conversation_id: mocks.id, id: "" },
+    { status: "sent", conversation_id: "outra", id: "mensagem" },
+  ])("não confirma recibo estranho %o", async (recibo) => {
+    mocks.enviar.mockResolvedValue(recibo);
+    const resposta = await enviar();
+    expect(resposta.status).toBe(409);
+    expect((await resposta.json()).error.code).toBe("idempotency_in_progress");
+    expect(mocks.assumir).not.toHaveBeenCalled();
+    expect(mocks.auditar).not.toHaveBeenCalled();
+  });
+
   it.each(["sent", "queued", "failed"])("preserva o resultado %s do serviço de mensagens", async (status) => {
     const recibo = { id: "mensagem", conversation_id: mocks.id, status };
     mocks.enviar.mockResolvedValue(recibo);
     const resposta = await enviar();
     expect(resposta.status).toBe(200);
     expect((await resposta.json()).data).toEqual(recibo);
+    const acao = status === "sent" ? "sent" : status === "queued" ? "queued" : "unconfirmed";
+    expect(mocks.auditar).toHaveBeenCalledWith(expect.objectContaining({ action: "estudio.whatsapp_" + acao }));
     expect(mocks.acesso).toHaveBeenCalledWith(expect.anything(), {
       organizationId: mocks.org, userId: mocks.usuario, channelSessionId: sessao.id, provider: sessao.provider,
     });

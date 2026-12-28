@@ -64,6 +64,8 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { apiClient } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/types";
+import { resultadoDoEnvio, type ReciboDoCanal } from "@/lib/messaging/recibo-do-canal";
 import { normalizePhoneBR, phoneForDisplay, samePhone } from "@/lib/channels/phone-variants";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { assumirConversaAoAbrir } from "@/lib/inbox/assumir-conversa-ao-abrir";
@@ -324,11 +326,24 @@ export function IniciarConversaDialog({
       const texto = primeiraMensagem.current.trim();
       if (texto && assumiu) {
         try {
-          await apiClient.post("/api/v1/messages", { conversation_id: conversationId, body: texto });
-        } catch {
-          // A conversa existe: perder a primeira frase é ruim, perder a tela é
-          // pior. O erro é dito, e o atendente continua onde precisa estar.
-          toast.error(t("A conversa abriu, mas a primeira mensagem não pôde ser enviada."));
+          const resposta = await apiClient.post<{ data: ReciboDoCanal }>(
+            "/api/v1/messages", { conversation_id: conversationId, body: texto },
+          );
+          const envio = resultadoDoEnvio(resposta?.data, conversationId);
+          if (envio === "fila") {
+            toast.info(t("A mensagem está na fila e sai assim que o canal aceitar."));
+          } else if (envio === "recusado") {
+            toast.error(t("A conversa abriu, mas a primeira mensagem não pôde ser enviada."));
+          } else if (envio !== "enviado") {
+            toast.error(t("Não foi possível confirmar o envio. Confira a conversa antes de reenviar."));
+          }
+        } catch (err) {
+          // O atendente continua na conversa aberta para poder conferir a entrega.
+          if (err instanceof ApiError && [400, 401, 403, 404, 422].includes(err.status)) {
+            toast.error(t("A conversa abriu, mas a primeira mensagem não pôde ser enviada."));
+          } else {
+            toast.error(t("Não foi possível confirmar o envio. Confira a conversa antes de reenviar."));
+          }
         }
       }
 

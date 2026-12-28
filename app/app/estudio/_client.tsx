@@ -41,6 +41,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { AvisoDaIntencao, resultadoDaRecusaHttp, useIntencaoDeCriacao } from "@/app/app/_components/useIntencaoDeCriacao";
 import { HEADER_ORG_DA_ABA } from "@/lib/auth/org-da-aba";
+import { resultadoDoEnvio, type ReciboDoCanal } from "@/lib/messaging/recibo-do-canal";
 import { useT } from "@/hooks/i18n/useT";
 import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
 import { useIdioma } from "@/lib/i18n/IdiomaProvider";
@@ -342,7 +343,7 @@ export function EstudioClient() {
         }),
       });
       const json = (await resp.json().catch(() => null)) as {
-        data?: { id?: string; conversation_id?: string; status?: string };
+        data?: ReciboDoCanal;
         error?: { message?: string; code?: string };
       } | null;
 
@@ -363,19 +364,15 @@ export function EstudioClient() {
 
       // O endpoint retorna também as mensagens gravadas em fila ou com falha.
       // Sem recibo da conversa correta, repetir pode duplicar o envio.
-      const mensagem = json?.data;
-      if (!mensagem?.id?.trim() || mensagem.conversation_id !== conversaEfetivaId) {
-        guardarPendencia("incerto");
-        return;
-      }
-      if (mensagem.status === "failed") {
+      const resultado = resultadoDoEnvio(json?.data, conversaEfetivaId);
+      if (resultado === "recusado") {
         envio.concluir("liberar");
         setErroEnvio(t("Não foi possível enviar o vídeo na conversa."));
         return;
       }
-      if (mensagem.status === "queued") {
+      if (resultado === "fila") {
         guardarPendencia("fila");
-      } else if (["sent", "delivered", "read"].includes(mensagem.status ?? "")) {
+      } else if (resultado === "enviado") {
         envio.concluir("liberar");
         setRecibo("enviado");
       } else {

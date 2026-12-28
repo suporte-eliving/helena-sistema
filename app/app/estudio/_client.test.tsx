@@ -33,6 +33,9 @@ const lista = () => Response.json({ data: [conversa] });
 const recibo = (status: string, destino = id) => Response.json({
   data: { id: "00000000-0000-4000-8111-000000000002", conversation_id: destino, status },
 });
+const recusado = () => Response.json({
+  data: { id: "mensagem", conversation_id: id, status: "failed", error_code: "channel_disabled" },
+});
 const botao = () => screen.getByRole<HTMLButtonElement>("button", { name: "Enviar vídeo" });
 const legenda = () => screen.getByLabelText<HTMLTextAreaElement>("Legenda (opcional)");
 const sucesso = "Vídeo enviado na conversa com sucesso!";
@@ -111,7 +114,12 @@ describe("Envio de vídeo do Estúdio para o WhatsApp", () => {
   });
 
   it.each([
-    ["falha do canal", () => recibo("failed"), "Não foi possível enviar o vídeo na conversa."],
+    ["recusa antes do canal", recusado, "Não foi possível enviar o vídeo na conversa."],
+    ["falha sem comprovação da etapa", () => recibo("failed"), incerto],
+    ["timeout", () => Response.json({ data: { id: "a", conversation_id: id, status: "failed", error_code: "timeout" } }), incerto],
+    ["recusa contraditória", () => Response.json({ data: {
+      id: "a", conversation_id: id, status: "failed", error_code: "channel_disabled", external_id: "ext",
+    } }), incerto],
     ["recusa HTTP", () => Response.json({ error: { message: "Envio recusado" } }, { status: 422 }), "Envio recusado"],
     ["conflito de empresa", () => Response.json({ error: { code: "org_divergente", message: "A organização mudou" } }, { status: 409 }), "A organização mudou"],
     ["erro HTTP após possível aceite", () => Response.json({ error: { message: "Erro" } }, { status: 500 }), incerto],
@@ -224,7 +232,7 @@ describe("Envio de vídeo do Estúdio para o WhatsApp", () => {
   });
 
   it("exige escolha a cada abertura, limpa o filtro e mantém a legenda da falha", async () => {
-    const envios = await abrir(() => recibo("failed"));
+    const envios = await abrir(recusado);
     expect(botao().disabled).toBe(true);
     await escolherContato();
     const filtro = () => screen.getByPlaceholderText<HTMLInputElement>("Filtrar conversa por nome ou telefone...");

@@ -7,6 +7,7 @@ import { ApiError } from "@/lib/api/types";
 import { prepararIntencao } from "@/lib/api/intencao-de-escrita";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { acaoDoEstudio, resultadoDoEnvio } from "@/lib/messaging/recibo-do-canal";
 import { requireRole } from "@/lib/auth/require-role";
 import { marcaDaSaida } from "@/lib/branding/saida";
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
@@ -139,11 +140,18 @@ export async function POST(req: NextRequest): Promise<Response> {
   const intencao = await prepararIntencao({
     req, db: supabase, organizationId: authz.org.orgId, actorId: authz.user.id, requestId,
     endpoint: "POST /api/v1/estudio/enviar-whatsapp", corpo: parsed.data, alvo: conversationId,
-    reler: (registro) => supabase.from("messages").select("id, conversation_id, status")
-      .eq("organization_id", authz.org.orgId).eq("id", registro)
-      .eq("conversation_id", conversationId).eq("channel_session_id", sessao.id)
-      .eq("direction", "outbound").eq("type", "video").eq("sent_by_user_id", authz.user.id)
-      .maybeSingle(),
+    reler: async (registro) => {
+      const { data, error } = await supabase.from("messages").select("id, conversation_id, status, error_code, external_id")
+        .eq("organization_id", authz.org.orgId).eq("id", registro)
+        .eq("conversation_id", conversationId).eq("channel_session_id", sessao.id)
+        .eq("direction", "outbound").eq("type", "video").eq("sent_by_user_id", authz.user.id)
+        .maybeSingle();
+      if (!data || error) return { data: null, error };
+      // A releitura não expõe o identificador externo nem detalhes do provedor.
+      const { id, conversation_id, status } = data;
+      const recusa = resultadoDoEnvio(data, conversationId) === "recusado";
+      return { data: { id, conversation_id, status, ...(recusa ? { error_code: data.error_code } : {}) }, error };
+    },
   });
   if ("resposta" in intencao) return intencao.resposta;
 
@@ -250,8 +258,13 @@ export async function POST(req: NextRequest): Promise<Response> {
       },
     );
 
+    const resultado = resultadoDoEnvio(mensagem, conversationId);
+    if (resultado === "invalido") {
+      return fail("idempotency_in_progress",
+        t("Não foi possível confirmar o envio. Confira a conversa antes de reenviar."), 409, { requestId });
+    }
     await intencao.confirmar(mensagem.id);
-    await assumirConversaAposEnvio({
+    if (resultado === "enviado" || resultado === "fila") await assumirConversaAposEnvio({
       supabase,
       organizationId: orgId,
       actor,
@@ -262,7 +275,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     });
 
     void audit({
-      action: "estudio.whatsapp_sent",
+      action: acaoDoEstudio(resultado),
       actorUserId: authz.user.id,
       organizationId: orgId,
       resourceType: "conversation",

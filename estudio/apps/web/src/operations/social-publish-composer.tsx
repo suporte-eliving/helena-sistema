@@ -30,6 +30,7 @@ import {
 	workspaceRequest,
 } from "./client";
 import { TaskThumbnail } from "./task-card";
+import { avisoDeEnvioWhatsapp } from "./aviso-de-envio-whatsapp";
 import type {
 	ContentAsset,
 	PicsartSocialPlatform,
@@ -1501,6 +1502,8 @@ export function SocialPublishComposer({
 	const [connectMessage, setConnectMessage] = useState("");
 	const [showQuickConnect, setShowQuickConnect] = useState(false);
 	const [busy, setBusy] = useState(false);
+	const enviando = useRef(false);
+	const [conferencia, setConferencia] = useState<string | null>(null);
 	const [error, setError] = useState("");
 	const [publishedResult, setPublishedResult] =
 		useState<PicsartSocialPublishRecord | null>(null);
@@ -1600,6 +1603,7 @@ export function SocialPublishComposer({
 	}
 
 	async function handleSubmit() {
+		if (enviando.current || conferencia) return;
 		setError("");
 		setPublishedResult(null);
 
@@ -1730,6 +1734,8 @@ export function SocialPublishComposer({
 			}
 		}
 
+		const conversas = targets.filter(t => t.platform === "whatsapp").map(t => t.accountId);
+		enviando.current = true;
 		setBusy(true);
 		try {
 			const res = await workspaceRequest<{
@@ -1744,16 +1750,26 @@ export function SocialPublishComposer({
 				scheduledFor: scheduledForIso,
 				timezone: orgTimeZone,
 			});
+			const aviso = avisoDeEnvioWhatsapp(res.ok ? res.publication : null, conversas, Boolean(scheduledForIso));
+			if (aviso) {
+				setConferencia(aviso);
+				await refresh();
+				return;
+			}
 			setPublishedResult(res.publication);
 			await refresh();
 			onPublished?.(res.publication);
 		} catch (err) {
+			if (conversas.length) {
+				setConferencia(atual => atual ?? avisoDeEnvioWhatsapp(null, conversas, Boolean(scheduledForIso)));
+			}
 			setError(
 				err instanceof Error
 					? err.message
 					: "Não foi possível concluir a publicação nas redes selecionadas.",
 			);
 		} finally {
+			enviando.current = false;
 			setBusy(false);
 		}
 	}
@@ -1786,6 +1802,26 @@ export function SocialPublishComposer({
 		}
 		return notes;
 	}, [socialSnapshot.matonConnections]);
+
+	if (conferencia) {
+		return (
+			<div className="ops-alert" role="alert">
+				<p>{conferencia}</p>
+				{error && <p>{error}</p>}
+				<div className="ops-intake-actions">
+					<Link className="ops-button" href="/agenda" onClick={() => onCancel?.()}>
+						Ver na Agenda
+					</Link>
+					<button type="button" className="ops-button" disabled={busy} onClick={() => {
+						setError("");
+						setConferencia(null);
+					}}>
+						Conferi os destinos
+					</button>
+				</div>
+			</div>
+		);
+	}
 
 	if (publishedResult && compact) {
 		return (

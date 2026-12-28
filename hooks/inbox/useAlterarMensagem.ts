@@ -6,6 +6,7 @@ import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
+import { falhaAntesDoCanal } from "@/lib/propostas/falha-de-envio";
 import { motivoDaFalhaDaMensagem } from "@/lib/inbox/motivo-da-falha";
 
 /** Recarrega o fio após o canal confirmar, sem fingir sucesso antes da resposta. */
@@ -56,7 +57,7 @@ export function useAlterarMensagem(conversationId: string | null) {
   // servidor, e depois de um "não" a bolha tem de mostrar o estado real.
   const reenviar = useMutation({
     mutationFn: ({ id, confirmado }: { id: string; confirmado: boolean }) =>
-      apiClient.post<{ data: { status: string; error_code: string | null; error_message: string | null } }>(
+      apiClient.post<{ data: { status: string; error_code: string | null; error_message: string | null; external_id?: string | null } }>(
         `/api/v1/messages/${id}/retry`,
         confirmado ? { confirmado: true } : {},
       ),
@@ -66,7 +67,10 @@ export function useAlterarMensagem(conversationId: string | null) {
     onSuccess: (res) => {
       const msg = res?.data;
       if (msg?.status !== "failed") return;
-      toast.error(t("A mensagem não saiu de novo."), { description: motivoDaFalhaDaMensagem(msg, t) });
+      const aviso = falhaAntesDoCanal(msg.error_code, msg.external_id)
+        ? t("A mensagem não saiu de novo.")
+        : t("Não foi possível confirmar o envio. Confira a conversa antes de reenviar.");
+      toast.error(aviso, { description: motivoDaFalhaDaMensagem(msg, t) });
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ["messages", conversationId] });

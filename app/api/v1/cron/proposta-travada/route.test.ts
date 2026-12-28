@@ -147,7 +147,7 @@ describe("recuperarPropostasTravadas", () => {
   });
 
   it.each([
-    ["waha_send_failed", undefined], [undefined, undefined], ["channel_disabled", "aceite-1"],
+    ["transport_send_failed", undefined], [undefined, undefined], ["channel_disabled", "aceite-1"],
   ])("não reabre com failed sem garantia de recusa anterior ao envio (%s)", async (codigo, externo) => {
     const { admin, linhas } = bancoFalso(
       [{ id: "p", organization_id: "org", status: "enviando", message_id: "m" }],

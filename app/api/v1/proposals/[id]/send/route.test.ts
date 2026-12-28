@@ -698,7 +698,7 @@ describe("POST /api/v1/proposals/[id]/send", () => {
   });
 
   it.each([
-    { error_code: "waha_send_failed", error_message: "timeout" },
+    { error_code: "transport_send_failed", error_message: "timeout" },
     { error_message: "sem informação" },
     { error_code: "channel_disabled", external_id: "provedor-1" },
   ])("failed inconclusivo exige conferência do envio e protege a mensagem %j", async (falha) => {

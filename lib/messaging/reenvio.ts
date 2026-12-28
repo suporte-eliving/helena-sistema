@@ -32,6 +32,7 @@ export interface MensagemDoReenvio {
   body: string | null;
   status: string;
   error_code: string | null;
+  external_id?: string | null;
   media_storage_path: string | null;
   metadata: unknown;
   updated_at?: string | null;
@@ -97,7 +98,11 @@ export function reenvioDaMensagem(
 
   if (msg.status === "failed") {
     const codigo = msg.error_code ?? "";
-    if (FALHA_SEGURA.has(codigo)) return "seguro";
+    if (FALHA_SEGURA.has(codigo)) {
+      // Uma recusa local com ID externo contradiz a garantia de que nada saiu.
+      if (msg.external_id != null && ["channel_disabled", "storage_sign_failed"].includes(codigo)) return "confirmar";
+      return "seguro";
+    }
     if (FALHA_SEM_REENVIO.has(codigo) || codigo.startsWith("pre_go_live")) return "nenhum";
     return "confirmar";
   }

@@ -45,6 +45,12 @@ describe("reenvio recusado de novo, pelo apiClient real", () => {
     expect(toastErro.mock.calls[0]?.[0]).toBe("A mensagem não saiu de novo.");
   });
 
+  it("timeout após a tentativa pede conferência e evita afirmar que nada saiu", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => respostaDaRota("failed", "timeout")));
+    await reenviar();
+    expect(toastErro.mock.calls[0]?.[0]).toBe("Não foi possível confirmar o envio. Confira a conversa antes de reenviar.");
+  });
+
   it("corpo { data: { status: 'queued' } } não avisa", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => respostaDaRota("queued", null)));
     await reenviar();

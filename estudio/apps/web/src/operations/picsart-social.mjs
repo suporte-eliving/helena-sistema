@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import {
 	baseDataRoot,
 	changeWorkspace,
@@ -1706,81 +1707,45 @@ function resolveWhatsappGroupTargets(waRes, groupItems, fallbackErrorMsg) {
 			? waData.items
 			: [];
 
-	const rootMsgId =
-		perConvResults.length === 0
-			? nonEmptyIdentifier(waData?.message_id ?? waData?.messageId)
-			: null;
-	const hasRootSentConfirmation =
-		!isWaRootFailure &&
-		perConvResults.length === 0 &&
-		Boolean(
-			rootMsgId ||
-				waData?.sent === true ||
-				(typeof waData?.sent_count === "number" &&
-					waData.sent_count >= groupItems.length &&
-					(waData.failed_count ?? 0) === 0) ||
-				["sent", "delivered", "published", "completed", "queued"].includes(
-					normalizeSocialStatusToken(waData?.status || waData?.state),
-				),
-		);
-
 	const resolvedItems = [];
 	const groupErrors = [];
-	if (!waRes?.ok || isWaRootFailure) {
-		groupErrors.push(rootError || fallbackErrorMsg);
-	}
-
 	for (const item of groupItems) {
 		const convId = cleanWhatsappConversationId(item.accountId);
-		const matchedWa = perConvResults.find(
-			(r) =>
-				r &&
-				typeof r === "object" &&
-				(r.conversation_id === convId ||
-					r.conversationId === convId ||
-					r.id === convId),
+		const matches = perConvResults.filter(
+			(r) => r && typeof r === "object" &&
+				(r.conversation_id ?? r.conversationId ?? r.id) === convId,
 		);
-
-		const matchedErr = extractExplicitErrorFromObject(matchedWa);
-		const isMatchedWaFailure = Boolean(
-			matchedWa && hasExplicitObjectFailure(matchedWa),
+		const receipt = matches.length === 1 ? matches[0] : null;
+		const msgId = nonEmptyIdentifier(
+			receipt?.message_id ?? receipt?.messageId ??
+				(receipt?.id !== convId ? receipt?.id : null),
 		);
-		const matchedMsgId = nonEmptyIdentifier(
-			matchedWa?.message_id ??
-				matchedWa?.messageId ??
-				(matchedWa?.id && matchedWa.id !== convId ? matchedWa.id : null),
-		);
-		const hasMatchedPositiveConfirmation = Boolean(
-			matchedWa &&
-				!isMatchedWaFailure &&
-				(matchedMsgId ||
-					matchedWa.ok === true ||
-					matchedWa.success === true ||
-					matchedWa.sent === true ||
-					POSITIVE_SOCIAL_CONFIRMATION_STATUSES.has(
-						normalizeSocialStatusToken(matchedWa.status || matchedWa.state),
-					)),
-		);
-
-		const itemOk =
-			!isWaRootFailure &&
-			!isMatchedWaFailure &&
-			(hasMatchedPositiveConfirmation || hasRootSentConfirmation);
-
-		const msgId = itemOk ? matchedMsgId || rootMsgId : null;
-		const itemError = itemOk
-			? null
-			: matchedErr ||
-				rootError ||
-				(!isWaRootFailure && !isMatchedWaFailure
-					? NO_CONFIRMATION_ERROR_MESSAGE
-					: null) ||
-				fallbackErrorMsg;
-
-		if (!itemOk && itemError && !groupErrors.includes(itemError)) {
-			groupErrors.push(itemError);
+		const state = normalizeSocialStatusToken(receipt?.status ?? receipt?.state);
+		// Em versões anteriores ok:true também acompanhava a fila e o erro.
+		// Um total agregado não comprova a entrega desta conversa.
+		let status = "pending";
+		if (!isWaRootFailure && receipt && !receipt.confirmation_required) {
+			if (
+				["not_found", "upload_failed"].includes(state) ||
+				(state === "failed" && receipt.confirmation_required === false)
+			) {
+				status = "failed";
+			} else if (msgId && state === "queued" && !extractExplicitErrorFromObject(receipt)) {
+				status = "queued";
+			} else if (
+				msgId && !hasExplicitObjectFailure(receipt) &&
+				(["sent", "delivered", "read", "published"].includes(state) ||
+					(!state && receipt.ok === true))
+			) {
+				status = "published";
+			}
 		}
-
+		const itemError = status === "pending"
+			? "Envio sem confirmação. Confira a conversa no WhatsApp antes de reenviar."
+			: status === "failed"
+				? extractExplicitErrorFromObject(receipt) || rootError || fallbackErrorMsg
+				: null;
+		if (itemError && !groupErrors.includes(itemError)) groupErrors.push(itemError);
 		resolvedItems.push({
 			item,
 			targetResult: {
@@ -1790,7 +1755,7 @@ function resolveWhatsappGroupTargets(waRes, groupItems, fallbackErrorMsg) {
 				captionUsed: item.captionUsed,
 				...(item.username ? { username: item.username } : {}),
 				postId: msgId ? String(msgId) : null,
-				status: itemOk ? "published" : "failed",
+				status,
 				permalink: null,
 				error: itemError,
 			},
@@ -2336,6 +2301,9 @@ function deriveOverallPublicationStatus(targets, fallbackStatus) {
 
 	if (statuses.every(isPublished)) return "published";
 	if (statuses.every(isFailed)) return "failed";
+	// O agendador só dispara "scheduled". A fila do WhatsApp já foi entregue
+	// ao CRM e aguarda confirmação do canal, inclusive em um lote parcial.
+	if (targets.some((t, i) => t.platform === "whatsapp" && statuses[i] === "queued")) return "publishing";
 	if (statuses.some(isPublishing)) return "publishing";
 	if (statuses.some(isScheduled)) return "scheduled";
 	if (statuses.some(isPublished)) return "published";
@@ -2380,7 +2348,8 @@ export async function refreshPicsartSocialPostStatus(
 	const orgId = deps.orgId ?? currentOrgId();
 	const env = deps.env || process.env;
 	const refreshedTargets = [];
-	for (const target of existing.targets || []) {
+	const queriedTargets = structuredClone(existing.targets || []);
+	for (const target of queriedTargets) {
 		if (target.provider === "crm_social") {
 			const effectivePostId = target.postId || existing.postId;
 			if (!effectivePostId) {
@@ -2711,33 +2680,29 @@ export async function refreshPicsartSocialPostStatus(
 		}
 	}
 
-	const nextOverallStatus = deriveOverallPublicationStatus(
-		refreshedTargets,
-		existing.status,
-	);
-	const firstError = refreshedTargets.find((t) => t.error)?.error || null;
-
-	let updatedRecord = {
-		...existing,
-		status: nextOverallStatus,
-		targets: refreshedTargets,
-		error: nextOverallStatus === "failed" ? firstError || existing.error : null,
-	};
-
+	let updatedRecord = existing;
 	changeWorkspaceImpl((state) => {
 		state.socialPublications ||= [];
 		const idx = state.socialPublications.findIndex(
 			(item) => item.id === cleanId,
 		);
 		if (idx >= 0) {
+			const current = state.socialPublications[idx];
+			// Enquanto a rede respondia, o agendador pode ter disparado uma
+			// mensagem. Só aplique a consulta ao destino que continua igual
+			// dentro da transação. Repor "scheduled" repetiria o envio.
+			const targets = (current.targets || []).map((target, index) =>
+				refreshedTargets[index] && isDeepStrictEqual(target, queriedTargets[index])
+					? refreshedTargets[index]
+					: target,
+			);
+			const status = deriveOverallPublicationStatus(targets, current.status);
+			const firstError = targets.find((t) => t.error)?.error;
 			updatedRecord = {
-				...state.socialPublications[idx],
-				status: nextOverallStatus,
-				targets: refreshedTargets,
-				error:
-					nextOverallStatus === "failed"
-						? firstError || state.socialPublications[idx].error || null
-						: null,
+				...current,
+				status,
+				targets,
+				error: status === "failed" ? firstError || current.error || null : null,
 			};
 			state.socialPublications[idx] = updatedRecord;
 		}

@@ -1461,6 +1461,9 @@ export const AUDIT_ACTIONS = [
   // quem lê é Painel › Empresas › [empresa] ("IA copiada do molde").
   "ai.molde_de_ia_aplicado",
   "estudio.whatsapp_sent",
+  "estudio.whatsapp_queued",
+  "estudio.whatsapp_rejected",
+  "estudio.whatsapp_unconfirmed",
   "estudio.service_started",
   "estudio.picsart_connected",
   "estudio.picsart_oauth_failed",

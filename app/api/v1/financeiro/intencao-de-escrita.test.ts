@@ -151,7 +151,7 @@ beforeEach(() => {
   linhas("conversations").push({
     id: conversa, organization_id, status: "open", channel: "whatsapp", last_inbound_at: null,
     contacts: { organization_id, is_blocked: false, is_personal: false },
-    channel_sessions: { id: canal, organization_id, provider: "waha", metadata: {} },
+    channel_sessions: { id: canal, organization_id, provider: "exemplo", metadata: {} },
   });
   teste.upload.mockResolvedValue({ error: null });
   teste.envio.mockImplementation(async () => {
@@ -188,6 +188,23 @@ describe("repetição da mesma intenção depois de recarregar a página", () =>
     expect(JSON.stringify(linhas(chaves))).not.toContain(chave);
     teste.negar = true;
     expect((await executar(pedido(entrada, chave))).status).toBe(403);
+  });
+  it.each([
+    ["channel_disabled", null, true],
+    ["channel_disabled", "id-externo", false],
+    ["timeout", null, false],
+  ] as const)("só relê o código se for recusa anterior ao canal (%s, %s)", async (error_code, external_id, antesDoCanal) => {
+    const chave = randomUUID();
+    const primeira = await enviar(pedido(video, chave));
+    const { data } = await primeira.json();
+    Object.assign(linhas("messages")[0]!, { status: "failed", error_code, external_id, body: video.caption });
+    const segunda = await enviar(pedido(video, chave));
+    expect((await segunda.json()).data).toEqual({
+      id: data.id, conversation_id: conversa, status: "failed", ...(antesDoCanal ? { error_code } : {}),
+    });
+    expect(teste.envio).toHaveBeenCalledTimes(1);
+    expect(teste.upload).toHaveBeenCalledTimes(1);
+    expect(teste.auditoria).toHaveBeenCalledTimes(1);
   });
   it("não duplica o upload, relê o status e não expõe a legenda no recibo", async () => {
     const chave = randomUUID();

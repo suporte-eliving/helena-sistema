@@ -680,7 +680,7 @@ describe("Estúdio de Conteúdo — canais sociais unificados, WhatsApp destinos
         }),
       );
 
-      const postReq = new NextRequest("https://crm.example.com/api/v1/estudio/whatsapp-destinos", {
+      const requisicao = () => new NextRequest("https://crm.example.com/api/v1/estudio/whatsapp-destinos", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -689,7 +689,10 @@ describe("Estúdio de Conteúdo — canais sociais unificados, WhatsApp destinos
           caption: "Confira a nova arte!",
         }),
       });
-      const postRes = await postWhatsappDestinos(postReq);
+      const pendentes = requisicao();
+      const recusas = requisicao();
+      const estranhos = requisicao();
+      const postRes = await postWhatsappDestinos(requisicao());
       expect(postRes.status).toBe(200);
       const envioJson = (await postRes.json()) as {
         data: { sent_count: number; failed_count: number; media_type: string };
@@ -699,6 +702,38 @@ describe("Estúdio de Conteúdo — canais sociais unificados, WhatsApp destinos
       expect(envioJson.data.media_type).toBe("image");
       expect(mocks.sendMessageHandler).toHaveBeenCalledTimes(2);
       expect(mocks.audit).toHaveBeenCalledTimes(2);
+
+      mocks.sendMessageHandler
+        .mockResolvedValueOnce({ id: "a", conversation_id: CONV_ID_1, status: "queued" })
+        .mockResolvedValueOnce({ id: "b", conversation_id: CONV_ID_2, status: "failed", error_code: "timeout" });
+      const parcial = await (await postWhatsappDestinos(pendentes)).json();
+      expect(parcial.data).toMatchObject({
+        sent_count: 0, queued_count: 1, pending_count: 1, failed_count: 0,
+        results: [
+          { conversation_id: CONV_ID_1, message_id: "a", ok: false, status: "queued" },
+          { conversation_id: CONV_ID_2, message_id: "b", ok: false, status: "failed", confirmation_required: true },
+        ],
+      });
+      mocks.sendMessageHandler
+        .mockResolvedValueOnce({ id: "c", conversation_id: CONV_ID_1, status: "failed", error_code: "pre_go_live" })
+        .mockResolvedValueOnce({ id: "d", conversation_id: CONV_ID_2, status: "failed", error_code: "pre_go_live", external_id: "externo" });
+      const misto = await (await postWhatsappDestinos(recusas)).json();
+      expect(misto.data).toMatchObject({
+        sent_count: 0, queued_count: 0, pending_count: 1, failed_count: 1,
+        results: [{ confirmation_required: false }, { confirmation_required: true }],
+      });
+      expect(JSON.stringify(misto)).not.toContain("externo");
+      mocks.sendMessageHandler
+        .mockResolvedValueOnce({ id: "alheio", conversation_id: CONV_ID_2, status: "sent" })
+        .mockRejectedValueOnce(new Error("Timeout"));
+      const incerto = await (await postWhatsappDestinos(estranhos)).json();
+      expect(incerto.data).toMatchObject({
+        sent_count: 0, queued_count: 0, pending_count: 2, failed_count: 0,
+        results: [{ message_id: null, confirmation_required: true }, { message_id: null, confirmation_required: true }],
+      });
+      expect(mocks.audit.mock.calls.filter(([a]) => a.action === "estudio.whatsapp_sent")).toHaveLength(2);
+      expect(mocks.audit.mock.calls.filter(([a]) => a.action === "estudio.whatsapp_queued")).toHaveLength(1);
+      expect(mocks.sendMessageHandler).toHaveBeenCalledTimes(8);
 
       const statusRes = await getEstudioStatus();
       expect(statusRes.status).toBe(200);
