@@ -70,7 +70,45 @@ KIT="$ROOT/hostgator-setup-kit"
 
 release="${CONFERENCIA_KIT_RELEASE:-}"
 origem_das_tags="origin"
-if [ -z "$release" ] && [ -n "${GH_TOKEN:-}" ] && command -v gh >/dev/null 2>&1; then
+helena=nao
+rotulo_release="última release"
+# O espelho independente não tem pai no GitHub, nem herdou as tags do kit.
+# Só neste CI, se o catálogo inteiro provar que ainda não há release estável,
+# conferimos a versão do CHANGELOG importado e a versão anterior ao filtro.
+# Um erro de acesso, resposta ilegível ou release estável sem identificação
+# NUNCA autoriza trocar o script publicado pela referência de compatibilidade.
+if [ -z "$release" ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ "${GITHUB_REPOSITORY:-}" = suporte-eliving/helena-sistema ]; then
+  if ! estado="$(gh api --paginate --slurp 'repos/suporte-eliving/helena-sistema/releases?per_page=100' | node -e '
+    const paginas = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    if (!Array.isArray(paginas) || !paginas.length || !paginas.every(Array.isArray)) process.exit(1);
+    let estavel = false;
+    for (const v of paginas.flat()) {
+      if (!v || typeof v.draft !== "boolean" || typeof v.prerelease !== "boolean" ||
+          typeof v.tag_name !== "string" || !v.tag_name.trim()) process.exit(1);
+      if (!v.draft && !v.prerelease) estavel = true;
+    }
+    console.log(estavel ? "publicada" : "ausente");
+  ')"; then
+    echo "FATAL: catálogo de releases indisponível ou inválido." >&2
+    exit 1
+  fi
+  case "$estado" in
+    ausente)
+      helena=importada
+      release=v1.102.0
+      rotulo_release="referência importada, sem release estável"
+      ;;
+    publicada)
+      helena=publicada
+      release="$(gh release view -R suporte-eliving/helena-sistema --json tagName -q .tagName)"
+      if [[ ! "$release" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        echo "FATAL: versão publicada inválida." >&2
+        exit 1
+      fi
+      ;;
+    *) exit 1 ;;
+  esac
+elif [ -z "$release" ] && [ -n "${GH_TOKEN:-}" ] && command -v gh >/dev/null 2>&1; then
   release="$(cd "$ROOT" && gh release view --json tagName -q .tagName 2>/dev/null || true)"
   if [ -z "$release" ]; then
     pai="$(cd "$ROOT" && gh repo view --json parent -q '.parent | select(. != null) | .owner.login + "/" + .name' 2>/dev/null || true)"
@@ -96,13 +134,44 @@ esac
 ANTES_DO_FILTRO="v1.63.0"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/deskcomm-update-sh.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
+referencia_importada() {
+  local commit soma arquivo="$TMP/$1"
+  case "$1" in
+    v1.102.0)
+      commit=4b5815721710c9b1e99078322593838fda1ee740
+      soma=ef06c9436fe4eb4611d03df3207c3293697f69da7e4cc958e4c4c2f17c4b7705 ;;
+    v1.63.0)
+      commit=0fd9bda24fac7430dbb240e87c35cc9fd7ce7633
+      soma=f41b9ced616c785917332d05728dce6851f0f5ed2eac9986b9f23c5019df73e7 ;;
+    *) return 1 ;;
+  esac
+  # O checkout do Actions é raso. Busca só o objeto no próprio origin.
+  # Não escreve tags, branches ou FETCH_HEAD e nunca consulta outro projeto.
+  local -x GIT_NO_REPLACE_OBJECTS=1
+  if ! git -C "$ROOT" cat-file -e "$commit^{commit}" 2>/dev/null; then
+    git -C "$ROOT" fetch -q --no-tags --no-write-fetch-head --depth=1 origin "$commit" || return 1
+  fi
+  git -C "$ROOT" cat-file blob "$commit:hostgator-setup-kit/update.sh" > "$arquivo" || return 1
+  if ! node -e '
+    const hash = require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(process.argv[1]));
+    if (hash.digest("hex") !== process.argv[2]) process.exit(1);
+  ' "$arquivo" "$soma"; then
+    echo "FATAL: conteúdo do kit divergente em $1." >&2
+    return 1
+  fi
+  printf '%s' "$arquivo"
+}
 update_sh_da() {  # update_sh_da <tag> — caminho de uma cópia do update.sh da tag
+  if [ "$helena" = importada ] || { [ "$helena" = publicada ] && [ "$1" = "$ANTES_DO_FILTRO" ] && [ "$release" != "$ANTES_DO_FILTRO" ]; }; then
+    referencia_importada "$1" || return 1
+    return 0
+  fi
   if ! git -C "$ROOT" rev-parse -q --verify "refs/tags/$1^{commit}" >/dev/null; then
     local profundidade=""
     [ "$(git -C "$ROOT" rev-parse --is-shallow-repository)" = true ] && profundidade="--depth=1"
-    git -C "$ROOT" fetch -q --no-tags $profundidade "$origem_das_tags" "+refs/tags/$1:refs/tags/$1"
+    git -C "$ROOT" fetch -q --no-tags $profundidade "$origem_das_tags" "+refs/tags/$1:refs/tags/$1" || return 1
   fi
-  git -C "$ROOT" show "$1:hostgator-setup-kit/update.sh" > "$TMP/$1"
+  git -C "$ROOT" show "refs/tags/$1:hostgator-setup-kit/update.sh" > "$TMP/$1" || return 1
   printf '%s' "$TMP/$1"
 }
 
@@ -153,8 +222,10 @@ conferir() {
 
 falhas=0
 conferir "update.sh deste checkout" "$KIT/update.sh" || falhas=$((falhas + 1))
-conferir "update.sh da última release ($release)" "$(update_sh_da "$release")" || falhas=$((falhas + 1))
+versao="$(update_sh_da "$release")" || exit 1
+conferir "update.sh da $rotulo_release ($release)" "$versao" || falhas=$((falhas + 1))
 if [ "$release" != "$ANTES_DO_FILTRO" ]; then
-  conferir "update.sh da $ANTES_DO_FILTRO (sem filtro por tabela)" "$(update_sh_da "$ANTES_DO_FILTRO")" || falhas=$((falhas + 1))
+  versao="$(update_sh_da "$ANTES_DO_FILTRO")" || exit 1
+  conferir "update.sh da $ANTES_DO_FILTRO (sem filtro por tabela)" "$versao" || falhas=$((falhas + 1))
 fi
 [ "$falhas" -eq 0 ] || exit 1
