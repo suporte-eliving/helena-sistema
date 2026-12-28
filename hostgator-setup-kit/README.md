@@ -166,28 +166,66 @@ imagens do CRM ou a WAHA efetiva não tenham variante nativa. No single-server,
 também sondam as imagens fixadas do Supabase. O pré-voo não prova chamada de voz,
 entrega WhatsApp ou restauração de dados: essas jornadas exigem teste real.
 
-> ⚠️ **Restaurar um backup: o `restore.sh` só restaura num banco VAZIO.** O dump do
-> `backup.sh` sai com `--no-owner --no-privileges` e **sem `--clean`**: ele não tem `DROP` nem
-> `TRUNCATE`, e os `CREATE TABLE` não têm `IF NOT EXISTS`. Antes de pedir a confirmação, o
-> `restore.sh` conta as tabelas de `public` e, se o banco já tem as tabelas do sistema, **para
-> com mensagem própria** — nada é alterado e o `psql` nem é chamado. Ou seja: hoje ele **não**
-> volta o backup por cima da instalação que está em uso (isso está em aberto na issue #2120).
->
-> Antes de restaurar, o kit verifica a integridade do `.sql.gz` e dos snapshots `.tgz`
-> presentes que usará (WhatsApp e, no single-server, Storage). Se algum estiver corrompido
-> ou cortado, para antes de alterar banco ou volumes. Essa conferência não garante que a
-> escrita vá funcionar: se a extração falhar depois, o comando sai com erro e informa que
-> o banco já foi restaurado. Confira o destino antes de reiniciar; repetir o script não
-> restaura por cima do banco populado. Snapshots ausentes continuam opcionais.
->
-> O caminho que funciona hoje é restaurar num **projeto Supabase novo, em que o instalador
-> ainda não rodou** (o instalador cria as tabelas, e aí o restore recusa), e depois apontar a
-> instalação para esse projeto — trocando no `.env` a conexão e as chaves do Supabase pelas do
-> projeto novo. Medimos a parte do restore num Supabase recém-criado (`rc=0`, 110 tabelas); a
-> troca do `.env` não foi medida. Se não tiver segurança para fazer essa troca, ou se o seu
-> Supabase roda no próprio servidor (single-server, onde não há projeto novo para criar),
-> **peça ajuda antes**.
->
+### Restaurar um backup
+
+**Use apenas um destino vazio e isolado, sem usuários ou aplicativo conectados.**
+O kit recusa a restauração se já houver tabelas em `public`. O dump é feito com
+`--no-owner`, sem `--clean`. Ele conserva as concessões e restrições de acesso
+dos objetos. A conta de restauração assume a propriedade dos objetos que cria.
+Use apenas arquivos de origem confiável e guarde os originais fora do servidor
+até concluir a conferência. O controle de integridade não autentica a origem.
+
+Em Supabase gerenciado, prepare um projeto novo em que o instalador ainda não
+rodou. Em servidor próprio, use uma instância separada com os papéis e as
+extensões necessários. O kit usa a conexão de manutenção configurada para esse
+destino. Confira o destino antes de digitar `RESTAURAR`. Mantenha os serviços
+desligados enquanto confere o resultado. Em caso de dúvida, peça ajuda antes
+de mudar as chaves ou a conexão do aplicativo.
+
+```bash
+bash hostgator-setup-kit/restore.sh backups/db-AAAAMMDD-HHMMSS.sql.gz
+```
+
+Nas cópias novas, `backup.sh` registra no início do arquivo as permissões
+efetivas de `anon`, `authenticated` e `service_role`. Mantenha
+`backup-permissoes-v1.sql` junto aos scripts. Se a consulta falhar ou as
+permissões mudarem entre as duas leituras, a nova cópia do banco não é
+publicada e a atualização que depende dela deve esperar.
+
+Antes de gravar, `restore.sh` confere o arquivo `.sql.gz` e os snapshots
+`.tgz` presentes que usará, de WhatsApp e de Storage no servidor próprio.
+Depois de gravar, confere as contagens de `public` e `auth.users` e compara
+as permissões de uso do schema `public`, suas relações e colunas, sequências
+e rotinas. Confere ainda os indicadores de segurança por linha das tabelas.
+A verificação exclui os objetos de extensões e aceita objetos adicionais do
+provedor. Ela não testa o conteúdo das políticas nem substitui a validação de
+sessão, perfis, dados e anexos antes da troca de ambiente.
+
+Se os acessos divergirem ou não puderem ser avaliados, a restauração falha
+antes de tocar nas sessões ou nos anexos. Isole o destino, preserve os arquivos
+e peça ajuda para conferir os acessos. Evite concessões genéricas de acesso.
+Se a extração de um snapshot falhar, o banco já terá sido gravado e a mídia
+poderá estar incompleta. Confira o estado de todos os componentes antes de
+reiniciar. Snapshots ausentes continuam opcionais.
+
+#### Recuperação assistida de cópia antiga
+
+Sem o registro de permissões o kit para antes de escrever. Sempre que possível,
+gere outra cópia com o kit novo. Se só existir a cópia antiga, use um destino
+vazio **isolado também de acessos externos**, com apoio do administrador.
+
+```bash
+bash hostgator-setup-kit/restore.sh backups/db-AAAAMMDD-HHMMSS.sql.gz --legado-isolado
+```
+
+Após as confirmações `RESTAURAR` e `ISOLADO`, o kit tenta recuperar os dados
+e conferir as contagens. Se elas conferirem, o comando sai com **código 2**,
+indicando recuperação parcial. As permissões não foram comprovadas e os volumes
+não foram substituídos. Mantenha o destino isolado para recuperar os dados.
+Antes de qualquer uso, restaure e valide os acessos com uma referência confiável
+da mesma versão e comprove o funcionamento dos perfis. Essa opção não permite
+ignorar divergências ou um registro inválido nas cópias novas.
+
 > O `psql` roda **sem** `-v ON_ERROR_STOP=1 --single-transaction`. Essas flags faziam o
 > restore falhar também em **banco vazio**: o dump traz os schemas internos (`auth`,
 > `storage`, `realtime`, `vault`) e extensões como `pg_net`, que já existem num Supabase

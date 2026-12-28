@@ -32,6 +32,14 @@ cat > "$WORK/bin/docker" <<'STUB'
 set -euo pipefail
 printf '%s\n' "$*" >> "$DUBLE_LOG"
 case " $* " in
+  *" HELENA_ACL_V1=1 "*)
+    case "${DUBLE_FALHA:-}" in
+      permissao) printf '%s\n' 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc' ;;
+      silenciosa) : ;;
+      interrompida) exit 4 ;;
+      *) printf '%s\n' 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc,bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' ;;
+    esac
+    exit 0 ;;
   *"/*conf-tabelas*/"*) printf 'public.contacts\n'; exit 0 ;;
   *"/*conf-linhas*/"*) printf 'public.contacts|1\n'; exit 0 ;;
   *"pg_tables"*) printf '0\n'; exit 0 ;;
@@ -89,7 +97,7 @@ preparar() {
     'NEXT_PUBLIC_SUPABASE_URL="https://exemplo.supabase.co"' > "$PROJ/.env"
   printf 'sessão anterior\n' > "$WORK/sessoes/anterior"
   printf 'anexo anterior\n' > "$PROJ/.runtime/supabase/volumes/storage/anterior"
-  printf '%s\n' 'COPY public.contacts (id) FROM stdin;' \
+  printf '%s\n' '-- helena-permissoes-v1 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' 'COPY public.contacts (id) FROM stdin;' \
     '11111111-1111-1111-1111-111111111111' '\.' | gzip > "$DUMP"
   cp "$WORK/valido.tgz" "$WAHA"
   cp "$WORK/valido.tgz" "$STORAGE"
@@ -147,6 +155,52 @@ for tipo in waha storage; do
   printf 'gzip íntegro, mas isto não é um tar\n' | gzip > "$arquivo"
   recusa_antes_de_escrever "$tipo com gzip válido e tar inválido" "$tipo-20261026-030000.tgz"
 done
+
+echo 'a conferência de permissões antecede a troca dos volumes:'
+for falha in permissao silenciosa interrompida; do
+  preparar
+  rodar "$falha"
+  check "$falha: o banco foi gravado" test -f "$WORK/banco-escrito"
+  check "$falha: o resultado é parcial" test "$RC" -ne 0
+  check "$falha: recusa sem sucesso de banco" nao_contem "$WORK/saida" '✓ banco restaurado'
+  check "$falha: orienta manter o app desligado" contem "$WORK/saida" 'Não conecte o aplicativo'
+  check "$falha: mantém a sessão" test -f "$WORK/sessoes/anterior"
+  check "$falha: mantém os anexos" test -f "$PROJ/.runtime/supabase/volumes/storage/anterior"
+done
+
+preparar
+printf '%s\n' '-- helena-permissoes-v1 invalido' | gzip > "$DUMP"
+recusa_antes_de_escrever 'registro ilegível' 'registro das permissões'
+
+preparar
+gunzip -c "$DUMP" | sed '1d' | gzip > "$WORK/legado.gz"
+cp "$WORK/legado.gz" "$DUMP"
+recusa_antes_de_escrever 'legado sem opção explícita' '--legado-isolado'
+RC=0
+( cd "$PROJ" && printf 'RESTAURAR\nNAO\n' |
+    bash "$KIT_DIR/restore.sh" backups/db-20261026-030000.sql.gz --legado-isolado
+) > "$WORK/saida" 2>&1 || RC=$?
+check 'legado exige segunda confirmação' test "$RC" -ne 0
+check 'cancelamento preserva o banco' test ! -e "$WORK/banco-escrito"
+RC=0
+( cd "$PROJ" && printf 'RESTAURAR\nISOLADO\n' |
+    bash "$KIT_DIR/restore.sh" backups/db-20261026-030000.sql.gz --legado-isolado
+) > "$WORK/saida" 2>&1 || RC=$?
+check 'legado tem código próprio de recuperação parcial' igual "$RC" 2
+check 'legado recupera o banco' test -f "$WORK/banco-escrito"
+check 'legado confere as contagens' contem "$DUBLE_LOG" '/*conf-linhas*/'
+check 'legado sem falso sucesso' nao_contem "$WORK/saida" '✓ banco restaurado'
+check 'legado preserva sessões' test -f "$WORK/sessoes/anterior"
+check 'legado preserva anexos' test -f "$PROJ/.runtime/supabase/volumes/storage/anterior"
+check 'legado mantém o arquivo de origem' cmp -s "$WORK/legado.gz" "$DUMP"
+
+preparar
+RC=0
+( cd "$PROJ" && printf 'RESTAURAR\nISOLADO\n' |
+    bash "$KIT_DIR/restore.sh" backups/db-20261026-030000.sql.gz --legado-isolado
+) > "$WORK/saida" 2>&1 || RC=$?
+check 'opção de legado não contorna o controle de uma cópia nova' test "$RC" -ne 0
+check 'opção incompatível preserva o banco' test ! -s "$DUBLE_LOG"
 
 echo 'controles: arquivos íntegros e snapshots opcionais ausentes:'
 preparar

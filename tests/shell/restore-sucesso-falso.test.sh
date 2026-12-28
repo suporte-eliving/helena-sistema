@@ -88,6 +88,7 @@ mkdir -p "$WORK/bin"
   printf '#!/usr/bin/env bash\nDUBLE_LOG=%q\nDUBLE_FIXTURE=%q\n' "$DUBLE_LOG" "$DUBLE_FIXTURE"
   cat <<'STUB'
 printf '%s\n' "$*" >> "$DUBLE_LOG"
+case " $* " in *" HELENA_ACL_V1=1 "*) printf '%s\n' 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'; exit 0 ;; esac
 case " $* " in *" psql "*) ;; *) exit 0 ;; esac
 
 case " $* " in
@@ -158,7 +159,7 @@ PATH="$WORK/bin:$PATH"
 # O dump declara duas tabelas: public.contacts com 2 linhas e auth.users com 1.
 # É contra as contagens destes COPY que a conferência mede.
 dump() {
-  { printf '%s\n' '-- dump do backup.sh (sem --clean)' \
+  { printf '%s\n' '-- helena-permissoes-v1 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' '-- dump do backup.sh (sem --clean)' \
     'CREATE TABLE public.contacts (' '  id uuid NOT NULL PRIMARY KEY' ');' \
     'COPY public.contacts (id) FROM stdin;' \
     '11111111-1111-1111-1111-111111111111' \
@@ -208,13 +209,13 @@ check "sai com rc 0 (só erros benignos de banco vazio)" igual "$RC_DONO" 0
 check "imprime '✓ banco restaurado'" contem "$WORK/dono.txt" "✓ banco restaurado"
 check "anuncia a conferência do resultado, com as tabelas e as linhas medidas" \
   contem "$WORK/dono.txt" "2 tabela(s) de public/auth.users conferidas contra os COPY do dump (3 linha(s))"
-# 4 chamadas com a MESMA conexão: a checagem de banco vazio, o restore e as
+# 5 chamadas com a MESMA conexão: o controle de permissões, a checagem, o restore e as
 # duas consultas da conferência. A conta é a de `url_do_schema` — a MESMA que o
 # update.sh passa ao psql do baseline. Restaurar por outra conta (o
 # `supabase_admin` de antes) devolvia as tabelas e funções de `public` com outro
 # dono, e a atualização seguinte não reaplicava o banco (2.714 `must be owner`).
 check "a checagem, o restore e a conferência usam a conta da atualização (postgres)" \
-  igual "$(grep -c 'psql postgresql://postgres:' "$DUBLE_LOG")" 4
+  igual "$(grep -c 'psql postgresql://postgres:' "$DUBLE_LOG")" 5
 check "nenhum psql pela conexão de supabase_admin (o dono errado que a suíte prendia)" \
   igual "$(grep -c 'supabase_admin' "$DUBLE_LOG")" 0
 check "a conta usada é a mesma que o update.sh passa ao psql do baseline" \
