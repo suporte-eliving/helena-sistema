@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { useT } from "@/hooks/i18n/useT";
 import { Button } from "@/components/ui/button";
@@ -58,6 +58,8 @@ export function comTetoDeEspera<T>(promessa: Promise<T>): Promise<T> {
  * no meio da navegação só abriria espaço para um segundo envio.
  */
 export function useEnvioComTeto() {
+  // O último dígito e o envio do formulário podem chegar antes do próximo render.
+  const emCurso = useRef(false);
   const [pendente, setPendente] = useState(false);
   const [semResposta, setSemResposta] = useState(false);
 
@@ -67,6 +69,8 @@ export function useEnvioComTeto() {
       aoResponder: (res: T) => void,
       aoFicarSemResposta?: () => void,
     ) => {
+      if (emCurso.current) return;
+      emCurso.current = true;
       setPendente(true);
       setSemResposta(false);
       let res: T;
@@ -74,11 +78,13 @@ export function useEnvioComTeto() {
         res = await comTetoDeEspera(acao());
       } catch (erro) {
         if (ehRedirecionamentoDoServidor(erro)) return;
+        emCurso.current = false;
         setPendente(false);
         setSemResposta(true);
         aoFicarSemResposta?.();
         return;
       }
+      emCurso.current = false;
       setPendente(false);
       aoResponder(res);
     },
