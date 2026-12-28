@@ -20,6 +20,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { Fragment, useState } from "react";
+import { z } from "zod";
 import {
   Bar,
   BarChart,
@@ -241,10 +242,26 @@ export function Faturamento({
   };
 
   const criar = useMutation({
-    mutationFn: (corpo: Record<string, unknown>) =>
-      apiClient.post("/api/v1/financeiro/lancamentos", corpo),
+    mutationFn: async (corpo: Record<string, unknown>) => {
+      const resposta = await apiClient.post<{ data: Partial<Lancamento> }>(
+        "/api/v1/financeiro/lancamentos", corpo, { retryOn503: false },
+      );
+      const item = resposta?.data;
+      if (
+        !item || !z.string().uuid().safeParse(item.id).success ||
+        item.currency !== moedaDaOrg || item.amount_cents !== corpo.amount_cents ||
+        item.direction !== corpo.direction || item.entry_date !== corpo.entry_date ||
+        item.status !== corpo.status
+      ) {
+        throw new Error(t("Não foi possível confirmar a gravação. Confira os lançamentos antes de repetir."));
+      }
+      return item;
+    },
     onSuccess: recarregar,
-    onError: showApiError,
+    onError: (erro) => {
+      showApiError(erro);
+      void recarregar();
+    },
   });
 
   const pagar = useMutation({

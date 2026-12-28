@@ -23,6 +23,31 @@ describe("apiClient", () => {
     vi.useRealTimers();
   });
 
+  it.each(["/api/v1/financeiro/lancamentos", "/api/v1/proposals"])(
+    "não repete a criação %s com 503 depois de possível gravação",
+    async (url) => {
+      fetchMock
+        .mockResolvedValueOnce(jsonResponse(503, { error: { code: "service_unavailable" } }, { "Retry-After": "0" }))
+        .mockResolvedValueOnce(jsonResponse(201, { data: { id: "segunda-gravacao" } }));
+      await expect(apiClient.post(url, {}, { retryOn503: false })).rejects.toMatchObject({ status: 503 });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("mantém a repetição de leitura em 503 e de escrita recusada com 429", async () => {
+    for (const metodo of ["get", "post"] as const) {
+      fetchMock
+        .mockResolvedValueOnce(jsonResponse(metodo === "get" ? 503 : 429, { error: {} }, { "Retry-After": "0" }))
+        .mockResolvedValueOnce(jsonResponse(200, { data: "ok" }));
+      const resposta = metodo === "get"
+        ? await apiClient.get("/consulta", { retryOn503: false })
+        : await apiClient.post("/criacao", {}, { retryOn503: false });
+      expect(resposta).toEqual({ data: "ok" });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      fetchMock.mockClear();
+    }
+  });
+
   it("t1: POST injects Idempotency-Key (uuid) and X-Request-Id headers", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { data: { ok: true } }));
     await apiClient.post("/x", { a: 1 });

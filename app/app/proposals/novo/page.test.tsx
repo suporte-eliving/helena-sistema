@@ -1,4 +1,6 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { ApiError } from "@/lib/api/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import NewProposalPage from "./page";
@@ -96,7 +98,63 @@ beforeEach(() => {
   h.post.mockResolvedValue({ data: { id: id(700) } });
 });
 
+async function prepararProposta() {
+  simularBanco([negocio(1)]);
+  render(await abrir(id(1)));
+  fireEvent.change(screen.getByLabelText(/Título da proposta/), { target: { value: "Proposta sintética" } });
+  fireEvent.change(screen.getByLabelText(/Condições de pagamento/), { target: { value: "Dois pagamentos" } });
+  return screen.getByRole<HTMLButtonElement>("button", { name: "Criar e abrir editor" });
+}
+
 describe("Nova proposta no PC", () => {
+  it("cria apenas um rascunho se houver duas submissões no mesmo ciclo", async () => {
+    const botao = await prepararProposta();
+    await act(async () => {
+      fireEvent.submit(botao.form!);
+      fireEvent.submit(botao.form!);
+    });
+    expect(h.post).toHaveBeenCalledTimes(1);
+    expect(h.push).toHaveBeenCalledTimes(1);
+    expect(h.push).toHaveBeenCalledWith("/app/proposals/" + id(700));
+  });
+
+  it.each(["503", "sem id", "id inválido", "rede"])(
+    "conserva o formulário e aguarda conferência em %s",
+    async (caso) => {
+      const user = userEvent.setup();
+      const botao = await prepararProposta();
+      if (caso === "503") h.post.mockRejectedValueOnce(new ApiError(503, "service_unavailable", undefined, "local"));
+      else if (caso === "rede") h.post.mockRejectedValueOnce(new Error("interrupção simulada"));
+      else h.post.mockResolvedValueOnce({ data: caso === "sem id" ? {} : { id: "inválido" } });
+      botao.focus();
+      await user.keyboard("{Enter}");
+      expect(h.post).toHaveBeenCalledTimes(1);
+      expect(h.push).not.toHaveBeenCalled();
+      expect(screen.getByRole("alert").textContent).toContain("Confira as propostas");
+      expect(screen.getByDisplayValue("Proposta sintética")).toBeTruthy();
+      expect(screen.getByDisplayValue("Dois pagamentos")).toBeTruthy();
+      expect(botao.disabled).toBe(true);
+      fireEvent.submit(botao.form!);
+      screen.getByRole("button", { name: "Conferi a lista" }).focus();
+      await user.keyboard("{Enter}");
+      expect(botao.disabled).toBe(false);
+      expect(h.post).toHaveBeenCalledTimes(1);
+      botao.focus();
+      await user.keyboard("{Enter}");
+      expect(h.post).toHaveBeenCalledTimes(2);
+      expect(h.push).toHaveBeenCalledWith("/app/proposals/" + id(700));
+    },
+  );
+
+  it("libera correção após uma recusa definitiva", async () => {
+    const botao = await prepararProposta();
+    h.post.mockRejectedValueOnce(new ApiError(422, "validation_failed", undefined, "local"));
+    await act(async () => { fireEvent.click(botao); });
+    expect(h.push).not.toHaveBeenCalled();
+    expect(screen.queryByText("Conferi a lista")).toBeNull();
+    expect(botao.disabled).toBe(false);
+    expect(screen.getByDisplayValue("Proposta sintética")).toBeTruthy();
+  });
   it("fixa o negócio do funil fora dos 300 recentes sem alterar o cursor dos empates", async () => {
     const { leituras } = simularBanco(Array.from({ length: 302 }, (_, n) => negocio(302 - n)));
     const { props } = await abrir(id(1));
@@ -195,6 +253,6 @@ describe("Nova proposta no PC", () => {
     await waitFor(() => expect(h.push).toHaveBeenCalledWith("/app/proposals/" + id(700)));
     expect(h.post).toHaveBeenCalledWith("/api/v1/proposals", expect.objectContaining({
       lead_id: id(1), titulo: "Lote teste", condicoes: "À vista",
-    }));
+    }), expect.objectContaining({ retryOn503: false }));
   }, 30000);
 });

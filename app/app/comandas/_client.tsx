@@ -12,12 +12,14 @@
  * seria o que a pessoa acredita.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { z } from "zod";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/types";
 import { formatCents, parseReaisToCents } from "@/lib/money";
 
 import { AtendimentosSemComanda, type Pendente } from "./_pendentes";
@@ -70,6 +72,9 @@ export function Comandas({
   const t = useT();
   const qc = useQueryClient();
   const [abertaId, setAbertaId] = useState<string | null>(null);
+  const abrindo = useRef(false);
+  const [conferirAbertura, setConferirAbertura] = useState(false);
+  const [conferirItens, setConferirItens] = useState(false);
 
   const lista = useQuery({
     queryKey: ["comandas"],
@@ -107,19 +112,49 @@ export function Comandas({
   };
 
   const abrir = useMutation({
-    mutationFn: () => apiClient.post<{ data: Comanda }>("/api/v1/financeiro/comandas", {}),
-    onSuccess: (r) => {
-      setAbertaId(r.data.id);
+    mutationFn: async () => {
+      const r = await apiClient.post<{ data: Pick<Comanda, "id" | "status"> }>(
+        "/api/v1/financeiro/comandas", {}, { retryOn503: false },
+      );
+      if (!z.string().uuid().safeParse(r?.data?.id).success || r.data.status !== "open") {
+        throw new Error(t("Não foi possível confirmar a abertura. Confira a lista de comandas antes de repetir."));
+      }
+      return r.data.id;
+    },
+    onSuccess: (id) => {
+      setAbertaId(id);
       recarregar();
     },
-    onError: showApiError,
+    onError: (erro) => {
+      showApiError(erro);
+      if (!(erro instanceof ApiError && erro.status >= 400 && erro.status < 500)) {
+        setConferirAbertura(true);
+        recarregar();
+      }
+    },
+    onSettled: () => { abrindo.current = false; },
   });
 
   const incluirItem = useMutation({
-    mutationFn: (corpo: Record<string, unknown>) =>
-      apiClient.post(`/api/v1/financeiro/comandas/${abertaId}/itens`, corpo),
+    mutationFn: async (corpo: Record<string, unknown>) => {
+      const r = await apiClient.post<{ data: Partial<Item> }>(
+        `/api/v1/financeiro/comandas/${abertaId}/itens`, corpo, { retryOn503: false },
+      );
+      const item = r?.data;
+      if (!item || !z.string().uuid().safeParse(item.id).success ||
+          item.description !== corpo.description || item.quantity !== corpo.quantity ||
+          item.unit_price_cents !== corpo.unit_price_cents) {
+        throw new Error(t("Não foi possível confirmar a inclusão. Confira os itens da comanda antes de repetir."));
+      }
+    },
     onSuccess: recarregar,
-    onError: showApiError,
+    onError: (erro) => {
+      showApiError(erro);
+      if (!(erro instanceof ApiError && erro.status >= 400 && erro.status < 500)) {
+        setConferirItens(true);
+        recarregar();
+      }
+    },
   });
 
   const removerItem = useMutation({
@@ -181,13 +216,42 @@ export function Comandas({
       ).data,
   });
 
+  const ocupada = abrir.isPending || incluirItem.isPending || removerItem.isPending ||
+    finalizar.isPending || alterar.isPending;
+  const bloquearMudanca = ocupada || conferirItens;
+
   return (
     <div className="grid min-h-0 flex-1 gap-5 lg:grid-cols-[320px_1fr]">
       <section className="flex min-h-0 flex-col gap-3">
         {podeLancar ? (
-          <Button onClick={() => abrir.mutate()} disabled={abrir.isPending}>
+          <Button
+            onClick={() => {
+              if (abrindo.current || bloquearMudanca || conferirAbertura) return;
+              abrindo.current = true;
+              abrir.mutate();
+            }}
+            disabled={bloquearMudanca || conferirAbertura}
+          >
             {t("Nova comanda")}
           </Button>
+        ) : null}
+
+        {lista.isError ? (
+          <div role="alert" className="text-sm text-destructive">
+            {t("Não foi possível carregar os dados.")}
+            <Button type="button" variant="outline" onClick={() => void lista.refetch()}>
+              {t("Tentar novamente")}
+            </Button>
+          </div>
+        ) : null}
+        {conferirAbertura ? (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+            {t("Não foi possível confirmar a abertura. Confira a lista de comandas antes de repetir.")}
+            <Button type="button" variant="outline" disabled={!lista.isSuccess || lista.isFetching}
+              onClick={() => setConferirAbertura(false)}>
+              {t("Conferi a lista")}
+            </Button>
+          </div>
         ) : null}
 
         <ul className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto" data-testid="lista-de-comandas">
@@ -196,6 +260,7 @@ export function Comandas({
               <button
                 type="button"
                 onClick={() => setAbertaId(c.id)}
+                disabled={bloquearMudanca}
                 aria-pressed={abertaId === c.id}
                 data-testid={`comanda-${c.number}`}
                 className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left text-sm transition-[border-color,background-color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
@@ -214,7 +279,7 @@ export function Comandas({
               </button>
             </li>
           ))}
-          {lista.data?.length === 0 ? (
+          {lista.isSuccess && lista.data.length === 0 ? (
             <li className="rounded-lg border border-dashed border-border bg-surface p-4 text-center text-sm text-text-muted">
               {t("Nenhuma comanda ainda.")}
             </li>
@@ -232,10 +297,29 @@ export function Comandas({
       </section>
 
       <section className="min-h-0 overflow-y-auto rounded-lg border border-border bg-surface p-5 shadow-xs">
+        {detalhe.isError ? (
+          <div role="alert" className="text-sm text-destructive">
+            {t("Não foi possível carregar os dados.")}
+            <Button type="button" variant="outline" onClick={() => void detalhe.refetch()}>
+              {t("Tentar novamente")}
+            </Button>
+          </div>
+        ) : null}
+        {conferirItens ? (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+            {t("Não foi possível confirmar a inclusão. Confira os itens da comanda antes de repetir.")}
+            <Button type="button" variant="outline" disabled={!detalhe.isSuccess || detalhe.isFetching}
+              onClick={() => setConferirItens(false)}>
+              {t("Conferi a lista")}
+            </Button>
+          </div>
+        ) : null}
         {!comanda ? (
-          <p className="py-6 text-center text-sm text-text-muted">
-            {t("Escolha uma comanda à esquerda.")}
-          </p>
+          detalhe.isError ? null : (
+            <p className="py-6 text-center text-sm text-text-muted">
+              {abertaId ? t("Carregando dados…") : t("Escolha uma comanda à esquerda.")}
+            </p>
+          )
         ) : (
           <div className="flex flex-col gap-5">
             <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/60 pb-3">
@@ -293,6 +377,7 @@ export function Comandas({
                           <button
                             type="button"
                             aria-label={t("Remover item")}
+                            disabled={bloquearMudanca || detalhe.isError}
                             onClick={() => removerItem.mutate(i.id)}
                             className="rounded-sm px-1 text-text-muted transition-colors hover:text-[color:var(--color-error-fg)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                           >
@@ -320,14 +405,15 @@ export function Comandas({
 
             {comanda.status === "open" && podeLancar ? (
               <FormularioDeItem
+                key={comanda.id}
                 tipos={tipos.data ?? []}
                 // A régua do preço digitado é a da COMANDA aberta, que é a mesma
                 // com que a tela escreve o total ao lado (#3367). Comanda nova
                 // nasce na moeda da organização (#2160), então as duas coincidem;
                 // uma comanda de antes da troca de moeda continua lida na dela.
                 moeda={moeda}
-                onIncluir={(corpo) => incluirItem.mutate(corpo)}
-                pendente={incluirItem.isPending}
+                onIncluir={(corpo) => incluirItem.mutateAsync(corpo)}
+                pendente={bloquearMudanca || detalhe.isError}
               />
             ) : null}
 
@@ -336,7 +422,7 @@ export function Comandas({
                 formas={formas.data ?? []}
                 onFinalizar={(corpo) => finalizar.mutate(corpo)}
                 onCancelar={() => alterar.mutate({ cancel: true })}
-                pendente={finalizar.isPending}
+                pendente={bloquearMudanca || detalhe.isError}
                 temContato={Boolean(comanda.contact_id)}
               />
             ) : null}
@@ -360,13 +446,14 @@ function FormularioDeItem({
   tipos: Tipo[];
   /** A moeda em que o preço é digitado (#3367) — a da comanda aberta. */
   moeda: string;
-  onIncluir: (corpo: Record<string, unknown>) => void;
+  onIncluir: (corpo: Record<string, unknown>) => Promise<void>;
   pendente: boolean;
 }) {
   const t = useT();
   const [descricao, setDescricao] = useState("");
   const [preco, setPreco] = useState("");
   const [tipoId, setTipoId] = useState("");
+  const gravando = useRef(false);
 
   // O preço é digitado na moeda da comanda e convertido AQUI. `parseReaisToCents`
   // lê o separador pela régua dessa moeda (#3367) e devolve null no que não é
@@ -378,18 +465,25 @@ function FormularioDeItem({
   return (
     <form
       className="flex flex-wrap items-end gap-2 border-t border-border pt-3"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
-        if (!podeIncluir) return;
-        onIncluir({
-          description: descricao.trim(),
-          unit_price_cents: cents,
-          event_type_id: tipoId || null,
-          quantity: 1,
-        });
-        setDescricao("");
-        setPreco("");
-        setTipoId("");
+        if (!podeIncluir || gravando.current) return;
+        gravando.current = true;
+        try {
+          await onIncluir({
+            description: descricao.trim(),
+            unit_price_cents: cents,
+            event_type_id: tipoId || null,
+            quantity: 1,
+          });
+          setDescricao("");
+          setPreco("");
+          setTipoId("");
+        } catch {
+          // A mutação apresenta o erro. O rascunho continua na comanda atual.
+        } finally {
+          gravando.current = false;
+        }
       }}
     >
       <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
@@ -397,6 +491,7 @@ function FormularioDeItem({
         <select
           value={tipoId}
           data-testid="item-servico"
+          disabled={pendente}
           onChange={(e) => {
             setTipoId(e.target.value);
             // A descrição acompanha o serviço escolhido, e continua editável: o
@@ -427,6 +522,7 @@ function FormularioDeItem({
         <input
           value={descricao}
           data-testid="item-descricao"
+          readOnly={pendente}
           onChange={(e) => setDescricao(e.target.value)}
           className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         />
@@ -439,6 +535,7 @@ function FormularioDeItem({
           inputMode="decimal"
           placeholder="0,00"
           data-testid="item-valor"
+          readOnly={pendente}
           onChange={(e) => setPreco(e.target.value)}
           className="w-28 rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-right text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         />
@@ -521,7 +618,7 @@ function Fechamento({
         {t("Finalizar")}
       </Button>
 
-      <Button variant="ghost" onClick={onCancelar} data-testid="cancelar-comanda">
+      <Button variant="ghost" onClick={onCancelar} disabled={pendente} data-testid="cancelar-comanda">
         {t("Cancelar comanda")}
       </Button>
 

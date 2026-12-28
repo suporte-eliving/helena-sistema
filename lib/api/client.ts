@@ -10,6 +10,8 @@ type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 export type RequestOpts = {
   schema?: ZodSchema<unknown>;
   idempotencyKey?: string;
+  /** Use false em escritas sem garantia de idempotência. Não muda leituras nem 429. */
+  retryOn503?: boolean;
   timeoutMs?: number;
   headers?: Record<string, string>;
   signal?: AbortSignal;
@@ -315,8 +317,10 @@ async function request<T>(
         return parsed;
       }
 
-      // Retry on 429/503
-      if (RETRYABLE_STATUSES.has(res.status) && attempt < MAX_ATTEMPTS) {
+      // Um 503 no caminho de volta pode ocorrer depois de a criação ser aceita.
+      // O padrão preserva rotas que pedem outra tentativa, como o discador.
+      const evitarRepeticao = res.status === 503 && MUTATING_METHODS.has(method) && opts.retryOn503 === false;
+      if (!evitarRepeticao && RETRYABLE_STATUSES.has(res.status) && attempt < MAX_ATTEMPTS) {
         const retryAfter = parseRetryAfterSeconds(res.headers.get("Retry-After"));
         const delay = retryAfter !== null ? retryAfter * 1000 : backoffMs(attempt);
         await sleep(delay, opts.signal);

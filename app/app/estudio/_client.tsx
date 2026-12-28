@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useT } from "@/hooks/i18n/useT";
+import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
 import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 
 type RotaDoEstudio =
@@ -86,13 +87,10 @@ interface StatusDoEstudioPayload {
 
 interface ConversaResumo {
   id: string;
-  contact?: {
-    name?: string | null;
-    phone?: string | null;
-  } | null;
-  group_name?: string | null;
+  channel: string;
+  contacts?: Parameters<typeof rotuloParaAEquipe>[0];
+  metadata?: { group_name?: unknown; subject?: unknown } | null;
   is_group?: boolean;
-  last_message_preview?: string | null;
 }
 
 function formatarTamanhoMb(bytes: number): string {
@@ -100,16 +98,15 @@ function formatarTamanhoMb(bytes: number): string {
   return ` (${(bytes / (1024 * 1024)).toFixed(1)} MB)`;
 }
 
-function rotuloDaConversa(conversa: ConversaResumo): string {
-  if (conversa.is_group && conversa.group_name?.trim()) {
-    return conversa.group_name.trim();
+function rotuloDaConversa(conversa: ConversaResumo, t: (texto: string) => string): string {
+  if (conversa.is_group) {
+    for (const nome of [conversa.metadata?.group_name, conversa.metadata?.subject]) {
+      if (typeof nome === "string" && nome.trim()) return nome.trim();
+    }
   }
-  const nome = conversa.contact?.name?.trim() ?? "";
-  const fone = conversa.contact?.phone?.trim() ?? "";
-  if (nome && fone) return `${nome} · ${fone}`;
-  if (nome) return nome;
-  if (fone) return fone;
-  return conversa.id.slice(0, 8);
+  const nome = rotuloParaAEquipe(conversa.contacts, t);
+  const fone = conversa.contacts?.phone_number?.trim();
+  return fone && nome !== fone ? `${nome} · ${fone}` : nome;
 }
 
 export function EstudioClient() {
@@ -139,41 +136,58 @@ export function EstudioClient() {
   const [legenda, setLegenda] = useState("");
   const [conversas, setConversas] = useState<ConversaResumo[]>([]);
   const [carregandoConversas, setCarregandoConversas] = useState(false);
+  const [erroConversas, setErroConversas] = useState(false);
+  const consultaConversas = useRef(0);
+  const consultaStatus = useRef(0);
+  const envioEmCurso = useRef(false);
   const [enviandoWhatsapp, setEnviandoWhatsapp] = useState(false);
   const [erroEnvio, setErroEnvio] = useState<string | null>(null);
-  const [sucessoEnvio, setSucessoEnvio] = useState(false);
+  const [recibo, setRecibo] = useState<"enviado" | "fila" | "incerto" | null>(null);
+  // Só a tela atual. Fechar o diálogo não resolve a fila nem uma resposta perdida.
+  const [pendencias, setPendencias] = useState<ReadonlyMap<string, "fila" | "incerto">>(
+    () => new Map(),
+  );
+  const formularioBloqueado = enviandoWhatsapp || recibo !== null;
 
-  const consultarStatus = useCallback(async () => {
-    setCarregandoStatus(true);
-    setErroMotor(null);
-    try {
-      const resp = await fetch("/api/v1/estudio/status", {
-        method: "GET",
-        cache: "no-store",
+  const lerStatus = useCallback(() => {
+    const consulta = ++consultaStatus.current;
+    return fetch("/api/v1/estudio/status", { method: "GET", cache: "no-store" })
+      .then(async (resp) => {
+        const json = (await resp.json().catch(() => null)) as {
+          data?: StatusDoEstudioPayload;
+          error?: { message?: string };
+        } | null;
+
+        if (consulta !== consultaStatus.current) return;
+        if (!resp.ok || !json?.data) {
+          setOnline(false);
+          setErroMotor(json?.error?.message ?? null);
+          return;
+        }
+
+        setOnline(Boolean(json.data.service.online));
+        setBasePath(json.data.ui_base_path || "/api/v1/estudio/ui");
+        setExportacoes(json.data.exports ?? []);
+      })
+      .catch(() => {
+        if (consulta === consultaStatus.current) setOnline(false);
+      })
+      .finally(() => {
+        if (consulta === consultaStatus.current) setCarregandoStatus(false);
       });
-      const json = (await resp.json().catch(() => null)) as {
-        data?: StatusDoEstudioPayload;
-        error?: { message?: string };
-      } | null;
-
-      if (!resp.ok || !json?.data) {
-        setOnline(false);
-        setErroMotor(json?.error?.message ?? null);
-        return;
-      }
-
-      setOnline(Boolean(json.data.service.online));
-      setBasePath(json.data.ui_base_path || "/api/v1/estudio/ui");
-      setExportacoes(json.data.exports ?? []);
-    } catch {
-      setOnline(false);
-    } finally {
-      setCarregandoStatus(false);
-    }
   }, []);
 
+  const consultarStatus = useCallback(() => {
+    setCarregandoStatus(true);
+    setErroMotor(null);
+    return lerStatus();
+  }, [lerStatus]);
+
   const carregarConversasAbertas = useCallback(async () => {
+    const consulta = ++consultaConversas.current;
     setCarregandoConversas(true);
+    setConversas([]);
+    setErroConversas(false);
     try {
       const resp = await fetch(
         "/api/v1/conversations?exclude_finished=true&limit=40",
@@ -185,28 +199,34 @@ export function EstudioClient() {
       const json = (await resp.json().catch(() => null)) as {
         data?: ConversaResumo[];
       } | null;
-      const lista = Array.isArray(json?.data) ? json.data : [];
+      if (consulta !== consultaConversas.current) return;
+      if (!resp.ok || !Array.isArray(json?.data) ||
+          json.data.some((item) => !item?.id || typeof item.channel !== "string")) {
+        setErroConversas(true);
+        return;
+      }
+      const lista = json.data.filter((item) => item.channel === "whatsapp");
       setConversas(lista);
-      setConversaSelecionadaId((atual) => atual || lista[0]?.id || "");
     } catch {
-      setConversas([]);
+      if (consulta === consultaConversas.current) setErroConversas(true);
     } finally {
-      setCarregandoConversas(false);
+      if (consulta === consultaConversas.current) setCarregandoConversas(false);
     }
   }, []);
 
   useEffect(() => {
-    void consultarStatus();
-  }, [consultarStatus]);
+    void lerStatus();
+  }, [lerStatus]);
 
   const abrirModalWhatsapp = useCallback(
     (preferido?: { assetId: string; assetName?: string }) => {
+      if (envioEmCurso.current) return;
       setErroEnvio(null);
-      setSucessoEnvio(false);
-      if (preferido?.assetId) {
-        setAssetSelecionadoId(preferido.assetId);
-        setAssetAvulsoNome(preferido.assetName ?? "");
-      }
+      setRecibo(null);
+      setConversaSelecionadaId("");
+      setBuscaConversa("");
+      setAssetSelecionadoId(preferido?.assetId ?? "");
+      setAssetAvulsoNome(preferido?.assetName ?? "");
       setModalAberto(true);
       void consultarStatus();
       void carregarConversasAbertas();
@@ -296,10 +316,15 @@ export function EstudioClient() {
   }
 
   async function dispararVideoNoWhatsapp() {
-    if (!assetEfetivoId || !conversaEfetivaId) return;
+    if (!podeEnviar || envioEmCurso.current) return;
+    envioEmCurso.current = true;
     setEnviandoWhatsapp(true);
     setErroEnvio(null);
-    setSucessoEnvio(false);
+
+    function guardarPendencia(estado: "fila" | "incerto") {
+      setPendencias((atuais) => new Map(atuais).set(parDeEnvio, estado));
+      setRecibo(estado);
+    }
 
     try {
       const resp = await fetch("/api/v1/estudio/enviar-whatsapp", {
@@ -312,9 +337,14 @@ export function EstudioClient() {
         }),
       });
       const json = (await resp.json().catch(() => null)) as {
+        data?: { id?: string; conversation_id?: string; status?: string };
         error?: { message?: string };
       } | null;
 
+      if (resp.status >= 500) {
+        guardarPendencia("incerto");
+        return;
+      }
       if (!resp.ok) {
         setErroEnvio(
           json?.error?.message ??
@@ -323,11 +353,30 @@ export function EstudioClient() {
         return;
       }
 
-      setSucessoEnvio(true);
+      // O endpoint retorna também as mensagens gravadas em fila ou com falha.
+      // Sem recibo da conversa correta, repetir pode duplicar o envio.
+      const mensagem = json?.data;
+      if (!mensagem?.id?.trim() || mensagem.conversation_id !== conversaEfetivaId) {
+        guardarPendencia("incerto");
+        return;
+      }
+      if (mensagem.status === "failed") {
+        setErroEnvio(t("Não foi possível enviar o vídeo na conversa."));
+        return;
+      }
+      if (mensagem.status === "queued") {
+        guardarPendencia("fila");
+      } else if (["sent", "delivered", "read"].includes(mensagem.status ?? "")) {
+        setRecibo("enviado");
+      } else {
+        guardarPendencia("incerto");
+        return;
+      }
       setLegenda("");
     } catch {
-      setErroEnvio(t("Não foi possível enviar o vídeo na conversa."));
+      guardarPendencia("incerto");
     } finally {
+      envioEmCurso.current = false;
       setEnviandoWhatsapp(false);
     }
   }
@@ -351,22 +400,25 @@ export function EstudioClient() {
     const termo = buscaConversa.trim().toLowerCase();
     if (!termo) return conversas;
     return conversas.filter((conv) =>
-      rotuloDaConversa(conv).toLowerCase().includes(termo),
+      rotuloDaConversa(conv, t).toLowerCase().includes(termo),
     );
-  }, [buscaConversa, conversas]);
+  }, [buscaConversa, conversas, t]);
 
-  const conversaEfetivaId =
-    conversasFiltradas.length === 0
-      ? ""
-      : conversasFiltradas.some((conv) => conv.id === conversaSelecionadaId)
-        ? conversaSelecionadaId
-        : (conversasFiltradas[0]?.id ?? "");
+  // Um filtro ou uma atualização não pode trocar o destinatário sem uma escolha.
+  const conversaEfetivaId = conversasFiltradas.some((conv) => conv.id === conversaSelecionadaId)
+    ? conversaSelecionadaId
+    : "";
 
   const videoSelecionado =
     opcoesDeVideo.find((item) => item.id === assetEfetivoId) ?? null;
   const excedeLimiteWhatsapp = Boolean(
     videoSelecionado && videoSelecionado.bytes > LIMITE_WHATSAPP_BYTES,
   );
+  const parDeEnvio = JSON.stringify([assetEfetivoId, conversaEfetivaId]);
+  const reciboVisivel = recibo ?? pendencias.get(parDeEnvio);
+  const podeEnviar = !formularioBloqueado && !reciboVisivel && online && !carregandoStatus &&
+    !carregandoConversas && !erroConversas && !excedeLimiteWhatsapp &&
+    Boolean(videoSelecionado && conversaEfetivaId);
 
   const iframeSrc = `${basePath}${rotaInicialIframe}`;
 
@@ -573,7 +625,9 @@ export function EstudioClient() {
         )}
       </div>
 
-      <Dialog open={modalAberto} onOpenChange={setModalAberto}>
+      <Dialog open={modalAberto} onOpenChange={(aberto) => {
+        if (!envioEmCurso.current) setModalAberto(aberto);
+      }}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{t("Enviar vídeo no WhatsApp")}</DialogTitle>
@@ -587,7 +641,16 @@ export function EstudioClient() {
           <div className="space-y-4 py-2">
             <div className="space-y-1.5">
               <Label htmlFor="estudio-video-select">{t("Vídeo pronto")}</Label>
-              {opcoesDeVideo.length === 0 ? (
+              {carregandoStatus ? (
+                <p className="text-xs text-muted-foreground">{t("Verificando...")}</p>
+              ) : !online ? (
+                <div role="alert" className="flex items-center gap-2 text-xs text-destructive">
+                  {erroMotor || t("Estúdio parado")}
+                  <Button size="sm" type="button" variant="outline" onClick={() => void consultarStatus()}>
+                    {t("Recarregar Estúdio")}
+                  </Button>
+                </div>
+              ) : opcoesDeVideo.length === 0 ? (
                 <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
                   {t(
                     "Nenhum MP4 exportado ainda nesta empresa. Finalize uma edição na Fila ou no Editor para liberar o envio.",
@@ -596,7 +659,11 @@ export function EstudioClient() {
               ) : (
                 <Select
                   value={assetEfetivoId}
-                  onValueChange={setAssetSelecionadoId}
+                  disabled={formularioBloqueado}
+                  onValueChange={(id) => {
+                    setAssetSelecionadoId(id);
+                    setErroEnvio(null);
+                  }}
                 >
                   <SelectTrigger
                     id="estudio-video-select"
@@ -621,6 +688,7 @@ export function EstudioClient() {
               </Label>
               <Input
                 id="estudio-conversa-busca"
+                disabled={formularioBloqueado}
                 value={buscaConversa}
                 onChange={(e) => setBuscaConversa(e.target.value)}
                 placeholder={t("Filtrar conversa por nome ou telefone...")}
@@ -629,6 +697,13 @@ export function EstudioClient() {
                 <p className="text-xs text-muted-foreground">
                   {t("Carregando conversas abertas...")}
                 </p>
+              ) : erroConversas ? (
+                <div role="alert" className="flex items-center gap-2 text-xs text-destructive">
+                  {t("Não foi possível carregar as conversas.")}
+                  <Button size="sm" type="button" variant="outline" onClick={() => void carregarConversasAbertas()}>
+                    {t("Tentar novamente")}
+                  </Button>
+                </div>
               ) : conversasFiltradas.length === 0 ? (
                 <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
                   {t("Nenhuma conversa aberta encontrada.")}
@@ -636,7 +711,11 @@ export function EstudioClient() {
               ) : (
                 <Select
                   value={conversaEfetivaId}
-                  onValueChange={setConversaSelecionadaId}
+                  disabled={formularioBloqueado}
+                  onValueChange={(id) => {
+                    setConversaSelecionadaId(id);
+                    setErroEnvio(null);
+                  }}
                 >
                   <SelectTrigger aria-label={t("Conversa de destino")}>
                     <SelectValue placeholder={t("Selecione uma conversa")} />
@@ -644,7 +723,7 @@ export function EstudioClient() {
                   <SelectContent>
                     {conversasFiltradas.map((conv) => (
                       <SelectItem key={conv.id} value={conv.id}>
-                        {rotuloDaConversa(conv)}
+                        {rotuloDaConversa(conv, t)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -656,6 +735,7 @@ export function EstudioClient() {
               <Label htmlFor="estudio-legenda">{t("Legenda (opcional)")}</Label>
               <Textarea
                 id="estudio-legenda"
+                disabled={formularioBloqueado}
                 rows={3}
                 maxLength={1024}
                 value={legenda}
@@ -680,7 +760,15 @@ export function EstudioClient() {
               </p>
             ) : null}
 
-            {sucessoEnvio ? (
+            {reciboVisivel === "incerto" ? (
+              <p className="text-xs text-destructive" role="alert">
+                {t("Não foi possível confirmar o envio. Confira a conversa antes de reenviar.")}
+              </p>
+            ) : reciboVisivel === "fila" ? (
+              <p className="text-xs font-medium text-muted-foreground" role="status">
+                {t("A mensagem está na fila e sai assim que o canal aceitar.")}
+              </p>
+            ) : reciboVisivel === "enviado" ? (
               <p className="text-xs font-medium text-success-fg" role="status">
                 {t("Vídeo enviado na conversa com sucesso!")}
               </p>
@@ -699,14 +787,7 @@ export function EstudioClient() {
             <Button
               type="button"
               onClick={() => void dispararVideoNoWhatsapp()}
-              disabled={
-                enviandoWhatsapp ||
-                excedeLimiteWhatsapp ||
-                !assetEfetivoId ||
-                !conversaEfetivaId ||
-                conversasFiltradas.length === 0 ||
-                opcoesDeVideo.length === 0
-              }
+              disabled={!podeEnviar}
             >
               {enviandoWhatsapp ? (
                 <Loader2 className="mr-2 size-4 animate-spin" />

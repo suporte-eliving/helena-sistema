@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { DataCivil } from "@/components/ui/data-civil";
 import { useT } from "@/hooks/i18n/useT";
 import { diaDeHojeLocal } from "@/lib/ai/pacing-knobs";
+import { ApiError } from "@/lib/api/types";
 import { formatCents, parseReaisToCents } from "@/lib/money";
 
 export type Lancamento = {
@@ -107,6 +108,8 @@ export function ListaDeLancamentos({
   const [vencimento, setVencimento] = useState("");
   const [jaPago, setJaPago] = useState(true);
   const [salvando, setSalvando] = useState(false);
+  const gravando = useRef(false);
+  const [conferir, setConferir] = useState(false);
   const [confirmacao, setConfirmacao] = useState<{
     item: Lancamento;
     remover: boolean;
@@ -151,7 +154,7 @@ export function ListaDeLancamentos({
   const compativeis = contas.filter((c) => c.is_active && c.currency === moeda);
   const contaAtual = compativeis.some((c) => c.id === contaId);
   const pode =
-    podeLancar && !salvando && descricao.trim().length > 0 && cents !== null && contaAtual;
+    podeLancar && !salvando && !conferir && descricao.trim().length > 0 && cents !== null && contaAtual;
 
   return (
     <section className="rounded-lg border border-border bg-surface p-4 shadow-xs">
@@ -166,7 +169,8 @@ export function ListaDeLancamentos({
           className="mb-4 grid gap-3 border-b border-border pb-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (!pode) return;
+            if (!pode || gravando.current) return;
+            gravando.current = true;
             setSalvando(true);
             try {
               await onCriar({
@@ -187,9 +191,12 @@ export function ListaDeLancamentos({
               setFornecedorId("");
               setCompetencia("");
               setVencimento("");
-            } catch {
-              // O onError apresenta a causa. O rascunho permanece disponível para correção.
+            } catch (erro) {
+              if (!(erro instanceof ApiError && erro.status >= 400 && erro.status < 500)) {
+                setConferir(true);
+              }
             } finally {
+              gravando.current = false;
               setSalvando(false);
             }
           }}
@@ -345,6 +352,14 @@ export function ListaDeLancamentos({
               {salvando ? t("Aguarde…") : t("Lançar")}
             </Button>
           </div>
+          {conferir ? (
+            <div role="alert" className="col-span-full flex flex-wrap items-center gap-3 text-sm text-destructive">
+              {t("Não foi possível confirmar a gravação. Confira os lançamentos antes de repetir.")}
+              <Button type="button" variant="outline" onClick={() => setConferir(false)}>
+                {t("Conferi a lista")}
+              </Button>
+            </div>
+          ) : null}
         </form>
       ) : null}
 
