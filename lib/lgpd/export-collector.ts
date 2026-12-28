@@ -23,6 +23,7 @@ import { logger } from "@/lib/logger";
 import { textoLegivelDeMencao } from "@/lib/notifications/mentions";
 import { camposLegiveis, perguntasDosGrafos, type CampoLegivel } from "@/lib/lgpd/campos-personalizados";
 import { maskPhone } from "@/lib/lgpd/mask";
+import { resumoErp, type ResumosErp, type SecaoErp } from "@/lib/lgpd/resumos-erp";
 import { phoneLookupVariants } from "@/lib/channels/phone-variants";
 import type { Json } from "@/lib/database.types";
 
@@ -651,7 +652,7 @@ export interface Art15NoDocumento {
   decisoes_automatizadas: string;
 }
 
-export interface ExportPayload {
+export interface ExportPayload extends ResumosErp {
   request_id: string;
   organization_id: string;
   /**
@@ -1713,6 +1714,60 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     }
   }
 
+  // O vínculo declarado pelo módulo é sempre o contato, nunca um fornecedor
+  // ou negócio compartilhado. Uma instalação suspensa ainda tem histórico.
+  const resumosErp: ResumosErp = {};
+  if (contactId) {
+    const titular = contactId;
+    let ausencia: Promise<boolean> | undefined;
+    const moduloAusente = async () => {
+      const { data, error } = await admin.from("modulos_instalados")
+        .select("modulo").eq("modulo", "erp_operacoes").maybeSingle();
+      return !error && data === null;
+    };
+    type Leitura = PromiseLike<{
+      data: unknown[] | null; count: number | null; error: { code: string } | null;
+    }>;
+    async function coletar(secao: SecaoErp, buscar: () => Leitura) {
+      const incompleta = () => {
+        if (!secoes_no_limite.includes(secao)) secoes_no_limite.push(secao);
+      };
+      try {
+        const { data, error, count } = await buscar();
+        if (error || !Array.isArray(data)) {
+          if (error?.code === "42P01" || error?.code === "PGRST205") {
+            ausencia ??= moduloAusente();
+            if (await ausencia) return;
+          }
+          incompleta();
+          return;
+        }
+        const doTitular = data.filter((linha) =>
+          linha !== null && typeof linha === "object" &&
+          "organization_id" in linha && linha.organization_id === organizationId &&
+          "contact_id" in linha && linha.contact_id === titular,
+        );
+        const resumo = resumoErp(secao, doTitular);
+        if (count !== data.length || resumo.length !== data.length) incompleta();
+        if (resumo.length) Object.assign(resumosErp, { [secao]: resumo });
+      } catch {
+        incompleta();
+      }
+    }
+    await coletar("erp_suppliers", () => admin.from("erp_suppliers")
+      .select("organization_id, contact_id, is_active, created_at, updated_at", { count: "exact" })
+      .eq("organization_id", organizationId).eq("contact_id", titular)
+      .order("created_at", { ascending: false }).order("id").limit(500));
+    await coletar("erp_contracts", () => admin.from("erp_contracts")
+      .select("organization_id, contact_id, contract_type, start_date, end_date, auto_renew, billing_cycle, status, created_at, updated_at", { count: "exact" })
+      .eq("organization_id", organizationId).eq("contact_id", titular)
+      .order("created_at", { ascending: false }).order("id").limit(500));
+    await coletar("erp_deliveries", () => admin.from("erp_deliveries")
+      .select("organization_id, contact_id, status, priority, due_date, delivered_at, created_at, updated_at", { count: "exact" })
+      .eq("organization_id", organizationId).eq("contact_id", titular)
+      .order("created_at", { ascending: false }).order("id").limit(500));
+  }
+
   // Comandas — contact_id direto em sales (migrations 0350-0359).
   //
   // A 0359 acrescentou esta tabela à cascata de redação; este bloco é a outra
@@ -2542,6 +2597,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     mcp_pedidos_de_acesso: mcpPedidos,
     mcp_acessos: mcpAcessos,
     appointments,
+    ...resumosErp,
     sales,
     proposals,
     tasks,

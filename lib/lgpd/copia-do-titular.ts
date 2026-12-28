@@ -52,6 +52,7 @@
  */
 import type { OrigemDaPassagem } from "@/lib/escalacao/passagem";
 import type { ExportPayload } from "@/lib/lgpd/export-collector";
+import { resumoErp } from "@/lib/lgpd/resumos-erp";
 
 /** Seções que não vão no arquivo. */
 export const SECOES_DA_EQUIPE = {
@@ -102,6 +103,9 @@ export const O_QUE_FICA = {
   mcp_acessos: "os sistemas externos que ele autorizou o agente a acessar, com os escopos e as datas (nunca o token)",
   appointments: "os compromissos dele, com o link da reunião e a anotação que o PDF já imprime",
   sales: "as compras dele e por que foram canceladas ou estornadas",
+  erp_suppliers: "se o cadastro de fornecedor vinculado à pessoa está ativo e as datas de registro e atualização",
+  erp_contracts: "tipo, vigência, renovação, periodicidade, situação e datas dos contratos vinculados à pessoa",
+  erp_deliveries: "situação, prioridade, prazo e datas das entregas vinculadas à pessoa",
   proposals: "as propostas comerciais enviadas a ele",
   tasks: "o que se combinou fazer para ele",
   webhook_captures:
@@ -411,6 +415,11 @@ function* planoDeSecoes(data: ExportPayload, pais: string): Generator<[string, u
   for (const [secao, valor] of Object.entries(data)) {
     if (valor === undefined || typeof valor === "function") continue;
     if (secao === "conversation_notes" || daEquipe.has(secao)) continue;
+    if (secao.startsWith("erp_")) {
+      const resumo = resumoErp(secao, valor);
+      if (resumo.length) yield [secao, resumo];
+      continue;
+    }
     yield [secao, valor];
   }
   if (PAISES_QUE_RECEBEM_AS_NOTAS.has(pais) && data.conversation_notes !== undefined) {
