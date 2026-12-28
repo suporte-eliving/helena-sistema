@@ -498,7 +498,7 @@ beforeAll(() => {
         if not exists (select 1 from public.financial_budgets where organization_id = v_org) then
           insert into public.financial_budgets
             (organization_id, account_plan_id, period_month, currency, budget_cents)
-          select v_org, id, '2026-11', 'BRL', 50000
+          select v_org, id, date '2026-11-01', 'BRL', 50000
           from public.account_plans where organization_id = v_org limit 1;
         end if;
 
