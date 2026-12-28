@@ -2,6 +2,8 @@ import { NextRequest } from "next/server";
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/lib/api/types";
+import { StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
 import { MODELOS_BASE } from "@/lib/propostas/modelos/catalogo-base";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -61,6 +63,11 @@ const CHANNEL_SESSION_ID = "99999999-9999-4999-8999-999999999999";
 const ROLE_RANK: Record<string, number> = { viewer: 1, agent: 2, manager: 3, admin: 4 };
 
 interface MundoOpts {
+  falhaReserva?: boolean;
+  falhaConfirmacao?: boolean;
+  falhaAoAnexar?: boolean;
+  falhaTransitoriaAoReverter?: boolean;
+  antesDeReservar?: (linha: Proposta) => void;
   contagemItens?: number | null;
   contagemNoPdf?: number | null;
   semItens?: boolean;
@@ -72,7 +79,7 @@ interface MundoOpts {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   propostaOriginal?: Partial<any>;
   /** Desfecho que `sendMessageHandler` devolve — o coração do D3. */
-  envioResultado?: { status: string; error_message?: string | null; id?: string };
+  envioResultado?: { status: string; error_message?: string | null; id?: string; error_code?: string; external_id?: string };
   /** Força o INSERT de `crm_proposal_items` da v2 a falhar (D3, ponto 5). */
   itensDaV2Falham?: boolean;
   /** A criação da v2 colide com o índice único de rascunho aberto (revisão C3, I1). */
@@ -119,6 +126,7 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
   const papel = opts.papel ?? "manager";
   const ordemDeChamadas: string[] = [];
   let numeroFoiAlocado = false;
+  let falhaAoReverter = opts.falhaTransitoriaAoReverter;
   let leiturasItens = 0;
   let pdfFoiGerado = false;
   let mensagemEnviada = false;
@@ -138,6 +146,9 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
     numero: null,
     ano: null,
     versao: 1,
+    revision: 1,
+    message_id: null,
+    ultima_falha_envio: null,
     status: "rascunho",
     titulo: "Proposta de Teste",
     condicoes: "Condições",
@@ -227,7 +238,7 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
                 // Generalizado (achado da revisão C5): resolve qualquer id do
                 // mundo, não só PROPOSTA_ID — o fix do retorno herdado lê a
                 // v1 por `substitui_id` antes de marcá-la `substituida`.
-                maybeSingle: async () => (v === ORG_ID && propostasNoMock[v2 as string] ? { data: propostasNoMock[v2 as string], error: null } : { data: null, error: null }),
+                maybeSingle: async () => (v === ORG_ID && propostasNoMock[v2 as string] ? { data: { ...propostasNoMock[v2 as string] }, error: null } : { data: null, error: null }),
               }),
             }),
           }),
@@ -249,39 +260,37 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
           // O alvo é o primeiro `.eq("id", …)` visto, em qualquer posição da cadeia.
           update: (dados: unknown) => {
             let alvoId: string | null = null;
-            let statusFiltro: string | undefined;
-            // Mimetiza o WHERE do Postgres: um `.eq("status", X)` só deixa o
-            // UPDATE valer se a linha ainda estiver naquele status — 0 linhas
-            // afetadas (sem erro) quando não bate, nunca sobrescreve.
-            const bateFiltro = (linha: Proposta | undefined) =>
-              statusFiltro === undefined || linha?.status === statusFiltro;
+            const filtros: Array<[string, unknown]> = [];
+            const patch = dados as Record<string, unknown>;
             const aplicar = () => {
               const linha = alvoId ? propostasNoMock[alvoId] : undefined;
-              if (!bateFiltro(linha)) return;
-              updatesCrmProposals.push({ id: alvoId, dados });
-              if (linha) {
-                Object.assign(linha, dados as object);
-                if (alvoId === PROPOSTA_ID) propostaEnviada = { ...linha };
+              if (linha && patch.status === "enviando") opts.antesDeReservar?.(linha);
+              if (falhaAoReverter && patch.status === "rascunho") {
+                falhaAoReverter = false;
+                throw new Error("Conexão perdida ao registrar recusa");
               }
+              if ((opts.falhaReserva && patch.status === "enviando") ||
+                  (opts.falhaConfirmacao && patch.status === "enviada")) {
+                return { data: null, error: { message: "indisponível" } };
+              }
+              if (!linha || !filtros.every(([k, v]) => linha[k] === v)) return { data: null, error: null };
+              updatesCrmProposals.push({ id: alvoId, dados });
+              Object.assign(linha, patch);
+              if (alvoId === PROPOSTA_ID) propostaEnviada = { ...linha };
+              return { data: { ...linha }, error: null };
             };
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const cadeia: any = {
+            const cadeia = {
               eq(campo: string, valor: unknown) {
                 if (campo === "id") alvoId = valor as string;
-                if (campo === "status") statusFiltro = valor as string;
+                filtros.push([campo, valor]);
                 return cadeia;
               },
-              select() {
-                return {
-                  single: async () => {
-                    aplicar();
-                    return { data: alvoId ? (propostasNoMock[alvoId] ?? null) : null, error: null };
-                  },
-                };
+              is(campo: string, valor: unknown) {
+                return cadeia.eq(campo, valor);
               },
-              then(resolve: (r: { error: null }) => void) {
-                aplicar();
-                resolve({ error: null });
+              select: () => ({ single: async () => aplicar(), maybeSingle: async () => aplicar() }),
+              then(resolve: (r: ReturnType<typeof aplicar>) => void) {
+                resolve(aplicar());
               },
             };
             return cadeia;
@@ -410,7 +419,8 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
               if (campo === "id") atualizacoesDeMensagem.push({ id: valor as string, patch });
               return cadeia;
             };
-            cadeia.then = (resolver: (v: unknown) => unknown) => resolver({ error: null });
+            cadeia.then = (resolver: (v: unknown) => unknown, rejeitar: (e: Error) => void) =>
+              opts.falhaAoAnexar ? rejeitar(new Error("Conexão perdida no anexo")) : resolver({ error: null });
             return cadeia;
           },
         };
@@ -504,9 +514,9 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
     get updatesCrmProposals() { return updatesCrmProposals; },
     get atualizacoesDeMensagem() { return atualizacoesDeMensagem; },
     obterProposta(id: string) { return propostasNoMock[id]; },
-    async POST() {
+    async POST(revision?: string) {
       const { POST } = await import("./route");
-      return POST(new NextRequest(`http://localhost/api/v1/proposals/${PROPOSTA_ID}/send`), { params: Promise.resolve({ id: PROPOSTA_ID }) });
+      return POST(new NextRequest(`http://localhost/api/v1/proposals/${PROPOSTA_ID}/send`, { method: "POST", headers: revision ? { "X-Proposal-Revision": revision } : {} }), { params: Promise.resolve({ id: PROPOSTA_ID }) });
     },
   };
 }
@@ -590,7 +600,7 @@ describe("POST /api/v1/proposals/[id]/send", () => {
   it("WhatsApp falha: a proposta volta a rascunho retendo o numero, sem tocar o valor do negocio", async () => {
     const mundo = montarMundoDeEnvio({
       papel: "manager",
-      envioResultado: { id: "msg-1", status: "failed", error_message: "canal desconectado" },
+    envioResultado: { id: "msg-1", status: "failed", error_code: "channel_disabled", error_message: "canal desconectado" },
     });
     const res = await mundo.POST();
     expect(res.status).toBe(200);
@@ -611,13 +621,127 @@ describe("POST /api/v1/proposals/[id]/send", () => {
     expect(mundo.mensagemEnviada).toBe(false);
   });
 
-  it("sendMessageHandler lanca (nao devolve desfecho): volta a rascunho, nao fica presa em enviando", async () => {
+  it("recusa explícita da fronteira antes do disparo volta a rascunho", async () => {
     const mundo = montarMundoDeEnvio({ papel: "manager" });
-    mocks.sendMessageHandler.mockRejectedValueOnce(new Error("boundary stale"));
+    mocks.sendMessageHandler.mockRejectedValueOnce(new StaleServiceBoundaryError());
     const res = await mundo.POST();
     expect(res.status).toBe(200);
     expect(mundo.propostaEnviada?.status).toBe("rascunho");
-    expect(mundo.propostaEnviada?.ultima_falha_envio).toBe("boundary stale");
+    expect(mundo.propostaEnviada?.ultima_falha_envio).toBe("service_boundary_stale");
+  });
+
+  it.each([false, true])("a disputa por reserva permite só um envio (numerada=%s)", async (numerada) => {
+    const mundo = montarMundoDeEnvio({ propostaOriginal: numerada ? { numero: 42, ano: 2026 } : {} });
+    const resultados = await Promise.all([mundo.POST(), mundo.POST()]);
+    expect(resultados.map((res) => res.status).sort()).toEqual([200, 409]);
+    expect(mocks.alocarNumero).toHaveBeenCalledTimes(numerada ? 0 : 1);
+    expect(mocks.sendMessageHandler).toHaveBeenCalledTimes(1);
+    expect(mundo.propostaEnviada).toMatchObject({ status: "enviada", revision: 2 });
+  });
+
+  it.each(["revision", "status"])("uma mudança de %s depois da leitura interrompe antes da numeração", async (campo) => {
+    const mundo = montarMundoDeEnvio({ antesDeReservar: (linha) => { linha[campo] = campo === "revision" ? 2 : "cancelada"; } });
+    expect((await mundo.POST()).status).toBe(409);
+    expect(mocks.alocarNumero).not.toHaveBeenCalled();
+    expect(mocks.sendMessageHandler).not.toHaveBeenCalled();
+  });
+
+  it("respeita a revisão vista por quem clicou e o formato opcional para integrações", async () => {
+    const mundo = montarMundoDeEnvio();
+    expect((await mundo.POST("abc")).status).toBe(422);
+    expect((await mundo.POST("7")).status).toBe(409);
+    expect(mocks.alocarNumero).not.toHaveBeenCalled();
+    expect((await mundo.POST("1")).status).toBe(200);
+    expect(mocks.sendMessageHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it("reserva com erro não chega ao contador nem ao canal", async () => {
+    const mundo = montarMundoDeEnvio({ falhaReserva: true });
+    expect((await mundo.POST()).status).toBe(500);
+    expect(mocks.alocarNumero).not.toHaveBeenCalled();
+    expect(mocks.sendMessageHandler).not.toHaveBeenCalled();
+  });
+
+  it("falha na numeração libera somente o próprio rascunho antes do canal", async () => {
+    const mundo = montarMundoDeEnvio();
+    mocks.alocarNumero.mockRejectedValueOnce(new Error("contador indisponível"));
+    expect((await mundo.POST()).status).toBe(500);
+    expect(mundo.propostaEnviada?.status).toBe("rascunho");
+    expect(mocks.sendMessageHandler).not.toHaveBeenCalled();
+  });
+
+  it.each(["exceção", "recibo ausente", "estado desconhecido", "gravação do desfecho"])(
+    "resultado incerto do envio (%s) não reabre, não agenda e não declara enviada", async (situacao) => {
+      const mundo = montarMundoDeEnvio({ falhaConfirmacao: situacao === "gravação do desfecho" });
+      if (situacao === "exceção") mocks.sendMessageHandler.mockRejectedValueOnce(new Error("conexão interrompida"));
+      if (situacao === "recibo ausente") mocks.sendMessageHandler.mockResolvedValueOnce({ status: "sent" });
+      if (situacao === "estado desconhecido") mocks.sendMessageHandler.mockResolvedValueOnce({ id: "msg-1", status: "incerto" });
+      expect((await mundo.POST()).status).toBe(503);
+      expect(mundo.propostaEnviada?.status).toBe("enviando");
+      expect(mundo.propostaEnviada?.ultima_falha_envio).toBeTruthy();
+      expect(mocks.agendaRetornoNoCrm).not.toHaveBeenCalled();
+      expect(mocks.emitLeadActivity).not.toHaveBeenCalled();
+      expect((await mundo.POST()).status).toBe(409);
+      expect(mocks.sendMessageHandler).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("recusa de validação anterior ao canal não se perde e a revisão antiga não pode voltar", async () => {
+    const mundo = montarMundoDeEnvio();
+    mocks.sendMessageHandler.mockRejectedValueOnce(new ApiError(422, "janela_fechada", undefined, "req", "Janela fechada"));
+    expect((await mundo.POST("1")).status).toBe(200);
+    expect(mundo.propostaEnviada).toMatchObject({ status: "rascunho", ultima_falha_envio: "Janela fechada", revision: 2 });
+    expect((await mundo.POST("1")).status).toBe(409);
+    expect(mocks.sendMessageHandler).toHaveBeenCalledTimes(1);
+    expect((await mundo.POST("2")).status).toBe(200);
+    expect(mocks.alocarNumero).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { error_code: "waha_send_failed", error_message: "timeout" },
+    { error_message: "sem informação" },
+    { error_code: "channel_disabled", external_id: "provedor-1" },
+  ])("failed inconclusivo exige conferência do envio e protege a mensagem %j", async (falha) => {
+    const mundo = montarMundoDeEnvio({ envioResultado: { status: "failed", id: "msg-9", ...falha } });
+    expect((await mundo.POST()).status).toBe(503);
+    expect(mundo.propostaEnviada).toMatchObject({ status: "enviando", message_id: "msg-9" });
+    expect(mundo.propostaEnviada?.ultima_falha_envio).toContain("confirmar");
+    expect((await mundo.POST()).status).toBe(409);
+    expect(mocks.sendMessageHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it("recusa conhecida e falha temporária no banco repetem apenas o registro local", async () => {
+    const mundo = montarMundoDeEnvio({
+      falhaTransitoriaAoReverter: true,
+      envioResultado: { status: "failed", id: "msg-8", error_code: "channel_disabled", error_message: "Canal desconectado" },
+    });
+    expect((await mundo.POST()).status).toBe(200);
+    expect(mundo.propostaEnviada).toMatchObject({
+      status: "rascunho", message_id: "msg-8", ultima_falha_envio: "Canal desconectado",
+    });
+    expect(mocks.sendMessageHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["sent", "failed", "queued"])("resposta tardia %s não altera uma nova tentativa", async (status) => {
+    const mundo = montarMundoDeEnvio();
+    mocks.sendMessageHandler.mockImplementationOnce(async () => {
+      const atual = mundo.obterProposta(PROPOSTA_ID)!;
+      Object.assign(atual, { status: "enviando", revision: 5, message_id: "outra-mensagem" });
+      return { id: "mensagem-original", status };
+    });
+    expect((await mundo.POST()).status).toBe(503);
+    expect(mundo.obterProposta(PROPOSTA_ID)).toMatchObject({
+      status: "enviando", revision: 5, message_id: "outra-mensagem",
+    });
+    expect(mocks.sendMessageHandler).toHaveBeenCalledTimes(1);
+    expect(mocks.emitLeadActivity).not.toHaveBeenCalled();
+  });
+
+  it("erro ao gravar o caminho de mídia não desfaz o aceite confirmado", async () => {
+    const mundo = montarMundoDeEnvio({ falhaAoAnexar: true });
+    expect((await mundo.POST()).status).toBe(200);
+    expect(mundo.propostaEnviada).toMatchObject({ status: "enviada", message_id: "msg-123" });
+    expect(mocks.sendMessageHandler).toHaveBeenCalledTimes(1);
   });
 
   it("WhatsApp enfileira (sem credencial): a proposta continua enviando", async () => {
@@ -941,7 +1065,7 @@ it("WhatsApp falha (branch de retorno a rascunho): o update daquele branch NÃO 
       template_slug: "site_institucional",
       briefing_json: { project: { name: "Site Catálogo" } },
     },
-    envioResultado: { id: "msg-1", status: "failed", error_message: "canal desconectado" },
+    envioResultado: { id: "msg-1", status: "failed", error_code: "channel_disabled", error_message: "canal desconectado" },
   });
   await mundo.POST();
   const updateDeFalha = mundo.updatesCrmProposals.find(

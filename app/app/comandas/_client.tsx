@@ -15,12 +15,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useRef, useState } from "react";
 import { z } from "zod";
 
+import { AvisoDaIntencao, avisarFalhaDeCriacao, resultadoDaFalha, useIntencaoDeCriacao } from "@/app/app/_components/useIntencaoDeCriacao";
 import { useFocoDaConferencia } from "@/app/app/_components/useFocoDaConferencia";
+import type { Envio } from "@/lib/api/intencao-de-criacao";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
+import { reciboDeEstorno, reciboDeFechamento } from "@/lib/financeiro/recibo-de-comanda";
 import { formatCents, parseReaisToCents } from "@/lib/money";
 
 import { AtendimentosSemComanda, type Pendente } from "./_pendentes";
@@ -51,7 +54,50 @@ type Comanda = {
   sale_items?: Item[];
 };
 
-type Forma = { id: string; name: string; account_id: string | null };
+type Forma = { id: string; name: string; account_id: string | null; is_active?: boolean };
+
+const reciboDoLote = z.object({
+  faturados: z.number().int().nonnegative(),
+  pulados: z.record(z.string(), z.number().int().nonnegative()),
+  numeros: z.array(z.number().int().positive()),
+});
+type ResumoLote = z.infer<typeof reciboDoLote>;
+
+function ResumoDoLote({ dados }: { dados: ResumoLote }) {
+  const t = useT();
+  const motivo = (codigo: string) => {
+    switch (codigo) {
+      case "indisponivel": return t("Atendimento indisponível");
+      case "comanda_sem_valor": return t("Sem valor a cobrar");
+      case "comanda_fechada": return t("Comanda fechada");
+      case "sem_preco": return t("sem preço no serviço");
+      case "ja_faturado": return t("Já faturado");
+      case "appointment_human_confirmation_required":
+        return t("Confirme o atendimento na agenda com sua conta antes de finalizar a comanda.");
+      case "appointment_not_started":
+        return t("O horário do atendimento ainda não chegou. Confira a agenda antes de finalizar a comanda.");
+      case "ja_aberta": return t("Comanda já aberta, sem cobrança confirmada");
+      case "erro_ao_abrir": return t("Não foi possível abrir a comanda");
+      case "erro_no_item": return t("Não foi possível incluir o item");
+      case "erro_ao_finalizar": return t("Não foi possível finalizar a comanda");
+      case "forma_invalida": return t("Forma de pagamento inválida");
+      case "sem_confirmacao": return t("Sem confirmação");
+      case "forma_sem_conta": return t("Forma sem conta de destino");
+      case "conta_inativa_ou_invalida": return t("Conta inativa ou inválida");
+      case "moeda_da_conta_divergente": return t("Moeda da conta incompatível");
+      default: return t("Não faturado");
+    }
+  };
+  return (
+    <div role="status" data-testid="resumo-faturamento-lote" className="rounded-lg border border-border p-3 text-sm">
+      <p>{t("Atendimentos faturados")}: {dados.faturados}</p>
+      {dados.numeros.length ? <p>{t("Números das comandas")}: {dados.numeros.join(", ")}</p> : null}
+      {Object.entries(dados.pulados).map(([codigo, quantidade]) =>
+        quantidade > 0 ? <p key={codigo}>{motivo(codigo)}: {quantidade}</p> : null,
+      )}
+    </div>
+  );
+}
 type Tipo = { id: string; name: string; default_price_cents: number | null };
 
 const ROTULO_DO_STATUS: Record<Comanda["status"], string> = {
@@ -74,8 +120,15 @@ export function Comandas({
   const qc = useQueryClient();
   const [abertaId, setAbertaId] = useState<string | null>(null);
   const abrindo = useRef(false);
-  const [conferirAbertura, setConferirAbertura] = useState(false);
-  const [conferirItens, setConferirItens] = useState(false);
+  const fechando = useRef(false);
+  const [conferirEstorno, setConferirEstorno] = useState(new Set<string>());
+  const [conferirFechamento, setConferirFechamento] = useState(new Set<string>());
+  const [resumoLote, setResumoLote] = useState<ResumoLote | null>(null);
+  const [conferirLote, setConferirLote] = useState(false);
+  const abertura = useIntencaoDeCriacao("comanda", "nova");
+  const itemPendente = useIntencaoDeCriacao("item", abertaId ?? "");
+  const { conferir: conferirAbertura } = abertura;
+  const { conferir: conferirItens } = itemPendente;
   const { aviso: avisoAberturaRef, envio: envioAberturaRef } = useFocoDaConferencia(conferirAbertura);
   const { aviso: avisoItemRef, envio: envioItemRef } = useFocoDaConferencia(conferirItens);
 
@@ -115,33 +168,32 @@ export function Comandas({
   };
 
   const abrir = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (envio: Envio) => {
       const r = await apiClient.post<{ data: Pick<Comanda, "id" | "status"> }>(
-        "/api/v1/financeiro/comandas", {}, { retryOn503: false },
+        "/api/v1/financeiro/comandas", {}, { retryOn503: false, idempotencyKey: envio.id },
       );
       if (!z.string().uuid().safeParse(r?.data?.id).success || r.data.status !== "open") {
         throw new Error(t("Não foi possível confirmar a abertura. Confira a lista de comandas antes de repetir."));
       }
       return r.data.id;
     },
-    onSuccess: (id) => {
+    onSuccess: (id, envio) => {
+      envio.concluir("liberar");
       setAbertaId(id);
       recarregar();
     },
-    onError: (erro) => {
-      showApiError(erro);
-      if (!(erro instanceof ApiError && erro.status >= 400 && erro.status < 500)) {
-        setConferirAbertura(true);
-        recarregar();
-      }
+    onError: (erro, envio) => {
+      const resultado = envio.concluir(resultadoDaFalha(erro));
+      avisarFalhaDeCriacao(erro);
+      if (resultado !== "liberar") recarregar();
     },
     onSettled: () => { abrindo.current = false; },
   });
 
   const incluirItem = useMutation({
-    mutationFn: async (corpo: Record<string, unknown>) => {
+    mutationFn: async ({ corpo, envio }: { corpo: Record<string, unknown>; envio: Envio }) => {
       const r = await apiClient.post<{ data: Partial<Item> }>(
-        `/api/v1/financeiro/comandas/${abertaId}/itens`, corpo, { retryOn503: false },
+        `/api/v1/financeiro/comandas/${abertaId}/itens`, corpo, { retryOn503: false, idempotencyKey: envio.id },
       );
       const item = r?.data;
       if (!item || !z.string().uuid().safeParse(item.id).success ||
@@ -150,42 +202,89 @@ export function Comandas({
         throw new Error(t("Não foi possível confirmar a inclusão. Confira os itens da comanda antes de repetir."));
       }
     },
-    onSuccess: recarregar,
-    onError: (erro) => {
-      showApiError(erro);
-      if (!(erro instanceof ApiError && erro.status >= 400 && erro.status < 500)) {
-        setConferirItens(true);
-        recarregar();
-      }
+    onSuccess: (_, { envio }) => {
+      envio.concluir("liberar");
+      recarregar();
+    },
+    onError: (erro, { envio }) => {
+      const resultado = envio.concluir(resultadoDaFalha(erro));
+      avisarFalhaDeCriacao(erro);
+      if (resultado !== "liberar" || (erro instanceof ApiError && erro.status === 409)) recarregar();
     },
   });
+
+  function reverCobranca() {
+    recarregar();
+    void formas.refetch();
+  }
+
+  function reverAposRecusa(erro: unknown) {
+    showApiError(erro);
+    reverCobranca();
+  }
 
   const removerItem = useMutation({
     mutationFn: (itemId: string) =>
       apiClient.delete(`/api/v1/financeiro/comandas/${abertaId}/itens/${itemId}`),
     onSuccess: recarregar,
-    onError: showApiError,
+    onError: reverAposRecusa,
   });
 
   const alterar = useMutation({
     mutationFn: (corpo: Record<string, unknown>) =>
       apiClient.patch(`/api/v1/financeiro/comandas/${abertaId}`, corpo),
     onSuccess: recarregar,
-    onError: showApiError,
+    onError: reverAposRecusa,
   });
 
   const finalizar = useMutation({
-    mutationFn: (corpo: Record<string, unknown>) =>
-      apiClient.post(`/api/v1/financeiro/comandas/${abertaId}/finalizar`, corpo),
+    mutationFn: async ({ venda, corpo }: {
+      venda: Pick<Comanda, "id" | "number" | "total_cents" | "currency">;
+      corpo: Record<string, unknown>;
+    }) => {
+      const { id } = venda;
+      const r = await apiClient.post<{ data?: unknown }>(
+        `/api/v1/financeiro/comandas/${id}/finalizar`, corpo, { retryOn503: false },
+      );
+      const recibo = reciboDeFechamento(r?.data, id);
+      if (!recibo || (recibo.number !== undefined && recibo.number !== venda.number) ||
+          (recibo.total_cents !== undefined && recibo.total_cents !== venda.total_cents) ||
+          (recibo.currency !== undefined && recibo.currency !== venda.currency)) {
+        throw new Error(t("Não foi possível confirmar o fechamento. Confira a comanda antes de repetir."));
+      }
+    },
     onSuccess: recarregar,
-    onError: showApiError,
+    onError: (erro, { venda: { id } }) => {
+      if (resultadoDaFalha(erro) !== "recusa") {
+        // A própria tela orienta a conferir. Não sugerir outra tentativa
+        // enquanto o servidor ainda não confirmou a primeira gravação.
+        setConferirFechamento((atuais) => new Set(atuais).add(id));
+        reverCobranca();
+      } else {
+        reverAposRecusa(erro);
+      }
+    },
+    onSettled: () => { fechando.current = false; },
   });
 
   const estornar = useMutation({
-    mutationFn: (corpo: Record<string, unknown>) =>
-      apiClient.post(`/api/v1/financeiro/comandas/${abertaId}/estornar`, corpo),
+    mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
+      const r = await apiClient.post<{ data?: unknown }>(
+        `/api/v1/financeiro/comandas/${id}/estornar`, { reason }, { retryOn503: false },
+      );
+      if (!reciboDeEstorno(r?.data, id)) {
+        throw new Error(t("Não foi possível confirmar o estorno. Confira a comanda e o caixa antes de repetir."));
+      }
+    },
     onSuccess: recarregar,
-    onError: showApiError,
+    onError: (erro, { id }) => {
+      if (resultadoDaFalha(erro) !== "recusa") {
+        setConferirEstorno((atuais) => new Set(atuais).add(id));
+        reverCobranca();
+      } else {
+        reverAposRecusa(erro);
+      }
+    },
   });
 
   const pendentes = useQuery({
@@ -196,10 +295,33 @@ export function Comandas({
   });
 
   const faturarLote = useMutation({
-    mutationFn: (corpo: { appointment_ids: string[]; payment_method_id: string }) =>
-      apiClient.post("/api/v1/financeiro/comandas/faturar-lote", corpo),
-    onSuccess: recarregar,
-    onError: showApiError,
+    mutationFn: async (corpo: { appointment_ids: string[]; payment_method_id: string }) => {
+      const r = await apiClient.post<{ data?: unknown }>(
+        "/api/v1/financeiro/comandas/faturar-lote", corpo, { retryOn503: false },
+      );
+      const lido = reciboDoLote.safeParse(r?.data);
+      if (lido.success) {
+        const { faturados, pulados, numeros } = lido.data;
+        const semFaturar = Object.values(pulados).reduce((total, n) => total + n, 0);
+        if (faturados + semFaturar === corpo.appointment_ids.length &&
+            numeros.length === faturados && new Set(numeros).size === faturados) return lido.data;
+      }
+      throw new Error(t("Não foi possível confirmar todo o lote. Confira as comandas antes de repetir."));
+    },
+    onMutate: () => { setResumoLote(null); },
+    onSuccess: (dados) => {
+      setResumoLote(dados);
+      setConferirLote(Boolean(dados.pulados.sem_confirmacao));
+      recarregar();
+    },
+    onError: (erro) => {
+      if (resultadoDaFalha(erro) !== "recusa") {
+        setConferirLote(true);
+        reverCobranca();
+      } else {
+        reverAposRecusa(erro);
+      }
+    },
   });
 
   const comanda = detalhe.data ?? null;
@@ -220,8 +342,8 @@ export function Comandas({
   });
 
   const ocupada = abrir.isPending || incluirItem.isPending || removerItem.isPending ||
-    finalizar.isPending || alterar.isPending;
-  const bloquearMudanca = ocupada || conferirItens;
+    finalizar.isPending || alterar.isPending || estornar.isPending;
+  const bloquearMudanca = ocupada || (abertaId !== null && itemPendente.bloqueado);
 
   return (
     <div className="grid min-h-0 flex-1 gap-5 lg:grid-cols-[320px_1fr]">
@@ -230,11 +352,13 @@ export function Comandas({
           <Button
             ref={envioAberturaRef}
             onClick={() => {
-              if (abrindo.current || bloquearMudanca || conferirAbertura) return;
+              if (abrindo.current || bloquearMudanca || abertura.bloqueado) return;
+              const envio = abertura.iniciar();
+              if (!envio) return;
               abrindo.current = true;
-              abrir.mutate();
+              abrir.mutate(envio);
             }}
-            disabled={bloquearMudanca || conferirAbertura}
+            disabled={bloquearMudanca || abertura.bloqueado}
           >
             {t("Nova comanda")}
           </Button>
@@ -248,11 +372,12 @@ export function Comandas({
             </Button>
           </div>
         ) : null}
+        <AvisoDaIntencao controle={abertura} />
         {conferirAbertura ? (
           <div ref={avisoAberturaRef} tabIndex={-1} role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
             {t("Não foi possível confirmar a abertura. Confira a lista de comandas antes de repetir.")}
             <Button type="button" variant="outline" disabled={!lista.isSuccess || lista.isFetching}
-              onClick={() => setConferirAbertura(false)}>
+              onClick={abertura.confirmar}>
               {t("Conferi a lista")}
             </Button>
           </div>
@@ -264,7 +389,7 @@ export function Comandas({
               <button
                 type="button"
                 onClick={() => setAbertaId(c.id)}
-                disabled={bloquearMudanca}
+                disabled={ocupada || (itemPendente.comPendencia && itemPendente.bloqueado)}
                 aria-pressed={abertaId === c.id}
                 data-testid={`comanda-${c.number}`}
                 className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left text-sm transition-[border-color,background-color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
@@ -290,13 +415,44 @@ export function Comandas({
           ) : null}
         </ul>
 
+        {resumoLote ? <ResumoDoLote dados={resumoLote} /> : null}
+        {conferirLote ? (
+          <div data-testid="aviso-faturamento-lote" role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+            {t("Não foi possível confirmar todo o lote. Confira as comandas antes de repetir.")}
+            <Button type="button" variant="outline"
+              disabled={!lista.isSuccess || lista.isFetching || !pendentes.isSuccess || pendentes.isFetching}
+              onClick={() => setConferirLote(false)}>
+              {t("Conferi a lista")}
+            </Button>
+          </div>
+        ) : null}
+        {pendentes.isError || formas.isError ? (
+          <div role="alert" className="text-sm text-destructive">
+            {t("Não foi possível carregar os dados.")}
+            <Button variant="outline" type="button" onClick={() => {
+              void formas.refetch();
+              void pendentes.refetch();
+            }}>
+              {t("Tentar novamente")}
+            </Button>
+          </div>
+        ) : null}
         <AtendimentosSemComanda
           pendentes={pendentes.data ?? []}
           formas={formas.data ?? []}
           moeda={moedaDaOrg}
           podeLancar={podeLancar}
           pendenteDeEnvio={faturarLote.isPending}
-          onFaturar={(corpo) => faturarLote.mutate(corpo)}
+          leituraInvalida={conferirLote || pendentes.isError || pendentes.isFetching || formas.isError || formas.isFetching}
+          onFaturar={async (corpo) => {
+            try {
+              await faturarLote.mutateAsync(corpo);
+              return true;
+            } catch {
+              // O onError mantém a seleção e orienta a conferência do lote.
+              return false;
+            }
+          }}
         />
       </section>
 
@@ -309,11 +465,12 @@ export function Comandas({
             </Button>
           </div>
         ) : null}
+        <AvisoDaIntencao controle={itemPendente} />
         {conferirItens ? (
           <div ref={avisoItemRef} tabIndex={-1} role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
             {t("Não foi possível confirmar a inclusão. Confira os itens da comanda antes de repetir.")}
             <Button type="button" variant="outline" disabled={!detalhe.isSuccess || detalhe.isFetching}
-              onClick={() => setConferirItens(false)}>
+              onClick={itemPendente.confirmar}>
               {t("Conferi a lista")}
             </Button>
           </div>
@@ -416,7 +573,11 @@ export function Comandas({
                 // nasce na moeda da organização (#2160), então as duas coincidem;
                 // uma comanda de antes da troca de moeda continua lida na dela.
                 moeda={moeda}
-                onIncluir={(corpo) => incluirItem.mutateAsync(corpo)}
+                onIncluir={async (corpo) => {
+                  const envio = itemPendente.iniciar();
+                  if (!envio) throw new Error("item_pendente");
+                  await incluirItem.mutateAsync({ corpo, envio });
+                }}
                 botaoRef={envioItemRef}
                 pendente={bloquearMudanca || detalhe.isError}
               />
@@ -424,8 +585,22 @@ export function Comandas({
 
             {comanda.status === "open" && podeLancar ? (
               <Fechamento
+                key={comanda.id}
                 formas={formas.data ?? []}
-                onFinalizar={(corpo) => finalizar.mutate(corpo)}
+                temValor={Boolean(comanda.sale_items?.length) && Number.isSafeInteger(comanda.total_cents) && comanda.total_cents > 0}
+                indisponivel={formas.isError || formas.isFetching || detalhe.isFetching}
+                conferir={conferirFechamento.has(comanda.id)}
+                onConferir={() => setConferirFechamento((pendencias) => {
+                  const nova = new Set(pendencias);
+                  nova.delete(comanda.id);
+                  return nova;
+                })}
+                onFinalizar={(corpo) => {
+                  if (fechando.current || comanda.id !== abertaId) return;
+                  fechando.current = true;
+                  const { id, number, total_cents, currency } = comanda;
+                  finalizar.mutate({ venda: { id, number, total_cents, currency }, corpo });
+                }}
                 onCancelar={() => alterar.mutate({ cancel: true })}
                 pendente={bloquearMudanca || detalhe.isError}
                 temContato={Boolean(comanda.contact_id)}
@@ -433,7 +608,17 @@ export function Comandas({
             ) : null}
 
             {comanda.status === "finalized" && !comanda.reversed_at && podeEstornar ? (
-              <Estorno onEstornar={(reason) => estornar.mutate({ reason })} pendente={estornar.isPending} />
+              <Estorno
+                key={comanda.id}
+                onEstornar={(reason) => estornar.mutateAsync({ id: comanda.id, reason })}
+                pendente={ocupada || detalhe.isError || detalhe.isFetching || comanda.id !== abertaId}
+                conferir={conferirEstorno.has(comanda.id)}
+                onConferir={() => setConferirEstorno((atuais) => {
+                  const novas = new Set(atuais);
+                  novas.delete(comanda.id);
+                  return novas;
+                })}
+              />
             ) : null}
           </div>
         )}
@@ -557,12 +742,20 @@ function FormularioDeItem({
 
 function Fechamento({
   formas,
+  temValor,
+  indisponivel,
+  conferir,
+  onConferir,
   onFinalizar,
   onCancelar,
   pendente,
   temContato,
 }: {
   formas: Forma[];
+  temValor: boolean;
+  indisponivel: boolean;
+  conferir: boolean;
+  onConferir: () => void;
   onFinalizar: (corpo: Record<string, unknown>) => void;
   onCancelar: () => void;
   pendente: boolean;
@@ -571,7 +764,8 @@ function Fechamento({
   const t = useT();
   const [formaId, setFormaId] = useState("");
   const [pontos, setPontos] = useState("");
-  const escolhida = formas.find((f) => f.id === formaId);
+  const ativas = formas.filter((forma) => forma.is_active !== false);
+  const escolhida = ativas.find((f) => f.id === formaId);
 
   // O ponto de fidelidade só existe se a comanda tem cliente: `loyalty_ledger`
   // exige `contact_id`, e oferecer o campo numa comanda avulsa seria um controle
@@ -584,13 +778,14 @@ function Fechamento({
       <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
         {t("Forma de pagamento")}
         <select
-          value={formaId}
+          value={escolhida ? formaId : ""}
+          disabled={pendente}
           data-testid="forma-de-pagamento"
           onChange={(e) => setFormaId(e.target.value)}
           className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           <option value="">{t("Escolha")}</option>
-          {formas.map((f) => (
+          {ativas.map((f) => (
             <option key={f.id} value={f.id}>
               {f.name}
             </option>
@@ -619,7 +814,7 @@ function Fechamento({
             loyalty_points: temContato && pontos !== "" ? pontosNumero : 0,
           })
         }
-        disabled={!formaId || pendente || !pontosValidos}
+        disabled={!temValor || !escolhida?.account_id || pendente || indisponivel || conferir || !pontosValidos}
         data-testid="finalizar-comanda"
       >
         {t("Finalizar")}
@@ -634,6 +829,24 @@ function Fechamento({
         `forma_sem_conta`, e a pessoa no balcão descobriria isso com a cliente na
         frente. Aqui ela vê antes de tentar, e o texto diz onde resolver.
       */}
+      {!temValor ? (
+        <p role="status" className="w-full text-xs text-text-muted" data-testid="aviso-comanda-sem-valor">
+          {t("Inclua um item e confira o desconto. O total precisa ser maior que zero para finalizar.")}
+        </p>
+      ) : null}
+      {formaId && !escolhida ? (
+        <p role="alert" className="w-full text-xs text-destructive">
+          {t("A forma de pagamento não está mais disponível. Escolha outra.")}
+        </p>
+      ) : null}
+      {conferir ? (
+        <div data-testid="aviso-fechamento" role="alert" className="flex w-full flex-wrap items-center gap-2 text-sm text-destructive">
+          {t("Não foi possível confirmar o fechamento. Confira a comanda antes de repetir.")}
+          <Button variant="outline" type="button" disabled={pendente || indisponivel} onClick={onConferir}>
+            {t("Conferi a lista")}
+          </Button>
+        </div>
+      ) : null}
       {escolhida && !escolhida.account_id ? (
         <p
           role="alert"
@@ -652,21 +865,35 @@ function Fechamento({
 function Estorno({
   onEstornar,
   pendente,
+  conferir,
+  onConferir,
 }: {
-  onEstornar: (motivo: string) => void;
+  onEstornar: (motivo: string) => Promise<void>;
+  conferir: boolean;
+  onConferir: () => void;
   pendente: boolean;
 }) {
   const t = useT();
   const [motivo, setMotivo] = useState("");
+  const enviando = useRef(false);
+  const podeEstornar = !pendente && !conferir && motivo.trim().length >= 3 && motivo.trim().length <= 500;
 
   return (
     <form
       className="flex flex-wrap items-end gap-2 border-t border-border pt-3"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
-        if (motivo.trim().length < 3) return;
-        onEstornar(motivo.trim());
-        setMotivo("");
+        if (!podeEstornar || enviando.current) return;
+        enviando.current = true;
+        try {
+          await onEstornar(motivo.trim());
+          setMotivo((atual) => atual === motivo ? "" : atual);
+        } catch {
+          // O onError solicita a conferência ou mostra a recusa. O motivo fica
+          // neste formulário, sem persistir na aba nem migrar para outra venda.
+        } finally {
+          enviando.current = false;
+        }
       }}
     >
       <label className="flex flex-1 flex-col gap-1 text-xs font-medium text-text-muted">
@@ -678,6 +905,8 @@ function Estorno({
         <input
           value={motivo}
           data-testid="motivo-do-estorno"
+          maxLength={500}
+          disabled={pendente}
           onChange={(e) => setMotivo(e.target.value)}
           className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         />
@@ -685,11 +914,19 @@ function Estorno({
       <Button
         type="submit"
         variant="destructive"
-        disabled={motivo.trim().length < 3 || pendente}
+        disabled={!podeEstornar}
         data-testid="estornar-comanda"
       >
         {t("Estornar")}
       </Button>
+      {conferir ? (
+        <div data-testid="aviso-estorno" role="alert" className="flex w-full flex-wrap items-center gap-2 text-sm text-destructive">
+          {t("Não foi possível confirmar o estorno. Confira a comanda e o caixa antes de repetir.")}
+          <Button variant="outline" type="button" disabled={pendente} onClick={onConferir}>
+            {t("Conferi a lista")}
+          </Button>
+        </div>
+      ) : null}
     </form>
   );
 }

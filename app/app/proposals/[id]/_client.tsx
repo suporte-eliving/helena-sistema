@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
@@ -39,6 +39,7 @@ interface Proposta {
   itens: ProposalItem[];
   moeda: string;
   ultima_falha_envio: string | null;
+  message_id: string | null;
   /** C1 — modelo CONFIRMADO. Nulo/vazio: a rota de envio recusa com 422. */
   template_slug: string | null;
 }
@@ -152,6 +153,8 @@ export function ProposalEditorClient({
   // Salvar prazo/itens muda o documento (prazo e investimento): o canvas recarrega.
   const [versaoDoDocumento, setVersaoDoDocumento] = useState(0);
   const [gerandoPrevia, setGerandoPrevia] = useState(false);
+  const enviando = useRef(false);
+  const [conferirEnvio, setConferirEnvio] = useState(false);
   const [leitura, setLeitura] = useState(0);
   const [falhaAoLer, setFalhaAoLer] = useState(false);
   const [aposOperacao, setAposOperacao] = useState(false);
@@ -209,6 +212,7 @@ export function ProposalEditorClient({
   // Após uma gravação confirmada, a nova tentativa só faz GET. A tela antiga
   // não deve continuar oferecendo envio, decisão ou edição da revisão anterior.
   function consultarNovamente(aposGravar: boolean) {
+    setConferirEnvio(false);
     setFalhaAoLer(false);
     setAposOperacao(aposGravar);
     setProposta(null);
@@ -216,6 +220,14 @@ export function ProposalEditorClient({
     setLeitura((n) => n + 1);
   }
 
+  if (conferirEnvio) {
+    return (
+      <div className="space-y-3 p-6">
+        <p role="alert">{t("Não foi possível confirmar o envio. Confira o estado da proposta antes de tentar novamente.")}</p>
+        <Button onClick={() => consultarNovamente(true)}>{t("Consultar proposta")}</Button>
+      </div>
+    );
+  }
   if (falhaAoLer) {
     return (
       <div className="space-y-3 p-6">
@@ -289,21 +301,21 @@ export function ProposalEditorClient({
   }
 
   /**
-   * Grava o rascunho. Devolve `boolean` porque `enviar()` depende da RESPOSTA:
+   * Grava o rascunho. Devolve a revisão que pode ser enviada pelo editor:
    * salvar para depois enviar só faz sentido se o salvar deu certo.
    *
    * Antes de sair, duas checagens que só a tela pode fazer:
    * a linha em branco que ninguém preencheu é descartada (`linhasParaGravar`),
    * e a linha com preço e sem descrição é ACUSADA, com o número dela.
    */
-  async function salvar(): Promise<boolean> {
-    if (!proposta || documentoPendente || salvando) return false;
+  async function salvar(): Promise<number | null> {
+    if (!proposta || documentoPendente || salvando) return null;
     setErro(null);
     const itens = linhasParaGravar(proposta.itens);
     const semDescricao = itens.findIndex((it) => it.descricao.trim().length === 0);
     if (semDescricao >= 0) {
       setErro(t("Preencha a descrição do item {n}.").replace("{n}", String(semDescricao + 1)));
-      return false;
+      return null;
     }
     setSalvando(true);
     try {
@@ -319,6 +331,10 @@ export function ProposalEditorClient({
           itens,
         },
       );
+      if (res?.data?.id !== id || !Number.isSafeInteger(res.data.revision) || res.data.revision <= proposta.revision) {
+        setErro(t("Não foi possível confirmar o salvamento. Suas alterações continuam na tela."));
+        return null;
+      }
       // Os identificadores e os preços de catálogo podem mudar ao salvar.
       const gravados = res.data.itens ?? itens;
       setUltimaGravacao(assinaturaDoRascunho({ ...proposta, itens: gravados }));
@@ -332,11 +348,11 @@ export function ProposalEditorClient({
       );
       setDriftIgnorado(false);
       setVersaoDoDocumento((n) => n + 1);
-      return true;
+      return res.data.revision;
     } catch (e) {
       setErro(mensagemDaEdicaoRecusada(e));
       showApiError(e);
-      return false;
+      return null;
     } finally {
       setSalvando(false);
     }
@@ -381,24 +397,34 @@ export function ProposalEditorClient({
    * gravação falhar: enviar o rascunho velho é pior do que não enviar.
    */
   async function enviar() {
-    if (!proposta) return;
-    if (!gerencia || salvando || documentoPendente) return;
-    if (sujo) {
-      const salvou = await salvar();
-      if (!salvou) return;
-    }
-    setSalvando(true);
-    setErro(null);
+    if (!proposta || !gerencia || salvando || documentoPendente || enviando.current) return;
+    enviando.current = true;
     try {
-      await apiClient.post<ApiSuccess<{ id: string; numero: number; ano: number; message_id: string }>>(
+      const revisao = sujo ? await salvar() : proposta.revision;
+      if (revisao === null) return;
+      setSalvando(true);
+      setErro(null);
+      const { data } = await apiClient.post<ApiSuccess<Pick<Proposta, "id" | "status" | "message_id" | "ultima_falha_envio">>>(
         `/api/v1/proposals/${id}/send`,
         {},
+        { retryOn503: false, headers: { "X-Proposal-Revision": String(revisao) } },
       );
-      consultarNovamente(true);
+      const recibo = data?.id === id && (
+        (data.status === "rascunho" && data.ultima_falha_envio) ||
+        ((data.status === "enviada" || data.status === "enviando") && data.message_id?.trim())
+      );
+      if (recibo) consultarNovamente(true);
+      else setConferirEnvio(true);
     } catch (e) {
-      setErro(e instanceof ApiError && e.status === 422 && e.message !== e.code ? e.message : t("Não foi possível confirmar o envio. Confira o estado da proposta antes de tentar novamente."));
-      showApiError(e);
+      if (e instanceof ApiError && e.status >= 400 && e.status < 500 && ![408, 409].includes(e.status)) {
+        setErro(e.message !== e.code ? t(e.message) : t("Não foi possível confirmar o envio. Confira o estado da proposta antes de tentar novamente."));
+        showApiError(e);
+      } else {
+        // Receber outro POST não pode ser a consequência de perder o recibo.
+        setConferirEnvio(true);
+      }
     } finally {
+      enviando.current = false;
       setSalvando(false);
     }
   }
@@ -763,7 +789,12 @@ export function ProposalEditorClient({
       )}
       {proposta.status === "enviando" && (
         <div className="rounded-lg border border-warning/40 bg-warning-bg p-3 text-sm text-warning-fg">
-          {t("Na fila do WhatsApp — sai assim que o canal conectar.")}
+          {proposta.message_id && !proposta.ultima_falha_envio
+            ? t("Na fila do WhatsApp — sai assim que o canal conectar.")
+            : t("Envio sem confirmação. Confira a conversa antes de repetir.")}
+          <Button className="ml-2" variant="outline" onClick={() => consultarNovamente(true)}>
+            {t("Consultar proposta")}
+          </Button>
         </div>
       )}
       {/* C1 — o envio exige modelo confirmado: o botão desliga com o motivo

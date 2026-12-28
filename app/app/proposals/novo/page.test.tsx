@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "@/lib/api/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { contexto } from "@/tests/helpers/identidade-aba";
 
 import NewProposalPage from "./page";
 
@@ -23,6 +24,8 @@ const negocio = (n: number, empresa = org) => ({
 const h = vi.hoisted(() => ({
   usuario: vi.fn(), empresa: vi.fn(), banco: vi.fn(), post: vi.fn(), push: vi.fn(),
 }));
+vi.mock("@/hooks/auth/AuthProvider", () => import("@/tests/helpers/identidade-aba"));
+
 vi.mock("@/lib/auth/server", () => ({ requireAuth: h.usuario, resolveActiveOrg: h.empresa }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: h.banco }));
 vi.mock("@/lib/api/client", () => ({ apiClient: { post: h.post } }));
@@ -164,6 +167,62 @@ describe("Nova proposta no PC", () => {
     expect(document.activeElement).toBe(outro);
   });
 
+  it.each(["idempotency_in_progress", "idempotency_conflict"])("mantém bloqueio de %s após conferir e só inicia outra ação expressa", async (code) => {
+    const botao = await prepararProposta();
+    h.post.mockRejectedValueOnce(new ApiError(409, code, undefined, "local"));
+    await act(async () => { fireEvent.click(botao); });
+    const primeira = h.post.mock.calls[0]?.[2]?.idempotencyKey;
+    expect(primeira).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+    expect(botao.disabled).toBe(true);
+    fireEvent.submit(botao.form!);
+    expect(h.post).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText("Conferi a lista"));
+    const conflito = code === "idempotency_conflict";
+    expect(botao.disabled).toBe(conflito);
+    if (conflito) fireEvent.click(screen.getByText("Iniciar nova operação"));
+    await act(async () => { fireEvent.click(botao); });
+    expect(h.post).toHaveBeenCalledTimes(2);
+    const segunda = h.post.mock.calls[1]?.[2]?.idempotencyKey;
+    expect(segunda).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+    if (conflito) expect(segunda).not.toBe(primeira);
+    else expect(segunda).toBe(primeira);
+    expect(h.push).toHaveBeenCalledTimes(1);
+  });
+
+  it("ao trocar de empresa, a reserva não libera nem bloqueia a outra organização", async () => {
+    const botao = await prepararProposta();
+    h.post.mockRejectedValueOnce(new ApiError(503, "indisponivel", undefined, "local"));
+    await act(async () => { fireEvent.click(botao); });
+    expect(botao.disabled).toBe(true);
+    contexto.empresa++;
+    fireEvent.change(screen.getByLabelText(/Título da proposta/), { target: { value: "Proposta B" } });
+    expect(botao.disabled).toBe(false);
+    contexto.empresa--;
+    fireEvent.change(screen.getByLabelText(/Título da proposta/), { target: { value: "Proposta A" } });
+    expect(botao.disabled).toBe(true);
+    expect(h.post).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([403, 422, 429])("a recusa %i na retomada não apaga uma dúvida anterior", async (status) => {
+    const botao = await prepararProposta();
+    h.post.mockRejectedValueOnce(new ApiError(503, "indisponivel", undefined, "local"));
+    h.post.mockRejectedValueOnce(new ApiError(status, "recusada", undefined, "local"));
+    for (const n of [1, 2]) {
+      await act(async () => { fireEvent.click(botao); });
+      expect(botao.disabled).toBe(true);
+      fireEvent.submit(botao.form!);
+      expect(h.post).toHaveBeenCalledTimes(n);
+      expect(h.push).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText("Conferi a lista"));
+    }
+    await act(async () => { fireEvent.click(botao); });
+    expect(h.post).toHaveBeenCalledTimes(3);
+    expect(h.push).toHaveBeenCalledTimes(1);
+    const chaves = h.post.mock.calls.map((args) => args[2].idempotencyKey);
+    expect(chaves[0]).toBeTruthy();
+    expect(new Set(chaves).size).toBe(1);
+  });
+
   it("libera correção após uma recusa definitiva", async () => {
     const botao = await prepararProposta();
     h.post.mockRejectedValueOnce(new ApiError(422, "validation_failed", undefined, "local"));
@@ -271,6 +330,6 @@ describe("Nova proposta no PC", () => {
     await waitFor(() => expect(h.push).toHaveBeenCalledWith("/app/proposals/" + id(700)));
     expect(h.post).toHaveBeenCalledWith("/api/v1/proposals", expect.objectContaining({
       lead_id: id(1), titulo: "Lote teste", condicoes: "À vista",
-    }), expect.objectContaining({ retryOn503: false }));
+    }), expect.objectContaining({ retryOn503: false, idempotencyKey: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i) }));
   }, 30000);
 });

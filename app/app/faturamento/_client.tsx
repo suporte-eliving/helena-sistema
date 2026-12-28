@@ -44,6 +44,7 @@ import {
   ChartTooltip,
   corDaSerie,
 } from "@/components/charts";
+import { avisarFalhaDeCriacao } from "@/app/app/_components/useIntencaoDeCriacao";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
@@ -242,9 +243,9 @@ export function Faturamento({
   };
 
   const criar = useMutation({
-    mutationFn: async (corpo: Record<string, unknown>) => {
+    mutationFn: async ({ corpo, idempotencyKey }: { corpo: Record<string, unknown>; idempotencyKey: string }) => {
       const resposta = await apiClient.post<{ data: Partial<Lancamento> }>(
-        "/api/v1/financeiro/lancamentos", corpo, { retryOn503: false },
+        "/api/v1/financeiro/lancamentos", corpo, { retryOn503: false, idempotencyKey },
       );
       const item = resposta?.data;
       if (
@@ -259,7 +260,7 @@ export function Faturamento({
     },
     onSuccess: recarregar,
     onError: (erro) => {
-      showApiError(erro);
+      avisarFalhaDeCriacao(erro);
       void recarregar();
     },
   });
@@ -466,7 +467,7 @@ export function Faturamento({
             fornecedores={fornecedores.data ?? []}
             moeda={moedaDaOrg}
             podeLancar={podeLancar}
-            onCriar={(corpo) => criar.mutateAsync(corpo)}
+            onCriar={(corpo, idempotencyKey) => criar.mutateAsync({ corpo, idempotencyKey })}
             onPagar={(id) => pagar.mutateAsync(id)}
             onRemover={(id) => remover.mutateAsync(id)}
             onClassificar={(id, corpo) => classificar.mutate({ id, corpo })}

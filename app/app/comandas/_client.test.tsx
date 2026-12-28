@@ -2,12 +2,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { contexto } from "@/tests/helpers/identidade-aba";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 
 import { Comandas } from "./_client";
+
+vi.mock("@/hooks/auth/AuthProvider", () => import("@/tests/helpers/identidade-aba"));
 
 vi.mock("@/lib/api/client", () => ({
   apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
@@ -61,6 +64,18 @@ async function preparar(moeda = "BRL") {
 }
 
 describe("Comandas no PC", () => {
+  it("mantém a leitura e a seleção até a empresa ficar disponível", async () => {
+    contexto.empresa = 0;
+    tela();
+    const linha = await screen.findByTestId<HTMLButtonElement>("comanda-11");
+    fireEvent.click(linha);
+    await screen.findByTestId("total-da-comanda");
+    expect(linha.disabled).toBe(false);
+    expect(nova().disabled).toBe(true);
+    expect(incluir().disabled).toBe(true);
+    expect(apiClient.post).not.toHaveBeenCalled();
+  });
+
   it("mantém a consulta para quem não pode lançar", async () => {
     tela("BRL", false);
     fireEvent.click(await screen.findByTestId("comanda-11"));
@@ -79,7 +94,7 @@ describe("Comandas no PC", () => {
     });
     expect(await screen.findByTestId("incluir-item")).toBeTruthy();
     expect(apiClient.post).toHaveBeenCalledTimes(1);
-    expect(apiClient.post).toHaveBeenCalledWith(url, {}, expect.objectContaining({ retryOn503: false }));
+    expect(apiClient.post).toHaveBeenCalledWith(url, {}, expect.objectContaining({ retryOn503: false, idempotencyKey: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i) }));
   });
 
   it.each(["503", "sem id"])("pede conferência antes de abrir novamente em %s", async (caso) => {
@@ -112,7 +127,7 @@ describe("Comandas no PC", () => {
     });
     await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(1));
     expect(apiClient.post).toHaveBeenCalledWith(url + "/" + venda + "/itens",
-      paraIncluir, expect.objectContaining({ retryOn503: false }));
+      paraIncluir, expect.objectContaining({ retryOn503: false, idempotencyKey: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i) }));
     expect(descricao().value).toBe(paraIncluir.description);
     expect(incluir().disabled).toBe(true);
     expect(nova().disabled).toBe(true);

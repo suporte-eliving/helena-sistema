@@ -6,8 +6,8 @@ import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { ArrowLeft, Loader2, Search } from "lucide-react";
 
+import { AvisoDaIntencao, avisarFalhaDeCriacao, resultadoDaFalha, useIntencaoDeCriacao } from "@/app/app/_components/useIntencaoDeCriacao";
 import { useFocoDaConferencia } from "@/app/app/_components/useFocoDaConferencia";
-import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -30,7 +30,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { useT } from "@/hooks/i18n/useT";
 import { diaDeHojeLocal } from "@/lib/ai/pacing-knobs";
 import { apiClient } from "@/lib/api/client";
-import { ApiError } from "@/lib/api/types";
 import type { ApiSuccess } from "@/lib/api/wrappers";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 
@@ -95,7 +94,8 @@ export function NewProposalClient({
   const [condicoes, setCondicoes] = useState("");
   const [criando, setCriando] = useState(false);
   const gravando = useRef(false);
-  const [conferir, setConferir] = useState(false);
+  const intencao = useIntencaoDeCriacao("proposta", leadId);
+  const { conferir } = intencao;
   const { aviso: avisoRef, envio: envioRef } = useFocoDaConferencia(conferir);
 
   async function carregarMais() {
@@ -151,7 +151,7 @@ export function NewProposalClient({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
 
-    if (criando || gravando.current || conferir || pendente.current || erroLeitura) return;
+    if (criando || gravando.current || intencao.bloqueado || pendente.current || erroLeitura) return;
     if (!selecionado) {
       alert(t("Por favor, selecione o negócio associado à proposta."));
       return;
@@ -163,6 +163,8 @@ export function NewProposalClient({
       return;
     }
 
+    const envio = intencao.iniciar();
+    if (!envio) return;
     gravando.current = true;
     setCriando(true);
     try {
@@ -172,18 +174,17 @@ export function NewProposalClient({
         valid_until: validUntil || undefined,
         condicoes: condicoes.trim() || undefined,
         itens: [],
-      }, { retryOn503: false });
+      }, { retryOn503: false, idempotencyKey: envio.id });
 
       // Redireciona para o editor da proposta recém-criada
       if (!z.string().uuid().safeParse(res?.data?.id).success) {
         throw new Error(t("Não foi possível confirmar a criação. Confira as propostas antes de repetir."));
       }
+      envio.concluir("liberar");
       router.push(`/app/proposals/${res.data.id}`);
     } catch (err) {
-      showApiError(err);
-      if (!(err instanceof ApiError && err.status >= 400 && err.status < 500)) {
-        setConferir(true);
-      }
+      avisarFalhaDeCriacao(err);
+      envio.concluir(resultadoDaFalha(err));
       gravando.current = false;
       setCriando(false);
     }
@@ -358,11 +359,12 @@ export function NewProposalClient({
                     {t("Propostas")}
                   </Link>
                 </Button>
-                <Button type="button" variant="outline" onClick={() => setConferir(false)}>
+                <Button type="button" variant="outline" onClick={intencao.confirmar}>
                   {t("Conferi a lista")}
                 </Button>
               </div>
             ) : null}
+            <AvisoDaIntencao controle={intencao} />
           </CardContent>
 
           <CardFooter className="flex flex-wrap items-center justify-between gap-3 border-t p-6">
@@ -373,7 +375,7 @@ export function NewProposalClient({
             <Button
               ref={envioRef}
               type="submit"
-              disabled={criando || conferir || carregando || erroLeitura || !selecionado || !titulo.trim()}
+              disabled={criando || intencao.bloqueado || carregando || erroLeitura || !selecionado || !titulo.trim()}
             >
               {criando ? (
                 <>

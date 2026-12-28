@@ -4,6 +4,8 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock("@/hooks/auth/AuthProvider", () => import("@/tests/helpers/identidade-aba"));
+
 vi.mock("@/lib/api/client", () => ({ apiClient: { get } }));
 
 import { Faturamento } from "@/app/app/faturamento/_client";

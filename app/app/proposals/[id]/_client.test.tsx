@@ -50,7 +50,7 @@ describe("ProposalEditorClient — desfecho do envio (D3)", () => {
   });
 
   it("mostra 'na fila do WhatsApp' quando enviando", async () => {
-    responderProposta({ data: { ...PROPOSTA_BASE, status: "enviando", ultima_falha_envio: null } });
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "enviando", message_id: "m1", ultima_falha_envio: null } });
     render(<ProposalEditorClient id="p1" podeEditar={true} />);
     await waitFor(() => expect(screen.getByText(/na fila do whatsapp/i)).toBeInTheDocument());
   });
@@ -399,6 +399,7 @@ describe("ProposalEditorClient — Enviar envia o que está NA TELA", () => {
 
     await waitFor(() => expect(post).toHaveBeenCalled());
     expect(ordem).toEqual(["patch", "post /api/v1/proposals/p1/send"]);
+    expect(post.mock.calls[0]?.[2]).toMatchObject({ retryOn503: false, headers: { "X-Proposal-Revision": "2" } });
     const gravado = patch.mock.calls[0]![1] as { itens: Array<{ preco_unitario_cents: number }> };
     expect(gravado.itens[0]!.preco_unitario_cents).toBe(120000);
   });
@@ -418,6 +419,38 @@ describe("ProposalEditorClient — Enviar envia o que está NA TELA", () => {
     await waitFor(() => expect(post).toHaveBeenCalled());
     expect(patch).not.toHaveBeenCalled();
     expect(ordem).toEqual(["post /api/v1/proposals/p1/send"]);
+    expect(post.mock.calls[0]?.[2]).toMatchObject({ retryOn503: false, headers: { "X-Proposal-Revision": "1" } });
+  });
+
+  it.each(["503", "sem corpo", "outra proposta", "sem mensagem", "409"])(
+    "se o envio retorna %s, a única recuperação imediata é uma leitura", async (modo) => {
+      rascunhoComItens([ITEM_DE_REFERENCIA]);
+      const post = vi.mocked(apiClient.post).mockImplementationOnce(async () => {
+        if (modo === "503" || modo === "409") throw new ApiError(Number(modo), "unknown_error", undefined, "req-x");
+        if (modo === "sem corpo") return { data: null } as never;
+        return { data: { status: "enviada", id: modo === "outra proposta" ? "outra" : "p1",
+          message_id: modo === "sem mensagem" ? null : "m1" } } as never;
+      });
+      render(<ProposalEditorClient id="p1" podeEditar podeRevisar />);
+      const botao = await screen.findByRole("button", { name: "Enviar ao cliente" });
+      fireEvent.click(botao);
+      fireEvent.click(botao);
+      const conferir = await screen.findByRole("button", { name: "Consultar proposta" });
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("button", { name: "Enviar ao cliente" })).toBeNull();
+      responderProposta({ data: { ...PROPOSTA_BASE, status: "enviada", message_id: "m1" } });
+      fireEvent.click(conferir);
+      expect(await screen.findByText("Marcar como aceita")).toBeInTheDocument();
+      expect(post).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("o processamento sem confirmação de fila não promete disparo automático", async () => {
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "enviando", message_id: null, ultima_falha_envio: "Pendente" } });
+    render(<ProposalEditorClient id="p1" podeEditar podeRevisar />);
+    expect(await screen.findByRole("button", { name: "Consultar proposta" })).toBeInTheDocument();
+    expect(screen.queryByText(/na fila do whatsapp/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Enviar ao cliente" })).toBeNull();
   });
 
   it("se a gravação falha, o envio NÃO sai — mandar o rascunho velho é pior que não mandar", async () => {

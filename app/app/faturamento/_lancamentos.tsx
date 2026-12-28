@@ -14,6 +14,7 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 
+import { AvisoDaIntencao, resultadoDaFalha, useIntencaoDeCriacao } from "@/app/app/_components/useIntencaoDeCriacao";
 import { useFocoDaConferencia } from "@/app/app/_components/useFocoDaConferencia";
 import {
   AlertDialog,
@@ -28,7 +29,6 @@ import { Button } from "@/components/ui/button";
 import { DataCivil } from "@/components/ui/data-civil";
 import { useT } from "@/hooks/i18n/useT";
 import { diaDeHojeLocal } from "@/lib/ai/pacing-knobs";
-import { ApiError } from "@/lib/api/types";
 import { formatCents, parseReaisToCents } from "@/lib/money";
 
 export type Lancamento = {
@@ -92,7 +92,7 @@ export function ListaDeLancamentos({
    */
   moeda: string;
   podeLancar: boolean;
-  onCriar: (corpo: Record<string, unknown>) => void | Promise<unknown>;
+  onCriar: (corpo: Record<string, unknown>, idempotencyKey: string) => void | Promise<unknown>;
   onPagar: (id: string) => void | Promise<unknown>;
   onRemover: (id: string) => void | Promise<unknown>;
   onClassificar?: (id: string, corpo: Record<string, unknown>) => void;
@@ -110,7 +110,8 @@ export function ListaDeLancamentos({
   const [jaPago, setJaPago] = useState(true);
   const [salvando, setSalvando] = useState(false);
   const gravando = useRef(false);
-  const [conferir, setConferir] = useState(false);
+  const intencao = useIntencaoDeCriacao("lancamento", contaId);
+  const { conferir } = intencao;
   const { aviso: avisoRef, envio: envioRef } = useFocoDaConferencia(conferir);
   const [confirmacao, setConfirmacao] = useState<{
     item: Lancamento;
@@ -156,7 +157,7 @@ export function ListaDeLancamentos({
   const compativeis = contas.filter((c) => c.is_active && c.currency === moeda);
   const contaAtual = compativeis.some((c) => c.id === contaId);
   const pode =
-    podeLancar && !salvando && !conferir && descricao.trim().length > 0 && cents !== null && contaAtual;
+    podeLancar && !salvando && !intencao.bloqueado && descricao.trim().length > 0 && cents !== null && contaAtual;
 
   return (
     <section className="rounded-lg border border-border bg-surface p-4 shadow-xs">
@@ -172,6 +173,8 @@ export function ListaDeLancamentos({
           onSubmit={async (e) => {
             e.preventDefault();
             if (!pode || gravando.current) return;
+            const envio = intencao.iniciar();
+            if (!envio) return;
             gravando.current = true;
             setSalvando(true);
             try {
@@ -186,7 +189,8 @@ export function ListaDeLancamentos({
                 ...(direcao === "out" && fornecedorId ? { supplier_id: fornecedorId } : {}),
                 ...(competencia ? { competence_date: competencia } : {}),
                 ...(vencimento ? { due_date: vencimento } : {}),
-              });
+              }, envio.id);
+              envio.concluir("liberar");
               setDescricao("");
               setValor("");
               setPlanoId("");
@@ -194,9 +198,7 @@ export function ListaDeLancamentos({
               setCompetencia("");
               setVencimento("");
             } catch (erro) {
-              if (!(erro instanceof ApiError && erro.status >= 400 && erro.status < 500)) {
-                setConferir(true);
-              }
+              envio.concluir(resultadoDaFalha(erro));
             } finally {
               gravando.current = false;
               setSalvando(false);
@@ -357,11 +359,12 @@ export function ListaDeLancamentos({
           {conferir ? (
             <div ref={avisoRef} tabIndex={-1} role="alert" className="col-span-full flex flex-wrap items-center gap-3 text-sm text-destructive">
               {t("Não foi possível confirmar a gravação. Confira os lançamentos antes de repetir.")}
-              <Button type="button" variant="outline" onClick={() => setConferir(false)}>
+              <Button type="button" variant="outline" disabled={estadoLista !== "pronta"} onClick={intencao.confirmar}>
                 {t("Conferi a lista")}
               </Button>
             </div>
           ) : null}
+          <AvisoDaIntencao controle={intencao} />
         </form>
       ) : null}
 

@@ -39,6 +39,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { AvisoDaIntencao, resultadoDaRecusaHttp, useIntencaoDeCriacao } from "@/app/app/_components/useIntencaoDeCriacao";
+import { HEADER_ORG_DA_ABA } from "@/lib/auth/org-da-aba";
 import { useT } from "@/hooks/i18n/useT";
 import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
 import { useIdioma } from "@/lib/i18n/IdiomaProvider";
@@ -144,10 +146,6 @@ export function EstudioClient() {
   const [enviandoWhatsapp, setEnviandoWhatsapp] = useState(false);
   const [erroEnvio, setErroEnvio] = useState<string | null>(null);
   const [recibo, setRecibo] = useState<"enviado" | "fila" | "incerto" | null>(null);
-  // Só a tela atual. Fechar o diálogo não resolve a fila nem uma resposta perdida.
-  const [pendencias, setPendencias] = useState<ReadonlyMap<string, "fila" | "incerto">>(
-    () => new Map(),
-  );
   const formularioBloqueado = enviandoWhatsapp || recibo !== null;
 
   const lerStatus = useCallback(() => {
@@ -318,19 +316,25 @@ export function EstudioClient() {
 
   async function dispararVideoNoWhatsapp() {
     if (!podeEnviar || envioEmCurso.current) return;
+    const envio = intencao.iniciar();
+    if (!envio) return;
     envioEmCurso.current = true;
     setEnviandoWhatsapp(true);
     setErroEnvio(null);
 
-    function guardarPendencia(estado: "fila" | "incerto") {
-      setPendencias((atuais) => new Map(atuais).set(parDeEnvio, estado));
-      setRecibo(estado);
+    function guardarPendencia(estado: "fila" | "incerto" | "conflito") {
+      envio?.concluir(estado === "incerto" ? "incerta" : estado);
+      setRecibo(estado === "conflito" ? "incerto" : estado);
     }
 
     try {
       const resp = await fetch("/api/v1/estudio/enviar-whatsapp", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          "Idempotency-Key": envio.id,
+          ...(intencao.orgId ? { [HEADER_ORG_DA_ABA]: intencao.orgId } : {}),
+        },
         body: JSON.stringify({
           conversation_id: conversaEfetivaId,
           asset_id: assetEfetivoId,
@@ -339,17 +343,20 @@ export function EstudioClient() {
       });
       const json = (await resp.json().catch(() => null)) as {
         data?: { id?: string; conversation_id?: string; status?: string };
-        error?: { message?: string };
+        error?: { message?: string; code?: string };
       } | null;
 
-      if (resp.status >= 500) {
-        guardarPendencia("incerto");
-        return;
-      }
       if (!resp.ok) {
+        const resultado = resultadoDaRecusaHttp(resp.status, json?.error?.code);
+        if (resultado !== "recusa") {
+          guardarPendencia(resultado === "conflito" ? "conflito" : "incerto");
+          return;
+        }
+        if (envio.concluir("recusa") === "incerta") setRecibo("incerto");
         setErroEnvio(
-          json?.error?.message ??
-            t("Não foi possível enviar o vídeo na conversa."),
+          typeof json?.error?.message === "string" && json.error.message.trim()
+            ? t(json.error.message)
+            : t("Não foi possível enviar o vídeo na conversa."),
         );
         return;
       }
@@ -362,12 +369,14 @@ export function EstudioClient() {
         return;
       }
       if (mensagem.status === "failed") {
+        envio.concluir("liberar");
         setErroEnvio(t("Não foi possível enviar o vídeo na conversa."));
         return;
       }
       if (mensagem.status === "queued") {
         guardarPendencia("fila");
       } else if (["sent", "delivered", "read"].includes(mensagem.status ?? "")) {
+        envio.concluir("liberar");
         setRecibo("enviado");
       } else {
         guardarPendencia("incerto");
@@ -416,8 +425,9 @@ export function EstudioClient() {
     videoSelecionado && videoSelecionado.bytes > LIMITE_WHATSAPP_BYTES,
   );
   const parDeEnvio = JSON.stringify([assetEfetivoId, conversaEfetivaId]);
-  const reciboVisivel = recibo ?? pendencias.get(parDeEnvio);
-  const podeEnviar = !formularioBloqueado && !reciboVisivel && online && !carregandoStatus &&
+  const intencao = useIntencaoDeCriacao("video", conversaEfetivaId && assetEfetivoId ? parDeEnvio : "");
+  const reciboVisivel = recibo ?? (intencao.conferir ? (intencao.fila ? "fila" : "incerto") : null);
+  const podeEnviar = !intencao.bloqueado && !formularioBloqueado && !reciboVisivel && online && !carregandoStatus &&
     !carregandoConversas && !erroConversas && !excedeLimiteWhatsapp &&
     Boolean(videoSelecionado && conversaEfetivaId);
 
@@ -788,6 +798,15 @@ export function EstudioClient() {
                 {t("Vídeo enviado na conversa com sucesso!")}
               </p>
             ) : null}
+            {intencao.conferir ? (
+              <Button type="button" variant="outline" onClick={() => {
+                setRecibo(null);
+                intencao.confirmar();
+              }}>
+                {t("Conferi a conversa")}
+              </Button>
+            ) : null}
+            <AvisoDaIntencao controle={intencao} />
           </div>
 
           <DialogFooter>

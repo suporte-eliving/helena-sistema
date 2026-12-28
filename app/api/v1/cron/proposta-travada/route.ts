@@ -6,7 +6,7 @@
  * `enviando` para sempre — o mesmo defeito que `recover-stuck-messages`
  * (issue #129) resolveu para mensagem, aqui para proposta.
  *
- *   - volta `rascunho` toda proposta `enviando` mais velha que 5 min,
+ *   - volta `rascunho` após 5 min só antes do disparo ou com falha comprovada,
  *     RETENDO numero/ano (o número já foi reservado; devolver o abriria
  *     buraco na sequência) e gravando `ultima_falha_envio`;
  *   - abre UM aviso por organização por rodada (`agent_inbox_items`, kind
@@ -18,6 +18,7 @@ import type { NextRequest } from "next/server";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { falhaAntesDoCanal } from "@/lib/propostas/falha-de-envio";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { autorizaCron } from "@/lib/auth/cron-auth";
@@ -32,6 +33,7 @@ interface PropostaTravada {
   id: string;
   organization_id: string;
   message_id: string | null;
+  ultima_falha_envio: string | null;
 }
 
 export interface RecuperarResult {
@@ -49,7 +51,7 @@ export async function recuperarPropostasTravadas(
 
   const { data, error } = await admin
     .from("crm_proposals")
-    .select("id, organization_id, message_id")
+    .select("id, organization_id, message_id, ultima_falha_envio")
     .eq("status", "enviando")
     .lt("updated_at", cutoff)
     .limit(SCAN_LIMIT);
@@ -58,20 +60,21 @@ export async function recuperarPropostasTravadas(
   const travadas = (data ?? []) as PropostaTravada[];
   if (travadas.length === 0) return { scanned: 0, revertidas: 0, organizations: 0 };
 
-  // `queued` (canal sem credencial; o agent-engine reagenda por
-  // SEND_QUEUED_RETRY_MS) NÃO é presa de verdade — a mensagem ainda vai sair
-  // sozinha. Reverter aqui derrubaria um envio que só está demorando, e o
-  // próximo clique em "Enviar" mandaria a mesma proposta duas vezes (I1).
-  // Sem `message_id`: o processo morreu antes de sequer tentar — essa É a
-  // presa de verdade, revertida sem checar mensagem nenhuma.
+  // O envio grava uma marca em ultima_falha_envio antes de entrar no
+  // canal. Ausência de message_id, sozinha, já não comprova que nada saiu.
+  // Recibo ausente, estado desconhecido, fila e aceite continuam protegidos.
   const idsDeMensagem = travadas.map((p) => p.message_id).filter((id): id is string => id !== null);
-  const statusPorMensagem = new Map<string, string>();
+  const falhas = new Set<string>();
   if (idsDeMensagem.length > 0) {
-    const { data: mensagens, error: msgErr } = await admin.from("messages").select("id, status").in("id", idsDeMensagem);
+    const { data: mensagens, error: msgErr } = await admin.from("messages")
+      .select("id, organization_id, status, error_code, external_id").in("id", idsDeMensagem);
     if (msgErr) throw new Error(`query_messages_failed: ${msgErr.message}`);
-    for (const m of (mensagens ?? []) as Array<{ id: string; status: string }>) statusPorMensagem.set(m.id, m.status);
+    for (const m of mensagens ?? []) {
+      if (m.status === "failed" && falhaAntesDoCanal(m.error_code, m.external_id)) falhas.add(`${m.organization_id}:${m.id}`);
+    }
   }
-  const elegiveis = travadas.filter((p) => statusPorMensagem.get(p.message_id ?? "") !== "queued");
+  const elegiveis = travadas.filter((p) => p.ultima_falha_envio === null &&
+    (!p.message_id || falhas.has(`${p.organization_id}:${p.message_id}`)));
 
   const porOrg = new Map<string, PropostaTravada[]>();
   for (const p of elegiveis) porOrg.set(p.organization_id, [...(porOrg.get(p.organization_id) ?? []), p]);
@@ -91,7 +94,12 @@ export async function recuperarPropostasTravadas(
         ultima_falha_envio: `Envio não confirmado em ${STUCK_AFTER_MS / 60000} min — devolvida a rascunho por proposta-travada.`,
       })
       .in("id", props.map((p) => p.id))
+      .eq("organization_id", orgId)
       .eq("status", "enviando")
+      .is("ultima_falha_envio", null)
+      // O gatilho de updated_at também protege uma nova tentativa em curso
+      // que voltou ao mesmo estado depois da leitura do cron.
+      .lt("updated_at", cutoff)
       .select("id");
 
     if (updErr) {
@@ -115,7 +123,7 @@ export async function recuperarPropostasTravadas(
       // — não o nome da tabela. Errar aqui faz o botão "Abrir proposta" nunca
       // aparecer (falha fechada, sem erro visível).
       ref_kind: "proposal",
-      ref_id: props[0]?.id ?? null,
+      ref_id: updated?.[0]?.id ?? null,
     });
     if (inboxErr) {
       logger.error("[proposta-travada] aviso na Central falhou", { error: inboxErr.message, organization_id: orgId, requestId });

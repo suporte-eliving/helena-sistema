@@ -4,6 +4,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 
 import { EstudioClient } from "./_client";
 
+vi.mock("@/hooks/auth/AuthProvider", () => import("@/tests/helpers/identidade-aba"));
+
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 vi.mock("@/lib/i18n/IdiomaProvider", () => ({ useIdioma: () => "pt-BR" }));
 
@@ -58,7 +60,7 @@ async function escolherContato() {
 
 type Resposta = () => Promise<Response> | Response;
 
-async function abrir(enviar: Resposta = () => recibo("sent"), listar: Resposta = lista) {
+async function abrir(enviar: Resposta = () => recibo("sent"), listar: Resposta = lista, chaves: string[] = []) {
   const inesperadas: string[] = [];
   const envios: unknown[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
@@ -72,6 +74,8 @@ async function abrir(enviar: Resposta = () => recibo("sent"), listar: Resposta =
     }
     if (url === "/api/v1/conversations?exclude_finished=true&limit=40") return listar();
     if (url === "/api/v1/estudio/enviar-whatsapp" && init?.method === "POST") {
+      const chave = new Headers(init.headers).get("Idempotency-Key");
+      chaves.push(chave ?? "");
       envios.push(JSON.parse(init.body as string));
       return enviar();
     }
@@ -109,6 +113,7 @@ describe("Envio de vídeo do Estúdio para o WhatsApp", () => {
   it.each([
     ["falha do canal", () => recibo("failed"), "Não foi possível enviar o vídeo na conversa."],
     ["recusa HTTP", () => Response.json({ error: { message: "Envio recusado" } }, { status: 422 }), "Envio recusado"],
+    ["conflito de empresa", () => Response.json({ error: { code: "org_divergente", message: "A organização mudou" } }, { status: 409 }), "A organização mudou"],
     ["erro HTTP após possível aceite", () => Response.json({ error: { message: "Erro" } }, { status: 500 }), incerto],
     ["recibo sem dados", () => Response.json({}), incerto],
     ["recibo inválido", () => new Response("inválido"), incerto],
@@ -156,6 +161,66 @@ describe("Envio de vídeo do Estúdio para o WhatsApp", () => {
     expect(botao().disabled).toBe(true);
     await clicar("Enviar vídeo");
     expect(envios).toEqual([]);
+  });
+
+  it("uma recusa na retomada não resolve o envio anterior sem recibo", async () => {
+    const chaves: string[] = [];
+    const envios = await abrir(() => {
+      if (chaves.length === 1) return Response.json({}, { status: 503 });
+      if (chaves.length === 2) return Response.json({ error: { message: "Sem acesso" } }, { status: 403 });
+      return recibo("sent");
+    }, lista, chaves);
+    await escolherContato();
+    fireEvent.change(legenda(), { target: { value: "Conferir antes de repetir" } });
+    await clicar("Enviar vídeo");
+    await clicar("Conferi a conversa");
+    await clicar("Enviar vídeo");
+    expect(screen.getByText("Sem acesso")).toBeTruthy();
+    expect(legenda().value).toBe("Conferir antes de repetir");
+    expect(botao().disabled).toBe(true);
+    await clicar("Enviar vídeo");
+    expect(envios).toHaveLength(2);
+    await clicar("Conferi a conversa");
+    await clicar("Enviar vídeo");
+    expect(envios).toHaveLength(3);
+    expect(new Set(chaves).size).toBe(1);
+    expect(legenda().value).toBe("");
+    await clicar("Fechar");
+    await clicar("Enviar no WhatsApp");
+    await escolherContato();
+    fireEvent.change(legenda(), { target: { value: "Conferir antes de repetir" } });
+    await clicar("Enviar vídeo");
+    expect(envios).toHaveLength(4);
+    expect(chaves[3]).not.toBe(chaves[2]);
+  });
+
+  it.each([
+    ["idempotency_in_progress", () => Response.json({ error: { code: "idempotency_in_progress" } }, { status: 409 })],
+    ["idempotency_conflict", () => Response.json({ error: { code: "idempotency_conflict" } }, { status: 409 })],
+    ["sem corpo", () => new Response(null, { status: 409 })],
+    ["sem código", () => Response.json({ error: { message: "sem código" } }, { status: 409 })],
+  ] as const)("409 %s protege o envio após a conferência", async (code, conflitoHttp) => {
+    let n = 0;
+    const chaves: string[] = [];
+    const envios = await abrir(() => ++n === 1
+      ? conflitoHttp()
+      : recibo("sent"), lista, chaves);
+    await escolherContato();
+    fireEvent.change(legenda(), { target: { value: "Legenda provisória" } });
+    await clicar("Enviar vídeo");
+    expect(botao().disabled).toBe(true);
+    expect(legenda().value).toBe("Legenda provisória");
+    await clicar("Conferi a conversa");
+    const conflito = code === "idempotency_conflict";
+    expect(botao().disabled).toBe(conflito);
+    if (conflito) await clicar("Iniciar nova operação");
+    await clicar("Enviar vídeo");
+    expect(envios).toHaveLength(2);
+    expect(chaves).toHaveLength(2);
+    for (const chave of chaves) expect(chave).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+    if (conflito) expect(chaves[1]).not.toBe(chaves[0]);
+    else expect(chaves[1]).toBe(chaves[0]);
+    expect(legenda().value).toBe("");
   });
 
   it("exige escolha a cada abertura, limpa o filtro e mantém a legenda da falha", async () => {

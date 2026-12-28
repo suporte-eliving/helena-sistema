@@ -3,6 +3,9 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "@/lib/api/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { contexto } from "@/tests/helpers/identidade-aba";
+
+vi.mock("@/hooks/auth/AuthProvider", () => import("@/tests/helpers/identidade-aba"));
 
 vi.mock("@/lib/api/client", () => ({
   apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
@@ -80,6 +83,32 @@ describe("Caixa e obrigações", () => {
     vi.resetAllMocks();
   });
 
+  it("exibe a lista mesmo sem empresa disponível para gravar", async () => {
+    contexto.empresa = 0;
+    const botao = await prepararLancamento();
+    expect(await screen.findByText("Contabilidade de teste")).toBeTruthy();
+    expect(botao.disabled).toBe(true);
+    fireEvent.submit(botao.form!);
+    expect(apiClient.post).not.toHaveBeenCalled();
+  });
+
+  it("avisa se a aba não puder guardar o pedido, sem perder a trava em memória", async () => {
+    const falha = vi.fn(() => { throw new Error("Quota atingida"); });
+    vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: falha });
+    try {
+      const botao = await prepararLancamento();
+      vi.mocked(apiClient.post).mockRejectedValueOnce(new ApiError(503, "indisponivel", undefined, "local"));
+      await act(async () => { fireEvent.click(botao); });
+      expect(falha).toHaveBeenCalledWith(expect.stringMatching(/^helena:intencao:/), expect.any(String));
+      expect(await screen.findByText(/Não recarregue a página/)).toBeTruthy();
+      expect(botao.disabled).toBe(true);
+      fireEvent.submit(botao.form!);
+      expect(apiClient.post).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each(["BRL", "USD"])("protege do envio duplicado e concilia %s antes de limpar", async (moeda) => {
     const botao = await prepararLancamento(moeda);
     vi.mocked(apiClient.post).mockImplementation(async (_url, corpo) => reciboDoCaixa(corpo, moeda));
@@ -91,7 +120,7 @@ describe("Caixa e obrigações", () => {
     expect(apiClient.post).toHaveBeenCalledTimes(1);
     expect(apiClient.post).toHaveBeenCalledWith("/api/v1/financeiro/lancamentos",
       expect.objectContaining({ amount_cents: 12550, direction: "out" }),
-      expect.objectContaining({ retryOn503: false }));
+      expect.objectContaining({ retryOn503: false, idempotencyKey: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i) }));
   });
 
   it.each(["503", "sem recibo", "moeda divergente", "valor divergente"])(

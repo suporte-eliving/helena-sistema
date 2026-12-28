@@ -38,10 +38,10 @@ vi.mock("@/hooks/i18n/useLocaleDeData", () => ({
   useLocaleDeData: () => "pt-BR",
 }));
 // Fora do provider o hook real devolve `null`; aqui ele devolve a moeda do caso.
-vi.mock("@/hooks/auth/AuthProvider", () => ({
+vi.mock("@/hooks/auth/AuthProvider", async () => ({
+  ...(await import("@/tests/helpers/identidade-aba")),
   useMoedaDaOrgAtiva: () => sessao.moeda,
   useActiveOrg: () => null,
-  useAuth: () => ({ activeOrg: null }),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -148,6 +148,7 @@ describe("comandas — o preço do item é lido na moeda da comanda aberta (#336
       expect(api.post).toHaveBeenCalledWith(
         `/api/v1/financeiro/comandas/${COMANDA_ID}/itens`,
         expect.objectContaining({ unit_price_cents: 130000 }),
+        expect.objectContaining({ retryOn503: false, idempotencyKey: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i) }),
       ),
     );
   });
@@ -181,7 +182,7 @@ describe("faturamento — o lançamento avulso é lido na moeda da organização
   it("⭐ dólar: `1,300` grava 130000, e não 130", async () => {
     const onCriar = montar("USD");
     await lancar("1,300");
-    expect(onCriar).toHaveBeenCalledWith(expect.objectContaining({ amount_cents: 130000 }));
+    expect(onCriar).toHaveBeenCalledWith(expect.objectContaining({ amount_cents: 130000 }), expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i));
   });
 
   it("em real nada muda: `1,30` continua um e trinta", async () => {
@@ -189,7 +190,7 @@ describe("faturamento — o lançamento avulso é lido na moeda da organização
     // pt-BR, que é a de quem já usa o produto.
     const onCriar = montar("BRL");
     await lancar("1,30");
-    expect(onCriar).toHaveBeenCalledWith(expect.objectContaining({ amount_cents: 130 }));
+    expect(onCriar).toHaveBeenCalledWith(expect.objectContaining({ amount_cents: 130 }), expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i));
   });
 });
 
