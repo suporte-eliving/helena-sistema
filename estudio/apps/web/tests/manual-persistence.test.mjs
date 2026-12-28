@@ -1,15 +1,25 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { test } from "node:test";
 import { toast } from "sonner";
 import { SaveManager } from "../src/core/managers/save-manager.ts";
 import { showMediaUploadToast } from "../src/media/upload-toast.ts";
 
+// O Node carrega a entrada ESM do Sonner. Com tsx, os módulos .ts deste
+// pacote também podem usar a entrada CommonJS. Conte os dois caminhos juntos.
+const toastCjs = createRequire(import.meta.url)("sonner").toast;
+function mockToast(t, method, implementation) {
+	const spy = t.mock.method(toast, method, implementation);
+	if (toastCjs !== toast) t.mock.method(toastCjs, method, (...args) => spy(...args));
+	return spy;
+}
+
 function mockSaveManager(t, saveCurrentProject) {
 	t.mock.timers.enable({ apis: ["setTimeout"] });
 	t.mock.method(console, "error", () => {});
-	t.mock.method(toast, "error", () => {});
-	t.mock.method(toast, "dismiss", () => {});
+	mockToast(t, "error", () => {});
+	mockToast(t, "dismiss", () => {});
 	return new SaveManager({
 		editor: {
 			project: {
@@ -80,16 +90,18 @@ test("upload feedback distinguishes partial persistence from zero files saved", 
 	const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
 	globalThis.requestAnimationFrame = (callback) => setImmediate(callback);
 	t.after(() => { globalThis.requestAnimationFrame = originalRequestAnimationFrame; });
-	const showToast = t.mock.method(toast, "promise", (run) => ({ unwrap: run }));
+	const showToast = mockToast(t, "promise", (run) => ({ unwrap: run }));
 
 	const result = await showMediaUploadToast({
 		filesCount: 2,
 		promise: async () => ({ uploadedCount: 1, assetNames: ["clip.mp4"] }),
 	});
+	assert.equal(showToast.mock.callCount(), 1);
 	const options = showToast.mock.calls[0].arguments[1];
 	assert.equal(options.success(result), "1 of 2 media assets were uploaded");
 	await assert.rejects(showMediaUploadToast({
 		filesCount: 2,
 		promise: async () => ({ uploadedCount: 0, assetNames: [] }),
 	}), /No media assets were uploaded/);
+	assert.equal(showToast.mock.callCount(), 2);
 });

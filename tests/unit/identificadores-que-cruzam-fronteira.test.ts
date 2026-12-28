@@ -228,6 +228,12 @@ const SITES: { arquivo: string; fronteira: string; papel?: "gerador" | "validado
   { arquivo: "app/api/v1/estudio/enviar-whatsapp/route.ts", fronteira: "storage.chave-de-objeto" },
   { arquivo: "app/api/v1/estudio/social/route.ts", fronteira: "storage.chave-de-objeto" },
   { arquivo: "app/api/v1/estudio/whatsapp-destinos/route.ts", fronteira: "storage.chave-de-objeto" },
+  // Voz do agente: IDs do tenant, conversa e missão, extensão do formato validado (ogg/mp3/wav).
+  { arquivo: "lib/channels/pos-entrada.ts", fronteira: "storage.chave-de-objeto" },
+  // Post do Maestro: pasta social-posts da organização, UUID novo e extensão do mapa de MIME.
+  { arquivo: "lib/mcp/tools/maestro-crescimento-marketing.ts", fronteira: "storage.chave-de-objeto" },
+  // Vídeo temporário de aprovação: IDs da organização e do vídeo, pasta e extensão mp4 fixas.
+  { arquivo: "lib/video-approval/publisher.ts", fronteira: "storage.chave-de-objeto" },
   // Chave de idempotência: os geradores (manda UUID) e os validadores (exige UUID).
   { arquivo: "app/onboarding/connect-whatsapp/_client.tsx", fronteira: "api.idempotency-key", papel: "gerador" },
   { arquivo: "components/extensions/ExtensionsManager.tsx", fronteira: "api.idempotency-key", papel: "gerador" },

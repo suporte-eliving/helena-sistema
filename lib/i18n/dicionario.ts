@@ -20393,6 +20393,10 @@ export const DICIONARIO: Traducoes = {
       es: "Para evitar la pérdida de datos ya registrados, el guardado permanece bloqueado hasta que el dossier se cargue correctamente.",
     },
   // Integrações e configuração do NewLauncher.
+  "NewLauncher (VPN / TV)": { es: "NewLauncher (VPN / TV)" },
+  "Sincronização em tempo real entre assinaturas de TV no CRM e a Launcher/VPN auxiliar (vencimentos, credenciais, baixa PIX e dispositivos).": {
+    es: "Sincronización en tiempo real entre las suscripciones de TV del CRM y la aplicación auxiliar Launcher/VPN (vencimientos, credenciales, confirmación de pagos por PIX y dispositivos).",
+  },
   "URL de webhook copiado para a área de transferência.": {
     es: "Se copió la URL del webhook al portapapeles.",
   },

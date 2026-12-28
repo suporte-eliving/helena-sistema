@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   normalizePaymentGatewayPayload,
@@ -17,8 +17,23 @@ import {
 import type { SocialCommentRuleRecord } from "@/lib/video-approval/types";
 
 describe("Melhoria #1 — Capa automática de cinema (thumbOffset / videoCoverTimestampMs)", () => {
+  afterEach(() => {
+    vi.doUnmock("@/lib/channels/social/store");
+    vi.doUnmock("@/lib/channels/social/client");
+    vi.unstubAllGlobals();
+  });
+
   it("envia thumbOffset no Instagram/Facebook Reels (sem enviar no Story) e videoCoverTimestampMs no TikTok", async () => {
     vi.resetModules();
+    const semRede = vi.fn(async () => {
+      throw new Error("A publicação simulada não pode chamar o provedor.");
+    });
+    vi.stubGlobal("fetch", semRede);
+    // A listagem chama a função interna do cliente, não a exportação simulada abaixo.
+    const listarContas = vi.fn(async () => [
+      { _id: "ig_1", platform: "instagram", isActive: true, profileId: "prof_123" },
+      { _id: "tt_1", platform: "tiktok", isActive: true, profileId: "prof_123" },
+    ]);
     const chamadasPosts: Array<{ path: string; body: unknown }> = [];
 
     vi.doMock("@/lib/channels/social/store", () => ({
@@ -32,6 +47,7 @@ describe("Melhoria #1 — Capa automática de cinema (thumbOffset / videoCoverTi
       const real = (await orig()) as Record<string, unknown>;
       return {
         ...real,
+        listSocialAccounts: listarContas,
         socialRequest: vi.fn(async (_key: string, path: string, body?: unknown) => {
           chamadasPosts.push({ path, body });
           return { post: { _id: `post_${chamadasPosts.length}`, status: "published" } };
@@ -68,6 +84,9 @@ describe("Melhoria #1 — Capa automática de cinema (thumbOffset / videoCoverTi
     });
 
     expect(res.ok).toBe(true);
+    expect(listarContas).toHaveBeenCalledWith("sk_social_test", "prof_123");
+    expect(semRede).not.toHaveBeenCalled();
+    expect(chamadasPosts.map(({ path }) => path)).toEqual(["posts", "posts"]);
     expect(chamadasPosts.length).toBe(2);
 
     const loteFixos = chamadasPosts[0]!.body as {
@@ -92,9 +111,6 @@ describe("Melhoria #1 — Capa automática de cinema (thumbOffset / videoCoverTi
     expect(loteStory.platforms[0]?.platformSpecificData).toEqual({
       contentType: "story",
     });
-
-    vi.doUnmock("@/lib/channels/social/store");
-    vi.doUnmock("@/lib/channels/social/client");
   });
 });
 

@@ -5,12 +5,6 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { bundle } from "@remotion/bundler";
-import {
-	makeCancelSignal,
-	renderMedia,
-	selectComposition,
-} from "@remotion/renderer";
 import { currentOrgId, runWithEstudioContext } from "./request-context.mjs";
 import { dataRoot, listKnownOrgIds } from "./store.mjs";
 import { getDocument } from "./sqlite-store.mjs";
@@ -169,6 +163,8 @@ function findEntryPoint() {
 const BUNDLE_VERSION = 6;
 
 export async function serveUrl() {
+	// Importe antes de consultar o cache para não abrir uma corrida entre dois renders.
+	const { bundle } = await import("@remotion/bundler");
 	const state = runtime();
 	if (!state.bundlePromise || state.bundleVersion !== BUNDLE_VERSION) {
 		const locations = ensureDirectories();
@@ -308,6 +304,8 @@ async function renderJob(job) {
 	const qualityAbort = new AbortController();
 	try {
 		const snapshot = JSON.parse(fs.readFileSync(job.snapshotPath, "utf8"));
+		// A recuperação de uma fila interrompida pode encontrar um snapshot ausente.
+		const { makeCancelSignal, renderMedia, selectComposition } = await import("@remotion/renderer");
 		const includesAudio = await snapshotHasAudio(snapshot, job.assetFiles, { signal: qualityAbort.signal });
 		server = await startAssetServer(job.assetFiles);
 		const mappedSnapshot = {

@@ -1,6 +1,5 @@
 // Cross-platform media validation without external executables.
 import fs from "node:fs";
-import { ALL_FORMATS, FilePathSource, Input } from "mediabunny";
 import { rules } from "./policy.mjs";
 
 const validationErrors = new Set(["O arquivo não contém um vídeo válido."]);
@@ -91,6 +90,8 @@ async function inspectMp4Structure(file) {
 }
 
 export async function probeMedia(file, kind) {
+	// A preparação do briefing não analisa mídia. Carregue o leitor ao abrir o arquivo.
+	const { ALL_FORMATS, FilePathSource, Input } = await import("mediabunny");
 	const input = new Input({
 		formats: ALL_FORMATS,
 		source: new FilePathSource(file),

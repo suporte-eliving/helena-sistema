@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { dirname, join, normalize } from "node:path";
+import { posix } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -18,6 +18,8 @@ describe("pr-mexe-na-imagem", () => {
     ["Dockerfile"],
     ["Dockerfile.worker"],
     ["Dockerfile.scheduler"],
+    ["Dockerfile.estudio"],
+    ["Dockerfile.estudio.dockerignore"],
     [".dockerignore"],
     ["package.json"],
     ["pnpm-lock.yaml"],
@@ -54,7 +56,7 @@ describe("pr-mexe-na-imagem", () => {
     ).toBe("nao");
   });
 
-  // O espelho: tudo que o `.dockerignore` tira do contexto pode pular. Se alguém
+  // Só pode pular o que fica de fora de TODAS as imagens. Se alguém
   // acrescenta uma linha lá e não aqui, o PR apenas constrói à toa (custa vaga,
   // não segurança). Se alguém REMOVE uma linha de lá e esquece o script, o
   // caminho passaria a entrar na imagem sem ninguém construir — é esse lado que
@@ -64,11 +66,55 @@ describe("pr-mexe-na-imagem", () => {
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith("#"));
 
+  // A imagem do Estúdio usa um contexto próprio. No CRM as pastas voltam
+  // apenas para chegar aos dois arquivos do contrato editorial compartilhado.
+  const regrasEspeciais = ignorados.filter((e) => e.startsWith("!") || e.startsWith("estudio/"));
+  it("identifica cada reinclusão e cada exclusão específica do contexto do CRM", () => {
+    expect(regrasEspeciais).toEqual([
+      "!public/**/*.png",
+      "estudio/**",
+      "!estudio/apps/",
+      "estudio/apps/*",
+      "!estudio/apps/web/",
+      "estudio/apps/web/*",
+      "!estudio/apps/web/src/",
+      "estudio/apps/web/src/*",
+      "!estudio/apps/web/src/operations/",
+      "estudio/apps/web/src/operations/*",
+      "!estudio/apps/web/src/operations/editorial-contract.mjs",
+      "!estudio/apps/web/src/operations/editorial-contract.d.mts",
+    ]);
+    const doEstudio = readFileSync("Dockerfile.estudio.dockerignore", "utf-8")
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith("#"));
+    expect(doEstudio.slice(0, 3)).toEqual(["*", "!estudio/", "!estudio/**"]);
+    expect(doEstudio.filter((e) => e.startsWith("!"))).toEqual(["!estudio/", "!estudio/**"]);
+  });
+
+  it.each([
+    "public/branding/helena-icon.png",
+    "estudio/package.json",
+    "estudio/apps/web/tsconfig.json",
+    "estudio/apps/web/src/operations/sqlite-store.mjs",
+    "estudio/apps/web/src/operations/editorial-contract.mjs",
+    "estudio/apps/web/src/operations/editorial-contract.d.mts",
+  ])("%s entra em pelo menos uma imagem e exige build", (arquivo) => {
+    expect(responde([arquivo])).toBe("sim");
+  });
+
+  it("o PNG da raiz fica de fora, mas o reintroduzido em public exige build", () => {
+    expect(responde(["amostra.png"])).toBe("nao");
+    expect(responde(["amostra.png", "public/branding/helena-icon.png"])).toBe("sim");
+  });
+
   // Um processo bash só, que chama o script por entrada (~50 execuções): menos
   // de um segundo numa máquina ociosa, 18 s numa com carga 90. O teto é para a
   // máquina, não para o script.
-  it("toda entrada do .dockerignore pula", { timeout: 60_000 }, () => {
-    const amostras = ignorados.map((e) => e.replace(/\*/g, "amostra"));
+  it("toda exclusão comum aos contextos pula", { timeout: 60_000 }, () => {
+    const amostras = ignorados
+      .filter((e) => !regrasEspeciais.includes(e))
+      .map((e) => e.replace(/\*/g, "amostra"));
     const programa = `for a in "$@"; do
       r1=$(printf '%s\\n' "$a" | bash ${SCRIPT})
       r2=$(printf '%s\\n' "$a/amostra.txt" | bash ${SCRIPT})
@@ -132,7 +178,8 @@ describe("pr-mexe-na-imagem", () => {
       const fonte = readFileSync(f, "utf-8");
       for (const m of fonte.matchAll(IMPORT)) {
         const esp = m[1] ?? "";
-        const alvo = esp.startsWith("@/") ? esp.slice(2) : normalize(join(dirname(f), esp));
+        // git ls-files e especificadores de módulo usam "/" também no Windows.
+        const alvo = esp.startsWith("@/") ? esp.slice(2) : posix.join(posix.dirname(f), esp);
         if (foraDoContexto(alvo)) violacoes.push(`${f} → ${esp}`);
       }
     }

@@ -2,6 +2,8 @@ import { createHmac } from "node:crypto";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as Ambiente from "@/lib/env";
+
 const mocks = vi.hoisted(() => ({
   requireRole: vi.fn(),
   requireSupportWrite: vi.fn(),
@@ -24,6 +26,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/auth/require-role", () => ({
   requireRole: mocks.requireRole,
 }));
+
+vi.mock("@/lib/env", async (importOriginal) => {
+  const real = await importOriginal<typeof Ambiente>();
+  return {
+    ...real,
+    env: { ...real.env, ESTUDIO_PROXY_SECRET: "assinatura-sintetica-de-teste-local-0001" },
+  };
+});
 
 vi.mock("@/lib/impersonate/support", () => ({
   requireSupportWrite: mocks.requireSupportWrite,
@@ -494,17 +504,26 @@ describe("Estúdio de Conteúdo — canais sociais unificados, WhatsApp destinos
         profileId: "65f1a2b3c4d5e6f7a8b9c0d1",
       });
 
+      let falhaNaListagem = false;
+      const perfil = "65f1a2b3c4d5e6f7a8b9c0d1";
       const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02]);
       vi.stubGlobal(
         "fetch",
         vi.fn(async (input: RequestInfo | URL) => {
           const url = String(input);
+          if (url.endsWith(`/v1/accounts?profileId=${perfil}`)) {
+            if (falhaNaListagem) return Response.json({ erro: "indisponível" }, { status: 502 });
+            return Response.json({
+              accounts: [{ _id: "acc-ig", platform: "instagram", isActive: true, profileId: perfil }],
+            });
+          }
           if (url.includes("/workspace/assets")) {
             return new Response(pngHeader, {
               status: 200,
               headers: { "content-type": "image/png" },
             });
           }
+          if (!url.endsWith("/v1/posts")) throw new Error("Requisição social inesperada no teste");
           return new Response(
             JSON.stringify({
               post: {
@@ -547,10 +566,11 @@ describe("Estúdio de Conteúdo — canais sociais unificados, WhatsApp destinos
       );
       expect(createSignedUrlMock).toHaveBeenCalledWith(expect.any(String), 7200);
 
+      falhaNaListagem = true;
       const getRes = await getEstudioSocial(
         new NextRequest("https://crm.example.com/api/v1/estudio/social"),
       );
-      expect(getRes.status).toBe(502); // fetch mock acima não incluiu /v1/accounts, provando tratamento limpo sem throw cru
+      expect(getRes.status).toBe(502);
     });
 
     it("lista conversas filtradas e envia mídia para múltiplas conversas em /api/v1/estudio/whatsapp-destinos e enriquece /status", async () => {

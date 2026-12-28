@@ -1,3 +1,5 @@
+// @vitest-environment node
+// A fila usa o SQLite nativo do Node e o diretório temporário de cada teste.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
