@@ -41,11 +41,13 @@ export async function DELETE(_req: NextRequest, ctx: Ctx): Promise<Response> {
   const { id, itemId } = await ctx.params;
   const supabase = await createClient();
 
-  const { data: comanda } = await supabase
+  const { data: comanda, error: erroLeitura } = await supabase
     .from("sales")
     .select("id, status, number")
     .eq("id", id)
+    .eq("organization_id", authz.org.orgId)
     .maybeSingle();
+  if (erroLeitura) return fail("internal_error", "Não foi possível consultar a comanda.", 500, { requestId });
   if (!comanda) return fail("not_found", "Comanda não encontrada.", 404, { requestId });
   if (comanda.status !== "open") {
     return fail(
@@ -66,10 +68,14 @@ export async function DELETE(_req: NextRequest, ctx: Ctx): Promise<Response> {
     .delete()
     .eq("id", itemId)
     .eq("sale_id", id)
+    .eq("organization_id", authz.org.orgId)
     .select("id")
     .maybeSingle();
 
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+  if (error?.message === "comanda_fechada") {
+    return fail("conflict", "A comanda já foi fechada e não aceita alterações nos itens.", 409, { requestId });
+  }
+  if (error) return fail("internal_error", "Não foi possível confirmar a alteração do item.", 500, { requestId });
   if (!data) return fail("not_found", "Item não encontrado nesta comanda.", 404, { requestId });
 
   await audit({

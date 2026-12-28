@@ -5,6 +5,7 @@ Helpers e convenções compartilhadas por toda rota `/api/v1/*`.
 - `wrappers.ts` — `ok(data, opts)` / `fail(code, message, status, opts)` / `noContent()` + tipos `ApiSuccess<T>` / `ApiError`
 - `errors.ts` — `ApiErrorCodes` (constante canônica de códigos)
 - `idempotency.ts` — `comIdempotencia`: reserva antes do efeito, replay (mesma chave e corpo devolvem a resposta gravada) e conflito (mesma chave com corpo diferente, para o chamador responder 409). Persiste em `idempotency_keys`, com recibo de 24h e reserva de 60s.
+- `intencao-de-escrita.ts` e `intencao-de-criacao.ts` — a API e a aba conservam por até 24 horas a intenção de criar uma proposta, lançamento, comanda, item ou mensagem do Estúdio. Confira [escopo, recibos e limites](../../docs/specs/01-spec-platform-base.md#73-idempotency-key-flow) antes de adotar uma dessas funções.
 
 ## Exemplo
 

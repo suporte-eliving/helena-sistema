@@ -14,6 +14,7 @@ import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
 
+import { prepararIntencao } from "@/lib/api/intencao-de-escrita";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
@@ -41,7 +42,8 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   const url = new URL(req.url);
   const status = url.searchParams.get("status");
-  const limite = Math.min(Number(url.searchParams.get("limit")) || LIMITE_PADRAO, LIMITE_MAXIMO);
+  const pedido = Number(url.searchParams.get("limit"));
+  const limite = Number.isSafeInteger(pedido) && pedido > 0 ? Math.min(pedido, LIMITE_MAXIMO) : LIMITE_PADRAO;
 
   const supabase = await createClient();
   let q = supabase
@@ -52,6 +54,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     .select(
       "id, number, status, contact_id, attendant_user_id, appointment_id, discount_cents, total_cents, currency, payment_method_id, notes, finalized_at, cancelled_at, reversed_at, created_at, sale_items(id, description, quantity, unit_price_cents, discount_cents, total_cents, commission_percent, attendant_user_id, event_type_id)",
     )
+    .eq("organization_id", authz.org.orgId)
     .order("number", { ascending: false })
     .limit(limite);
 
@@ -60,7 +63,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
 
   const { data, error } = await q;
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+  if (error) return fail("internal_error", "Não foi possível consultar as comandas.", 500, { requestId });
 
   // O total de uma comanda ABERTA é derivado dos itens, sempre. `total_cents` só
   // é gravado na finalização, e ler a coluna antes disso mostraria zero numa
@@ -101,6 +104,16 @@ export async function POST(req: NextRequest): Promise<Response> {
   const supabase = await createClient();
   const org = authz.org.orgId;
 
+  const intencao = await prepararIntencao({
+    req, db: supabase, organizationId: authz.org.orgId, actorId: authz.user.id, requestId,
+    endpoint: "POST /api/v1/financeiro/comandas", corpo: lido.data, alvo: lido.data.appointment_id ?? undefined,
+    reler: (registro) => supabase.from("sales").select("id, number, status")
+      .eq("organization_id", authz.org.orgId).eq("id", registro)
+      .eq("created_by_user_id", authz.user.id).eq("status", "open")
+      .maybeSingle(),
+  });
+  if ("resposta" in intencao) return intencao.resposta;
+
   // IDEMPOTÊNCIA POR AGENDAMENTO, antes de qualquer escrita.
   //
   // O índice único da 0243 é a garantia de verdade (duas requisições simultâneas
@@ -108,20 +121,16 @@ export async function POST(req: NextRequest): Promise<Response> {
   // toque repetido, devolver a comanda que já existe em vez de um 409 que a tela
   // teria de traduzir.
   if (lido.data.appointment_id) {
-    const { data: existente } = await supabase
+    const { data: existente, error: erroLeitura } = await supabase
       .from("sales")
       .select("id, number, status")
       .eq("organization_id", org)
       .eq("appointment_id", lido.data.appointment_id)
       .neq("status", "cancelled")
       .maybeSingle();
+    if (erroLeitura) return fail("internal_error", "Não foi possível consultar a comanda.", 500, { requestId });
     if (existente) return ok({ ...existente, ja_existia: true }, { requestId });
   }
-
-  const { data: numero, error: erroNumero } = await supabase.rpc("fn_proximo_numero_de_comanda", {
-    p_org: org,
-  });
-  if (erroNumero) return fail("internal_error", erroNumero.message, 500, { requestId });
 
   // A MOEDA VEM DA ORGANIZAÇÃO, nunca do corpo e nunca do default da coluna.
   // Sem isto a comanda nascia em BRL (default `'BRL'` de `sales.currency`) em
@@ -133,11 +142,21 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail("internal_error", "Não foi possível confirmar a moeda da organização.", 500, { requestId });
   }
 
+  const bloqueio = await intencao.reservar();
+  if (bloqueio) return bloqueio;
+
+  const { data: numero, error: erroNumero } = await supabase.rpc("fn_proximo_numero_de_comanda", {
+    p_org: org,
+  });
+  if (erroNumero || !Number.isSafeInteger(numero) || numero < 1) {
+    return fail("internal_error", "Não foi possível obter o número da comanda.", 500, { requestId });
+  }
+
   const { data, error } = await supabase
     .from("sales")
     .insert({
       organization_id: org,
-      number: numero as number,
+      number: numero,
       contact_id: lido.data.contact_id ?? null,
       appointment_id: lido.data.appointment_id ?? null,
       attendant_user_id: authz.user.id,
@@ -154,9 +173,13 @@ export async function POST(req: NextRequest): Promise<Response> {
     if (error.code === "23505") {
       return fail("conflict", "Esta comanda já foi aberta.", 409, { requestId });
     }
-    return fail("internal_error", error.message, 500, { requestId });
+    return fail("internal_error", "Não foi possível confirmar a abertura da comanda.", 500, { requestId });
   }
 
+  if (!data?.id || data.number !== numero || data.status !== "open") {
+    return fail("idempotency_in_progress", "Não foi possível confirmar a abertura. Confira a lista de comandas antes de repetir.", 409, { requestId });
+  }
+  await intencao.confirmar(data.id);
   await audit({
     action: "comanda.aberta",
     resourceType: "sale",

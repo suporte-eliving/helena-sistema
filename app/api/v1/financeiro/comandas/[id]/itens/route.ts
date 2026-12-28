@@ -15,6 +15,7 @@ import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
 
+import { prepararIntencao } from "@/lib/api/intencao-de-escrita";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
@@ -53,11 +54,13 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   const supabase = await createClient();
   const org = authz.org.orgId;
 
-  const { data: comanda } = await supabase
+  const { data: comanda, error: erroLeitura } = await supabase
     .from("sales")
     .select("id, status, number, attendant_user_id, calendar_appointments(owner_user_id)")
     .eq("id", id)
+    .eq("organization_id", org)
     .maybeSingle();
+  if (erroLeitura) return fail("internal_error", "Não foi possível consultar a comanda.", 500, { requestId });
   if (!comanda) return fail("not_found", "Comanda não encontrada.", 404, { requestId });
   if (comanda.status !== "open") {
     return fail("conflict", "Só comanda aberta recebe item.", 409, { requestId });
@@ -67,6 +70,16 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   // da comanda (quem a abriu). Item sem atendente não gera comissão em
   // `fn_finalizar_comanda`, e a tela do balcão não o manda. O dono vem antes de
   // quem abriu porque a recepção abre a comanda do serviço que outro prestou.
+  const intencao = await prepararIntencao({
+    req, db: supabase, organizationId: authz.org.orgId, actorId: authz.user.id, requestId,
+    endpoint: "POST /api/v1/financeiro/comandas/[id]/itens", corpo: lido.data, alvo: id,
+    reler: (registro) => supabase.from("sale_items").select("id, description, quantity, unit_price_cents, discount_cents, total_cents, commission_percent")
+      .eq("organization_id", authz.org.orgId).eq("id", registro)
+      .eq("sale_id", id)
+      .maybeSingle(),
+  });
+  if ("resposta" in intencao) return intencao.resposta;
+
   const agendamento = Array.isArray(comanda.calendar_appointments)
     ? comanda.calendar_appointments[0]
     : comanda.calendar_appointments;
@@ -83,6 +96,9 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     precoUnitarioCents: lido.data.unit_price_cents,
     descontoCents: lido.data.discount_cents,
   });
+
+  const bloqueio = await intencao.reservar();
+  if (bloqueio) return bloqueio;
 
   const { data, error } = await supabase
     .from("sale_items")
@@ -101,8 +117,15 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     .select("id, description, quantity, unit_price_cents, discount_cents, total_cents, commission_percent")
     .single();
 
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+  if (error?.message === "comanda_fechada") {
+    return fail("conflict", "A comanda já foi fechada e não aceita alterações nos itens.", 409, { requestId });
+  }
+  if (error) return fail("internal_error", "Não foi possível confirmar a alteração do item.", 500, { requestId });
 
+  if (!data?.id) {
+    return fail("idempotency_in_progress", "Não foi possível confirmar a inclusão. Confira os itens da comanda antes de repetir.", 409, { requestId });
+  }
+  await intencao.confirmar(data.id);
   await audit({
     action: "comanda.item_incluido",
     resourceType: "sale",

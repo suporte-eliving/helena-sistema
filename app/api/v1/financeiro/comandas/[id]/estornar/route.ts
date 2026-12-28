@@ -22,6 +22,7 @@ import type { NextRequest } from "next/server";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { reciboDeEstorno } from "@/lib/financeiro/recibo-de-comanda";
 import { requireRole } from "@/lib/auth/require-role";
 import { estornarSchema } from "@/lib/financeiro/comanda";
 import { requireSupportWrite } from "@/lib/impersonate/support";
@@ -91,12 +92,15 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (error) {
     const traduzido = traduzirErro(error.message);
     if (traduzido) {
-      return fail(traduzido.code as never, traduzido.texto, traduzido.status as never, { requestId });
+      return fail(traduzido.code, traduzido.texto, traduzido.status, { requestId });
     }
-    return fail("internal_error", error.message, 500, { requestId });
+    return fail("internal_error", "Não foi possível confirmar o estorno. Confira a comanda e o caixa antes de repetir.", 500, { requestId });
   }
 
-  const desfecho = (data ?? {}) as { sale_id?: string; ja_estornada?: boolean };
+  const desfecho = reciboDeEstorno(data, id);
+  if (!desfecho) {
+    return fail("unavailable", "Não foi possível confirmar o estorno. Confira a comanda e o caixa antes de repetir.", 503, { requestId });
+  }
 
   if (!desfecho.ja_estornada) {
     // ⚠️ O MOTIVO NÃO ENTRA NO AUDIT. Ele é texto livre de até 500 caracteres

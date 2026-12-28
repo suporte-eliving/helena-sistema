@@ -47,9 +47,10 @@ export async function GET(_req: NextRequest, ctx: Ctx): Promise<Response> {
       "id, number, status, contact_id, attendant_user_id, appointment_id, discount_cents, total_cents, currency, payment_method_id, notes, finalized_at, cancelled_at, cancel_reason, reversed_at, reverse_reason, created_at, sale_items(id, description, quantity, unit_price_cents, discount_cents, total_cents, commission_percent, attendant_user_id, event_type_id, created_at)",
     )
     .eq("id", id)
+    .eq("organization_id", authz.org.orgId)
     .maybeSingle();
 
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+  if (error) return fail("internal_error", "Não foi possível consultar a comanda.", 500, { requestId });
   if (!data) return fail("not_found", "Comanda não encontrada.", 404, { requestId });
 
   const itens = (data.sale_items ?? []) as Array<{ total_cents: number }>;
@@ -90,11 +91,13 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   const { id } = await ctx.params;
   const supabase = await createClient();
 
-  const { data: atual } = await supabase
+  const { data: atual, error: erroLeitura } = await supabase
     .from("sales")
     .select("id, status, number")
     .eq("id", id)
+    .eq("organization_id", authz.org.orgId)
     .maybeSingle();
+  if (erroLeitura) return fail("internal_error", "Não foi possível consultar a comanda.", 500, { requestId });
   if (!atual) return fail("not_found", "Comanda não encontrada.", 404, { requestId });
 
   if (atual.status !== "open") {
@@ -116,8 +119,19 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     mudanca.cancelled_at = new Date().toISOString();
   }
 
-  const { error } = await supabase.from("sales").update(mudanca).eq("id", id);
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+  // O caixa pode finalizar em outra sessão entre a leitura e este comando.
+  const { data: gravada, error } = await supabase.from("sales")
+    .update(mudanca)
+    .eq("organization_id", authz.org.orgId)
+    .eq("id", id)
+    .eq("status", "open")
+    .select("id, status")
+    .maybeSingle();
+  if (error) return fail("internal_error", "Não foi possível confirmar a alteração da comanda.", 500, { requestId });
+  const esperado = lido.data.cancel ? "cancelled" : "open";
+  if (gravada?.id !== id || gravada.status !== esperado) {
+    return fail("conflict", "A comanda mudou. Confira a situação atual antes de continuar.", 409, { requestId });
+  }
 
   // ⚠️ NUNCA espalhe o corpo lido aqui. `lib/audit` grava `metadata` CRU em
   // `api_audit_log`, sem sanitizador, com retenção de anos — e a cascata de
@@ -143,5 +157,5 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     },
   });
 
-  return ok({ id, status: lido.data.cancel ? "cancelled" : "open" }, { requestId });
+  return ok({ id, status: gravada.status }, { requestId });
 }

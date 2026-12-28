@@ -108,10 +108,11 @@ function montarMundo(opts: MundoOpts = {}) {
     cadeia.eq = () => cadeia;
     cadeia.in = () => cadeia;
     cadeia.neq = () => cadeia;
+    cadeia.lt = () => cadeia;
 
     cadeia.insert = (linha: Record<string, unknown>) => {
       (insercoes[tabela] ??= []).push(linha);
-      const inserido = { id: `venda-${insercoes[tabela]!.length}`, number: NUMERO, status: "open" };
+      const inserido = { id: "99999999-9999-4999-8999-999999999999", number: NUMERO, status: "open" };
       const elo: Record<string, unknown> = {
         select: () => elo,
         single: async () => ({ data: inserido, error: null }),
@@ -138,7 +139,10 @@ function montarMundo(opts: MundoOpts = {}) {
   };
 
   const rpc = async (fn: string) =>
-    fn === "fn_finalizar_comanda" ? { data: null, error: null } : { data: NUMERO, error: null };
+    fn === "fn_finalizar_comanda_lote"
+      ? { data: { sale_id: "99999999-9999-4999-8999-999999999999", number: NUMERO, total_cents: 5000,
+          entry_id: "88888888-8888-4888-8888-888888888888", ja_finalizada: false }, error: null }
+      : { data: NUMERO, error: null };
 
   vi.mocked(createClient).mockResolvedValue({ from, rpc } as never);
 }

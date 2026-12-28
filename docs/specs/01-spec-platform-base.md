@@ -1109,6 +1109,41 @@ segunda requisição simultânea colidir no índice único em vez de executar de
 `request_hash` é `bytea`: gravado como o literal `\x<hex>` e normalizado na leitura
 (`\x…` do PostgREST, `Buffer` do driver `pg`).
 
+**Escritas com resultado incerto** (confirmado em `lib/api/intencao-de-escrita.ts`).
+As cinco rotas abaixo aceitam `Idempotency-Key` opcional no formato UUID v4. A tela
+gera uma chave por intenção. Sem esse cabeçalho a API mantém o fluxo anterior.
+
+| POST | Alvo adicional da chave |
+| --- | --- |
+| `/api/v1/proposals` | Negócio |
+| `/api/v1/financeiro/lancamentos` | Nenhum |
+| `/api/v1/financeiro/comandas` | Agendamento, quando informado |
+| `/api/v1/financeiro/comandas/[id]/itens` | Comanda |
+| `/api/v1/estudio/enviar-whatsapp` | Conversa |
+
+1. A empresa, a pessoa autenticada, a rota, o alvo e a chave delimitam a operação.
+   O servidor compara o conteúdo validado. Uma chave inválida recebe 422. Um conteúdo
+   diferente no mesmo escopo com reserva vigente recebe 409 `idempotency_conflict`.
+2. Uma reserva de 24 horas precede o efeito. Se a resposta se perder depois da
+   gravação, o servidor pode desconhecer o resultado. Por isso uma exceção mantém
+   a reserva. A repetição sem recibo válido recebe 409 `idempotency_in_progress`.
+   Quem opera deve conferir o registro de destino antes de iniciar outra operação.
+3. Ao confirmar, o servidor guarda em `response_body` apenas o identificador e uma
+   assinatura HMAC do recibo. A validade passa a ser de 24 horas desde a confirmação.
+   Na repetição, valida a assinatura e relê o registro com as permissões atuais.
+   O cliente recebe os dados atuais do recurso. Uma falha de leitura, assinatura
+   inválida ou rotação do segredo também exige conferência.
+4. O registro da aba conserva chave, horário e estado da intenção em `sessionStorage`.
+   O conteúdo do formulário fica fora desse registro. A recarga de uma tentativa
+   em curso pede conferência. Sem armazenamento, a proteção da aba dura só até a
+   recarga. Uma nova chave, outra pessoa ou o fim do prazo permitem uma nova ação.
+
+A reserva e a gravação do recurso são operações separadas. Essa proteção depende
+da preservação da linha em `idempotency_keys` e cobre as chamadas da API que
+reutilizam a chave. Outros escritores e alterações diretas no banco ficam fora
+dessa garantia. No Estúdio o recibo atesta a mensagem na fila. A confirmação
+de entrega no WhatsApp depende do canal.
+
 **Cron de limpeza**: `DELETE FROM idempotency_keys WHERE expires_at < now()` diário.
 
 ### 7.4 Rate limit (Upstash Redis sliding window com fallback)

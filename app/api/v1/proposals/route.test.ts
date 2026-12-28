@@ -51,6 +51,9 @@ interface MundoOpts {
   condicoesPadrao?: string | null;
   /** Força o INSERT de crm_proposal_items a falhar (revisão C3, I2). */
   itensFalham?: boolean;
+  erroNaConsulta?: "negocio" | "padroes";
+  erroDeEscrita?: "catalogo_da_proposta_mudou" | "serializacao";
+  recibo?: "vazio" | "id" | "moeda" | "total" | "revisao" | "itens" | "status" | "preco";
   /** O INSERT de crm_proposals colide com o índice único de rascunho (corrida, revisão C3, I4). */
   insercaoColide23505?: boolean;
   /** Fuso lido de organizations.timezone (D8). Default: null (= cai no padrão). */
@@ -82,7 +85,39 @@ function montarMundoDeProposta(opts: MundoOpts = {}) {
     } as never;
   });
 
+  const rpc = vi.fn(async (nome: string, entrada: {
+    p_org: string;
+    p_id: string | null;
+    p_revision: number | null;
+    p_dados: Record<string, unknown>;
+    p_itens: Record<string, unknown>[];
+  }) => {
+    if (nome !== "fn_proposta_gravar_rascunho" || entrada.p_org !== ORG_ID ||
+        entrada.p_id !== null || entrada.p_revision !== null) throw new Error("RPC de criação inválida");
+    if (opts.insercaoColide23505) return { data: null, error: { code: "23505", message: "colisao" } };
+    if (opts.erroDeEscrita) return { data: null, error: { code: "40001", message: opts.erroDeEscrita } };
+    if (opts.itensFalham && entrada.p_itens.length) return { data: null, error: { code: "23514", message: "itens" } };
+    const id = "99999999-9999-4999-8999-999999999999";
+    const criada = {
+      ...entrada.p_dados, id, organization_id: entrada.p_org, status: "rascunho",
+      revision: 1, numero: null, ano: null,
+    };
+    const itens = entrada.p_itens.map((item) => ({ ...item, organization_id: entrada.p_org, proposal_id: id }));
+    propostasCriadas.push(criada);
+    itensCriados.push(...itens);
+    // A confirmação pode ter se perdido depois de a transação ser efetivada.
+    if (opts.recibo === "vazio") return { data: null, error: null };
+    const recibo: Record<string, unknown> = { ...criada };
+    if (opts.recibo === "id") recibo.id = "inválido";
+    if (opts.recibo === "moeda") recibo.moeda = "EUR";
+    if (opts.recibo === "total") recibo.total_cents = 1;
+    if (opts.recibo === "revisao") recibo.revision = 2;
+    if (opts.recibo === "status") recibo.status = "enviada";
+    if (opts.recibo === "preco") recibo.pricing_status = "missing";
+    return { data: { proposal: recibo, items: opts.recibo === "itens" ? [] : itens }, error: null };
+  });
   const supabase = {
+    rpc,
     from: (tabela: string) => {
       if (tabela === "crm_leads") {
         return {
@@ -90,8 +125,8 @@ function montarMundoDeProposta(opts: MundoOpts = {}) {
             eq: () => ({
               eq: () => ({
                 maybeSingle: async () => ({
-                  data: opts.leadPertenceAOutraOrg ? null : { id: LEAD_ID, contact_id: CONTACT_ID },
-                  error: null,
+                  data: opts.leadPertenceAOutraOrg || opts.erroNaConsulta === "negocio" ? null : { id: LEAD_ID, contact_id: CONTACT_ID },
+                  error: opts.erroNaConsulta === "negocio" ? { message: "leitura" } : null,
                 }),
               }),
             }),
@@ -199,7 +234,7 @@ function montarMundoDeProposta(opts: MundoOpts = {}) {
           select: () => ({
             eq: () => ({
               single: async () => ({
-                data: {
+                data: opts.erroNaConsulta === "padroes" ? null : {
                   settings: {
                     proposals: {
                       enabled: false,
@@ -208,7 +243,7 @@ function montarMundoDeProposta(opts: MundoOpts = {}) {
                     },
                   },
                 },
-                error: null,
+                error: opts.erroNaConsulta === "padroes" ? { message: "leitura" } : null,
               }),
               // D8 — `fusoDaOrganizacao` lê `timezone` com `maybeSingle`.
               // D11 — `moedaDaOrganizacao` lê `currency` com `maybeSingle`.
@@ -224,10 +259,8 @@ function montarMundoDeProposta(opts: MundoOpts = {}) {
     },
   };
   vi.mocked(createClient).mockResolvedValue(supabase as never);
-  // A compensação do item que falhou apaga pelo servidor (a RLS da 0464 não
-  // deixa `agent` apagar proposta).
-  // Sem `delete` no cliente da sessão acima: se a rota voltar a apagar por
-  // ele, o teste quebra em vez de passar pelo banco falso.
+  // O usuário pode criar, sem permissão para apagar. O transporte legado
+  // simula uma compensação que falha depois do erro ao gravar o item.
   vi.mocked(createAdminClient).mockReturnValue({
     from: (tabela: string) => {
       if (tabela !== "crm_proposals") throw new Error(`admin: tabela inesperada ${tabela}`);
@@ -236,7 +269,7 @@ function montarMundoDeProposta(opts: MundoOpts = {}) {
           eq: () => ({
             eq: async (_campo: string, id: string) => {
               propostasExcluidas.push(id);
-              return { error: null };
+              return { error: { message: "indisponível" } };
             },
           }),
         }),
@@ -249,6 +282,7 @@ function montarMundoDeProposta(opts: MundoOpts = {}) {
     propostasCriadas,
     itensCriados,
     propostasExcluidas,
+    rpc,
     async POST(corpo: unknown) {
       const { POST } = await import("./route");
       const res = await POST(pedido(corpo));
@@ -265,7 +299,10 @@ function montarMundoDeProposta(opts: MundoOpts = {}) {
 }
 
 describe("POST /api/v1/proposals", () => {
-  beforeEach(() => vi.restoreAllMocks());
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+  });
 
   it("não cria o rascunho se a moeda da organização não puder ser confirmada", async () => {
     const mundo = montarMundoDeProposta({ moedaDaOrganizacao: "" });
@@ -288,6 +325,13 @@ describe("POST /api/v1/proposals", () => {
     expect(criada?.status).toBe("rascunho");
     expect(criada?.numero).toBeNull();
     expect(criada?.total_cents).toBe(800000);
+    expect(criada?.revision).toBe(1);
+    expect(res.body.data).toEqual({ id: criada?.id });
+    expect(mundo.rpc).toHaveBeenCalledOnce();
+    expect(mundo.rpc).toHaveBeenCalledWith("fn_proposta_gravar_rascunho", expect.objectContaining({
+      p_org: ORG_ID, p_id: null, p_revision: null,
+      p_dados: expect.objectContaining({ lead_id: LEAD_ID, contact_id: CONTACT_ID, moeda: "BRL" }),
+    }));
   });
 
   it.each([
@@ -402,7 +446,7 @@ describe("POST /api/v1/proposals", () => {
     expect(mundo.itensCriados).toHaveLength(0);
   });
 
-  it("falha ao gravar os itens: a proposta recém-criada é APAGADA, não fica rascunho vazio travando o negócio (revisão C3, I2)", async () => {
+  it("falha dos itens preserva o negócio sem rascunho parcial e dispensa acesso de administrador (C3, I2)", async () => {
     const mundo = montarMundoDeProposta({ itensFalham: true });
     const res = await mundo.POST({
       lead_id: mundo.leadId,
@@ -410,7 +454,56 @@ describe("POST /api/v1/proposals", () => {
       itens: [{ product_id: null, descricao: "x", quantidade: 1, preco_unitario_cents: 100, desconto_cents: 0, position: 1000 }],
     });
     expect(res.status).toBe(500);
-    expect(mundo.propostasExcluidas).toEqual([mundo.propostasCriadas.at(-1)?.id]);
+    expect(mundo.propostasCriadas).toEqual([]);
+    expect(mundo.itensCriados).toEqual([]);
+    expect(mundo.propostasExcluidas).toEqual([]);
+    expect(createAdminClient).not.toHaveBeenCalled();
+  });
+
+  it.each(["negocio", "padroes"] as const)("leitura incompleta de %s interrompe a criação", async (erroNaConsulta) => {
+    const mundo = montarMundoDeProposta({ erroNaConsulta });
+    const res = await mundo.POST({ lead_id: mundo.leadId, titulo: "Teste", itens: [] });
+    expect(res.status).toBe(500);
+    expect(mundo.propostasCriadas).toEqual([]);
+    expect(mundo.rpc).not.toHaveBeenCalled();
+  });
+
+  it.each(["catalogo_da_proposta_mudou", "serializacao"] as const)(
+    "reconhece a recusa do catálogo apenas quando o motivo confere (%s)", async (erroDeEscrita) => {
+      const mundo = montarMundoDeProposta({ erroDeEscrita });
+      const res = await mundo.POST({
+        lead_id: mundo.leadId, titulo: "Item",
+        itens: [{ product_id: PRODUCT_ID, descricao: "Item", quantidade: 1, preco_unitario_cents: 3000, desconto_cents: 0, position: 1 }],
+      });
+      const catalogo = erroDeEscrita === "catalogo_da_proposta_mudou";
+      expect(res.status).toBe(catalogo ? 409 : 500);
+      expect(res.body.error.code).toBe(catalogo ? "state_conflict" : "internal_error");
+      expect(mundo.propostasCriadas).toEqual([]);
+      expect(mundo.itensCriados).toEqual([]);
+    },
+  );
+
+  it.each(["vazio", "id", "moeda", "total", "revisao", "itens", "status", "preco"] as const)(
+    "recibo divergente (%s) deixa o registro intacto e pede conferência", async (recibo) => {
+      const mundo = montarMundoDeProposta({ recibo });
+      const res = await mundo.POST({
+        lead_id: mundo.leadId, titulo: "Teste",
+        itens: [{ product_id: null, descricao: "Teste", quantidade: 1, preco_unitario_cents: 100, desconto_cents: 0, position: 1 }],
+      });
+      expect(res.status).toBe(409);
+      expect(res.body.error.code).toBe("idempotency_in_progress");
+      expect(mundo.propostasCriadas).toHaveLength(1);
+      expect(mundo.itensCriados).toHaveLength(1);
+      expect(createAdminClient).not.toHaveBeenCalled();
+    },
+  );
+
+  it("um rascunho vazio deliberado mantém o estado de preço pendente", async () => {
+    const mundo = montarMundoDeProposta();
+    const res = await mundo.POST({ lead_id: mundo.leadId, titulo: "Teste", itens: [] });
+    expect(res.status).toBe(201);
+    expect(mundo.propostasCriadas.at(-1)).toMatchObject({ pricing_status: "missing", total_cents: 0, revision: 1 });
+    expect(mundo.itensCriados).toEqual([]);
   });
 });
 

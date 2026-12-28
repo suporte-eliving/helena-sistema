@@ -69,10 +69,10 @@ function montarMundo(opts: { dono: string | null; comanda?: Record<string, unkno
 
   const from = (tabela: string) => {
     const cadeia: Record<string, unknown> = {};
-    for (const m of ["select", "order", "limit", "eq", "in", "neq"]) cadeia[m] = () => cadeia;
+    for (const m of ["select", "order", "limit", "eq", "lt", "in", "neq"]) cadeia[m] = () => cadeia;
     cadeia.insert = (linha: Record<string, unknown>) => {
       if (tabela === "sale_items") itens.push(linha);
-      const inserido = { id: `${tabela}-1`, number: 7, status: "open" };
+      const inserido = { id: tabela === "sales" ? COMANDA : `${tabela}-1`, number: 7, status: "open" };
       const elo: Record<string, unknown> = {
         select: () => elo,
         single: async () => ({ data: inserido, error: null }),
@@ -93,7 +93,10 @@ function montarMundo(opts: { dono: string | null; comanda?: Record<string, unkno
   };
 
   const rpc = async (fn: string) =>
-    fn === "fn_finalizar_comanda" ? { data: null, error: null } : { data: 7, error: null };
+    fn === "fn_finalizar_comanda_lote"
+      ? { data: { sale_id: COMANDA, number: 7, total_cents: 10000,
+          entry_id: "88888888-8888-4888-8888-888888888888", ja_finalizada: false }, error: null }
+      : { data: 7, error: null };
 
   vi.mocked(createClient).mockResolvedValue({ from, rpc } as never);
   return itens;
@@ -114,7 +117,9 @@ describe("faturar em lote", () => {
     const itens = montarMundo({ dono: PROFISSIONAL });
     const { POST } = await import("@/app/api/v1/financeiro/comandas/faturar-lote/route");
 
-    expect((await POST(pedido(url, corpo))).status).toBe(200);
+    const resposta = await POST(pedido(url, corpo));
+    expect(resposta.status).toBe(200);
+    expect((await resposta.json()).data).toMatchObject({ faturados: 1, pulados: {}, numeros: [7] });
     expect(itens[0]).toMatchObject({ attendant_user_id: PROFISSIONAL, commission_percent: 30 });
   });
 

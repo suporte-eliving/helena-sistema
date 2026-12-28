@@ -19,6 +19,7 @@ import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
+import { prepararIntencao } from "@/lib/api/intencao-de-escrita";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
@@ -128,6 +129,16 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   const supabase = await createClient();
 
+  const intencao = await prepararIntencao({
+    req, db: supabase, organizationId: authz.org.orgId, actorId: authz.user.id, requestId,
+    endpoint: "POST /api/v1/financeiro/lancamentos", corpo: lido.data,
+    reler: (registro) => supabase.from("financial_entries").select("id, direction, amount_cents, currency, status, entry_date")
+      .eq("organization_id", authz.org.orgId).eq("id", registro)
+      .eq("created_by_user_id", authz.user.id).eq("origin", "manual")
+      .maybeSingle(),
+  });
+  if ("resposta" in intencao) return intencao.resposta;
+
   if (lido.data.supplier_id) {
     const { data: fornecedor, error: erroFornecedor } = await supabase
       .from("erp_suppliers")
@@ -153,6 +164,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (recusa) {
     return fail(recusa.codigo, recusa.mensagem, recusa.codigo === "internal_error" ? 500 : 422, { requestId });
   }
+
+  const bloqueio = await intencao.reservar();
+  if (bloqueio) return bloqueio;
 
   const { data, error } = await supabase
     .from("financial_entries")
@@ -189,6 +203,10 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail("internal_error", error.message, 500, { requestId });
   }
 
+  if (!data?.id) {
+    return fail("idempotency_in_progress", "Não foi possível confirmar a gravação. Confira os lançamentos antes de repetir.", 409, { requestId });
+  }
+  await intencao.confirmar(data.id);
   await audit({
     action: "financeiro.lancamento_criado",
     resourceType: "financial_entry",

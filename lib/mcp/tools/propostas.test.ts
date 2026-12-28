@@ -34,6 +34,9 @@ interface MundoOpts {
   conversaNaoPertenceAoContato?: boolean;
   /** Força o INSERT de crm_proposal_items a falhar (revisão C3, I2). */
   itensFalham?: boolean;
+  recibo?: Record<string, unknown> | null;
+  falhaNaLeitura?: "turno" | "limite" | "organizacao" | "rascunho" | "conversa";
+  catalogoMudou?: boolean;
   /** O INSERT de crm_proposals colide com o índice único de rascunho (corrida, revisão C3, I4). */
   insercaoColide23505?: boolean;
   /** Fuso lido de organizations.timezone (D8). Default: null (= cai no padrão). */
@@ -81,7 +84,7 @@ function montarMundoDeFerramenta(opts?: MundoOpts) {
   const productId = "66666666-6666-4666-8666-666666666666";
 
   let propostaCriada: Record<string, unknown> | null = null;
-  const propostasExcluidas: string[] = [];
+  const propostaId = "77777777-7777-4777-8777-777777777777";
 
   const settings = {
     proposals: {
@@ -92,7 +95,22 @@ function montarMundoDeFerramenta(opts?: MundoOpts) {
     },
   };
 
+  const gravar = vi.fn(async (nome: string, args: { p_org: string; p_dados: Record<string, unknown>; p_itens: unknown[] }) => {
+    expect(nome).toBe("fn_proposta_rascunho_da_conversa");
+    expect(args.p_org).toBe(organizationId);
+    expect(args.p_itens.length).toBeGreaterThan(0);
+    if (opts?.insercaoColide23505) return { data: null, error: { code: "23505", message: "colisao" } };
+    if (opts?.catalogoMudou) return { data: null, error: { code: "40001", message: "catalogo_da_proposta_mudou" } };
+    if (opts?.itensFalham) return { data: null, error: { code: "23514", message: "erro interno no item" } };
+    propostaCriada = args.p_dados;
+    const completo = {
+      id: propostaId, total_cents: args.p_dados.total_cents, pricing_status: args.p_dados.pricing_status,
+      itens: args.p_itens.length,
+    };
+    return { data: opts?.recibo === null ? null : { ...completo, ...opts?.recibo }, error: null };
+  });
   const supabase: any = {
+    rpc: gravar,
     from: vi.fn(function (this: any, table: string) {
       // Doc 79: a capacidade da empresa só vale com o módulo da INSTALAÇÃO ligado.
       if (table === "platform_config") {
@@ -101,7 +119,10 @@ function montarMundoDeFerramenta(opts?: MundoOpts) {
       if (table === "organizations") {
         const resposta = { data: { settings, timezone: opts?.fusoDaOrganizacao ?? null, currency: opts?.moedaDaOrganizacao ?? "BRL" }, error: null };
         return {
-          select: vi.fn(function (this: any) {
+          select: vi.fn(function (this: any, colunas: string) {
+            if (opts?.falhaNaLeitura === "organizacao" && colunas === "settings, timezone") {
+              this.maybeSingle = async () => ({ data: null, error: { message: "indisponível" } });
+            }
             return this;
           }),
           eq: vi.fn(function (this: any) {
@@ -132,34 +153,14 @@ function montarMundoDeFerramenta(opts?: MundoOpts) {
       }
       if (table === "crm_proposals") {
         const chain: any = {
-          insert: vi.fn((data: unknown) => {
-            propostaCriada = data as Record<string, unknown>;
-            return {
-              select: () => ({
-                single: async () =>
-                  opts?.insercaoColide23505
-                    ? { data: null, error: { code: "23505", message: "colisao" } }
-                    : { data: { id: "proposal-1" }, error: null },
-              }),
-            };
-          }),
           select: vi.fn(() => chain),
           eq: vi.fn(() => chain),
-          maybeSingle: vi.fn(async () =>
-            opts?.rascunhoJaExiste
-              ? { data: { id: RASCUNHO_ID }, error: null }
-              : { data: null, error: null },
-          ),
-          single: vi.fn(async () => ({ data: { id: "proposal-1" }, error: null })),
-          delete: vi.fn(() => ({
-            eq: () => ({
-              eq: async (_campo: string, id: string) => {
-                propostasExcluidas.push(id);
-                return { error: null };
-              },
-            }),
-          })),
+          maybeSingle: vi.fn(async () => {
+            if (opts?.falhaNaLeitura === "rascunho") return { data: null, error: { message: "indisponível" } };
+            return { data: opts?.rascunhoJaExiste ? { id: RASCUNHO_ID } : null, error: null };
+          }),
         };
+        // Não há insert ou delete neste cliente. A gravação inteira passa pela RPC.
         return chain;
       }
       if (table === "catalog_products") {
@@ -192,19 +193,14 @@ function montarMundoDeFerramenta(opts?: MundoOpts) {
               eq: () => ({
                 eq: () => ({
                   maybeSingle: async () =>
-                    opts?.conversaNaoPertenceAoContato
+                    opts?.falhaNaLeitura === "conversa"
+                      ? { data: null, error: { message: "indisponível" } }
+                      : opts?.conversaNaoPertenceAoContato
                       ? { data: null, error: null }
                       : { data: { id: conversationId }, error: null },
                 }),
               }),
             }),
-          }),
-        };
-      }
-      if (table === "crm_proposal_items") {
-        return {
-          insert: vi.fn(async function (this: any) {
-            return opts?.itensFalham ? { error: { message: "boom" } } : { error: null };
           }),
         };
       }
@@ -216,42 +212,49 @@ function montarMundoDeFerramenta(opts?: MundoOpts) {
         };
       }
       if (table === "messages") {
-        // A trava do briefing lê o turno atual: qualifica pelos `.eq` que o
-        // handler manda — linha de outra organização ou conversa nunca conta.
-        const filtros: Record<string, unknown> = {};
+        const base: MensagemMock[] = opts?.mensagens ?? [
+          {
+            organization_id: organizationId,
+            conversation_id: conversationId,
+            direction: "outbound",
+            sent_via: "ai",
+            body: "Qual o prazo ideal?",
+            media_derived_text: null,
+            created_at: "2026-09-27T10:00:00.000Z",
+          },
+          {
+            organization_id: organizationId,
+            conversation_id: conversationId,
+            direction: "inbound",
+            sent_via: "external_device",
+            body: FRASE_PADRAO,
+            media_derived_text: null,
+            created_at: "2026-09-27T10:01:00.000Z",
+          },
+        ];
+        let linhas = [...base];
+        let limite = 1000;
         const cadeia: any = {
           select: () => cadeia,
-          eq: (coluna: string, valor: unknown) => {
-            filtros[coluna] = valor;
+          eq: (coluna: keyof MensagemMock, valor: string) => {
+            linhas = linhas.filter(linha => linha[coluna] === valor);
             return cadeia;
           },
-          order: () => cadeia,
-          then: (resolve: any) => {
-            const base: MensagemMock[] = opts?.mensagens ?? [
-              {
-                organization_id: organizationId,
-                conversation_id: conversationId,
-                direction: "outbound",
-                sent_via: "ai",
-                body: "Qual o prazo ideal?",
-                media_derived_text: null,
-                created_at: "2026-09-27T10:00:00.000Z",
-              },
-              {
-                organization_id: organizationId,
-                conversation_id: conversationId,
-                direction: "inbound",
-                sent_via: "external_device",
-                body: FRASE_PADRAO,
-                media_derived_text: null,
-                created_at: "2026-09-27T10:01:00.000Z",
-              },
-            ];
-            const linhas = base.filter((m) =>
-              Object.entries(filtros).every(([col, val]) => m[col as keyof MensagemMock] === val),
-            );
-            return Promise.resolve({ data: linhas, error: null }).then(resolve);
+          lt: (_campo: string, data: string) => { linhas = linhas.filter(m => m.created_at < data); return cadeia; },
+          gt: (_campo: string, data: string) => { linhas = linhas.filter(m => m.created_at > data); return cadeia; },
+          lte: (_campo: string, data: string) => { linhas = linhas.filter(m => m.created_at <= data); return cadeia; },
+          order: (_campo: string, { ascending }: { ascending: boolean }) => {
+            linhas.sort((a, b) => a.created_at.localeCompare(b.created_at) * (ascending ? 1 : -1));
+            return cadeia;
           },
+          limit: (n: number) => { limite = n; return cadeia; },
+          maybeSingle: async () => opts?.falhaNaLeitura === "limite"
+            ? { data: null, error: { message: "indisponível" } }
+            : { data: linhas[0] ?? null, error: null },
+          then: (resolve: any) => Promise.resolve({
+            data: linhas.slice(0, limite), count: linhas.length,
+            error: opts?.falhaNaLeitura === "turno" ? { message: "indisponível" } : null,
+          }).then(resolve),
         };
         return cadeia;
       }
@@ -287,9 +290,7 @@ function montarMundoDeFerramenta(opts?: MundoOpts) {
     get propostaCriada() {
       return propostaCriada;
     },
-    get propostasExcluidas() {
-      return propostasExcluidas;
-    },
+    gravar,
     get atividadesEmitidas() {
       return vi.mocked(emitLeadActivity).mock.calls.map((c) => c[1]);
     },
@@ -318,6 +319,8 @@ describe("crm_draft_proposal", () => {
     );
     expect((r as { error?: string }).error).toBeUndefined();
     expect((r as { proposal_id?: string }).proposal_id).toBeDefined();
+    expect(mundo.propostaCriada?.drafted_by_agent_id).toBe(mundo.agentId);
+    expect(mundo.gravar).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -444,14 +447,79 @@ describe("crm_draft_proposal", () => {
     expect(res.motivo).toBe("rascunho_aberto_existe");
   });
 
-  it("falha ao gravar os itens: a proposta recém-criada é APAGADA, não fica rascunho vazio travando o negócio (revisão C3, I2)", async () => {
+  it("falha ao gravar os itens não deixa rascunho e dispensa exclusão posterior (revisão C3, I2)", async () => {
     const mundo = montarMundoDeFerramenta({ itensFalham: true });
     const r = await crmDraftProposal.handler(
       { lead_id: mundo.leadId, titulo: "x", conversation_id: mundo.conversationId, itens: [{ descricao: "x", quantidade: 1, preco_unitario_cents: 100 }], briefing: briefingCompleto() },
       mundo.ctx,
     );
     expect((r as { error?: string }).error).toBeDefined();
-    expect(mundo.propostasExcluidas).toEqual(["proposal-1"]);
+    expect(mundo.propostaCriada).toBeNull();
+    expect(mundo.gravar).toHaveBeenCalledTimes(1);
+    expect(mundo.atividadesEmitidas).toEqual([]);
+    expect(mundo.auditoriasEmitidas).toEqual([]);
+  });
+
+  async function tentar(opts: MundoOpts) {
+    const mundo = montarMundoDeFerramenta(opts);
+    const resposta = await crmDraftProposal.handler({
+      lead_id: mundo.leadId, titulo: "Teste", conversation_id: mundo.conversationId,
+      itens: [{ descricao: "Serviço", quantidade: 1, preco_unitario_cents: 100 }],
+      briefing: briefingCompleto(),
+    }, mundo.ctx);
+    return { mundo, resposta };
+  }
+
+  it.each(["turno", "limite", "rascunho", "organizacao", "conversa"] as const)(
+    "não grava após leitura inconclusiva de %s", async (falhaNaLeitura) => {
+      const { mundo, resposta } = await tentar({ falhaNaLeitura });
+      expect(resposta).toHaveProperty("error");
+      expect(mundo.gravar).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([null, { id: "falso" }, { total_cents: 20 }, { pricing_status: "missing" }, { itens: 0 }])(
+    "pede conferência sem anunciar nem repetir um recibo inválido (%#)", async (recibo) => {
+      const { mundo, resposta } = await tentar({ recibo });
+      expect(resposta).toMatchObject({ error: expect.stringMatching(/Confira os rascunhos/) });
+      expect(mundo.gravar).toHaveBeenCalledTimes(1);
+      expect(mundo.auditoriasEmitidas).toEqual([]);
+      expect(mundo.atividadesEmitidas).toEqual([]);
+      expect(avisarQuePropostaPrecisaDeRevisao).not.toHaveBeenCalled();
+    },
+  );
+
+  it("informa que o catálogo mudou sem atribuir o conflito a outro rascunho", async () => {
+    const { mundo, resposta } = await tentar({ catalogoMudou: true });
+    expect(resposta).toMatchObject({ error: expect.stringMatching(/preço do catálogo/) });
+    expect(mundo.propostaCriada).toBeNull();
+  });
+
+  const mensagem = (body: string, hora: string, origem = "inbound"): MensagemMock => ({
+    organization_id: "22222222-2222-4222-8222-222222222222",
+    conversation_id: "55555555-5555-4555-8555-555555555555",
+    direction: origem, sent_via: origem === "inbound" ? "external_device" : "ai", body,
+    created_at: `2026-09-27T${hora}:00.000Z`,
+  });
+  const historico = Array.from({ length: 1001 }, () => mensagem(FRASE_PADRAO, "09:20"));
+  it("ignora a confirmação antiga mesmo quando o histórico ultrapassa a página do servidor", async () => {
+    const { mundo, resposta } = await tentar({
+      mensagens: [...historico, mensagem("Confirma?", "09:21", "outbound"), mensagem("Ainda não", "09:22")],
+    });
+    expect(resposta).toMatchObject({ motivo: "confirmacao_nao_encontrada" });
+    expect(mundo.gravar).not.toHaveBeenCalled();
+  });
+  it("usa a confirmação do turno atual depois de um histórico longo", async () => {
+    const { mundo, resposta } = await tentar({
+      mensagens: [...historico, mensagem("Confirma?", "09:21", "outbound"), mensagem(FRASE_PADRAO, "09:22")],
+    });
+    expect(resposta).toHaveProperty("proposal_id");
+    expect(mundo.gravar).toHaveBeenCalledTimes(1);
+  });
+  it("recusa confirmação se o próprio turno estiver cortado na leitura", async () => {
+    const { mundo, resposta } = await tentar({ mensagens: historico });
+    expect(resposta).toMatchObject({ error: expect.stringMatching(/mensagens deste turno/) });
+    expect(mundo.gravar).not.toHaveBeenCalled();
   });
 
   it("não cria uma proposta na moeda errada quando a consulta da organização falha", async () => {

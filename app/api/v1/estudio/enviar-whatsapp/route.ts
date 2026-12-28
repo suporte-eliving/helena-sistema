@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { ApiError } from "@/lib/api/types";
+import { prepararIntencao } from "@/lib/api/intencao-de-escrita";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
@@ -135,6 +136,17 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (!acesso.ok) {
     return fail(acesso.codigo, t(MENSAGEM_DO_NUMERO[acesso.codigo]), 409, { requestId });
   }
+  const intencao = await prepararIntencao({
+    req, db: supabase, organizationId: authz.org.orgId, actorId: authz.user.id, requestId,
+    endpoint: "POST /api/v1/estudio/enviar-whatsapp", corpo: parsed.data, alvo: conversationId,
+    reler: (registro) => supabase.from("messages").select("id, conversation_id, status")
+      .eq("organization_id", authz.org.orgId).eq("id", registro)
+      .eq("conversation_id", conversationId).eq("channel_session_id", sessao.id)
+      .eq("direction", "outbound").eq("type", "video").eq("sent_by_user_id", authz.user.id)
+      .maybeSingle(),
+  });
+  if ("resposta" in intencao) return intencao.resposta;
+
   if (estadoDaJanela(sessao.provider, conversa.last_inbound_at, new Date()).tipo === "fechada") {
     return fail("janela_fechada",
       t("Janela de 24 horas fechada: texto livre é recusado pela plataforma (131047). Envie um modelo aprovado ou aguarde o cliente escrever."),
@@ -195,6 +207,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail(veredicto.code, veredicto.message, 422, { requestId });
   }
 
+  const bloqueio = await intencao.reservar();
+  if (bloqueio) return bloqueio;
+
   const storagePath = `${orgId}/${conversationId}/out-${randomUUID()}.mp4`;
   const admin = createAdminClient();
   const { error: upErr } = await admin.storage
@@ -235,6 +250,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       },
     );
 
+    await intencao.confirmar(mensagem.id);
     await assumirConversaAposEnvio({
       supabase,
       organizationId: orgId,

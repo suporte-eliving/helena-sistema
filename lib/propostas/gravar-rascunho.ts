@@ -11,7 +11,7 @@ type Rascunho = {
 
 type Resultado =
   | { ok: true; proposta: Rascunho; itens: (ItemResolvido & { id: string })[] }
-  | { ok: false; conflito: boolean };
+  | { ok: false; conflito: boolean; recusa?: "unico" | "catalogo"; incompleto?: true };
 
 /** O banco só troca os itens se conseguir gravar a mesma revisão do rascunho. */
 export async function gravarRascunho(
@@ -29,11 +29,17 @@ export async function gravarRascunho(
     p_itens: itens,
   });
   if (error) {
-    return { ok: false, conflito: error.code === "23505" || error.code === "40001" };
+    if (error.code === "23505") return { ok: false, conflito: true, recusa: "unico" };
+    if (error.code === "40001" && error.message === "catalogo_da_proposta_mudou") {
+      return { ok: false, conflito: true, recusa: "catalogo" };
+    }
+    return { ok: false, conflito: error.code === "40001" };
   }
-  if (!data) return { ok: false, conflito: true };
+  if (!data) {
+    return anterior ? { ok: false, conflito: true } : { ok: false, conflito: false, incompleto: true };
+  }
   if (!data.proposal?.id || !Number.isSafeInteger(data.proposal.revision) || !Array.isArray(data.items)) {
-    return { ok: false, conflito: false };
+    return { ok: false, conflito: false, incompleto: true };
   }
   return { ok: true, proposta: data.proposal, itens: data.items };
 }

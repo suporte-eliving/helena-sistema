@@ -2,7 +2,7 @@ import { z } from "zod";
 import { audit } from "@/lib/audit";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { avisarQuePropostaPrecisaDeRevisao } from "@/lib/propostas/aviso-de-revisao";
-import { buscarPadroesDaOrganizacao } from "@/lib/propostas/padroes-da-organizacao";
+import { resolverPadroesDaProposta } from "@/lib/propostas/padroes-da-organizacao";
 import {
   CATEGORIAS_DO_BRIEFING,
   categoriasFaltando,
@@ -10,7 +10,7 @@ import {
   rotuloDaCategoria,
 } from "@/lib/propostas/briefing-universal";
 import { moedaConfirmadaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
-import { fusoDaOrganizacao, somarDiasNoFuso } from "@/lib/propostas/data-no-fuso";
+import { somarDiasNoFuso } from "@/lib/propostas/data-no-fuso";
 import { rotuloDaVariavel } from "@/lib/propostas/documento/rotulos-das-variaveis";
 import { extrairVariaveis } from "@/lib/propostas/documento/variaveis";
 import { resolverItensDaProposta } from "@/lib/propostas/itens";
@@ -18,6 +18,7 @@ import { listarModelosAtivos } from "@/lib/propostas/modelos/catalogo-da-organiz
 import { resolverModelo } from "@/lib/propostas/modelos/resolver";
 import { capacidadesDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { DERIVACAO_TERMINADA, TIPOS_DERIVAVEIS } from "@/lib/messaging/media/derivable";
+import { fusoUtilizavel } from "@/lib/tempo/fusos";
 import type { Actor } from "@/lib/api/handlers/types";
 import type { McpContext, McpToolDefinition } from "@/lib/mcp/types";
 
@@ -130,40 +131,36 @@ function prazoEmDiasUteisDoBriefing(briefing: unknown): number | null {
 }
 
 interface MensagemDoLote {
-  direction: string;
-  sent_via: string;
   type: string;
   body: string | null;
   media_derived_text: string | null;
   media_derived_status: string | null;
-  created_at: string;
 }
 
-/**
- * As mensagens RECEBIDAS do turno atual: as inbound que chegaram depois da
- * última mensagem enviada pela IA anterior a elas. Isto é: pega a data da
- * última outbound de IA anterior à inbound mais recente, e as inbound
- * posteriores a essa data. Um "sim" antigo, de antes da última resposta da
- * IA, não serve como confirmação.
- */
+// O limite de linhas do PostgREST pode cortar uma conversa antiga. Primeiro
+// delimitamos o turno pelas mensagens mais recentes, sem baixar o histórico.
+// Se o próprio turno for truncado, não há prova suficiente para usar o briefing.
 async function loteDoTurnoAtual(
   ctx: McpContext,
   conversationId: string,
-): Promise<{ pendente: boolean; textos: string[] }> {
-  const { data } = await ctx.supabase
-    .from("messages")
-    .select("direction, sent_via, type, body, media_derived_text, media_derived_status, created_at")
-    .eq("organization_id", ctx.organizationId)
-    .eq("conversation_id", conversationId)
-    .order("created_at", { ascending: true });
-  const recebidas = ((data ?? []) as MensagemDoLote[]).filter((m) => m.direction === "inbound");
-  if (recebidas.length === 0) return { pendente: false, textos: [] };
-  const maisRecente = recebidas.map((m) => m.created_at).reduce((a, b) => (a > b ? a : b));
-  const cortes = ((data ?? []) as MensagemDoLote[])
-    .filter((m) => m.direction === "outbound" && m.sent_via === "ai" && m.created_at < maisRecente)
-    .map((m) => m.created_at);
-  const corte = cortes.length > 0 ? cortes.reduce((a, b) => (a > b ? a : b)) : null;
-  const lote = corte === null ? recebidas : recebidas.filter((m) => m.created_at > corte);
+): Promise<{ pendente: boolean; textos: string[] } | null> {
+  const ultima = () => ctx.supabase.from("messages").select("created_at")
+    .eq("organization_id", ctx.organizationId).eq("conversation_id", conversationId)
+    .order("created_at", { ascending: false }).limit(1);
+  const recebida = await ultima().eq("direction", "inbound").maybeSingle();
+  if (recebida.error) return null;
+  if (!recebida.data) return { pendente: false, textos: [] };
+  const fim = recebida.data.created_at;
+  const anterior = await ultima().eq("direction", "outbound").eq("sent_via", "ai").lt("created_at", fim).maybeSingle();
+  if (anterior.error) return null;
+  let consulta = ctx.supabase.from("messages")
+    .select("type, body, media_derived_text, media_derived_status", { count: "exact" })
+    .eq("organization_id", ctx.organizationId).eq("conversation_id", conversationId)
+    .eq("direction", "inbound").lte("created_at", fim);
+  if (anterior.data) consulta = consulta.gt("created_at", anterior.data.created_at);
+  const { data, count, error } = await consulta;
+  if (error || !Array.isArray(data) || data.length !== count) return null;
+  const lote = data as MensagemDoLote[];
   const textos = lote.map((m) => (m.body?.trim() ? m.body : (m.media_derived_text ?? "")));
   // Pendente é só a mídia cuja leitura AINDA não terminou. A foto que terminou
   // sem texto (adiada por falta de leitor, contato pessoal, vídeo desligado) e
@@ -205,13 +202,14 @@ export const crmDraftProposal: McpToolDefinition<typeof draftProposalInputShape>
     // §5.3 — um rascunho aberto por negócio. O índice único (migration 0402)
     // é a trava de verdade sob corrida; esta pré-checagem só dá o retorno
     // ensinável (o id do rascunho, para o modelo mandar retomar).
-    const { data: rascunhoExistente } = await ctx.supabase
+    const { data: rascunhoExistente, error: erroRascunho } = await ctx.supabase
       .from("crm_proposals")
       .select("id")
       .eq("organization_id", ctx.organizationId)
       .eq("lead_id", input.lead_id)
       .eq("status", "rascunho")
       .maybeSingle();
+    if (erroRascunho) return { error: "Não foi possível consultar o rascunho deste negócio agora." };
     if (rascunhoExistente) {
       return {
         error: "Este negócio já tem um rascunho de proposta aberto — retome-o em vez de criar outro.",
@@ -226,13 +224,14 @@ export const crmDraftProposal: McpToolDefinition<typeof draftProposalInputShape>
     // de outra organização) gravava direto, e o envio mandava o PDF/preços
     // desta proposta no WhatsApp de um contato ERRADO — vazamento de dado
     // entre contatos, ou entre organizações.
-    const { data: conversa } = await ctx.supabase
+    const { data: conversa, error: erroConversa } = await ctx.supabase
       .from("conversations")
       .select("id")
       .eq("organization_id", ctx.organizationId)
       .eq("id", input.conversation_id)
       .eq("contact_id", lead.contact_id)
       .maybeSingle();
+    if (erroConversa) return { error: "Não foi possível verificar a conversa agora." };
     if (!conversa) {
       return { error: "Esta conversa não pertence ao contato deste negócio." };
     }
@@ -260,6 +259,7 @@ export const crmDraftProposal: McpToolDefinition<typeof draftProposalInputShape>
       };
     }
     const lote = await loteDoTurnoAtual(ctx, input.conversation_id);
+    if (!lote) return { error: "Não foi possível conferir todas as mensagens deste turno. Confira a conversa antes de rascunhar." };
     if (lote.pendente) {
       return {
         error: "A mensagem do cliente ainda está sendo transcrita; responda e tente no próximo turno.",
@@ -294,11 +294,12 @@ export const crmDraftProposal: McpToolDefinition<typeof draftProposalInputShape>
     ];
     const produtoIdPorCodigo = new Map<string, string>();
     if (codigosParaResolver.length > 0) {
-      const { data: produtosPorCodigo } = await ctx.supabase
+      const { data: produtosPorCodigo, error: erroProdutos } = await ctx.supabase
         .from("catalog_products")
         .select("id, codigo")
         .eq("organization_id", ctx.organizationId)
         .in("codigo", codigosParaResolver);
+      if (erroProdutos) return { error: "Não foi possível consultar os códigos do catálogo agora." };
       for (const p of (produtosPorCodigo ?? []) as Array<{ id: string; codigo: string }>) {
         produtoIdPorCodigo.set(p.codigo, p.id);
       }
@@ -323,54 +324,55 @@ export const crmDraftProposal: McpToolDefinition<typeof draftProposalInputShape>
     const resolvido = await resolverItensDaProposta(ctx.supabase, ctx.organizationId, itensNormalizados, moeda);
     if (!resolvido.ok) return { error: resolvido.motivo };
 
-    const padroes = await buscarPadroesDaOrganizacao(ctx.supabase, ctx.organizationId);
-    const fuso = await fusoDaOrganizacao(ctx.supabase, ctx.organizationId);
-    const validUntil = somarDiasNoFuso(new Date(), padroes.defaultValidDays, fuso);
-
+    const { data: configuracao, error: erroConfiguracao } = await ctx.supabase.from("organizations")
+      .select("settings, timezone").eq("id", ctx.organizationId).maybeSingle();
+    if (erroConfiguracao || !configuracao) {
+      return { error: "Não foi possível confirmar as condições da proposta nesta organização." };
+    }
+    const padroes = resolverPadroesDaProposta(configuracao.settings);
+    const validUntil = somarDiasNoFuso(new Date(), padroes.defaultValidDays, fusoUtilizavel(configuracao.timezone));
     const agentId = ctx.actor.type === "ai_agent" ? (ctx.actor.agent_id ?? null) : null;
 
-    const { data: proposta, error } = await ctx.supabase
-      .from("crm_proposals")
-      .insert({
-        organization_id: ctx.organizationId,
+    // A mesma transação preserva a origem do briefing e os itens da proposta.
+    // Ninguém precisa apagar um rascunho que outra pessoa já possa ter editado.
+    const { data, error } = await ctx.supabase.rpc("fn_proposta_rascunho_da_conversa", {
+      p_org: ctx.organizationId,
+      p_dados: {
         lead_id: lead.id,
         contact_id: lead.contact_id,
         conversation_id: input.conversation_id,
         titulo: input.titulo,
         condicoes: padroes.defaultConditions,
         valid_until: validUntil,
-        // O prazo que a pessoa falou no briefing, quando a frase trazia número
-        // por extenso. Sem número, nulo — a pessoa preenche no editor.
         prazo_dias_uteis: prazoEmDiasUteisDoBriefing(input.briefing),
         total_cents: resolvido.totalCents,
         pricing_status: resolvido.pricingStatus,
         moeda,
-        status: "rascunho",
         drafted_by_agent_id: agentId,
         template_slug_sugerido: input.template_slug_sugerido ?? null,
-        briefing_json: input.briefing ?? null,
-      })
-      .select("id")
-      .single();
-    if (error) {
-      if ((error as { code?: string }).code === "23505") {
-        return { error: "Este negócio já tem um rascunho de proposta aberto.", motivo: "rascunho_aberto_existe" };
-      }
-      return { error: "Não foi possível criar o rascunho agora." };
+        briefing_json: input.briefing,
+      },
+      p_itens: resolvido.itens,
+    });
+    if (error?.code === "23505") {
+      return { error: "Este negócio já tem um rascunho de proposta aberto.", motivo: "rascunho_aberto_existe" };
     }
-    if (!proposta) return { error: "Não foi possível criar o rascunho agora." };
-
-    const { error: itensErr } = await ctx.supabase.from("crm_proposal_items").insert(
-      resolvido.itens.map((it) => ({ organization_id: ctx.organizationId, proposal_id: proposta.id, ...it })),
-    );
-    if (itensErr) {
-      // Sem isto, o rascunho ficava vazio e — depois da C3 — continuava
-      // ocupando a trava de "um rascunho por negócio" (§5.3): a IA tentaria
-      // de novo e receberia rascunho_aberto_existe apontando pra um rascunho
-      // sem item nenhum, sem jeito óbvio de sair dali pela ferramenta.
-      await ctx.supabase.from("crm_proposals").delete().eq("organization_id", ctx.organizationId).eq("id", proposta.id);
-      return { error: "Não foi possível criar o rascunho agora." };
+    if (error?.code === "40001" && error.message === "catalogo_da_proposta_mudou") {
+      return { error: "O preço do catálogo mudou. Confira os itens antes de criar a proposta." };
     }
+    if (error?.code === "23514" && error.message === "rascunho_conversa_divergente") {
+      return { error: "Confira a conversa e o contato atual do negócio antes de rascunhar." };
+    }
+    const recibo = z.object({
+      id: z.string().uuid(),
+      total_cents: z.literal(resolvido.totalCents),
+      pricing_status: z.literal(resolvido.pricingStatus),
+      itens: z.literal(resolvido.itens.length),
+    }).safeParse(data);
+    if (error || !recibo.success) {
+      return { error: "Não foi possível confirmar a criação. Confira os rascunhos do negócio antes de repetir." };
+    }
+    const proposta = recibo.data;
 
     // D5 — a ferramenta hoje não emitia nada disso. Fire-and-forget: a
     // timeline/auditoria nunca derruba a criação do rascunho.

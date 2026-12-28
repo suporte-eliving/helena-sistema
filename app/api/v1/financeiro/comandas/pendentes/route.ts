@@ -56,25 +56,30 @@ export async function GET(req: NextRequest): Promise<Response> {
     .select(
       "id, title, starts_at, contact_id, event_type_id, status, calendar_event_types(name, default_price_cents)",
     )
+    .eq("organization_id", authz.org.orgId)
     .in("status", ["confirmed", "completed"])
     .gte("starts_at", de)
     .lt("starts_at", agora.toISOString())
     .order("starts_at", { ascending: true })
     .limit(TETO);
 
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+  if (error) return fail("internal_error", "Não foi possível consultar os atendimentos.", 500, { requestId });
   if (!agendamentos?.length) return ok([], { requestId });
 
   // Quais já têm comanda. Uma consulta só, e não uma por agendamento: a segunda
   // forma funciona em desenvolvimento e derruba a tela com trinta atendimentos.
   const ids = agendamentos.map((a) => a.id);
-  const { data: comandas } = await supabase
+  const { data: comandas, error: erroComandas } = await supabase
     .from("sales")
     .select("appointment_id")
+    .eq("organization_id", authz.org.orgId)
     .in("appointment_id", ids)
     .neq("status", "cancelled");
 
-  const jaFaturados = new Set((comandas ?? []).map((c) => c.appointment_id as string));
+  if (erroComandas || !comandas) {
+    return fail("internal_error", "Não foi possível confirmar os atendimentos já faturados.", 500, { requestId });
+  }
+  const jaFaturados = new Set(comandas.map((c) => c.appointment_id as string));
 
   const pendentes = agendamentos
     .filter((a) => !jaFaturados.has(a.id))
