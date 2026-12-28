@@ -89,7 +89,8 @@ function executar(
       cwd: raiz,
       encoding: "utf8",
       env: {
-        PATH: process.env.PATH,
+        NODE_ENV: "test",
+        PATH: process.env.PATH ?? process.env.Path,
         SystemRoot: process.env.SystemRoot,
         LC_ALL: "C",
         GITHUB_ACTIONS: "true",
