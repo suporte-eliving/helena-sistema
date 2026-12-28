@@ -79,7 +79,9 @@ vi.mock("@/lib/ai/agents/escopo", () => ({
   codigoDoEscopo: () => "validation_failed",
 }));
 
+import type * as AcoesAgente from "@/app/app/ai/agents/[id]/_actions";
 import { AgentForm } from "@/app/app/ai/agents/[id]/_components/AgentForm";
+import { followupFlowsListQueryKey } from "@/hooks/followup/useFollowupFlows";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { audit } from "@/lib/audit";
@@ -149,8 +151,25 @@ const VERSAO = {
   created_by: null,
 };
 
-function abrirEditor(locale?: string) {
+// Cada montagem tem seus próprios catálogos de modelos, ferramentas e roteiros.
+// O editor não precisa consultar a instalação de quem executa o teste.
+function cacheDoEditor() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(["ai", "providers", "anthropic", "models"], [{
+    provider: "anthropic",
+    model_id: "claude-sonnet-5",
+    display_name: "Claude Sonnet 5",
+    context_window: null,
+    is_default_for_provider: true,
+  }]);
+  qc.setQueryData(["mcp", "tools"], { tools: [], desligadas: [] });
+  qc.setQueryDefaults(followupFlowsListQueryKey, { staleTime: Infinity });
+  qc.setQueryData(followupFlowsListQueryKey, []);
+  return qc;
+}
+
+function abrirEditor(locale?: string) {
+  const qc = cacheDoEditor();
   const { container } = render(
     <IdiomaProvider locale={locale}>
     <QueryClientProvider client={qc}>
@@ -256,7 +275,7 @@ describe("editor de agente — skills por agente (9107)", () => {
 
   async function versaoSalva(skillNames: string[] | null | undefined) {
     const versao = skillNames === undefined ? VERSAO : { ...VERSAO, skill_names: skillNames };
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const qc = cacheDoEditor();
     const { container } = render(
       <QueryClientProvider client={qc}>
         <AgentForm
@@ -297,7 +316,7 @@ describe("editor de agente — ver as fotos que o cliente envia (9108)", () => {
 
   async function salvar(visao: boolean | undefined, clicarNaChave: boolean) {
     const versao = visao === undefined ? VERSAO : { ...VERSAO, image_vision_enabled: visao };
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const qc = cacheDoEditor();
     const { container } = render(
       <QueryClientProvider client={qc}>
         <AgentForm
@@ -326,7 +345,7 @@ describe("editor de agente — ver as fotos que o cliente envia (9108)", () => {
   }
 
   it("a ajuda diz o custo e o que acontece desligado", () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const qc = cacheDoEditor();
     render(
       <QueryClientProvider client={qc}>
         <AgentForm
@@ -461,11 +480,11 @@ const VERSION_PAYLOAD = {
 // receber `undefined` e mediria um caminho que a produção não tem.
 const CADASTRO_ATUAL = { id: AGENTE, kind: "mcp_agent", archived_at: null, name: "Recepção", description: "atende quem chega", priority: 3, published_version_id: null };
 
+// Carrega a ação real uma vez. Cada caso ainda configura seu próprio banco de teste.
+const real = await vi.importActual<typeof AcoesAgente>("@/app/app/ai/agents/[id]/_actions");
+
 async function salvarNoServidor(cadastro: unknown, agente = CADASTRO_ATUAL) {
   vi.mocked(createAdminClient).mockReturnValue(adminDuble(agente) as never);
-  const real = await vi.importActual<typeof import("@/app/app/ai/agents/[id]/_actions")>(
-    "@/app/app/ai/agents/[id]/_actions",
-  );
   return (real.saveAgentDraftAction as (a: string, b: unknown, c: unknown) => Promise<unknown>)(
     AGENTE,
     VERSION_PAYLOAD,
