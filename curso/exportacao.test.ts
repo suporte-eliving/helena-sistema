@@ -128,7 +128,19 @@ describe("exportação das capturas reais para o site", () => {
     if (caso === "vazio") fs.writeFileSync(arquivo, "");
     if (caso === "texto") fs.writeFileSync(arquivo, "não é uma fotografia");
     if (caso === "symlink") {
-      const fora = path.join(f.pasta, "fora.jpg"); fs.writeFileSync(fora, JPEG); fs.symlinkSync(fora, arquivo);
+      const fora = path.join(f.pasta, "fora.jpg");
+      fs.writeFileSync(fora, JPEG);
+      try {
+        fs.symlinkSync(fora, arquivo);
+      } catch (erro) {
+        // Quando o Windows exige privilégio para o link de arquivo, use um
+        // ponto de junção. O exportador deve recusá-lo antes de abrir o alvo.
+        if (process.platform !== "win32" || (erro as NodeJS.ErrnoException).code !== "EPERM") throw erro;
+        fs.symlinkSync(fora, arquivo, "junction");
+      }
+      expect(fs.lstatSync(arquivo).isSymbolicLink()).toBe(true);
+      expect(path.normalize(fs.readlinkSync(arquivo))).toBe(fora);
+      expect(f.exportar).toThrow(/JPEG .*arquivo regular não vazio esperado/);
     }
     expect(f.exportar).toThrow(/JPEG|fotografia/);
     expect(retrato(f.site)).toEqual(antes);
@@ -137,7 +149,7 @@ describe("exportação das capturas reais para o site", () => {
   it("recusa diretório de fotos da origem redirecionado por symlink", () => {
     const f = fixture(true); const antes = retrato(f.site);
     fs.renameSync(path.join(f.saida, "capturas"), path.join(f.pasta, "fotos-fora"));
-    fs.symlinkSync(path.join(f.pasta, "fotos-fora"), path.join(f.saida, "capturas"), "dir");
+    fs.symlinkSync(path.join(f.pasta, "fotos-fora"), path.join(f.saida, "capturas"), process.platform === "win32" ? "junction" : "dir");
     expect(f.exportar).toThrow(/link/);
     expect(retrato(f.site)).toEqual(antes);
   });
@@ -159,7 +171,7 @@ describe("exportação das capturas reais para o site", () => {
     fs.rmSync(f.destinoFotos, { recursive: true });
     fs.rmdirSync(path.join(f.site, "conteudo/curso/es"));
     fs.mkdirSync(path.join(f.pasta, "destino-alheio"));
-    fs.symlinkSync(path.join(f.pasta, "destino-alheio"), path.join(f.site, "conteudo/curso/es"), "dir");
+    fs.symlinkSync(path.join(f.pasta, "destino-alheio"), path.join(f.site, "conteudo/curso/es"), process.platform === "win32" ? "junction" : "dir");
     antes = retrato(f.site);
     expect(f.exportar).toThrow(/link/);
     expect(retrato(f.site)).toEqual(antes);
