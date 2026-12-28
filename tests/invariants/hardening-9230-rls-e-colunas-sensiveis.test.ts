@@ -131,8 +131,10 @@ beforeAll(() => {
       values ('${MAESTRO_SESS}', '${ORG_A}', '${AGENT}', 'Sessão 9230')
     on conflict (id) do nothing;
 
-    insert into public.maestro_missions (id, organization_id, user_id, session_id, title, goal, status)
-      values ('${MAESTRO_MISSION}', '${ORG_A}', '${AGENT}', '${MAESTRO_SESS}', 'Missão 9230', 'Objetivo', 'running')
+    insert into public.maestro_missions (
+      id, organization_id, requested_by_user_id, requested_by_role, session_id, raw_text, status
+    )
+      values ('${MAESTRO_MISSION}', '${ORG_A}', '${AGENT}', 'agent', '${MAESTRO_SESS}', 'Missão 9230', 'running')
     on conflict (id) do nothing;
 
     insert into public.financial_accounts (id, organization_id, name)
@@ -182,8 +184,8 @@ describe("9230 · P0 #4 — Maestro sem escrita direta em missions/steps e WITH 
     const erroInsert = erroSql(`
       set role authenticated;
       select set_config('request.jwt.claims', '{"sub":"${ADMIN}"}', false);
-      insert into public.maestro_missions (organization_id, user_id, title, goal)
-        values ('${ORG_A}', '${ADMIN}', 'Bypass', 'Bypass');
+      insert into public.maestro_missions (organization_id, requested_by_user_id, requested_by_role, raw_text)
+        values ('${ORG_A}', '${ADMIN}', 'admin', 'Prova de permissão 9230');
     `);
     expect(erroInsert.toLowerCase()).toContain("permission denied");
 

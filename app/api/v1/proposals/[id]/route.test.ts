@@ -56,6 +56,8 @@ interface MundoOpts {
   moedaDaProposta?: string;
   /** Itens devolvidos pelo SELECT de itens (GET e base da PATCH). Default: os 4 fixos. */
   itensFixos?: Linha[];
+  contagemItens?: number | null;
+  limiteItens?: number;
   /** Preço ATUAL por product_id para o `.in` do GET (N4). id ausente = produto apagado. */
   precosAtuaisDoCatalogo?: Record<string, number>;
 }
@@ -82,6 +84,25 @@ function montarMundoDeEdicao(opts: MundoOpts = {}) {
   const consultas: Consulta[] = [];
   const inseridos: Linha[] = [];
   mocks.createClient.mockResolvedValue({
+    rpc: async (nome: string, args: {
+      p_id: string; p_org: string; p_revision: number; p_dados: Linha; p_itens: Linha[];
+    }) => {
+      expect(nome).toBe("fn_proposta_gravar_rascunho");
+      expect(args.p_org).toBe(ORG_ID);
+      expect(args.p_id).toBe(PROPOSAL_ID);
+      if (proposta.organization_id !== args.p_org || proposta.revision !== args.p_revision || proposta.status !== "rascunho") {
+        return { data: null, error: null };
+      }
+      if (opts.falha) return { data: null, error: { code: "23514" } };
+      const novos = args.p_itens.map((linha) => ({
+        ...linha, proposal_id: args.p_id, organization_id: args.p_org,
+      }));
+      itens = itens.filter((linha) => linha.proposal_id !== args.p_id || linha.organization_id !== args.p_org);
+      itens.push(...novos);
+      inseridos.push(...novos);
+      propostaAtualizada = { ...proposta, ...args.p_dados, revision: args.p_revision + 1 };
+      return { data: { proposal: propostaAtualizada, items: novos }, error: null };
+    },
     from(tabela: string) {
       // Preço do catálogo (C3): select→eq→eq→eq→maybeSingle. Não entra na
       // lista de `consultas` — é leitura auxiliar, não escrita da edição.
@@ -110,6 +131,7 @@ function montarMundoDeEdicao(opts: MundoOpts = {}) {
       let atualizacao: Linha = {};
       let linhas: Linha[] = [];
       let ordenarPor: string | undefined;
+      let contarItens = false;
       const corresponde = (linha: Linha) => [...consulta.filtros].every(([campo, valor]) => linha[campo] === valor);
       const executar = async () => {
         const prefixo = tabela === "crm_proposals" ? "proposta" : "itens";
@@ -138,10 +160,18 @@ function montarMundoDeEdicao(opts: MundoOpts = {}) {
           const campo = ordenarPor;
           encontrados.sort((a, b) => Number(a[campo]) - Number(b[campo]));
         }
-        return { data: encontrados, error: null };
+        const { contagemItens = encontrados.length } = opts;
+        return {
+          data: encontrados.slice(0, opts.limiteItens),
+          count: contarItens ? contagemItens : null,
+          error: null,
+        };
       };
       const query = {
-        select: () => query,
+        select: (_colunas: string, opcoes?: { count?: string }) => {
+          contarItens = opcoes?.count === "exact";
+          return query;
+        },
         update: (valores: Linha) => { consulta.operacao = "update"; atualizacao = valores; return query; },
         delete: () => { consulta.operacao = "delete"; return query; },
         insert: (valores: Linha[]) => { consulta.operacao = "insert"; linhas = valores; return query; },
@@ -189,7 +219,9 @@ describe("PATCH /api/v1/proposals/[id]", () => {
     const mundo = montarMundoDeEdicao();
     const res = await mundo.PATCH({ revision: 1, titulo: "Site institucional v2", condicoes: null, valid_until: null, itens: [item] });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ data: { id: PROPOSAL_ID, revision: 2, total_cents: 700000 } });
+    expect(await res.json()).toEqual({
+      data: { id: PROPOSAL_ID, revision: 2, total_cents: 700000, itens: mundo.inseridos },
+    });
     expect(mundo.propostaAtualizada).toMatchObject({ titulo: "Site institucional v2", condicoes: null, valid_until: null, revision: 2, total_cents: 700000 });
     expect(mundo.itens.filter((linha) => linha.proposal_id === PROPOSAL_ID)).toEqual([{ ...item, proposal_id: PROPOSAL_ID, organization_id: ORG_ID }]);
     expect(mocks.requireRole).toHaveBeenCalledWith("agent", expect.objectContaining({ resource: "crm_proposals" }));
@@ -333,12 +365,14 @@ describe("PATCH /api/v1/proposals/[id]", () => {
     expect(mundo.consultas).toHaveLength(0);
   });
 
-  it.each(["proposta.update", "itens.delete", "itens.insert"] as const)("não retorna sucesso nem audita quando falha %s", async (falha) => {
+  it.each(["proposta.select", "proposta.update", "itens.delete", "itens.insert"] as const)("não retorna sucesso nem audita quando falha %s", async (falha) => {
     const mundo = montarMundoDeEdicao({ falha });
     expect((await mundo.PATCH({ revision: 1, itens: [item] })).status).toBe(500);
     expect(mocks.audit).not.toHaveBeenCalled();
-    if (falha !== "itens.insert") expect(mundo.inseridos).toHaveLength(0);
-    if (falha === "proposta.update") expect(mundo.propostaAtualizada).toBeNull();
+    expect(mundo.inseridos).toHaveLength(0);
+    expect(mundo.propostaAtualizada).toBeNull();
+    expect(mundo.itens.filter((linha) => linha.proposal_id === PROPOSAL_ID)).toHaveLength(2);
+    expect(mocks.resolverAvisoDeRevisaoSeProntaOuEncerrada).not.toHaveBeenCalled();
   });
 
   it("grava prazo em dias úteis e pagamento (P1 — nada no produto escrevia essas colunas)", async () => {
@@ -407,6 +441,31 @@ describe("DELETE /api/v1/proposals/[id]", () => {
 });
 
 describe("GET /api/v1/proposals/[id]", () => {
+  it("recusa a página sem a cortesia mesmo quando o subtotal recebido já bate com o total", async () => {
+    const comum = { ...item, organization_id: ORG_ID, proposal_id: PROPOSAL_ID };
+    const mundo = montarMundoDeEdicao({
+      itensFixos: [
+        { ...comum, preco_unitario_cents: 300 },
+        { ...comum, descricao: "Cortesia", position: 2000, preco_unitario_cents: 0 },
+      ],
+      limiteItens: 1,
+    });
+    const res = await mundo.GET();
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ error: { code: "internal_error" } });
+  });
+
+  it.each([null, 0])("recusa a leitura de dois itens com contagem %s", async (contagemItens) => {
+    const mundo = montarMundoDeEdicao({ contagemItens });
+    expect((await mundo.GET()).status).toBe(500);
+  });
+
+  it("aceita uma lista vazia confirmada", async () => {
+    const res = await montarMundoDeEdicao({ itensFixos: [] }).GET();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ data: { itens: [] } });
+  });
+
   it("retorna detalhe e itens ordenados, filtrados pela proposta e organização", async () => {
     const mundo = montarMundoDeEdicao();
     const res = await mundo.GET();

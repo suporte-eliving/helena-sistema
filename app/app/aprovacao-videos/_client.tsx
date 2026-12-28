@@ -101,6 +101,7 @@ import {
   type VideoTargetAccount,
   type VideoTikTokOptions,
 } from "@/lib/video-approval/types";
+import { agendamentoManualUtc, fusoDaGrade, horarioNaGrade } from "@/lib/video-approval/schedule";
 
 interface SocialAccountOption {
   accountId: string;
@@ -345,11 +346,13 @@ function formatBytesMb(bytes: number | null): string {
   return `${mb.toFixed(1)} MB`;
 }
 
-function formatDateTime(iso: string | null, localeTag: string): string {
+function formatDateTime(iso: string | null, localeTag: string, timeZone: string): string {
   if (!iso) return "—";
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return "—";
   return new Intl.DateTimeFormat(localeTag, {
+    timeZone,
+    timeZoneName: "short",
     day: "2-digit",
     month: "2-digit",
     hour: "2-digit",
@@ -582,11 +585,8 @@ function resolveInitialTargets(
   return expandAllAccountsToDefaultTargets(socialAccounts);
 }
 
-function defaultManualDatetime(): string {
-  const date = new Date(Date.now() + 60 * 60 * 1000);
-  date.setMinutes(0, 0, 0);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+function defaultManualDatetime(timezone: string): string {
+  return horarioNaGrade(new Date(Date.now() + 60 * 60 * 1000), timezone).slice(0, 14) + "00";
 }
 
 async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
@@ -790,7 +790,7 @@ function buildCopy(emEspanhol: boolean) {
       errSync: "No fue posible sincronizar Google Drive.",
       errBulkApprove: "No fue posible aprobar el lote de videos.",
       errInvalidSlots: "Indica al menos un horario válido en formato HH:MM.",
-      errInvalidDatetime: "Fecha y hora inválidas.",
+      errInvalidDatetime: "Elige una hora válida que no se repita en la zona horaria de la programación.",
       coverSectionLabel: "Portada fija del perfil (Reels / TikTok)",
       coverPresetHook: "1,8s · Gancho",
       coverPresetAct2: "4,5s · Acto 2",
@@ -1009,7 +1009,7 @@ function buildCopy(emEspanhol: boolean) {
     errSync: "Não foi possível sincronizar o Google Drive.",
     errBulkApprove: "Não foi possível aprovar os vídeos em lote.",
     errInvalidSlots: "Informe ao menos um horário válido no formato HH:MM.",
-    errInvalidDatetime: "Data e horário inválidos.",
+    errInvalidDatetime: "Escolha um horário válido que não se repita no fuso da grade.",
     coverSectionLabel: "Capa fixa da grade do perfil (Reels / TikTok)",
     coverPresetHook: "1,8s · Gancho",
     coverPresetAct2: "4,5s · Ato 2",
@@ -1323,7 +1323,8 @@ function ReviewStation({
   const [showRejectBox, setShowRejectBox] = useState(false);
   const [rejectReason, setRejectReason] = useState(video.rejected_reason ?? "");
   const [showManualSchedule, setShowManualSchedule] = useState(false);
-  const [manualDatetime, setManualDatetime] = useState(defaultManualDatetime);
+  const fuso = fusoDaGrade(source?.timezone);
+  const [manualDatetime, setManualDatetime] = useState(() => defaultManualDatetime(fuso));
   const [useDriveEmbed, setUseDriveEmbed] = useState(() => source?.status !== "connected");
 
   const hasTiktokTarget = useMemo(
@@ -1396,12 +1397,12 @@ function ReviewStation({
 
     let scheduledIso: string | undefined;
     if (mode === "manual_schedule") {
-      const parsed = new Date(manualDatetime);
-      if (Number.isNaN(parsed.getTime())) {
+      const parsed = agendamentoManualUtc(manualDatetime, fuso);
+      if (!parsed) {
         toast.error(copy.errInvalidDatetime);
         return;
       }
-      scheduledIso = parsed.toISOString();
+      scheduledIso = parsed;
     }
 
     setSubmittingAction(mode);
@@ -1494,13 +1495,13 @@ function ReviewStation({
             {video.scheduled_for ? (
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
                 <CalendarClock className="size-3.5" aria-hidden="true" />
-                {copy.scheduledForLabel} {formatDateTime(video.scheduled_for, tagIdioma)}
+                {copy.scheduledForLabel} {formatDateTime(video.scheduled_for, tagIdioma, fuso)}
               </span>
             ) : null}
             {video.published_at ? (
               <span className="inline-flex items-center gap-1 text-xs text-success-fg tabular-nums">
                 <CheckCircle2 className="size-3.5" aria-hidden="true" />
-                {copy.publishedAtLabel} {formatDateTime(video.published_at, tagIdioma)}
+                {copy.publishedAtLabel} {formatDateTime(video.published_at, tagIdioma, fuso)}
               </span>
             ) : null}
           </div>
@@ -1979,7 +1980,7 @@ function ReviewStation({
               <div className="flex flex-wrap items-end gap-2 rounded-lg border border-border bg-surface p-3">
                 <div className="min-w-[200px] flex-1 space-y-1">
                   <Label htmlFor={`manual-date-${video.id}`} className="text-xs">
-                    {copy.scheduleManual}
+                    {copy.scheduleManual} · {formatTimezoneDisplayLabel(fuso)}
                   </Label>
                   <Input
                     id={`manual-date-${video.id}`}
@@ -2139,9 +2140,9 @@ function ReviewStation({
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-muted-foreground tabular-nums">
                         <span>
                           {job.published_at
-                            ? formatDateTime(job.published_at, tagIdioma)
+                            ? formatDateTime(job.published_at, tagIdioma, fuso)
                             : job.submitted_at
-                              ? formatDateTime(job.submitted_at, tagIdioma)
+                              ? formatDateTime(job.submitted_at, tagIdioma, fuso)
                               : "—"}
                         </span>
                         {job.permalink ? (
@@ -3892,7 +3893,7 @@ export function AprovacaoVideosClient() {
                               : ""}
                           </span>
                           <span className="tabular-nums">
-                            {formatDateTime(dateInfo, tagIdioma)}
+                            {formatDateTime(dateInfo, tagIdioma, fusoDaGrade(source?.timezone))}
                           </span>
                         </div>
                       </button>

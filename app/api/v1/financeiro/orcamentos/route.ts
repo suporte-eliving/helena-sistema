@@ -13,7 +13,7 @@ import { z } from "zod";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
-import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { moedaConfirmadaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import {
   copiarOrcamentoSchema,
   orcadoVsRealizadoQuerySchema,
@@ -71,7 +71,10 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
 
   const supabase = await createClient();
-  const moeda = await moedaDaOrganizacao(supabase, authz.org.orgId);
+  const moeda = await moedaConfirmadaDaOrganizacao(supabase, authz.org.orgId);
+  if (!moeda) {
+    return fail("internal_error", "Não foi possível confirmar a moeda da organização.", 500, { requestId });
+  }
 
   const { data, error } = await supabase
     .from("financial_budgets")

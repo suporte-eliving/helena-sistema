@@ -56,6 +56,7 @@ export function ProvedorDeCoresDasEtiquetas({ children }: { children: ReactNode 
     queryKey: [CHAVE_DAS_CORES, orgId],
     enabled: !!orgId,
     staleTime: 5 * 60_000,
+    retry: false, // A rota já repete uma leitura interrompida.
     queryFn: async (): Promise<CoresPorEtiqueta> => {
       // A rota devolve a lista crua do vocabulário (`{tag, cor}`); o mapa é
       // montado AQUI pela mesma função pura que a rota usa para filtrar, para

@@ -12,6 +12,8 @@ vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/propostas/assistente", () => ({ gerarMudancas: vi.fn() }));
+vi.mock("@/lib/ai/skills/db", () => ({ getSkillsPool: vi.fn(() => ({})) }));
+vi.mock("@/lib/agent-engine/edge/llm/credentials", () => ({ llmEdgeConfigFromEnv: vi.fn(() => ({})) }));
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
 const ORG_ID = "22222222-2222-4222-8222-222222222222";
@@ -26,6 +28,11 @@ function pedido(corpo: unknown): NextRequest {
 }
 
 interface MundoOpts {
+  falha?: "proposta" | "itens" | "sem_lista";
+  semProposta?: boolean;
+  moeda?: string;
+  semItens?: boolean;
+  contagemItens?: number | null;
   lancarNoGerar?: "orcamento" | "provider" | "model";
   status?: string;
   suporteReadOnly?: boolean;
@@ -66,6 +73,7 @@ function montarMundoDeAssistente(opts: MundoOpts = {}) {
     briefing_json: opts.briefingJson ?? null,
     status: opts.status ?? "rascunho",
     revision: 1,
+    moeda: opts.moeda ?? "BRL",
   };
 
   const itens = [
@@ -76,21 +84,32 @@ function montarMundoDeAssistente(opts: MundoOpts = {}) {
     from: (tabela: string) => {
       if (tabela === "crm_proposals") {
         return {
-          select: () => ({
+          select: (campos: string) => ({
             eq: () => ({
               eq: () => ({
-                maybeSingle: async () => ({ data: proposta, error: null }),
+                maybeSingle: async () => {
+                  if (opts.falha === "proposta") return { data: null, error: { code: "XX000" } };
+                  if (opts.semProposta) return { data: null, error: null };
+                  const moeda = campos.split(",").some((c) => c.trim() === "moeda") ? proposta.moeda : undefined;
+                  return { data: { ...proposta, moeda }, error: null };
+                },
               }),
             }),
           }),
         };
       }
       if (tabela === "crm_proposal_items") {
+        const lista = opts.semItens ? [] : itens;
+        const { contagemItens = lista.length } = opts;
         return {
-          select: () => ({
+          select: (_colunas: string, opcoes?: { count?: string }) => ({
             eq: () => ({
               eq: () => ({
-                order: async () => ({ data: itens, error: null }),
+                order: async () => ({
+                  data: opts.falha ? null : lista,
+                  count: opcoes?.count === "exact" ? contagemItens : null,
+                  error: opts.falha === "itens" ? { code: "XX000" } : null,
+                }),
               }),
             }),
           }),
@@ -135,6 +154,44 @@ function montarMundoDeAssistente(opts: MundoOpts = {}) {
 
 describe("POST /api/v1/proposals/[id]/assistant", () => {
   beforeEach(() => vi.restoreAllMocks());
+
+  it("proposta ausente mantém 404 e não consome uma chamada", async () => {
+    const mundo = montarMundoDeAssistente({ semProposta: true });
+    const res = await mundo.POST({ instrucao: "revise o preço" });
+    expect(res.status).toBe(404);
+    expect(mundo.gerarMudancasChamado).toBe(false);
+  });
+
+  it.each(["proposta", "itens", "sem_lista"] as const)("falha de leitura %s interrompe a geração", async (falha) => {
+    const mundo = montarMundoDeAssistente({ falha });
+    const res = await mundo.POST({ instrucao: "revise o preço" });
+    expect(res.status).toBe(500);
+    expect(res.body.error.code).toBe("internal_error");
+    expect(mundo.gerarMudancasChamado).toBe(false);
+  });
+
+  it.each([null, 0, 2])("não aciona o assistente com um item recebido e contagem %s", async (contagemItens) => {
+    const mundo = montarMundoDeAssistente({ contagemItens });
+    const res = await mundo.POST({ instrucao: "revise o preço" });
+    expect(res.status).toBe(500);
+    expect(res.body.error.code).toBe("internal_error");
+    expect(mundo.gerarMudancasChamado).toBe(false);
+  });
+
+  it("sem identificação válida da moeda, não presume BRL nem aciona o assistente", async () => {
+    const mundo = montarMundoDeAssistente({ moeda: "" });
+    const res = await mundo.POST({ instrucao: "revise o preço" });
+    expect(res.status).toBe(500);
+    expect(mundo.gerarMudancasChamado).toBe(false);
+  });
+
+  it("permite editar o título de um rascunho em USD cuja lista está vazia", async () => {
+    const mundo = montarMundoDeAssistente({ moeda: "USD", semItens: true });
+    const res = await mundo.POST({ instrucao: "renomeie o projeto" });
+    expect(res.status).toBe(200);
+    expect(res.body.data.revision).toBe(1);
+    expect(vi.mocked(gerarMudancas).mock.calls.at(-1)?.[0].estado).toMatchObject({ moeda: "USD", itens: [] });
+  });
 
   it("orcamento estourado (LlmBudgetExceededError): 200 com disponivel=false, motivo da mensagem do erro", async () => {
     const mundo = montarMundoDeAssistente({ lancarNoGerar: "orcamento" });

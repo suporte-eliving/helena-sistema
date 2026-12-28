@@ -465,6 +465,32 @@ export function MaestroFloatingBubble() {
     () => false,
   );
   const [aberto, setAberto] = useState(false);
+  const entrada = useRef<HTMLTextAreaElement>(null);
+  const minimizar = useRef<HTMLButtonElement>(null);
+  const abrirTexto = useRef<HTMLButtonElement>(null);
+  const abrirVoz = useRef<HTMLButtonElement>(null);
+  const origem = useRef<HTMLElement | "texto" | "voz" | null>(null);
+
+  useEffect(() => {
+    const anterior = origem.current;
+    if (!anterior) return;
+    if (aberto) {
+      const alvo = anterior === "voz" || entrada.current?.disabled ? minimizar : entrada;
+      alvo.current?.focus({ preventScroll: true });
+      return;
+    }
+    // Os gatilhos são remontados ao minimizar. Alt+M também pode ter vindo
+    // de um campo fora do balão, cuja seleção precisa ser preservada.
+    origem.current = null;
+    if (document.activeElement !== document.body) return;
+    const alvo =
+      anterior === "voz"
+        ? abrirVoz.current
+        : anterior === "texto" || !anterior.isConnected
+          ? abrirTexto.current
+          : anterior;
+    alvo?.focus({ preventScroll: true });
+  }, [aberto]);
   const [carregouInicial, setCarregouInicial] = useState(false);
 
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -957,14 +983,21 @@ export function MaestroFloatingBubble() {
 
   useEffect(() => {
     function aoPressionarAtalho(e: KeyboardEvent) {
+      if (e.defaultPrevented || e.isComposing || e.repeat) return;
       if (e.altKey && (e.key === "m" || e.key === "M")) {
+        const atual = document.activeElement;
+        const camada = atual?.closest('[role="dialog"], [role="alertdialog"], [role="menu"]');
+        if (camada && camada !== entrada.current?.closest('[role="dialog"]')) return;
         e.preventDefault();
-        setAberto((atual) => !atual);
+        if (!aberto) {
+          origem.current = atual instanceof HTMLElement && atual !== document.body ? atual : "texto";
+        }
+        setAberto(!aberto);
       }
     }
     window.addEventListener("keydown", aoPressionarAtalho);
     return () => window.removeEventListener("keydown", aoPressionarAtalho);
-  }, []);
+  }, [aberto]);
 
   const reproduzirRespostaDaMissao = useCallback(
     async (missao: MissaoResumida) => {
@@ -1020,6 +1053,7 @@ export function MaestroFloatingBubble() {
   }, [capturaVoz, modoConversaVoz, pararAudioAtual]);
 
   const abrirDiretoPorVoz = useCallback(async () => {
+    origem.current = "voz";
     setAberto(true);
     setResponderComVoz(true);
     pararAudioAtual();
@@ -1048,7 +1082,11 @@ export function MaestroFloatingBubble() {
           <button
             type="button"
             data-testid="maestro-floating-open"
-            onClick={() => setAberto(true)}
+            ref={abrirTexto}
+            onClick={() => {
+              origem.current = "texto";
+              setAberto(true);
+            }}
             aria-label={t("Falar com o Maestro")}
             className="flex items-center gap-2 rounded-l-full py-2.5 pr-3 pl-4 text-sm font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
@@ -1070,6 +1108,7 @@ export function MaestroFloatingBubble() {
           <button
             type="button"
             data-testid="maestro-floating-mic"
+            ref={abrirVoz}
             onClick={() => {
               void abrirDiretoPorVoz();
             }}
@@ -1083,6 +1122,23 @@ export function MaestroFloatingBubble() {
       ) : (
         <section
           role="dialog"
+          onKeyDown={(evento) => {
+            if (
+              evento.key !== "Escape" ||
+              evento.defaultPrevented ||
+              evento.nativeEvent.isComposing ||
+              !(evento.target instanceof Element)
+            ) return;
+            // Um menu ou diálogo sobreposto precisa consumir seu próprio Escape.
+            const camada = evento.target.closest(
+              '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [aria-expanded="true"]',
+            );
+            if (camada !== evento.currentTarget || evento.currentTarget.closest('[aria-hidden="true"], [inert]')) return;
+            if (capturaVoz.isRecording || capturaVoz.isTranscribing) return;
+            evento.preventDefault();
+            evento.stopPropagation();
+            setAberto(false);
+          }}
           aria-label={t("Maestro — Orquestrador Geral")}
           data-testid="maestro-floating-panel"
           className="ds-surge fixed right-3 bottom-[calc(max(var(--rodape-ocupado,0px),3.5rem)+0.75rem)] z-50 flex max-h-[min(640px,calc(100dvh-var(--faixas-de-cima,0px)-max(var(--rodape-ocupado,0px),3.5rem)-1.5rem))] w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl border border-border/90 bg-surface text-text shadow-xl sm:right-20 sm:bottom-[calc(var(--rodape-ocupado,0px)+1.25rem)] sm:max-h-[min(640px,calc(100dvh-var(--faixas-de-cima,0px)-var(--rodape-ocupado,0px)-2.5rem))] sm:w-[440px]"
@@ -1160,6 +1216,7 @@ export function MaestroFloatingBubble() {
                 className="h-7 w-7 p-0"
                 title={t("Minimizar assistente")}
                 aria-label={t("Minimizar assistente")}
+                ref={minimizar}
                 onClick={() => setAberto(false)}
               >
                 <X size={16} aria-hidden />
@@ -1461,6 +1518,7 @@ export function MaestroFloatingBubble() {
             className="border-t bg-background p-3"
           >
             <textarea
+              ref={entrada}
               rows={2}
               aria-label={t("Falar com o Maestro")}
               value={rascunho}

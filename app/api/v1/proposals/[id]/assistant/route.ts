@@ -34,23 +34,29 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (!parsed.success) return fail("validation_failed", t("Campos inválidos."), 422, { requestId });
 
   const supabase = await createClient();
-  const { data: proposta } = await supabase
+  const { data: proposta, error: erroProposta } = await supabase
     .from("crm_proposals")
-    .select("titulo, condicoes, valid_until, briefing_json, status, revision")
+    .select("titulo, condicoes, valid_until, briefing_json, status, revision, moeda")
     .eq("organization_id", authz.org.orgId)
     .eq("id", id)
     .maybeSingle();
+  if (erroProposta || (proposta && !/^[A-Z]{3}$/.test(proposta.moeda))) {
+    return fail("internal_error", t("Não foi possível carregar os dados do documento agora."), 500, { requestId });
+  }
   if (!proposta) return fail("not_found", t("Proposta não encontrada."), 404, { requestId });
   if (proposta.status !== "rascunho") {
     return fail("proposal_context_stale", t("Só é possível ajustar um rascunho."), 409, { requestId });
   }
 
-  const { data: itens } = await supabase
+  const { data: itens, error: erroItens, count: totalItens } = await supabase
     .from("crm_proposal_items")
-    .select("id, product_id, descricao, quantidade, preco_unitario_cents, desconto_cents, position")
+    .select("id, product_id, descricao, quantidade, preco_unitario_cents, desconto_cents, position", { count: "exact" })
     .eq("organization_id", authz.org.orgId)
     .eq("proposal_id", id)
     .order("position");
+  if (erroItens || !Array.isArray(itens) || totalItens !== itens.length) {
+    return fail("internal_error", t("Não foi possível carregar os dados do documento agora."), 500, { requestId });
+  }
 
   const briefing =
     proposta.briefing_json && typeof proposta.briefing_json === "object" && !Array.isArray(proposta.briefing_json)
@@ -59,10 +65,11 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
 
   const estado: EstadoDaProposta = {
     titulo: proposta.titulo,
+    moeda: proposta.moeda,
     condicoes: proposta.condicoes,
     valid_until: proposta.valid_until,
     briefing,
-    itens: itens ?? [],
+    itens,
   };
 
   try {

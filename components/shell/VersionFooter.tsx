@@ -35,17 +35,19 @@ export function VersionFooter({
   // número vazio, apontando para uma tela que não tem o que oferecer.
   const alerta = data.is_owner && data.update_available;
 
+  const descricao = data.identity && data.identity.status !== "confirmed"
+    ? `${titulo} — ${t("Execução não confirmada")}`
+    : titulo;
+
   const instalada = (
     <p
       className={cn(
         "truncate px-3 py-1 text-[11px] text-text-muted tabular-nums",
         collapsed && "px-1 text-center",
       )}
-      title={
-        data.identity && data.identity.status !== "confirmed"
-          ? `${titulo} — ${t("Execução não confirmada")}`
-          : titulo
-      }
+      title={descricao}
+      role={collapsed ? "status" : undefined}
+      aria-label={collapsed ? descricao : undefined}
     >
       {collapsed
         ? label
@@ -66,6 +68,7 @@ export function VersionFooter({
       <Link
         href="/app/settings/atualizacao"
         onClick={onNavigate}
+        aria-label={collapsed ? [t("Nova versão"), novo, t("disponível")].filter(Boolean).join(" ") : undefined}
         title={`${t("Nova versão")} ${novo} ${t("disponível")}`}
         className={cn(
           "flex items-center gap-2 rounded-md px-3 py-2 text-xs text-text transition-colors duration-fast ease-out hover:bg-surface-elevated",

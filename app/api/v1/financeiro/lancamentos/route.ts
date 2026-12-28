@@ -22,13 +22,14 @@ import { z } from "zod";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
-import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { moedaConfirmadaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { conferirContaDoLancamento } from "@/lib/financeiro/conta-do-lancamento";
+import { lancamentosComObrigacao } from "@/lib/financeiro/vinculos-operacoes";
+import { lerConjunto } from "@/lib/operacoes/paginas";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
-
-const LIMITE_MAXIMO = 500;
 
 const dataIsoSchema = z
   .string()
@@ -73,24 +74,41 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
 
   const supabase = await createClient();
-  let q = supabase
-    .from("financial_entries")
-    .select(
-      "id, account_id, account_plan_id, supplier_id, sale_id, direction, amount_cents, currency, description, entry_date, competence_date, due_date, status, paid_at, origin, reverses_entry_id, created_at",
-    )
-    .eq("organization_id", authz.org.orgId)
-    .order("entry_date", { ascending: false })
-    .limit(LIMITE_MAXIMO);
+  const { data, error } = await lerConjunto((inicio, fim) => {
+    let q = supabase
+      .from("financial_entries")
+      .select(
+        "id, account_id, account_plan_id, supplier_id, sale_id, direction, amount_cents, currency, description, entry_date, competence_date, due_date, status, paid_at, origin, reverses_entry_id, created_at",
+        { count: "exact" },
+      )
+      .eq("organization_id", authz.org.orgId)
+      .order("entry_date", { ascending: false })
+      .order("id");
 
-  if (de) q = q.gte("entry_date", de);
-  if (ate) q = q.lte("entry_date", ate);
-  if (status === "pending" || status === "paid") q = q.eq("status", status);
-  if (semPlano) q = q.is("account_plan_id", null).is("sale_id", null);
+    if (de) q = q.gte("entry_date", de);
+    if (ate) q = q.lte("entry_date", ate);
+    if (status === "pending" || status === "paid") q = q.eq("status", status);
+    if (semPlano) q = q.is("account_plan_id", null).is("sale_id", null);
 
-  const { data, error } = await q;
-  if (error) return fail("internal_error", error.message, 500, { requestId });
-
-  return ok(data ?? [], { requestId });
+    return q.range(inicio, fim);
+  });
+  if (error) {
+    if (error.code === "LIMITE")
+      return fail("validation_failed", error.message, 422, { requestId });
+    return fail("internal_error", "Não foi possível consultar os lançamentos.", 500, { requestId });
+  }
+  const ids = data
+    .filter((row) => row.origin === "manual" && row.status === "pending")
+    .map((row) => row.id);
+  const vinculados = await lancamentosComObrigacao(supabase, authz.org.orgId, ids);
+  if (!vinculados)
+    return fail("internal_error", "Não foi possível verificar a origem dos lançamentos.", 500, {
+      requestId,
+    });
+  return ok(
+    data.map((row) => ({ ...row, vinculado_obrigacao: vinculados.has(row.id) })),
+    { requestId },
+  );
 }
 
 export async function POST(req: NextRequest): Promise<Response> {
@@ -124,15 +142,17 @@ export async function POST(req: NextRequest): Promise<Response> {
     }
   }
 
-  // ─── A MOEDA É DA ORGANIZAÇÃO, NUNCA DO CORPO (#3379) ──────────────────
-  //
-  // `financial_entries.currency` tem `default 'BRL'` e este insert não mandava
-  // nada: numa organização em dólar o lançamento manual de `1,300` gravava
-  // 130000 centavos em BRL — o número certo depois do #3378, com o rótulo de
-  // outra unidade na lista, que é o pior desfecho porque parece certo. Mesmo
-  // leitor da comanda (`moedaDaOrganizacao`), e o corpo nem declara o campo: o
-  // Zod o descarta antes de chegar aqui.
-  const moeda = await moedaDaOrganizacao(supabase, authz.org.orgId);
+  // A organização define a moeda. O corpo da requisição não pode substituí-la.
+  const moeda = await moedaConfirmadaDaOrganizacao(supabase, authz.org.orgId);
+  if (!moeda) {
+    return fail("internal_error", "Não foi possível confirmar a moeda da organização.", 500, { requestId });
+  }
+  const recusa = await conferirContaDoLancamento(
+    supabase, authz.org.orgId, lido.data.account_id, moeda,
+  );
+  if (recusa) {
+    return fail(recusa.codigo, recusa.mensagem, recusa.codigo === "internal_error" ? 500 : 422, { requestId });
+  }
 
   const { data, error } = await supabase
     .from("financial_entries")

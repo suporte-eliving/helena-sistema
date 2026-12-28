@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -101,6 +101,7 @@ export function PaletaDeDestinos({
   onAskMaestro,
 }: PaletaDeDestinosProps) {
   const rotuloGrupo = useMemo(() => new Map(grupos.map((g) => [g.id, g.label])), [grupos]);
+  const origem = useRef<HTMLElement | null>(null);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -119,7 +120,22 @@ export function PaletaDeDestinos({
         notebook, passava do rodapé. Centralizada, a sobra se reparte nas duas
         pontas e o teto do `DialogContent` resolve o resto com rolagem.
       */}
-      <DialogContent className="max-w-2xl gap-0 overflow-hidden p-0 sm:max-w-3xl">
+      <DialogContent
+        className="max-w-2xl gap-0 overflow-hidden p-0 sm:max-w-3xl"
+        onOpenAutoFocus={() => {
+          // A paleta não tem DialogTrigger. Guarde a origem antes de o Radix
+          // focar o primeiro campo, inclusive quando o atalho veio de outro editor.
+          const atual = document.activeElement;
+          origem.current = atual instanceof HTMLElement && atual !== document.body ? atual : null;
+        }}
+        onCloseAutoFocus={(evento) => {
+          const anterior = origem.current;
+          origem.current = null;
+          if (!anterior?.isConnected || document.activeElement !== document.body) return;
+          evento.preventDefault();
+          anterior.focus({ preventScroll: true });
+        }}
+      >
         <DialogTitle className="sr-only">{titulo}</DialogTitle>
         {/* O miolo é um componente à parte porque o Radix o DESMONTA ao fechar:
             busca e destaque nascem zerados na próxima abertura por construção,
@@ -264,7 +280,6 @@ function Resultados({
       <div className="flex items-center gap-3 border-b px-4 pr-14">
         <MagnifyingGlass size={18} aria-hidden className="shrink-0 text-muted-foreground" />
         <input
-          autoFocus
           role="combobox"
           aria-label={titulo}
           aria-expanded

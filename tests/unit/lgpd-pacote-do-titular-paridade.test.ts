@@ -450,7 +450,7 @@ function payloadDePortugal(): ExportPayload {
 
 async function textoDoPdf(bytes: Buffer): Promise<string> {
   const fontes =
-    join(dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json")), "standard_fonts") + sep;
+    join(dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json")), "standard_fonts").split(sep).join("/") + "/";
   const doc = await getDocument({ data: new Uint8Array(bytes), standardFontDataUrl: fontes }).promise;
   const paginas: string[] = [];
   for (let n = 1; n <= doc.numPages; n++) {

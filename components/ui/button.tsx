@@ -39,7 +39,7 @@ const buttonVariants = cva(
         outline:
           "bg-surface text-text border border-border hover:border-border-strong hover:bg-surface-elevated",
         ghost: "bg-transparent text-text hover:bg-surface-elevated hover:text-text",
-        destructive: "bg-error text-white hover:brightness-95 shadow-xs",
+        destructive: "bg-error text-destructive-foreground hover:brightness-95 shadow-xs",
         link: "bg-transparent text-accent underline underline-offset-4 decoration-1 hover:decoration-2 h-auto p-0 active:scale-100",
       },
       // Alturas de toque: abaixo de `lg` (mesmo corte que o resto da casca

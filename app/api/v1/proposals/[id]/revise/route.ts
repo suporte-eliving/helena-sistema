@@ -1,6 +1,7 @@
 /**
  * POST /api/v1/proposals/[id]/revise — D4. Cria a v2 em RASCUNHO a partir de
- * uma proposta ENVIADA: copia titulo/condicoes/valid_until/itens, herda
+ * uma proposta ENVIADA: copia título, condições, prazo, pagamento, validade e itens,
+ * herda
  * numero/ano, aponta substitui_id para a v1. A v1 CONTINUA `enviada` — só
  * vira `substituida` quando a v2 for efetivamente enviada
  * (app/api/v1/proposals/[id]/send/route.ts).
@@ -40,12 +41,13 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   const motivo = parsedBody.success ? (parsedBody.data.motivo ?? null) : null;
   const admin = createAdminClient();
 
-  const { data: proposta } = await admin
+  const { data: proposta, error: erroProposta } = await admin
     .from("crm_proposals")
     .select("*")
     .eq("organization_id", authz.org.orgId)
     .eq("id", id)
     .maybeSingle();
+  if (erroProposta) return fail("internal_error", t("Falha ao carregar a proposta."), 500, { requestId });
   if (!proposta) return fail("not_found", t("Proposta não encontrada."), 404, { requestId });
 
   let decisao;
@@ -55,12 +57,16 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     return fail("proposal_context_stale", t("Esta proposta não pode ser revisada neste estado."), 409, { requestId });
   }
 
-  const { data: itensDaV1 } = await admin
+  const { data: itensDaV1, error: erroItens, count: totalItens } = await admin
     .from("crm_proposal_items")
-    .select("*")
+    .select("*", { count: "exact" })
     .eq("organization_id", authz.org.orgId)
     .eq("proposal_id", id)
     .order("position");
+  // Uma lista vazia é válida. A cópia exige confirmação de que todos os itens chegaram.
+  if (erroItens || !Array.isArray(itensDaV1) || totalItens !== itensDaV1.length) {
+    return fail("internal_error", t("Falha ao carregar os itens."), 500, { requestId });
+  }
 
   // Achado Importante da revisão C4: copiar `preco_unitario_cents` da v1 sem
   // passar pelo resolvedor único (C3, D5) reintroduzia a mesma classe de bug
@@ -70,7 +76,7 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   const resolvido = await resolverItensDaProposta(
     admin,
     authz.org.orgId,
-    (itensDaV1 ?? []).map((it) => ({
+    itensDaV1.map((it) => ({
       product_id: it.product_id,
       descricao: it.descricao,
       quantidade: it.quantidade,
@@ -98,6 +104,8 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
       conversation_id: proposta.conversation_id,
       titulo: proposta.titulo,
       condicoes: proposta.condicoes,
+      prazo_dias_uteis: proposta.prazo_dias_uteis,
+      pagamento: proposta.pagamento,
       valid_until: proposta.valid_until,
       total_cents: resolvido.totalCents,
       pricing_status: resolvido.pricingStatus,

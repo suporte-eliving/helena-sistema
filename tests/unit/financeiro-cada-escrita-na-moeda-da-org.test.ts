@@ -51,7 +51,7 @@ let insercoes: Record<string, Array<Record<string, unknown>>> = {};
  *
  * `maybeSingle` responde `organizations.currency` — é por ali que
  * `moedaDaOrganizacao` (o único leitor da moeda, `lib/catalogo/moeda-da-org.ts`)
- * resolve a unidade no servidor. As demais tabelas devolvem `null`.
+ * resolve a unidade no servidor. A conta ativa usa a mesma moeda.
  */
 function montarMundo(moedaDaOrganizacao: string) {
   insercoes = {};
@@ -86,8 +86,13 @@ function montarMundo(moedaDaOrganizacao: string) {
       return elo;
     };
 
-    cadeia.maybeSingle = async () =>
-      tabela === "organizations" ? { data: { currency: moedaDaOrganizacao }, error: null } : { data: null, error: null };
+    cadeia.maybeSingle = async () => {
+      if (tabela === "organizations") return { data: { currency: moedaDaOrganizacao }, error: null };
+      if (tabela === "financial_accounts") {
+        return { data: { id: CONTA, organization_id: ORG, currency: moedaDaOrganizacao, is_active: true }, error: null };
+      }
+      return { data: null, error: null };
+    };
     cadeia.single = async () => ({ data: null, error: null });
     cadeia.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
       Promise.resolve({ data: [], error: null }).then(resolve, reject);

@@ -165,6 +165,14 @@ function comandaGravada(): Record<string, unknown> {
 beforeEach(() => vi.clearAllMocks());
 
 describe("POST /api/v1/financeiro/comandas", () => {
+  it("não abre comanda na unidade do corpo quando a moeda da empresa não foi confirmada", async () => {
+    montarMundo({ moedaDaOrganizacao: "???" });
+    const { POST } = await import("@/app/api/v1/financeiro/comandas/route");
+    const res = await POST(pedido(CORPO_COMANDA, { contact_id: CONTACT, currency: "BRL" }));
+    expect(res.status).toBe(500);
+    expect(insercoes.sales).toBeUndefined();
+  });
+
   it("a comanda nasce em EUR quando a organização é em euro", async () => {
     montarMundo({ moedaDaOrganizacao: "EUR" });
     const { POST } = await import("@/app/api/v1/financeiro/comandas/route");
@@ -209,6 +217,14 @@ describe("POST /api/v1/financeiro/comandas", () => {
 });
 
 describe("POST /api/v1/financeiro/comandas/faturar-lote", () => {
+  it("interrompe todo o lote antes da venda se a unidade da empresa estiver inválida", async () => {
+    montarMundo({ moedaDaOrganizacao: "???" });
+    const { POST } = await import("@/app/api/v1/financeiro/comandas/faturar-lote/route");
+    const res = await POST(pedido(CORPO_LOTE, LOTE));
+    expect(res.status).toBe(500);
+    expect(insercoes.sales).toBeUndefined();
+  });
+
   it("a comanda do lote nasce em EUR quando a organização é em euro", async () => {
     montarMundo({ moedaDaOrganizacao: "EUR" });
     const { POST } = await import("@/app/api/v1/financeiro/comandas/faturar-lote/route");

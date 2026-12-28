@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { requireLocalRequest, readBody } from "@/integrations/server";
 import { workspaceError } from "@/operations/http";
-import { nativeServerWorkerEnabled } from "@/operations/native-server-worker.mjs";
+import { nativeServerWorkerEnabledForOrg } from "@/operations/native-server-worker.mjs";
 import {
 	safeWorkspace,
 	importLegacySettings,
@@ -179,7 +179,7 @@ export async function POST(request: Request) {
 				]);
 				result = {
 					...safeWorkspace(),
-					nativeServerWorker: nativeServerWorkerEnabled(),
+					nativeServerWorker: nativeServerWorkerEnabledForOrg(currentOrgId()),
 					picsartSocial,
 					scheduler: schedulerStatus(),
 					engines: {

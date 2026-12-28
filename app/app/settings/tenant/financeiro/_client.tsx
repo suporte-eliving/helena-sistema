@@ -433,7 +433,7 @@ export function CatalogoFinanceiro({
 
       <Recorrencias
         recorrencias={recorrencias.data ?? []}
-        contas={(contas.data ?? []).map((c) => ({ id: c.id, name: c.name }))}
+        contas={(contas.data ?? []).filter((c) => c.currency)}
         planos={(planos.data ?? []).map((p) => ({
           id: p.id,
           code: p.code,
@@ -442,9 +442,17 @@ export function CatalogoFinanceiro({
         }))}
         podeEditar={podeEditar}
         carregando={recorrencias.isLoading}
-        onCriar={(corpo) => criar.mutate({ tipo: "recorrencias", corpo })}
+        carregandoContas={contas.isLoading}
+        erroLista={recorrencias.isError}
+        erroContas={contas.isError}
+        repetindo={recorrencias.isFetching || contas.isFetching}
+        onRepetir={() => {
+          if (recorrencias.isError) void recorrencias.refetch();
+          if (contas.isError) void contas.refetch();
+        }}
+        onCriar={(corpo) => criar.mutateAsync({ tipo: "recorrencias", corpo })}
         onEditar={(id, corpo, aoSalvar) =>
-          editar.mutate({ tipo: "recorrencias", id, corpo }, { onSuccess: aoSalvar })
+          editar.mutateAsync({ tipo: "recorrencias", id, corpo }).then(aoSalvar)
         }
         onInativar={(id) => inativar.mutate({ tipo: "recorrencias", id })}
       />

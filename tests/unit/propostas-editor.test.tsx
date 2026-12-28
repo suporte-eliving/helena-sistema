@@ -22,6 +22,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import ProposalPage from "@/app/app/proposals/[id]/page";
+import { ApiError } from "@/lib/api/types";
 
 const mockProposalData = {
   id: "proposta-a",
@@ -132,9 +133,13 @@ describe("editor de propostas", () => {
     });
     expect(screen.queryByRole("button", { name: "Salvar" })).not.toBeInTheDocument();
     expect(screen.queryByText("+ Item à mão")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ver como o cliente recebe" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Enviar ao cliente" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Descartar rascunho" })).toBeNull();
   });
 
   it("desabilita campos para suporte read-only", async () => {
+    mocks.resolveActiveOrg.mockResolvedValue({ orgId: "org-a", role: "manager" });
     mocks.requireAuth.mockResolvedValue({
       id: "user",
       is_platform_admin: true,
@@ -145,6 +150,9 @@ describe("editor de propostas", () => {
       expect(screen.getByDisplayValue("Consultoria")).toBeDisabled();
     });
     expect(screen.queryByRole("button", { name: "Salvar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Enviar ao cliente" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Descartar rascunho" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Ver como o cliente recebe" })).toBeEnabled();
   });
 
   it("desabilita campos quando status não é rascunho", async () => {
@@ -203,14 +211,7 @@ describe("editor de propostas", () => {
   it("mostra mensagem de erro quando proposta mudou (409)", async () => {
     const userSetup = userEvent.setup();
     mocks.patch.mockRejectedValue(
-      new Error(
-        JSON.stringify({
-          error: {
-            code: "proposal_context_stale",
-            message: "A proposta mudou (ou não está mais em rascunho). Recarregue antes de editar.",
-          },
-        }),
-      ),
+      new ApiError(409, "proposal_context_stale", undefined, "req-409", "A proposta mudou."),
     );
     render(await ProposalPage({ params: Promise.resolve({ id: "proposta-a" }) }));
     const salvarBtn = await screen.findByRole("button", { name: "Salvar" });

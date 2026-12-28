@@ -23,12 +23,14 @@ export const dynamic = "force-dynamic";
 const SEGMENTOS_PROIBIDOS = new Set(["__proto__", "constructor", "prototype"]);
 
 const secaoSchema = z.object({
+  atualizadoEm: z.string().min(1).max(64).optional(),
   secaoId: z.string().trim().min(1).max(100),
   // null = voltar ao texto do modelo. Texto vazio não é aceito: esvaziar uma
   // seção obrigatória sem dizer nada é pior que o [a definir] que ela tinha.
   texto: z.string().trim().min(1).max(20000).nullable(),
 });
 const campoSchema = z.object({
+  atualizadoEm: z.string().min(1).max(64).optional(),
   campo: z
     .string()
     .max(200)
@@ -58,16 +60,18 @@ interface LinhaDaProposta {
   total_cents: number;
   moeda: string;
   created_at: string;
+  updated_at: string;
+  revision: number;
 }
 
-async function buscarProposta(admin: Admin, orgId: string, id: string): Promise<LinhaDaProposta | null> {
-  const { data } = await admin
+async function buscarProposta(admin: Admin, orgId: string, id: string) {
+  const { data, error } = await admin
     .from("crm_proposals")
     .select("*")
     .eq("organization_id", orgId)
     .eq("id", id)
     .maybeSingle();
-  return (data as LinhaDaProposta | null) ?? null;
+  return { proposta: (data as LinhaDaProposta | null) ?? null, error };
 }
 
 async function buscarContato(admin: Admin, orgId: string, contactId: string | null): Promise<ContatoParaDocumento | null> {
@@ -98,10 +102,12 @@ export async function GET(_req: NextRequest, ctx: Ctx): Promise<Response> {
   const { id } = await ctx.params;
   const admin = createAdminClient();
 
-  const proposta = await buscarProposta(admin, authz.org.orgId, id);
+  const { proposta, error: erroProposta } = await buscarProposta(admin, authz.org.orgId, id);
+  if (erroProposta) return fail("internal_error", t("Não foi possível carregar os dados do documento agora."), 500, { requestId });
   if (!proposta) return fail("not_found", t("Proposta não encontrada."), 404, { requestId });
 
   const base = {
+    atualizadoEm: proposta.updated_at,
     status: proposta.status,
     modeloSlug: proposta.template_slug,
     modeloSlugSugerido: proposta.template_slug_sugerido,
@@ -118,12 +124,15 @@ export async function GET(_req: NextRequest, ctx: Ctx): Promise<Response> {
   const documento = await montarDocumentoDaProposta(admin, authz.org.orgId, proposta, contato);
   if (!documento) return ok(base, { requestId });
 
-  const { data: itens } = await admin
+  const { data: itens, error: erroItens, count: totalItens } = await admin
     .from("crm_proposal_items")
-    .select("preco_unitario_cents")
+    .select("preco_unitario_cents", { count: "exact" })
     .eq("organization_id", authz.org.orgId)
     .eq("proposal_id", id);
-  const temItensComPreco = (itens ?? []).length > 0 && (itens ?? []).every((it) => it.preco_unitario_cents !== null);
+  if (erroItens || !Array.isArray(itens) || totalItens !== itens.length) {
+    return fail("internal_error", t("Não foi possível carregar os dados do documento agora."), 500, { requestId });
+  }
+  const temItensComPreco = itens.length > 0 && itens.every((it) => it.preco_unitario_cents !== null);
 
   const prontidao = montarEntradaDeProntidao(
     {
@@ -167,7 +176,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (!parsed.success) return fail("validation_failed", t("Campos inválidos."), 422, { requestId });
 
   const admin = createAdminClient();
-  const proposta = await buscarProposta(admin, authz.org.orgId, id);
+  const { proposta, error: erroProposta } = await buscarProposta(admin, authz.org.orgId, id);
+  if (erroProposta) return fail("internal_error", t("Não foi possível carregar os dados do documento agora."), 500, { requestId });
   if (!proposta) return fail("not_found", t("Proposta não encontrada."), 404, { requestId });
   // Achado do plano M6 que ficou sem dono: editar uma proposta já enviada
   // mudava a tela sem mudar o que o cliente recebeu.
@@ -175,6 +185,12 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     return fail("proposal_context_stale", t("Só é possível editar o documento de uma proposta em rascunho."), 409, {
       requestId,
     });
+  }
+
+  // O relógio do registro é do banco. Compare a leitura da tela e confira
+  // de novo no UPDATE, pois outra aba pode editar ou enviar nesse intervalo.
+  if (parsed.data.atualizadoEm !== undefined && parsed.data.atualizadoEm !== proposta.updated_at) {
+    return fail("proposal_context_stale", t("A proposta mudou desde que você abriu. Recarregue antes de editar."), 409, { requestId });
   }
 
   if ("campo" in parsed.data) {
@@ -190,12 +206,21 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     }
 
     const briefing = definirCaminho(comoObjeto(proposta.briefing_json), campo, valor);
-    const { error } = await admin
+    // O assistente também grava o briefing. Uma mudança manual invalida
+    // a prévia anterior, inclusive durante uma aplicação concorrente.
+    const revision = proposta.revision + 1;
+    const { data: gravada, error } = await admin
       .from("crm_proposals")
-      .update({ briefing_json: briefing })
+      .update({ briefing_json: briefing, revision })
       .eq("organization_id", authz.org.orgId)
-      .eq("id", id);
+      .eq("id", id)
+      .eq("status", "rascunho")
+      .eq("updated_at", proposta.updated_at)
+      .eq("revision", proposta.revision)
+      .select("id")
+      .maybeSingle();
     if (error) return fail("internal_error", t("Falha ao salvar o campo."), 500, { requestId });
+    if (!gravada) return fail("proposal_context_stale", t("A proposta mudou desde que você abriu. Recarregue antes de editar."), 409, { requestId });
 
     void resolverAvisoDeRevisaoSeProntaOuEncerrada(admin, authz.org.orgId, id);
     void audit({
@@ -207,7 +232,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
       requestId,
       metadata: { campo },
     });
-    return ok({ campo }, { requestId });
+    return ok({ campo, revision }, { requestId });
   }
 
   const { secaoId, texto } = parsed.data;
@@ -216,12 +241,17 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   else editadas[secaoId] = texto;
   const secoesEditadas = Object.keys(editadas).length > 0 ? editadas : null;
 
-  const { error } = await admin
+  const { data: gravada, error } = await admin
     .from("crm_proposals")
     .update({ secoes_editadas: secoesEditadas })
     .eq("organization_id", authz.org.orgId)
-    .eq("id", id);
+    .eq("id", id)
+    .eq("status", "rascunho")
+    .eq("updated_at", proposta.updated_at)
+    .select("id")
+    .maybeSingle();
   if (error) return fail("internal_error", t("Falha ao salvar a seção."), 500, { requestId });
+  if (!gravada) return fail("proposal_context_stale", t("A proposta mudou desde que você abriu. Recarregue antes de editar."), 409, { requestId });
 
   void resolverAvisoDeRevisaoSeProntaOuEncerrada(admin, authz.org.orgId, id);
   void audit({

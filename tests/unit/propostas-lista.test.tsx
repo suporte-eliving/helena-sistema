@@ -23,7 +23,7 @@ import ProposalsPage from "@/app/app/proposals/page";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.get.mockResolvedValue({ data: [] });
+  mocks.get.mockResolvedValue({ data: [], meta: { total: 0 } });
   mocks.requireAuth.mockResolvedValue({ id: "user", is_platform_admin: false, support: null });
   mocks.resolveActiveOrg.mockResolvedValue({ orgId: "org-a", role: "agent" });
 });
@@ -59,7 +59,7 @@ describe("lista de propostas", () => {
   });
 
   it("mostra número, versão, status legível e valor na moeda da proposta", async () => {
-    mocks.get.mockResolvedValue({ data: [{
+    mocks.get.mockResolvedValue({ meta: { total: 1 }, data: [{
       id: "proposta-a", titulo: "Consultoria", status: "enviada", total_cents: 24990,
       moeda: "MXN", numero: 7, ano: 2026, versao: 2, created_at: "2026-09-17T00:00:00Z",
     }] });
@@ -78,7 +78,7 @@ describe("lista de propostas", () => {
   });
 
   it("distingue erro de lista vazia e permite tentar novamente", async () => {
-    mocks.get.mockRejectedValueOnce(new Error("indisponível")).mockResolvedValueOnce({ data: [] });
+    mocks.get.mockRejectedValueOnce(new Error("indisponível")).mockResolvedValueOnce({ data: [], meta: { total: 0 } });
     render(await ProposalsPage());
     expect(await screen.findByRole("alert")).toHaveTextContent("Falha ao listar propostas.");
     expect(screen.queryByText("Nenhuma proposta cadastrada ainda.")).not.toBeInTheDocument();
@@ -97,7 +97,7 @@ describe("lista de propostas", () => {
   });
 
   it("não reaproveita propostas da organização anterior", async () => {
-    mocks.get.mockResolvedValueOnce({ data: [{
+    mocks.get.mockResolvedValueOnce({ meta: { total: 1 }, data: [{
       id: "proposta-a", titulo: "Somente A", status: "rascunho", total_cents: 1000,
       moeda: "BRL", numero: null, ano: null, versao: 1, created_at: "2026-09-17T00:00:00Z",
     }] });

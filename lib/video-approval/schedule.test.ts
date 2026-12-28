@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  agendamentoManualUtc,
+  fusoDaGrade,
+  horarioNaGrade,
   calcularProximosHorariosDaGrade,
   extrairCodigoBaseDoArquivo,
   extrairFolderIdDoDrive,
@@ -8,6 +11,26 @@ import {
   resolverContasDestino,
 } from "./schedule";
 import { DEFAULT_PUBLISH_SLOTS, type VideoTargetAccount } from "./types";
+
+describe("agendamento manual na grade", () => {
+  it("exibe no fuso da grade e reconstrói o UTC, inclusive na virada de ano", () => {
+    const data = new Date("2027-01-01T01:15:00.000Z");
+    expect(horarioNaGrade(data, "America/Sao_Paulo")).toBe("2026-12-31T22:15");
+    expect(horarioNaGrade(data, "Asia/Kathmandu")).toBe("2027-01-01T07:00");
+    expect(agendamentoManualUtc("2026-12-31T22:15", "America/Sao_Paulo")).toBe(data.toISOString());
+    expect(agendamentoManualUtc("2027-01-01T07:00", "Asia/Kathmandu")).toBe(data.toISOString());
+  });
+  it("usa o padrão da grade se a configuração for inválida ou ausente", () => {
+    expect(fusoDaGrade("Fuso/Desconhecido")).toBe("America/Sao_Paulo");
+    expect(fusoDaGrade(null)).toBe("America/Sao_Paulo");
+    expect(fusoDaGrade("UTC")).toBe("UTC");
+  });
+  it.each(["", "2026-02-30T12:00", "2026-03-08T02:30", "2026-11-01T01:30"])(
+    "impede data inválida, inexistente ou ambígua (%s)", (valor) => {
+      expect(agendamentoManualUtc(valor, "America/New_York")).toBeNull();
+    },
+  );
+});
 
 describe("extrairFolderIdDoDrive", () => {
   it("aceita ID direto de pasta do Google Drive", () => {

@@ -33,6 +33,7 @@ describe("installed version remains visible beside the update notice", () => {
     try {
       render(<VersionFooter collapsed />);
       expect(screen.getByText("—")).toBeTruthy();
+      expect(screen.getByRole("status", { name: /Versão ainda não confirmada.*Execução não confirmada/ })).toBeTruthy();
       expect(screen.queryByText(/Versão ainda não confirmada/)).toBeNull();
       expect(screen.queryByText(/Execução não confirmada/)).toBeNull();
     } finally {

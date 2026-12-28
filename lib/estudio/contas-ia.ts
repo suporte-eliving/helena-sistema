@@ -34,6 +34,7 @@ import {
   CLIENTE_DINAMICO_SIWC,
   criarSessaoPkce,
   ENDPOINT_DE_JWKS,
+  ErroDeToken,
   gerarNonceSiwc,
   lerRetornoColado,
   trocarCodigoPorTokens,
@@ -115,6 +116,7 @@ interface FluxoOauthOpenAiMemoria {
   orgId: string;
   userId: string;
   codeVerifier: string;
+  nonce: string;
   authorizeUrl: string;
   status: "pending" | "authorized" | "failed" | "expired";
   email?: string;
@@ -620,6 +622,7 @@ function garantirServidorLocalCallbackSiwc(): void {
             (f) =>
               f.status === "pending" &&
               f.orgId === estadoVerificado.organizationId &&
+              f.nonce === estadoVerificado.nonce &&
               f.userId === estadoVerificado.userId,
           )
         : undefined;
@@ -787,6 +790,7 @@ export async function iniciarLoginOauthOpenAiEstudio(params: {
     orgId: params.orgId,
     userId: params.userId,
     codeVerifier: sessao.codeVerifier,
+    nonce,
     authorizeUrl: sessao.url,
     status: "pending",
     expiresAtMs,
@@ -833,7 +837,9 @@ function traduzirCodigoErroSiwc(codigo: string): string {
     case "registro_incompleto":
       return "A resposta da OpenAI veio sem client_id válido.";
     case "troca_recusada":
-      return "A OpenAI recusou a troca do código de autorização.";
+      return "Não foi possível concluir a autorização na OpenAI. Inicie um novo login e confirme a autorização uma única vez.";
+    case "troca_rede":
+      return "O servidor não conseguiu se conectar à OpenAI para concluir o login. Verifique a conexão e inicie um novo login.";
     case "plano_nao_autorizado":
       return "Esta conta ChatGPT não liberou os escopos de uso direto exigidos pela OpenAI.";
     case "identidade_invalida":
@@ -886,6 +892,10 @@ export async function concluirLoginOauthOpenAiEstudio(params: {
   if (!estado || estado.organizationId !== params.orgId || estado.userId !== params.userId) {
     return falhar("estado_invalido");
   }
+  // Um retorno de outra janela não consome a tentativa que continua aberta.
+  if (estado.nonce !== fluxo.nonce) {
+    return { ok: false, error: traduzirCodigoErroSiwc("estado_invalido") };
+  }
 
   const clientIdEsperado = estado.authSessionId;
   if (!clientIdEsperado) return falhar("estado_invalido");
@@ -916,8 +926,15 @@ export async function concluirLoginOauthOpenAiEstudio(params: {
       codeVerifier: fluxo.codeVerifier,
       clientId,
     });
-  } catch {
-    return falhar("troca_recusada");
+  } catch (erro) {
+    // O erro bruto pode incluir a resposta do provedor. Registre só a classificação.
+    const motivo = erro instanceof ErroDeToken ? erro.motivo : "inesperado";
+    logger.warn("[estudio.ai] falha na troca de autorização OpenAI", {
+      requestId: params.requestId,
+      motivo,
+      status: erro instanceof ErroDeToken ? erro.status : null,
+    });
+    return falhar(motivo === "rede" ? "troca_rede" : "troca_recusada");
   }
 
   if (

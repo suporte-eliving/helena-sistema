@@ -21,5 +21,13 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
   // O documento só é editável por manager+ — o mesmo papel que a rota PATCH /documento exige.
   const podeRevisar = roleAtLeast(activeOrg.role, "manager") && suporteLiberaEscrita;
 
-  return <ProposalEditorClient id={id} podeEditar={podeEditar} podeRevisar={podeRevisar} />;
+  return (
+    <ProposalEditorClient
+      key={id}
+      id={id}
+      podeEditar={podeEditar}
+      podeRevisar={podeRevisar}
+      podeVerPrevia={roleAtLeast(activeOrg.role, "agent")}
+    />
+  );
 }

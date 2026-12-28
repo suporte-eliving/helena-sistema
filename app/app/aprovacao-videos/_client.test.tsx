@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { replaceMock, searchParamsState } = vi.hoisted(() => ({
@@ -146,6 +146,32 @@ describe("AprovacaoVideosClient", () => {
     expect(await screen.findByDisplayValue("VID-RAF-PUB-001 — Antissabotagem 90s")).toBeTruthy();
     expect(screen.getByTitle("VID-RAF-PUB-001 — Antissabotagem 90s").tagName).toBe("IFRAME");
     expect(screen.getByText("Aprovar na grade")).toBeTruthy();
+  });
+
+  it("confirma a data no fuso da grade mesmo com o computador em outro fuso", async () => {
+    const origem = global.fetch;
+    const envios: unknown[] = [];
+    global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/approve")) {
+        envios.push(JSON.parse(String(init?.body)));
+        return Response.json({ data: {} });
+      }
+      const resposta = await origem(input, init);
+      const json = await resposta.json();
+      json.data.source.timezone = "Asia/Kathmandu";
+      json.data.source.defaultTargets = [{ platform: "instagram", accountId: "acc1", contentType: "reel" }];
+      json.data.socialAccounts = [{ accountId: "acc1", platform: "instagram", username: "exemplo", displayName: "Exemplo" }];
+      return Response.json(json);
+    }) as typeof fetch;
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><AprovacaoVideosClient /></QueryClientProvider>);
+    fireEvent.click(await screen.findByText("Agendar data"));
+    const campo = screen.getByLabelText(/Agendar data.*Kat(h)?mandu/i);
+    fireEvent.change(campo, { target: { value: "2030-01-01T01:15" } });
+    fireEvent.click(screen.getByText("Confirmar agendamento"));
+    await waitFor(() => expect(envios).toEqual([expect.objectContaining({
+      mode: "manual_schedule", scheduledFor: "2029-12-31T19:30:00.000Z",
+    })]));
   });
 
   it("exibe banner de sucesso para ?ok=drive_conectado e limpa todos os parametros OAuth ao dispensar", async () => {

@@ -28,6 +28,10 @@ const PROPOSTA_ID = "11111111-1111-4111-8111-111111111111";
 const ROLE_RANK: Record<string, number> = { viewer: 1, agent: 2, manager: 3, admin: 4 };
 
 interface MundoOpts {
+  contagemItens?: number | null;
+  semItens?: boolean;
+  conflitoNaGravacao?: boolean;
+  falhaNaLeitura?: boolean;
   papel?: keyof typeof ROLE_RANK;
   status?: string;
   templateSlug?: string | null;
@@ -48,7 +52,11 @@ function montarMundo(opts: MundoOpts = {}) {
   });
   mocks.requireSupportWrite.mockResolvedValue(null);
 
+  const filtros: Record<string, unknown> = {};
+  let revisaoGravada: unknown;
   const propostaRow = {
+    revision: 4,
+    updated_at: "2026-12-28T12:00:00.000Z",
     id: PROPOSTA_ID,
     organization_id: ORG_ID,
     status: opts.status ?? "rascunho",
@@ -76,7 +84,7 @@ function montarMundo(opts: MundoOpts = {}) {
           select: () => ({
             eq: () => ({
               eq: () => ({
-                maybeSingle: async () => ({ data: propostaRow }),
+                maybeSingle: async () => opts.falhaNaLeitura ? { data: null, error: { code: "indisponivel" } } : { data: propostaRow, error: null },
               }),
             }),
           }),
@@ -84,13 +92,32 @@ function montarMundo(opts: MundoOpts = {}) {
             if ("secoes_editadas" in payload) {
               secoesEditadasCapturadas = payload.secoes_editadas as Record<string, unknown>;
             }
-            if ("briefing_json" in payload) briefingCapturado = payload.briefing_json as Record<string, unknown>;
-            return { eq: () => ({ eq: () => Promise.resolve({ error: null }) }) };
+            if ("briefing_json" in payload) {
+              briefingCapturado = payload.briefing_json as Record<string, unknown>;
+              revisaoGravada = payload.revision;
+            }
+            const gravacao = {
+              eq(k: string, v: unknown) { filtros[k] = v; return this; },
+              select() { return this; },
+              maybeSingle: async () => ({
+                data: opts.conflitoNaGravacao ? null : { id: PROPOSTA_ID },
+                error: null,
+              }),
+            };
+            return gravacao;
           },
         };
       }
       if (tabela === "crm_proposal_items") {
-        return { select: () => ({ eq: () => ({ eq: () => Promise.resolve({ data: [{ preco_unitario_cents: 1000 }] }) }) }) };
+        const lista = opts.semItens ? [] : [{ preco_unitario_cents: 1000 }];
+        const { contagemItens = lista.length } = opts;
+        return {
+          select: (_colunas: string, opcoes?: { count?: string }) => ({
+            eq: () => ({
+              eq: async () => ({ data: lista, count: opcoes?.count === "exact" ? contagemItens : null, error: null }),
+            }),
+          }),
+        };
       }
       if (tabela === "contacts") {
         return {
@@ -120,13 +147,29 @@ function montarMundo(opts: MundoOpts = {}) {
   });
 
   return {
+    filtros,
     capturedSecoesEditadas: () => secoesEditadasCapturadas,
     capturedBriefing: () => briefingCapturado,
+    revisao: () => revisaoGravada,
   };
 }
 
 describe("GET /api/v1/proposals/[id]/documento", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it.each([null, 0, 2])("não informa prontidão com um item recebido e contagem %s", async (contagemItens) => {
+    montarMundo({ templateSlug: "site_institucional", contagemItens });
+    const res = await GET(new Request("http://x") as never, { params: Promise.resolve({ id: PROPOSTA_ID }) });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ error: { code: "internal_error" } });
+  });
+
+  it("mostra o documento sem marcar o conteúdo como completo se não há itens", async () => {
+    montarMundo({ templateSlug: "site_institucional", semItens: true });
+    const res = await GET(new Request("http://x") as never, { params: Promise.resolve({ id: PROPOSTA_ID }) });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ data: { prontidao: { checklist: { conteudo: false } } } });
+  });
 
   it("proposta sem template_slug devolve secoes vazias, sem lançar (Review Focus)", async () => {
     montarMundo({ templateSlug: null });
@@ -241,6 +284,9 @@ describe("PATCH /documento — P1 (spec de 26/09)", () => {
     const mundo = montarMundo({ templateSlug: "site_institucional", briefingJson: { client: { company: "X" } } });
     const res = await patch({ campo: "project.name", valor: "  Site da imobiliária  " });
     expect(res.status).toBe(200);
+    expect(mundo.filtros.revision).toBe(4);
+    expect(mundo.revisao()).toBe(5);
+    expect(await res.json()).toMatchObject({ data: { campo: "project.name", revision: 5 } });
     expect(mundo.capturedBriefing()).toEqual({ client: { company: "X" }, project: { name: "Site da imobiliária" } });
     expect(mocks.audit).toHaveBeenCalledWith(
       expect.objectContaining({ action: "proposal.documento_campo_preenchido", metadata: { campo: "project.name" } }),
@@ -291,5 +337,40 @@ describe("GET /documento — P1", () => {
     expect(body.data.camposFaltando).toEqual([
       { caminho: "project.name", rotulo: "Nome do projeto", onde: "briefing", secoes: ["resumo"] },
     ]);
+  });
+});
+
+describe("Controle das edições em mais de uma aba", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const gravar = (body: unknown) => PATCH(
+    new Request("http://x", { method: "PATCH", body: JSON.stringify(body) }) as never,
+    { params: Promise.resolve({ id: PROPOSTA_ID }) },
+  );
+
+  it.each([{ secaoId: "resumo", texto: "Novo" }, { campo: "project.name", valor: "Site" }])("rejeita a versão antiga antes de tentar gravar %j", async (body) => {
+    const mundo = montarMundo({ templateSlug: "landing_page" });
+    const res = await gravar({ ...body, atualizadoEm: "2026-12-27T12:00:00.000Z" });
+    expect(res.status).toBe(409);
+    expect(mundo.filtros).toEqual({});
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it.each([{ secaoId: "resumo", texto: "Novo" }, { campo: "project.name", valor: "Site" }])("não registra sucesso se outra aba alterar a proposta durante a edição %j", async (body) => {
+    const mundo = montarMundo({ templateSlug: "landing_page", conflitoNaGravacao: true });
+    const res = await gravar({ ...body, atualizadoEm: "2026-12-28T12:00:00.000Z" });
+    expect(res.status).toBe(409);
+    expect(mundo.filtros).toEqual({
+      ...("campo" in body ? { revision: 4 } : {}),
+      id: PROPOSTA_ID, organization_id: ORG_ID, status: "rascunho", updated_at: "2026-12-28T12:00:00.000Z",
+    });
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("distingue uma leitura interrompida de uma proposta inexistente", async () => {
+    const mundo = montarMundo({ falhaNaLeitura: true });
+    expect((await gravar([{ secaoId: "resumo", texto: "Novo" }, { campo: "project.name", valor: "Site" }][0])).status).toBe(500);
+    expect(mundo.filtros).toEqual({});
+    expect(mocks.audit).not.toHaveBeenCalled();
   });
 });

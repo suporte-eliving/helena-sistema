@@ -19,5 +19,5 @@ export default async function ProposalsPage() {
     (!user.support ||
       (user.support.status === "active" && user.support.access_mode === "full"));
 
-  return <ProposalsClient key={activeOrg.orgId} podeCriar={podeCriar} />;
+  return <ProposalsClient key={activeOrg.orgId} orgId={activeOrg.orgId} podeCriar={podeCriar} />;
 }

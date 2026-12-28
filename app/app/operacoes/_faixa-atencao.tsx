@@ -1,5 +1,6 @@
 "use client";
 
+import { DataCivil } from "@/components/ui/data-civil";
 import { useT } from "@/hooks/i18n/useT";
 import type { ResumoAtencaoOperacional } from "@/lib/operacoes/schemas";
 
@@ -124,7 +125,7 @@ export function FaixaAtencaoOperacional({
               }`}
             >
               <span className="font-medium">{item.titulo}</span>
-              <span className="tabular-nums opacity-85">({item.data_referencia})</span>
+              <span className="tabular-nums opacity-85">(<DataCivil valor={item.data_referencia} />)</span>
             </button>
           ))}
         </div>

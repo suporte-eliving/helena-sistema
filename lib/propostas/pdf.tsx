@@ -1,7 +1,7 @@
 import { Document, Image, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import React from "react";
 
-import { formatarMoeda } from "./moeda";
+import { formatarMoeda, formatarSubtotalDoItem } from "./moeda";
 
 const styles = StyleSheet.create({
   page: { padding: 32, fontSize: 10 },
@@ -60,16 +60,16 @@ function PropostaPdfDoc({ d }: { d: PropostaPdfInput }): React.ReactElement {
             <View key={i} style={styles.linhaItem}>
               <View style={styles.itemTexto}>
                 {it.imagemUrl && <Image src={it.imagemUrl} style={styles.itemImagem} />}
-                <Text>{it.descricao} (x{it.quantidade})</Text>
+                <Text>{it.descricao} (x{it.quantidade.toLocaleString("pt-BR", { maximumFractionDigits: 20 })})</Text>
               </View>
-              <Text>{formatarMoeda(it.quantidade * it.precoUnitarioCents - it.descontoCents, d.moeda)}</Text>
+              <Text>{formatarSubtotalDoItem(it, d.moeda)}</Text>
             </View>
           ))}
         </View>
 
         <Text style={[styles.total, accent ? { color: accent } : undefined]}>Total: {formatarMoeda(d.totalCents, d.moeda)}</Text>
 
-        {d.validUntil && <Text style={{ marginTop: 8 }}>Válida até {d.validUntil}</Text>}
+        {d.validUntil && <Text style={{ marginTop: 8 }}>Válida até {d.validUntil.replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$3/$2/$1")}</Text>}
         {d.condicoes && <Text style={{ marginTop: 8 }}>{d.condicoes}</Text>}
 
         <Text

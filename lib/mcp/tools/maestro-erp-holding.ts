@@ -1299,13 +1299,15 @@ export const crmManageErpEntity: McpToolDefinition<typeof manageErpEntityShape> 
       );
       camposPresentes.updated_at = new Date().toISOString();
 
-      const { data: atualizado, error } = await ctx.supabase
+      let edicao = ctx.supabase
         .from(config.tabela)
         .update(camposPresentes)
         .eq("organization_id", ctx.organizationId)
-        .eq("id", input.id)
-        .select("*")
-        .maybeSingle();
+        .eq("id", input.id);
+      if (slug === "obrigacoes") {
+        edicao = edicao.is("financial_entry_id", null).in("status", ["pendente", "cancelada"]);
+      }
+      const { data: atualizado, error } = await edicao.select("*").maybeSingle();
 
       if (error) {
         if (erroTabelaModuloAusente(error)) {

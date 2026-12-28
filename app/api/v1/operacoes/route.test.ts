@@ -31,6 +31,7 @@ vi.mock("@/lib/instalacao/modulos", () => ({
 
 vi.mock("@/lib/catalogo/moeda-da-org", () => ({
   moedaDaOrganizacao: (...args: unknown[]) => moedaDaOrganizacaoMock(...args),
+  moedaConfirmadaDaOrganizacao: (...args: unknown[]) => moedaDaOrganizacaoMock(...args),
 }));
 
 vi.mock("@/lib/audit", () => ({
@@ -58,9 +59,12 @@ describe("Rotas REST /api/v1/operacoes/**", () => {
   it("retorna 404 quando o módulo erp_operacoes está desligado na instalação", async () => {
     moduloLigadoMock.mockResolvedValue(false);
 
-    const res = await getEntidade(new NextRequest("http://localhost/api/v1/operacoes/fornecedores"), {
-      params: Promise.resolve({ entidade: "fornecedores" }),
-    });
+    const res = await getEntidade(
+      new NextRequest("http://localhost/api/v1/operacoes/fornecedores"),
+      {
+        params: Promise.resolve({ entidade: "fornecedores" }),
+      },
+    );
 
     expect(res.status).toBe(404);
   });
@@ -128,6 +132,33 @@ describe("Rotas REST /api/v1/operacoes/**", () => {
     );
   });
 
+  it("não grava valores em BRL quando a moeda da empresa não foi confirmada", async () => {
+    moedaDaOrganizacaoMock.mockResolvedValue(null);
+    requireRoleMock.mockResolvedValue({
+      ok: true,
+      org: { orgId: ORG_ID, role: "admin" },
+      user: { id: "user-admin" },
+    });
+    const from = vi.fn();
+    createClientMock.mockResolvedValue({ from });
+    const res = await postEntidade(
+      new NextRequest("http://localhost/api/v1/operacoes/socios", {
+        method: "POST",
+        body: JSON.stringify({
+          full_name: "Pessoa de teste",
+          partner_role: "socio_administrador",
+          equity_percent: 60,
+          pro_labore_cents: 500000,
+          currency: "BRL",
+        }),
+      }),
+      { params: Promise.resolve({ entidade: "socios" }) },
+    );
+    expect(res.status).toBe(500);
+    expect(from).not.toHaveBeenCalled();
+    expect(auditMock).not.toHaveBeenCalled();
+  });
+
   it("provisiona ou paga obrigação fiscal no caixa via RPC atômica fn_erp_obrigacao_provisionar_ou_pagar", async () => {
     requireRoleMock.mockResolvedValue({
       ok: true,
@@ -180,37 +211,33 @@ describe("Rotas REST /api/v1/operacoes/**", () => {
     });
 
     createClientMock.mockResolvedValue({
-      from: (table: string) => ({
-        select: () => ({
-          eq: () => {
-            if (table === "financial_accounts" || table === "account_plans") {
-              return {
-                eq: () => ({
-                  order: async () => ({ data: [], error: null }),
-                }),
-              };
-            }
-            return {
-              limit: async () => ({
-                data:
-                  table === "erp_tax_obligations"
-                    ? [
-                        {
-                          id: OBRIGACAO_ID,
-                          title: "DAS Simples Nacional",
-                          due_date: "2020-01-10",
-                          amount_cents: 120000,
-                          currency: "BRL",
-                          status: "pendente",
-                        },
-                      ]
-                    : [],
-                error: null,
-              }),
-            };
-          },
-        }),
-      }),
+      from: (table: string) => {
+        const dados =
+          table === "erp_tax_obligations"
+            ? [
+                ...Array.from({ length: 500 }, (_, i) => ({ id: String(i), status: "paga" })),
+                {
+                  id: OBRIGACAO_ID,
+                  title: "DAS Simples Nacional",
+                  due_date: "2020-01-10",
+                  amount_cents: 120000,
+                  currency: "BRL",
+                  status: "pendente",
+                },
+              ]
+            : [];
+        const query = {
+          select: () => query,
+          eq: () => query,
+          order: () => query,
+          range: async (inicio: number, fim: number) => ({
+            data: dados.slice(inicio, fim + 1),
+            count: dados.length,
+            error: null,
+          }),
+        };
+        return query;
+      },
     });
 
     const res = await getResumo(new NextRequest("http://localhost/api/v1/operacoes/resumo"));
@@ -220,4 +247,3 @@ describe("Rotas REST /api/v1/operacoes/**", () => {
     expect(body.data.atencao.total_alertas).toBe(1);
   });
 });
-

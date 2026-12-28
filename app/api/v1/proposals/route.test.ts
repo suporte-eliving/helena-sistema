@@ -34,6 +34,8 @@ function pedido(corpo: unknown): NextRequest {
 }
 
 interface MundoOpts {
+  /** Falha de contagem em uma resposta paginada. */
+  semContagem?: boolean;
   /** Simula um lead cujo organization_id é de OUTRA organização — a query
    * org-scoped não o encontra, exatamente como o Postgres real faria. */
   leadPertenceAOutraOrg?: boolean;
@@ -115,6 +117,8 @@ function montarMundoDeProposta(opts: MundoOpts = {}) {
           // mesmo depois de `.limit()`), e resolve ao ser `await`ada.
           select: () => {
             const filtros: Record<string, unknown> = {};
+            let inicio = 0;
+            let fim: number | undefined;
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const cadeia: any = {
               eq(campo: string, valor: unknown) {
@@ -124,7 +128,13 @@ function montarMundoDeProposta(opts: MundoOpts = {}) {
               order() {
                 return cadeia;
               },
-              limit() {
+              limit(max: number) {
+                fim = max;
+                return cadeia;
+              },
+              range(de: number, ate: number) {
+                inicio = de;
+                fim = ate + 1;
                 return cadeia;
               },
               // Pré-checagem de rascunho único (§5.3): select→eq→eq→eq→maybeSingle.
@@ -139,11 +149,13 @@ function montarMundoDeProposta(opts: MundoOpts = {}) {
                 );
                 return { data: achadas[0] ?? null, error: null };
               },
-              then(resolve: (r: { data: unknown[]; error: null }) => void) {
+              then(resolve: (r: { data: unknown[]; count: number | null; error: null }) => void) {
+                const visiveis = propostasCriadas.filter((p) =>
+                  Object.entries(filtros).every(([c, v]) => p[c] === v),
+                );
                 resolve({
-                  data: propostasCriadas.filter((p) =>
-                    Object.entries(filtros).every(([c, v]) => c === "organization_id" || p[c] === v),
-                  ),
+                  data: visiveis.slice(inicio, fim),
+                  count: opts.semContagem ? null : visiveis.length,
                   error: null,
                 });
               },
@@ -254,6 +266,13 @@ function montarMundoDeProposta(opts: MundoOpts = {}) {
 
 describe("POST /api/v1/proposals", () => {
   beforeEach(() => vi.restoreAllMocks());
+
+  it("não cria o rascunho se a moeda da organização não puder ser confirmada", async () => {
+    const mundo = montarMundoDeProposta({ moedaDaOrganizacao: "" });
+    const res = await mundo.POST({ lead_id: mundo.leadId, titulo: "Serviço", itens: [] });
+    expect(res.status).toBe(500);
+    expect(mundo.propostasCriadas).toEqual([]);
+  });
 
   it("cria com status rascunho, numero/ano nulos, total calculado", async () => {
     const mundo = montarMundoDeProposta();
@@ -396,6 +415,46 @@ describe("POST /api/v1/proposals", () => {
 });
 
 describe("GET /api/v1/proposals", () => {
+  it("lê os itens posteriores ao 500º, contando somente o filtro da empresa ativa", async () => {
+    const mundo = montarMundoDeProposta({ papel: "viewer" });
+    for (let i = 0; i < 501; i++) {
+      mundo.propostasCriadas.push({ id: String(i), organization_id: ORG_ID, status: "enviada" });
+    }
+    mundo.propostasCriadas.push({ id: "outra", organization_id: USER_ID, status: "enviada" });
+    mundo.propostasCriadas.push({ id: "rascunho", organization_id: ORG_ID, status: "rascunho" });
+    const filtro = "?organization_id=" + ORG_ID + "&status=enviada&offset=";
+    const primeira = await mundo.GET(filtro + "0");
+    expect(primeira.status).toBe(200);
+    expect(primeira.body.data).toHaveLength(500);
+    expect(primeira.body.meta).toEqual({ total: 501, cursor: "500", has_more: true });
+    const ultima = await mundo.GET(filtro + primeira.body.meta.cursor);
+    expect(ultima.body.data).toEqual([{ id: "500", organization_id: ORG_ID, status: "enviada" }]);
+    expect(ultima.body.meta).toEqual({ total: 501, cursor: null, has_more: false });
+    const kanban = await mundo.GET();
+    expect(kanban.body.meta).toBeUndefined();
+    expect(kanban.body.data).toHaveLength(500);
+  });
+
+  it("não devolve outra página ao mudar de organização", async () => {
+    const mundo = montarMundoDeProposta();
+    const res = await mundo.GET("?offset=500&organization_id=" + USER_ID);
+    expect(res.status).toBe(409);
+    expect(res.body.data).toBeUndefined();
+  });
+
+  it.each(["-1", "1.5", "2e2", "x", "", "2147483648"])("recusa o início inválido %s", async (valor) => {
+    const mundo = montarMundoDeProposta();
+    expect((await mundo.GET("?offset=" + valor)).status).toBe(422);
+  });
+
+  it("diferencia uma lista vazia de falha na contagem", async () => {
+    const mundo = montarMundoDeProposta();
+    const vazia = await mundo.GET("?offset=0");
+    expect(vazia.body).toEqual({ data: [], meta: { total: 0, cursor: null, has_more: false } });
+    const falha = montarMundoDeProposta({ semContagem: true });
+    expect((await falha.GET("?offset=0")).status).toBe(500);
+  });
+
   it("lista só as propostas da organização ativa", async () => {
     const mundo = montarMundoDeProposta();
     const res = await mundo.GET();

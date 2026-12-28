@@ -82,6 +82,8 @@ export default async function MarcaDaOrganizacaoPage() {
       </header>
 
       <AbasDaMarca
+        key={activeOrg.orgId}
+        orgId={activeOrg.orgId}
         identidadeVisual={
           <FormularioDaMarcaDaOrganizacao
             gravada={{

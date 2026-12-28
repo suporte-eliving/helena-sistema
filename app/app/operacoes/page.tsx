@@ -14,7 +14,11 @@ import { OperacoesClient } from "./_client";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Operações e Retaguarda" };
 
-export default async function OperacoesPage() {
+export default async function OperacoesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ aba?: string | string[] }>;
+}) {
   const user = await requireAuth();
   const activeOrg = await resolveActiveOrg(user);
   if (!activeOrg) redirect("/app");
@@ -27,6 +31,7 @@ export default async function OperacoesPage() {
   const idioma = user.idioma;
   const t = (texto: string) => traduzir(texto, idioma);
   const moedaPadrao = await moedaDaOrganizacao(await createClient(), activeOrg.orgId);
+  const abaInicial = (await searchParams).aba === "obrigacoes" ? "obrigacoes" : "fornecedores";
 
   const ehPlatformAdminPleno = escreveComoPlatformAdmin(user) && !user.support;
   const podeGerenciar = ehPlatformAdminPleno || ROLE_RANK[activeOrg.role] >= ROLE_RANK.manager;
@@ -46,6 +51,8 @@ export default async function OperacoesPage() {
       </header>
 
       <OperacoesClient
+        key={abaInicial}
+        abaInicial={abaInicial}
         moedaPadrao={moedaPadrao}
         podeGerenciar={podeGerenciar}
         podeSocietario={podeSocietario}

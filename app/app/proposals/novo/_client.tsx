@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Loader2, Search } from "lucide-react";
@@ -43,9 +43,14 @@ export interface LeadOption {
   } | null;
 }
 
+export type CursorDeNegocio = { criadoEm: string; id: string };
+export type LoteDeNegocios = { leads: LeadOption[]; proximo: CursorDeNegocio | null };
+
 interface NewProposalClientProps {
-  initialLeads: LeadOption[];
+  inicial: LoteDeNegocios | null;
+  solicitado: boolean;
   preselectedLeadId?: string;
+  carregarLoteAction: (cursor: CursorDeNegocio | null) => Promise<LoteDeNegocios | null>;
 }
 
 /**
@@ -61,8 +66,10 @@ export function validadePadrao(agora: Date = new Date()): string {
 }
 
 export function NewProposalClient({
-  initialLeads,
+  inicial,
+  solicitado,
   preselectedLeadId,
+  carregarLoteAction,
 }: NewProposalClientProps) {
   const t = useT();
   const router = useRouter();
@@ -70,23 +77,53 @@ export function NewProposalClient({
   // Data default: 15 dias no futuro, no calendário de quem usa a tela (#2935).
   const dataValidadePadrao = useMemo(() => validadePadrao(), []);
 
-  const [leadId, setLeadId] = useState<string>(() => {
-    if (preselectedLeadId && initialLeads.some((l) => l.id === preselectedLeadId)) {
-      return preselectedLeadId;
-    }
-    return "";
-  });
+  const [leads, setLeads] = useState<LeadOption[]>(inicial?.leads ?? []);
+  const [proximo, setProximo] = useState(inicial?.proximo ?? null);
+  const [erroLeitura, setErroLeitura] = useState(inicial === null);
+  const [carregando, setCarregando] = useState(false);
+  const pendente = useRef(false);
+  const [leadId, setLeadId] = useState(
+    () => leads.find((lead) => lead.id === preselectedLeadId)?.id ?? "",
+  );
+  const selecionado = leads.find((lead) => lead.id === leadId);
   const [buscaLead, setBuscaLead] = useState("");
   const [titulo, setTitulo] = useState("");
   const [validUntil, setValidUntil] = useState(dataValidadePadrao);
   const [condicoes, setCondicoes] = useState("");
   const [criando, setCriando] = useState(false);
 
+  async function carregarMais() {
+    if (pendente.current || criando) return;
+    pendente.current = true;
+    setCarregando(true);
+    try {
+      const lote = await carregarLoteAction(proximo);
+      if (!lote) {
+        setErroLeitura(true);
+        return;
+      }
+      // Pode haver repetição do negócio que veio pelo endereço, fora do primeiro lote.
+      const porId = new Map(leads.map((lead) => [lead.id, lead]));
+      for (const lead of lote.leads) porId.set(lead.id, lead);
+      setLeads([...porId.values()]);
+      if (!proximo && preselectedLeadId && porId.has(preselectedLeadId)) {
+        setLeadId(preselectedLeadId);
+      }
+      setProximo(lote.proximo);
+      setErroLeitura(false);
+    } catch {
+      setErroLeitura(true);
+    } finally {
+      pendente.current = false;
+      setCarregando(false);
+    }
+  }
+
   // Filtro de leads para facilitar busca caso haja muitos negócios
   const leadsFiltrados = useMemo(() => {
     const termo = buscaLead.trim().toLowerCase();
-    if (!termo) return initialLeads;
-    return initialLeads.filter((l) => {
+    if (!termo) return leads;
+    return leads.filter((l) => {
       const leadTitle = (l.title ?? "").toLowerCase();
       // Nome único da função central: remontar a cadeia aqui vira a sétima cópia.
       const contactRotulo = rotuloDoContato(l.contact).toLowerCase();
@@ -97,7 +134,7 @@ export function NewProposalClient({
         contactPhone.includes(termo)
       );
     });
-  }, [initialLeads, buscaLead]);
+  }, [leads, buscaLead]);
 
   function getLeadLabel(lead: LeadOption): string {
     const nomeContato = rotuloDoContato(lead.contact);
@@ -108,7 +145,8 @@ export function NewProposalClient({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
 
-    if (!leadId) {
+    if (criando || pendente.current || erroLeitura) return;
+    if (!selecionado) {
       alert(t("Por favor, selecione o negócio associado à proposta."));
       return;
     }
@@ -160,7 +198,14 @@ export function NewProposalClient({
 
         <form onSubmit={handleSubmit}>
           <CardContent className="space-y-5">
-            {initialLeads.length === 0 ? (
+            {erroLeitura ? (
+              <div role="alert" className="space-y-2 text-sm text-destructive">
+                <p>{t("Não consegui carregar os negócios desta lista.")}</p>
+                <Button type="button" size="sm" variant="outline" disabled={criando || carregando} onClick={carregarMais}>
+                  {carregando ? t("Carregando…") : t("Tentar novamente")}
+                </Button>
+              </div>
+            ) : leads.length === 0 ? (
               <div
                 role="alert"
                 className="rounded-lg border border-warning/35 bg-warning-bg p-4 text-sm text-warning-fg"
@@ -174,6 +219,8 @@ export function NewProposalClient({
                   )}
                 </p>
               </div>
+            ) : solicitado && !selecionado ? (
+              <p role="alert" className="text-sm text-warning-fg">{t("Negócio não encontrado.")}</p>
             ) : null}
 
             {/* Seleção do Negócio (Lead) */}
@@ -182,7 +229,7 @@ export function NewProposalClient({
                 {t("Negócio (Lead)")} <span className="text-destructive">*</span>
               </Label>
 
-              {initialLeads.length > 5 ? (
+              {leads.length > 5 ? (
                 <div className="relative mb-2">
                   <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
                   <Input
@@ -200,10 +247,12 @@ export function NewProposalClient({
               <Select
                 value={leadId}
                 onValueChange={setLeadId}
-                disabled={criando || initialLeads.length === 0}
+                disabled={criando || leads.length === 0}
               >
                 <SelectTrigger id="lead-select" className="w-full">
-                  <SelectValue placeholder={t("Selecione o negócio...")} />
+                  <SelectValue placeholder={t("Selecione o negócio...")}>
+                    {selecionado ? getLeadLabel(selecionado) : undefined}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent className="max-h-60">
                   {leadsFiltrados.length === 0 ? (
@@ -222,6 +271,18 @@ export function NewProposalClient({
               <p className="text-xs text-muted-foreground">
                 {t("A proposta será vinculada ao negócio e ao contato correspondente.")}
               </p>
+              {proximo && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <p role="status" className="text-xs text-muted-foreground">
+                    {t("Há mais negócios. A busca considera apenas os negócios carregados.")}
+                  </p>
+                  {!erroLeitura && (
+                    <Button type="button" size="sm" variant="outline" disabled={criando || carregando} onClick={carregarMais}>
+                      {carregando ? t("Carregando…") : t("Carregar mais")}
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Título da Proposta */}
@@ -284,7 +345,7 @@ export function NewProposalClient({
 
             <Button
               type="submit"
-              disabled={criando || !leadId || !titulo.trim() || initialLeads.length === 0}
+              disabled={criando || carregando || erroLeitura || !selecionado || !titulo.trim()}
             >
               {criando ? (
                 <>

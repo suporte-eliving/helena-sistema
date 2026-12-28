@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
 import { fail, ok } from "@/lib/api/wrappers";
+import { diaLocal, fusoDaOrganizacao } from "@/lib/automation/cron-de-data";
+import { lerConjunto } from "@/lib/operacoes/paginas";
 import { requireRole } from "@/lib/auth/require-role";
 import { calcularFaixaDeAtencaoOperacional } from "@/lib/operacoes/schemas";
 import { createClient } from "@/lib/supabase/server";
@@ -37,53 +39,82 @@ export async function GET(_req: NextRequest): Promise<Response> {
     contasRes,
     planosRes,
   ] = await Promise.all([
-    supabase
-      .from("erp_suppliers")
-      .select("id, legal_name, is_active")
-      .eq("organization_id", orgId)
-      .limit(300),
-    supabase
-      .from("erp_tax_obligations")
-      .select("id, title, due_date, amount_cents, currency, status")
-      .eq("organization_id", orgId)
-      .limit(300),
-    supabase
-      .from("erp_contracts")
-      .select("id, title, end_date, renewal_notice_days, status")
-      .eq("organization_id", orgId)
-      .limit(300),
-    supabase
-      .from("erp_assets")
-      .select("id, name, renewal_date, status")
-      .eq("organization_id", orgId)
-      .limit(300),
-    supabase
-      .from("erp_deliveries")
-      .select("id, title, due_date, status")
-      .eq("organization_id", orgId)
-      .limit(300),
-    supabase
-      .from("erp_corporate_partners")
-      .select("id, equity_percent, is_active")
-      .eq("organization_id", orgId)
-      .limit(100),
-    supabase
-      .from("erp_corporate_acts")
-      .select("id, status")
-      .eq("organization_id", orgId)
-      .limit(200),
-    supabase
-      .from("financial_accounts")
-      .select("id, name, currency")
-      .eq("organization_id", orgId)
-      .eq("is_active", true)
-      .order("name"),
-    supabase
-      .from("account_plans")
-      .select("id, name, direction")
-      .eq("organization_id", orgId)
-      .eq("is_active", true)
-      .order("name"),
+    lerConjunto((inicio, fim) =>
+      supabase
+        .from("erp_suppliers")
+        .select("id, legal_name, is_active", { count: "exact" })
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(inicio, fim),
+    ),
+    lerConjunto((inicio, fim) =>
+      supabase
+        .from("erp_tax_obligations")
+        .select("id, title, due_date, amount_cents, currency, status", { count: "exact" })
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(inicio, fim),
+    ),
+    lerConjunto((inicio, fim) =>
+      supabase
+        .from("erp_contracts")
+        .select("id, title, end_date, renewal_notice_days, status", { count: "exact" })
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(inicio, fim),
+    ),
+    lerConjunto((inicio, fim) =>
+      supabase
+        .from("erp_assets")
+        .select("id, name, renewal_date, status", { count: "exact" })
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(inicio, fim),
+    ),
+    lerConjunto((inicio, fim) =>
+      supabase
+        .from("erp_deliveries")
+        .select("id, title, due_date, status", { count: "exact" })
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(inicio, fim),
+    ),
+    lerConjunto((inicio, fim) =>
+      supabase
+        .from("erp_corporate_partners")
+        .select("id, equity_percent, is_active", { count: "exact" })
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(inicio, fim),
+    ),
+    lerConjunto((inicio, fim) =>
+      supabase
+        .from("erp_corporate_acts")
+        .select("id, status", { count: "exact" })
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(inicio, fim),
+    ),
+    lerConjunto((inicio, fim) =>
+      supabase
+        .from("financial_accounts")
+        .select("id, name, currency", { count: "exact" })
+        .eq("organization_id", orgId)
+        .eq("is_active", true)
+        .order("name")
+        .order("id")
+        .range(inicio, fim),
+    ),
+    lerConjunto((inicio, fim) =>
+      supabase
+        .from("account_plans")
+        .select("id, name, direction", { count: "exact" })
+        .eq("organization_id", orgId)
+        .eq("is_active", true)
+        .order("name")
+        .order("id")
+        .range(inicio, fim),
+    ),
   ]);
 
   const primeiroErro =
@@ -98,6 +129,9 @@ export async function GET(_req: NextRequest): Promise<Response> {
     planosRes.error;
 
   if (primeiroErro) {
+    if (primeiroErro.code === "LIMITE") {
+      return fail("validation_failed", "O conjunto ultrapassa 10.000 registros. Nenhum total parcial foi exibido.", 422, { requestId });
+    }
     if (erroTabelaModuloAusente(primeiroErro)) {
       return fail("module_not_installed", MENSAGEM_MODULO_DESLIGADO, 409, { requestId });
     }
@@ -106,7 +140,12 @@ export async function GET(_req: NextRequest): Promise<Response> {
     });
   }
 
-  const hoje = new Date().toISOString().slice(0, 10);
+  let hoje: string;
+  try {
+    hoje = diaLocal(new Date(), fusoDaOrganizacao(authz.org.timezone));
+  } catch {
+    return fail("validation_failed", "Confira o fuso horário da organização.", 422, { requestId });
+  }
   const atencao = calcularFaixaDeAtencaoOperacional({
     hoje,
     obrigacoes: obrigacoesRes.data ?? [],
@@ -148,4 +187,3 @@ export async function GET(_req: NextRequest): Promise<Response> {
     { requestId },
   );
 }
-

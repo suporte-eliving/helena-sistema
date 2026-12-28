@@ -1,6 +1,6 @@
 "use client";
 /**
- * Os lançamentos do período — o dinheiro que não veio de comanda.
+ * Lançamentos do período, incluindo os manuais, as vendas, os estornos e as recorrências.
  *
  * Até a rota existir, `financial_entries` só nascia da finalização de comanda, e
  * o cartão "Saiu" do relatório logo acima era zero para sempre: não havia como
@@ -11,15 +11,27 @@
  * à comanda — mostrar o botão e deixar a recusa para o servidor ensinaria a
  * pessoa a tentar o que nunca vai funcionar.
  */
-import { useState } from "react";
+import Link from "next/link";
+import { useRef, useState } from "react";
 
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { DataCivil } from "@/components/ui/data-civil";
 import { useT } from "@/hooks/i18n/useT";
 import { diaDeHojeLocal } from "@/lib/ai/pacing-knobs";
 import { formatCents, parseReaisToCents } from "@/lib/money";
 
 export type Lancamento = {
   id: string;
+  vinculado_obrigacao?: boolean;
   account_plan_id?: string | null;
   competence_date?: string | null;
   due_date?: string | null;
@@ -34,7 +46,7 @@ export type Lancamento = {
   origin: string;
 };
 
-export type Conta = { id: string; name: string };
+export type Conta = { id: string; name: string; currency: string; is_active: boolean };
 export type PlanoResumo = {
   id: string;
   code?: string | null;
@@ -52,6 +64,8 @@ export const hoje = () => diaDeHojeLocal();
 
 export function ListaDeLancamentos({
   lancamentos,
+  estadoLista = "pronta",
+  onTentarNovamente,
   contas,
   planos = [],
   fornecedores = [],
@@ -63,6 +77,8 @@ export function ListaDeLancamentos({
   onClassificar,
 }: {
   lancamentos: Lancamento[];
+  estadoLista?: "carregando" | "erro" | "pronta";
+  onTentarNovamente?: () => void;
   contas: Conta[];
   planos?: PlanoResumo[];
   fornecedores?: FornecedorOpcao[];
@@ -74,9 +90,9 @@ export function ListaDeLancamentos({
    */
   moeda: string;
   podeLancar: boolean;
-  onCriar: (corpo: Record<string, unknown>) => void;
-  onPagar: (id: string) => void;
-  onRemover: (id: string) => void;
+  onCriar: (corpo: Record<string, unknown>) => void | Promise<unknown>;
+  onPagar: (id: string) => void | Promise<unknown>;
+  onRemover: (id: string) => void | Promise<unknown>;
   onClassificar?: (id: string, corpo: Record<string, unknown>) => void;
 }) {
   const t = useT();
@@ -90,6 +106,30 @@ export function ListaDeLancamentos({
   const [competencia, setCompetencia] = useState("");
   const [vencimento, setVencimento] = useState("");
   const [jaPago, setJaPago] = useState(true);
+  const [salvando, setSalvando] = useState(false);
+  const [confirmacao, setConfirmacao] = useState<{
+    item: Lancamento;
+    remover: boolean;
+    origem: HTMLButtonElement;
+  } | null>(null);
+  const [executando, setExecutando] = useState(false);
+  const emCurso = useRef(false);
+
+  async function confirmar() {
+    if (!confirmacao || emCurso.current) return;
+    emCurso.current = true;
+    setExecutando(true);
+    try {
+      const acao = confirmacao.remover ? onRemover : onPagar;
+      await acao(confirmacao.item.id);
+    } catch {
+      // O onError da mutação já apresenta o erro da API. Não repetir a ação automaticamente.
+    } finally {
+      setConfirmacao(null);
+      setExecutando(false);
+      emCurso.current = false;
+    }
+  }
 
   const planosCompativeis = planos.filter((p) => p.direction === direcao);
   const nomeDoPlano = (id?: string | null) => {
@@ -108,7 +148,10 @@ export function ListaDeLancamentos({
   // devolve null no que não é dinheiro, e o botão fica desabilitado — em vez de
   // mandar NaN para uma rota que escreve no extrato.
   const cents = parseReaisToCents(valor, moeda);
-  const pode = podeLancar && descricao.trim().length > 0 && cents !== null && contaId !== "";
+  const compativeis = contas.filter((c) => c.is_active && c.currency === moeda);
+  const contaAtual = compativeis.some((c) => c.id === contaId);
+  const pode =
+    podeLancar && !salvando && descricao.trim().length > 0 && cents !== null && contaAtual;
 
   return (
     <section className="rounded-lg border border-border bg-surface p-4 shadow-xs">
@@ -118,28 +161,37 @@ export function ListaDeLancamentos({
 
       {podeLancar ? (
         <form
+          inert={salvando}
+          aria-busy={salvando}
           className="mb-4 grid gap-3 border-b border-border pb-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             if (!pode) return;
-            onCriar({
-              account_id: contaId,
-              direction: direcao,
-              amount_cents: cents,
-              description: descricao.trim(),
-              entry_date: data,
-              status: jaPago ? "paid" : "pending",
-              ...(planoId ? { account_plan_id: planoId } : {}),
-              ...(direcao === "out" && fornecedorId ? { supplier_id: fornecedorId } : {}),
-              ...(competencia ? { competence_date: competencia } : {}),
-              ...(vencimento ? { due_date: vencimento } : {}),
-            });
-            setDescricao("");
-            setValor("");
-            setPlanoId("");
-            setFornecedorId("");
-            setCompetencia("");
-            setVencimento("");
+            setSalvando(true);
+            try {
+              await onCriar({
+                account_id: contaId,
+                direction: direcao,
+                amount_cents: cents,
+                description: descricao.trim(),
+                entry_date: data,
+                status: jaPago ? "paid" : "pending",
+                ...(planoId ? { account_plan_id: planoId } : {}),
+                ...(direcao === "out" && fornecedorId ? { supplier_id: fornecedorId } : {}),
+                ...(competencia ? { competence_date: competencia } : {}),
+                ...(vencimento ? { due_date: vencimento } : {}),
+              });
+              setDescricao("");
+              setValor("");
+              setPlanoId("");
+              setFornecedorId("");
+              setCompetencia("");
+              setVencimento("");
+            } catch {
+              // O onError apresenta a causa. O rascunho permanece disponível para correção.
+            } finally {
+              setSalvando(false);
+            }
           }}
         >
           <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
@@ -153,7 +205,7 @@ export function ListaDeLancamentos({
                 setPlanoId("");
                 if (novaDirecao === "in") setFornecedorId("");
               }}
-              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden max-md:min-h-11"
             >
               <option value="out">{t("Saída")}</option>
               <option value="in">{t("Entrada")}</option>
@@ -161,20 +213,23 @@ export function ListaDeLancamentos({
           </label>
 
           <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
-            {t("Conta")}
+            {t("Conta")} · {moeda}
             <select
-              value={contaId}
+              value={contaAtual ? contaId : ""}
               data-testid="lancamento-conta"
               onChange={(e) => setContaId(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden max-md:min-h-11"
             >
               <option value="">{t("Escolha")}</option>
-              {contas.map((c) => (
+              {compativeis.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
               ))}
             </select>
+            {contas.length > 0 && compativeis.length === 0 && (
+              <span role="status">{t("Nenhuma conta cadastrada.")} ({moeda})</span>
+            )}
           </label>
 
           {planos.length > 0 ? (
@@ -184,7 +239,7 @@ export function ListaDeLancamentos({
                 value={planoId}
                 data-testid="lancamento-plano"
                 onChange={(e) => setPlanoId(e.target.value)}
-                className="w-full min-w-0 rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+                className="w-full min-w-0 rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden max-md:min-h-11"
               >
                 <option value="">{t("Sem plano (classificar depois)")}</option>
                 {planosCompativeis.map((p) => (
@@ -203,7 +258,7 @@ export function ListaDeLancamentos({
                 value={fornecedorId}
                 data-testid="lancamento-fornecedor"
                 onChange={(e) => setFornecedorId(e.target.value)}
-                className="w-full min-w-0 rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+                className="w-full min-w-0 rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden max-md:min-h-11"
               >
                 <option value="">{t("Sem vínculo direto")}</option>
                 {fornecedores.map((f) => (
@@ -221,7 +276,7 @@ export function ListaDeLancamentos({
               value={descricao}
               data-testid="lancamento-descricao"
               onChange={(e) => setDescricao(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden max-md:min-h-11"
             />
           </label>
 
@@ -233,7 +288,7 @@ export function ListaDeLancamentos({
               placeholder="0,00"
               data-testid="lancamento-valor"
               onChange={(e) => setValor(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-right text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-right text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden max-md:min-h-11"
             />
           </label>
 
@@ -244,7 +299,7 @@ export function ListaDeLancamentos({
               value={data}
               data-testid="lancamento-data"
               onChange={(e) => setData(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden max-md:min-h-11"
             />
           </label>
 
@@ -257,7 +312,7 @@ export function ListaDeLancamentos({
                   value={competencia}
                   data-testid="lancamento-competencia"
                   onChange={(e) => setCompetencia(e.target.value)}
-                  className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+                  className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden max-md:min-h-11"
                 />
               </label>
 
@@ -268,7 +323,7 @@ export function ListaDeLancamentos({
                   value={vencimento}
                   data-testid="lancamento-vencimento"
                   onChange={(e) => setVencimento(e.target.value)}
-                  className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+                  className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-2 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden max-md:min-h-11"
                 />
               </label>
             </>
@@ -287,13 +342,27 @@ export function ListaDeLancamentos({
             </label>
 
             <Button type="submit" disabled={!pode} data-testid="incluir-lancamento">
-              {t("Lançar")}
+              {salvando ? t("Aguarde…") : t("Lançar")}
             </Button>
           </div>
         </form>
       ) : null}
 
-      {lancamentos.length === 0 ? (
+      {estadoLista === "erro" ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm text-[color:var(--color-error-fg)]"
+        >
+          <p>{t("Não foi possível carregar os dados.")}</p>
+          <Button type="button" variant="outline" onClick={onTentarNovamente}>
+            {t("Tentar novamente")}
+          </Button>
+        </div>
+      ) : estadoLista === "carregando" ? (
+        <p role="status" className="py-4 text-center text-sm text-text-muted">
+          {t("Carregando dados…")}
+        </p>
+      ) : lancamentos.length === 0 ? (
         <p className="py-4 text-center text-sm text-text-muted">
           {t("Nenhum lançamento no período.")}
         </p>
@@ -302,16 +371,16 @@ export function ListaDeLancamentos({
           <table className="w-full text-sm max-md:block">
             <thead className="max-md:hidden">
               <tr className="border-b border-border text-left text-xs font-medium text-text-muted">
-                <th scope="col" className="pb-2 pr-3">
+                <th scope="col" className="pr-3 pb-2">
                   {t("Data")}
                 </th>
-                <th scope="col" className="pb-2 pr-3">
+                <th scope="col" className="pr-3 pb-2">
                   {t("Descrição")}
                 </th>
-                <th scope="col" className="pb-2 pr-3 text-right">
+                <th scope="col" className="pr-3 pb-2 text-right">
                   {t("Valor")}
                 </th>
-                <th scope="col" className="pb-2 pr-3 text-right">
+                <th scope="col" className="pr-3 pb-2 text-right">
                   {t("Situação")}
                 </th>
                 {podeLancar ? (
@@ -327,13 +396,21 @@ export function ListaDeLancamentos({
                   key={l.id}
                   className="border-b border-border/50 transition-colors last:border-b-0 hover:bg-surface-elevated/40 max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:py-2"
                 >
-                  <td className="whitespace-nowrap py-2 pr-3 text-text-muted tabular-nums">
-                    {l.entry_date}
+                  <td className="py-2 pr-3 whitespace-nowrap text-text-muted tabular-nums">
+                    <DataCivil valor={l.entry_date} />
                   </td>
                   <td className="py-2 pr-3 max-md:order-first max-md:basis-full">
                     <span className="font-medium text-text">{l.description ?? "—"}</span>
                     {l.origin !== "manual" ? (
-                      <span className="ml-2 text-xs text-text-muted">{t("de comanda")}</span>
+                      <span className="ml-2 text-xs text-text-muted">
+                        {l.origin === "recurring"
+                          ? t("recorrente")
+                          : l.origin === "reversal"
+                            ? t("estorno")
+                            : l.origin === "sale"
+                              ? t("de comanda")
+                              : t("automático")}
+                      </span>
                     ) : null}
                     {nomeDoFornecedor(l.supplier_id) ? (
                       <span className="ml-2 text-xs text-text-muted">
@@ -344,7 +421,10 @@ export function ListaDeLancamentos({
                       <span className="ml-2 text-xs text-text-muted">
                         · {nomeDoPlano(l.account_plan_id)}
                       </span>
-                    ) : podeLancar && onClassificar && planos.length > 0 ? (
+                    ) : podeLancar &&
+                      onClassificar &&
+                      planos.length > 0 &&
+                      !l.vinculado_obrigacao ? (
                       <select
                         aria-label={t("Classificar plano de contas")}
                         value=""
@@ -353,7 +433,7 @@ export function ListaDeLancamentos({
                             onClassificar(l.id, { account_plan_id: e.target.value });
                           }
                         }}
-                        className="ml-2 rounded-md border border-border bg-surface-elevated px-2 py-0.5 text-xs text-text-muted transition-colors focus-visible:border-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                        className="ml-2 rounded-md border border-border bg-surface-elevated px-2 py-0.5 text-xs text-text-muted transition-colors focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
                       >
                         <option value="">{t("+ Plano de contas")}</option>
                         {planos
@@ -367,26 +447,33 @@ export function ListaDeLancamentos({
                     ) : null}
                   </td>
                   <td
-                    className={`whitespace-nowrap py-2 pr-3 text-right font-medium tabular-nums ${
-                      l.direction === "in"
-                        ? "text-[color:var(--color-success-fg)]"
-                        : "text-text"
+                    className={`py-2 pr-3 text-right font-medium whitespace-nowrap tabular-nums ${
+                      l.direction === "in" ? "text-[color:var(--color-success-fg)]" : "text-text"
                     }`}
                   >
                     {l.direction === "out" ? "-" : "+"}
                     {formatCents(l.amount_cents, l.currency)}
                   </td>
-                  <td className="whitespace-nowrap py-2 pr-3 text-right text-xs text-text-muted">
+                  <td className="py-2 pr-3 text-right text-xs whitespace-nowrap text-text-muted">
                     {l.status === "paid" ? t("pago") : t("pendente")}
                   </td>
                   {podeLancar ? (
-                    <td className="whitespace-nowrap py-2 text-right max-md:ml-auto md:w-24">
-                      {l.status === "pending" ? (
-                        <div className="inline-flex items-center justify-end gap-2">
+                    <td className="py-2 text-right whitespace-nowrap max-md:ml-auto md:w-24">
+                      {l.status === "pending" && l.vinculado_obrigacao ? (
+                        <Link
+                          className="inline-flex min-h-11 items-center rounded-sm text-xs font-medium whitespace-normal text-accent hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                          href="/app/operacoes?aba=obrigacoes"
+                        >
+                          {t("Obrigações e Impostos")}
+                        </Link>
+                      ) : l.status === "pending" ? (
+                        <div className="inline-flex items-center justify-end">
                           <button
                             type="button"
-                            onClick={() => onPagar(l.id)}
-                            className="rounded-sm text-xs font-medium text-accent transition-colors hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center max-md:justify-center"
+                            onClick={(e) =>
+                              setConfirmacao({ item: l, remover: false, origem: e.currentTarget })
+                            }
+                            className="rounded-sm text-xs font-medium text-accent transition-colors hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center max-md:justify-center"
                             data-testid={`pagar-${l.id}`}
                           >
                             {t("Pagar")}
@@ -395,8 +482,10 @@ export function ListaDeLancamentos({
                             <button
                               type="button"
                               aria-label={t("Remover lançamento")}
-                              onClick={() => onRemover(l.id)}
-                              className="rounded-sm px-1 text-text-muted transition-colors hover:text-[color:var(--color-error-fg)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center max-md:justify-center"
+                              onClick={(e) =>
+                                setConfirmacao({ item: l, remover: true, origem: e.currentTarget })
+                              }
+                              className="ml-2 rounded-sm px-1 text-text-muted transition-colors hover:text-[color:var(--color-error-fg)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden max-md:inline-flex max-md:min-h-11 max-md:min-w-11 max-md:items-center max-md:justify-center"
                             >
                               ×
                             </button>
@@ -411,6 +500,45 @@ export function ListaDeLancamentos({
           </table>
         </div>
       )}
+      {confirmacao ? (
+        <AlertDialog
+          open
+          onOpenChange={(aberto) => {
+            if (!aberto && !emCurso.current) setConfirmacao(null);
+          }}
+        >
+          <AlertDialogContent
+            onCloseAutoFocus={(event) => {
+              if (confirmacao.origem.isConnected) {
+                event.preventDefault();
+                confirmacao.origem.focus();
+              }
+            }}
+          >
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {confirmacao.remover ? t("Confirmar remoção") : t("Pagar no caixa")}
+              </AlertDialogTitle>
+              <AlertDialogDescription className="break-words">
+                {confirmacao.item.description ?? "—"} · <DataCivil valor={confirmacao.item.entry_date} /> ·{" "}
+                {formatCents(confirmacao.item.amount_cents, confirmacao.item.currency)}
+                {confirmacao.remover ? ` · ${t("Esta ação não pode ser desfeita.")}` : null}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={executando}>{t("Cancelar")}</AlertDialogCancel>
+              <Button
+                type="button"
+                variant={confirmacao.remover ? "destructive" : "primary"}
+                disabled={executando}
+                onClick={() => void confirmar()}
+              >
+                {executando ? t("Aguarde…") : confirmacao.remover ? t("Remover") : t("Confirmar")}
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      ) : null}
     </section>
   );
 }

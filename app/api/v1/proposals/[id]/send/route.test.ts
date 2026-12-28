@@ -61,6 +61,10 @@ const CHANNEL_SESSION_ID = "99999999-9999-4999-8999-999999999999";
 const ROLE_RANK: Record<string, number> = { viewer: 1, agent: 2, manager: 3, admin: 4 };
 
 interface MundoOpts {
+  contagemItens?: number | null;
+  contagemNoPdf?: number | null;
+  semItens?: boolean;
+  falhaItens?: boolean;
   papel?: keyof typeof ROLE_RANK;
   foraDaJanela?: boolean;
   limiteDiarioAtingido?: boolean;
@@ -115,6 +119,7 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
   const papel = opts.papel ?? "manager";
   const ordemDeChamadas: string[] = [];
   let numeroFoiAlocado = false;
+  let leiturasItens = 0;
   let pdfFoiGerado = false;
   let mensagemEnviada = false;
   let propostaEnviada: Proposta | null = null;
@@ -302,11 +307,21 @@ function montarMundoDeEnvio(opts: MundoOpts = {}) {
         };
       }
       if (tabela === "crm_proposal_items") {
+        const lista = opts.semItens ? [] : [item];
+        const { contagemItens = lista.length, contagemNoPdf = lista.length } = opts;
         return {
-          select: () => ({
+          select: (_colunas: string, opcoes?: { count?: string }) => ({
             eq: () => ({
               eq: () => ({
-                order: async () => ({ data: [item], error: null }),
+                order: async () => {
+                  leiturasItens++;
+                  const total = leiturasItens === 1 ? contagemItens : contagemNoPdf;
+                  return {
+                    data: lista,
+                    count: opcoes?.count === "exact" ? total : null,
+                    error: opts.falhaItens ? { code: "XX000" } : null,
+                  };
+                },
               }),
             }),
           }),
@@ -501,6 +516,40 @@ beforeEach(() => {
 });
 
 describe("POST /api/v1/proposals/[id]/send", () => {
+  it.each([{ contagemItens: null }, { contagemItens: 0 }, { contagemItens: 2 }, { falhaItens: true }])(
+    "não reserva número nem envia quando a leitura dos itens falha ou é incompleta %j",
+    async (opts) => {
+      const mundo = montarMundoDeEnvio(opts);
+      const res = await mundo.POST();
+      expect(res.status).toBe(500);
+      expect(await res.json()).toMatchObject({ error: { code: "internal_error" } });
+      expect(mundo.numeroFoiAlocado).toBe(false);
+      expect(mundo.updatesCrmProposals).toHaveLength(0);
+      expect(mundo.chamadasConversas).toHaveLength(0);
+      expect(mundo.pdfFoiGerado).toBe(false);
+      expect(mocks.salvarPdfDaProposta).not.toHaveBeenCalled();
+      expect(mundo.mensagemEnviada).toBe(false);
+    },
+  );
+
+  it("mantém a validação de negócio para a proposta confirmada sem itens", async () => {
+    const mundo = montarMundoDeEnvio({ semItens: true });
+    expect((await mundo.POST()).status).toBe(422);
+    expect(mundo.numeroFoiAlocado).toBe(false);
+    expect(mundo.updatesCrmProposals).toHaveLength(0);
+    expect(mundo.mensagemEnviada).toBe(false);
+  });
+
+  it("se a releitura para o PDF está truncada, retorna a rascunho sem enviar o arquivo", async () => {
+    const mundo = montarMundoDeEnvio({ contagemNoPdf: 2 });
+    expect((await mundo.POST()).status).toBe(200);
+    expect(mundo.propostaEnviada).toMatchObject({ status: "rascunho", numero: 42 });
+    expect(mundo.propostaEnviada?.ultima_falha_envio).toBeTruthy();
+    expect(mundo.pdfFoiGerado).toBe(false);
+    expect(mocks.salvarPdfDaProposta).not.toHaveBeenCalled();
+    expect(mundo.mensagemEnviada).toBe(false);
+  });
+
   it("papel agent: 403, nada é enviado, numero NAO alocado", async () => {
     const mundo = montarMundoDeEnvio({ papel: "agent" });
     const res = await mundo.POST();

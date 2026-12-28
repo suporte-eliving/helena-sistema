@@ -4,10 +4,9 @@
  * Roda uma vez por dia. Para cada molde ativo, calcula a competência do mês
  * corrente e insere a linha PENDENTE se ela ainda não existir.
  *
- * ⚠️ A IDEMPOTÊNCIA NÃO É DESTA ROTINA. Ela é do índice único
- * `(recurring_entry_id, entry_date)`. Aqui o erro `23505` é tratado como
- * "já existia", que é o desfecho correto: duas execuções simultâneas passam
- * pela mesma checagem e só uma grava.
+ * O banco bloqueia o molde antes de conferir o mês já gerado (9233).
+ * Trocar o vencimento não gera uma segunda pendência na mesma competência.
+ * O índice de molde e data continua protegendo os casos de mesma data.
  *
  * ⚠️ NASCE PENDENTE, NUNCA PAGA. O sistema sabe que a conta vence; ele não sabe
  * se alguém pagou. Marcar como paga automaticamente encheria o caixa de dinheiro
@@ -21,6 +20,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 import { logger } from "@/lib/logger";
+import { lerConjunto } from "@/lib/operacoes/paginas";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -56,12 +56,19 @@ async function handle(req: NextRequest): Promise<Response> {
   const ano = agora.getUTCFullYear();
   const mes = agora.getUTCMonth() + 1;
 
-  const { data: moldes, error } = await admin
-    .from("recurring_entries")
-    .select(
-      "id, organization_id, account_id, account_plan_id, supplier_id, direction, amount_cents, currency, name, day_of_month",
-    )
-    .eq("is_active", true);
+  // A relação pela chave composta mantém a empresa e a conta juntas na mesma consulta.
+  // A leitura paginada evita ignorar as recorrências após o limite do PostgREST.
+  const { data: moldes, error } = await lerConjunto((inicio, fim) =>
+    admin
+      .from("recurring_entries")
+      .select(
+        "id, organization_id, account_id, account_plan_id, supplier_id, direction, amount_cents, currency, name, day_of_month, conta:financial_accounts!recurring_entries_org_account_fkey(id, organization_id, currency, is_active)",
+        { count: "exact" },
+      )
+      .eq("is_active", true)
+      .order("id", { ascending: true })
+      .range(inicio, fim),
+  );
 
   if (error) {
     logger.error("[recurring-entries] consulta falhou", { error: error.message, requestId });
@@ -72,13 +79,29 @@ async function handle(req: NextRequest): Promise<Response> {
   let jaExistiam = 0;
   let falharam = 0;
 
-  for (const molde of moldes ?? []) {
+  for (const molde of moldes) {
     const competencia = competenciaDoMes(ano, mes, molde.day_of_month as number);
 
     // Só gera quando a data já chegou. Sem isto, no dia 1 nasceriam as doze
     // contas do mês inteiro e a tela de pendências viraria uma lista de coisas
     // que ainda não venceram.
     if (competencia > agora.toISOString().slice(0, 10)) continue;
+
+    const conta = Array.isArray(molde.conta) ? molde.conta[0] : molde.conta;
+    if (
+      !conta?.is_active ||
+      conta.id !== molde.account_id ||
+      conta.organization_id !== molde.organization_id ||
+      conta.currency !== molde.currency
+    ) {
+      falharam += 1;
+      logger.error("[recurring-entries] conta indisponível ou incompatível", {
+        recurring_entry_id: molde.id,
+        organization_id: molde.organization_id,
+        requestId,
+      });
+      continue;
+    }
 
     const { error: erroInsert } = await admin.from("financial_entries").insert({
       organization_id: molde.organization_id,
@@ -101,7 +124,8 @@ async function handle(req: NextRequest): Promise<Response> {
       gerados += 1;
       continue;
     }
-    // 23505 = o índice único pegou. É o desfecho esperado em toda rodada depois
+    // 23505 cobre o mês protegido pelo gatilho e a data protegida pelo índice.
+    // É o desfecho esperado em toda rodada depois
     // da primeira do mês, e não é erro.
     if (erroInsert.code === "23505") {
       jaExistiam += 1;
@@ -129,7 +153,7 @@ async function handle(req: NextRequest): Promise<Response> {
   }
 
   return ok(
-    { moldes: (moldes ?? []).length, gerados, ja_existiam: jaExistiam, falharam },
+    { moldes: moldes.length, gerados, ja_existiam: jaExistiam, falharam },
     { requestId },
   );
 }

@@ -8,7 +8,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { AbaDossieDaMarca } from "./_dossie";
 import { AbaPersonagensDaMarca } from "./_personagens";
 
-export function AbasDaMarca({ identidadeVisual }: { identidadeVisual: ReactNode }) {
+export function AbasDaMarca({ identidadeVisual, orgId }: { identidadeVisual: ReactNode; orgId: string }) {
   const t = useT();
   const [aba, setAba] = useState<"visual" | "dossie" | "personagens">("visual");
 
@@ -64,8 +64,8 @@ export function AbasDaMarca({ identidadeVisual }: { identidadeVisual: ReactNode 
       </div>
 
       {aba === "visual" && identidadeVisual}
-      {aba === "dossie" && <AbaDossieDaMarca />}
-      {aba === "personagens" && <AbaPersonagensDaMarca />}
+      {aba === "dossie" && <AbaDossieDaMarca orgId={orgId} />}
+      {aba === "personagens" && <AbaPersonagensDaMarca orgId={orgId} />}
     </div>
   );
 }

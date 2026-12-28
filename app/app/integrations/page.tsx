@@ -9,6 +9,8 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { loadAuthUser, resolveActiveOrg } from "@/lib/auth/server";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { getNewLauncherConfig } from "@/lib/newlauncher/config";
 import { isConfigured as isNuvemshopConfigured } from "@/lib/nuvemshop/config";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -29,6 +31,8 @@ async function loadNuvemshopStatus(orgId: string): Promise<string | null> {
 
 export default async function IntegrationsIndexPage() {
   const user = await loadAuthUser();
+  const idioma = user?.idioma ?? IDIOMA_PADRAO;
+  const t = (texto: string) => traduzir(texto, idioma);
   const activeOrg = user ? await resolveActiveOrg(user) : null;
 
   const admin = createAdminClient();
@@ -45,10 +49,10 @@ export default async function IntegrationsIndexPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <header className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight text-text">Integrações</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-text">{t("Integrações")}</h1>
         <p className="text-sm text-muted-foreground">
-          Conecte serviços externos de forma isolada para{" "}
-          <span className="font-medium text-text">{activeOrg?.name ?? "sua organização"}</span>.
+          {t("Conecte serviços externos de forma isolada para")}{" "}
+          <span className="font-medium text-text">{activeOrg?.name ?? t("sua organização")}</span>.
         </p>
       </header>
 
@@ -71,18 +75,20 @@ export default async function IntegrationsIndexPage() {
                 <div className="space-y-1">
                   <CardTitle className="text-base">NewLauncher (VPN / TV)</CardTitle>
                   <CardDescription>
-                    Sincronização bidirecional entre assinaturas de TV no CRM e a Launcher/VPN auxiliar.
+                    {t(
+                      "Sincronização bidirecional entre assinaturas de TV no CRM e a Launcher/VPN auxiliar.",
+                    )}
                   </CardDescription>
                 </div>
               </div>
               <Badge variant={newLauncherActive ? "default" : "secondary"}>
-                {newLauncherActive ? "Ativa" : "Inativa"}
+                {newLauncherActive ? t("Ativa") : t("Inativa")}
               </Badge>
             </CardHeader>
             <CardContent className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>Vencimentos, baixa PIX, dispositivos e alertas SOS</span>
+              <span>{t("Vencimentos, baixa PIX, dispositivos e alertas SOS")}</span>
               <span className="inline-flex items-center gap-1 font-medium text-text">
-                Configurar
+                {t("Configurar")}
                 <ArrowRight size={14} aria-hidden="true" />
               </span>
             </CardContent>
@@ -107,18 +113,18 @@ export default async function IntegrationsIndexPage() {
                 <div className="space-y-1">
                   <CardTitle className="text-base">Nuvemshop</CardTitle>
                   <CardDescription>
-                    Sincroniza pedidos, produtos e clientes da sua loja via OAuth e webhooks.
+                    {t("Sincroniza pedidos, produtos e clientes da sua loja via OAuth e webhooks.")}
                   </CardDescription>
                 </div>
               </div>
               <Badge variant={nuvemshopConnected ? "default" : "secondary"}>
-                {nuvemshopConnected ? "Conectada" : "Desconectada"}
+                {nuvemshopConnected ? t("Conectada") : t("Desconectada")}
               </Badge>
             </CardHeader>
             <CardContent className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>Pedidos, catálogo e histórico de compra no funil</span>
+              <span>{t("Pedidos, catálogo e histórico de compra no funil")}</span>
               <span className="inline-flex items-center gap-1 font-medium text-text">
-                Configurar
+                {t("Configurar")}
                 <ArrowRight size={14} aria-hidden="true" />
               </span>
             </CardContent>

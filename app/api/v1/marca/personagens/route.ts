@@ -2,7 +2,7 @@
  * Personagens de Marca & Atendimento (`brand_characters` — DEC-023).
  *
  * - GET: lista personagens da organização + lista resumida de agentes IA para vínculo.
- * - POST: cria/atualiza personagem, ou semeia os 4 personagens oficiais DEC-023
+ * - POST: cria um personagem, ou adiciona exemplos ausentes da DEC-023
  *   (`seed_dec023: true`) sob clique explícito do administrador.
  */
 import { randomUUID } from "node:crypto";
@@ -21,7 +21,13 @@ import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
-const seedSchema = z.object({ seed_dec023: z.literal(true) });
+const codigosModelo = new Set(PERSONAGENS_DEC023_PADRAO.map((p) => p.code));
+const seedSchema = z.object({
+  seed_dec023: z.literal(true),
+  // Clientes antigos podem pedir o conjunto completo. A prévia nova envia só o que mostrou.
+  codes: z.array(z.string().refine((code) => codigosModelo.has(code)))
+    .min(1).max(codigosModelo.size).optional(),
+}).strict();
 
 export async function GET(): Promise<Response> {
   const requestId = randomUUID();
@@ -43,8 +49,8 @@ export async function GET(): Promise<Response> {
       .order("name", { ascending: true }),
   ]);
 
-  if (personagensRes.error) {
-    return fail("internal_error", personagensRes.error.message, 500, { requestId });
+  if (personagensRes.error || agentesRes.error) {
+    return fail("internal_error", "Não foi possível consultar personagens e agentes.", 500, { requestId });
   }
 
   return ok(
@@ -67,8 +73,13 @@ export async function POST(req: NextRequest): Promise<Response> {
   const raw = await req.json().catch(() => ({}));
   const supabase = await createClient();
 
-  if (seedSchema.safeParse(raw).success) {
-    const linhas = PERSONAGENS_DEC023_PADRAO.map((p) => ({
+  if (raw?.seed_dec023 === true) {
+    const modelo = seedSchema.safeParse(raw);
+    if (!modelo.success) {
+      return fail("validation_failed", "Seleção de personagens inválida.", 422, { requestId });
+    }
+    const selecionados = new Set(modelo.data.codes ?? codigosModelo);
+    const linhas = PERSONAGENS_DEC023_PADRAO.filter((p) => selecionados.has(p.code)).map((p) => ({
       organization_id: authz.org.orgId,
       code: p.code,
       name: p.name,
@@ -85,10 +96,11 @@ export async function POST(req: NextRequest): Promise<Response> {
 
     const { data, error } = await supabase
       .from("brand_characters")
-      .upsert(linhas, { onConflict: "organization_id,code" })
+      // O conflito é resolvido no banco, mesmo se outra pessoa gravar após a prévia.
+      .upsert(linhas, { onConflict: "organization_id,code", ignoreDuplicates: true })
       .select("*");
 
-    if (error) return fail("internal_error", error.message, 500, { requestId });
+    if (error) return fail("internal_error", "Não foi possível adicionar os personagens.", 500, { requestId });
 
     audit({
       organizationId: authz.org.orgId,
@@ -100,7 +112,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       metadata: { seeded_dec023: true, count: (data ?? []).length },
     });
 
-    return ok({ items: data ?? [] }, { status: 201, requestId });
+    return ok({ items: data ?? [] }, { status: data?.length ? 201 : 200, requestId });
   }
 
   const lido = personagemMarcaInputSchema.safeParse(raw);
@@ -112,12 +124,14 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   // Garante que `agent_id`, se enviado, pertence à mesma organização ativa.
   if (lido.data.agent_id) {
-    const { data: ag } = await supabase
+    const { data: ag, error: erroAgente } = await supabase
       .from("ai_agents")
       .select("id")
       .eq("organization_id", authz.org.orgId)
       .eq("id", lido.data.agent_id)
+      .is("archived_at", null)
       .maybeSingle();
+    if (erroAgente) return fail("internal_error", "Não foi possível conferir o agente.", 500, { requestId });
     if (!ag) {
       return fail("not_found", "Agente não encontrado nesta organização.", 404, { requestId });
     }
@@ -125,27 +139,27 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   const { data, error } = await supabase
     .from("brand_characters")
-    .upsert(
-      {
-        organization_id: authz.org.orgId,
-        code: lido.data.code.toUpperCase(),
-        name: lido.data.name,
-        role_title: lido.data.role_title,
-        pillar: lido.data.pillar,
-        tone_voice: lido.data.tone_voice,
-        catchphrases: lido.data.catchphrases,
-        forbidden_terms: lido.data.forbidden_terms,
-        discourse_rules: lido.data.discourse_rules ?? null,
-        agent_id: lido.data.agent_id ?? null,
-        is_active: lido.data.is_active,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "organization_id,code" },
-    )
+    .insert({
+      organization_id: authz.org.orgId,
+      code: lido.data.code.toUpperCase(),
+      name: lido.data.name,
+      role_title: lido.data.role_title,
+      pillar: lido.data.pillar,
+      tone_voice: lido.data.tone_voice,
+      catchphrases: lido.data.catchphrases,
+      forbidden_terms: lido.data.forbidden_terms,
+      discourse_rules: lido.data.discourse_rules ?? null,
+      agent_id: lido.data.agent_id ?? null,
+      is_active: lido.data.is_active,
+      updated_at: new Date().toISOString(),
+    })
     .select("*")
     .single();
 
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+  if (error?.code === "23505") {
+    return fail("conflict", "Já existe um personagem com este código nesta organização.", 409, { requestId });
+  }
+  if (error) return fail("internal_error", "Não foi possível criar o personagem.", 500, { requestId });
 
   audit({
     organizationId: authz.org.orgId,

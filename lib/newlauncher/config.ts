@@ -11,6 +11,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Json } from "@/lib/database.types";
 import { encryptNewLauncherSecret } from "@/lib/newlauncher/crypto";
 import type { NewLauncherConfigPatchInput } from "@/lib/newlauncher/protocol";
+import type { createAdminClient } from "@/lib/supabase/admin";
 
 export interface NewLauncherSyncConfigStored {
   enabled: boolean;
@@ -181,6 +182,12 @@ export async function getNewLauncherConfig(
   return parseStoredNewLauncherConfig((data as { settings?: unknown }).settings);
 }
 
+export class NewLauncherConfigConflict extends Error {
+  constructor() {
+    super("A configuração mudou. Recarregue a página e tente novamente.");
+  }
+}
+
 export interface SaveNewLauncherConfigResult {
   config: NewLauncherSyncConfigStored;
   generated_secret: string | null;
@@ -191,22 +198,26 @@ export interface SaveNewLauncherConfigResult {
  * sem sobrescrever nenhuma outra chave da organização.
  */
 export async function saveNewLauncherConfig(
-  admin: SupabaseClient,
+  admin: ReturnType<typeof createAdminClient>,
   organizationId: string,
   patch: NewLauncherConfigPatchInput,
 ): Promise<SaveNewLauncherConfigResult> {
   const { data: orgRow, error: selErr } = await admin
     .from("organizations")
-    .select("settings")
+    .select("id, settings, updated_at")
     .eq("id", organizationId)
     .maybeSingle();
 
-  if (selErr || !orgRow) {
-    throw new Error(selErr?.message ?? "Organização não encontrada.");
+  if (selErr || !orgRow || orgRow.id !== organizationId || !orgRow.updated_at) {
+    throw new Error("Não foi possível ler as configurações desta organização.");
   }
 
   const currentSettings = asPlainObject((orgRow as { settings?: unknown }).settings);
   const current = parseStoredNewLauncherConfig(currentSettings);
+
+  if (patch.expected_updated_at !== undefined && patch.expected_updated_at !== current.updated_at) {
+    throw new NewLauncherConfigConflict();
+  }
 
   let webhookToken = current.webhook_path_token;
   if (!webhookToken || patch.regenerate_token) {
@@ -250,6 +261,8 @@ export async function saveNewLauncherConfig(
         ? null
         : patch.tenant_slug.trim();
 
+  const agora = Date.now();
+  const versao = new Date(agora).toISOString();
   const nextConfig: NewLauncherSyncConfigStored = {
     enabled: patch.enabled ?? current.enabled,
     base_url: normalizedBaseUrl,
@@ -267,22 +280,25 @@ export async function saveNewLauncherConfig(
     last_sync_status: current.last_sync_status,
     last_sync_error: current.last_sync_error,
     last_sync_direction: current.last_sync_direction,
-    updated_at: new Date().toISOString(),
+    updated_at: versao === current.updated_at ? new Date(agora + 1).toISOString() : versao,
   };
 
   const mergedSettings: Record<string, unknown> = {
     ...currentSettings,
-    newlauncher_sync: nextConfig,
+    newlauncher_sync: { ...asPlainObject(currentSettings.newlauncher_sync), ...nextConfig },
   };
 
-  const { error: updErr } = await admin
+  // O gatilho de organizations renova updated_at. Preserve a precisão devolvida pelo banco.
+  const { data: salva, error: updErr } = await admin
     .from("organizations")
     .update({ settings: mergedSettings as Json })
-    .eq("id", organizationId);
+    .eq("id", organizationId)
+    .eq("updated_at", orgRow.updated_at)
+    .select("id")
+    .maybeSingle();
 
-  if (updErr) {
-    throw new Error(updErr.message);
-  }
+  if (updErr) throw new Error("Não foi possível salvar a configuração do NewLauncher.");
+  if (!salva || salva.id !== organizationId) throw new NewLauncherConfigConflict();
 
   return { config: nextConfig, generated_secret: generatedSecret };
 }
@@ -326,37 +342,47 @@ export async function findOrgByNewLauncherWebhookToken(
 
 /** Atualiza telemetria de última sincronização preservando demais chaves de `settings`. */
 export async function updateNewLauncherSyncTelemetry(
-  admin: SupabaseClient,
+  admin: ReturnType<typeof createAdminClient>,
   organizationId: string,
   telemetry: NewLauncherSyncTelemetry,
 ): Promise<void> {
-  const { data: orgRow, error: selErr } = await admin
-    .from("organizations")
-    .select("settings")
-    .eq("id", organizationId)
-    .maybeSingle();
+  const quando = telemetry.last_sync_at ?? new Date().toISOString();
+  let ultimaLeitura: string | null = null;
 
-  if (selErr || !orgRow) return;
+  // Em caso de disputa, releia as preferências uma vez. Nunca reenvie o evento ao parceiro.
+  for (let tentativa = 0; tentativa < 2; tentativa++) {
+    const { data: org, error: erroLeitura } = await admin
+      .from("organizations")
+      .select("id, settings, updated_at")
+      .eq("id", organizationId)
+      .maybeSingle();
 
-  const currentSettings = asPlainObject((orgRow as { settings?: unknown }).settings);
-  const current = parseStoredNewLauncherConfig(currentSettings);
-  const nextConfig: NewLauncherSyncConfigStored = {
-    ...current,
-    last_sync_at: telemetry.last_sync_at ?? new Date().toISOString(),
-    last_sync_status: telemetry.last_sync_status,
-    last_sync_error: telemetry.last_sync_error,
-    last_sync_direction: telemetry.last_sync_direction,
-  };
+    if (erroLeitura || !org || org.id !== organizationId || !org.updated_at) return;
 
-  const mergedSettings: Record<string, unknown> = {
-    ...currentSettings,
-    newlauncher_sync: nextConfig,
-  };
+    const settings = asPlainObject(org.settings);
+    const original = asPlainObject(settings.newlauncher_sync);
+    const anterior = parseStoredNewLauncherConfig(settings).last_sync_at;
+    if (tentativa > 0 && anterior !== ultimaLeitura) return;
+    ultimaLeitura = anterior;
+    const atualizadas = {
+      ...settings,
+      newlauncher_sync: {
+        ...original,
+        last_sync_at: quando,
+        last_sync_status: telemetry.last_sync_status,
+        last_sync_error: telemetry.last_sync_error,
+        last_sync_direction: telemetry.last_sync_direction,
+      },
+    };
 
-  await admin
-    .from("organizations")
-    .update({
-      settings: mergedSettings as unknown as Json,
-    })
-    .eq("id", organizationId);
+    const { data, error } = await admin
+      .from("organizations")
+      .update({ settings: atualizadas as Json })
+      .eq("id", organizationId)
+      .eq("updated_at", org.updated_at)
+      .select("id")
+      .maybeSingle();
+
+    if (error || data) return;
+  }
 }

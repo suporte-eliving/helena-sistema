@@ -62,6 +62,16 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     if (erroTabelaModuloAusente(error) || error.message === "modulo_nao_instalado") {
       return fail("module_not_installed", MENSAGEM_MODULO_DESLIGADO, 409, { requestId });
     }
+    if (error.message === "moeda_obrigacao_divergente") {
+      return fail("validation_failed", "Selecione uma conta na moeda da obrigação.", 422, {
+        requestId,
+      });
+    }
+    if (error.message === "vinculo_financeiro_inconsistente") {
+      return fail("conflict", "Confira o lançamento vinculado no caixa antes de continuar.", 409, {
+        requestId,
+      });
+    }
     if (error.message === "operacoes_forbidden") {
       return fail("forbidden_role", "Papel insuficiente para lançar no caixa.", 403, {
         requestId,

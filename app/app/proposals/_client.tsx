@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 
 import { KpiMetricCard } from "@/components/charts";
@@ -78,7 +78,26 @@ function somarMoedaUnica(lista: ReadonlyArray<PropostaResumo>): string | null {
   return formatCents(total, moeda);
 }
 
-export function ProposalsClient({ podeCriar }: { podeCriar: boolean }) {
+function buscarLote(orgId: string, offset: number, signal: AbortSignal) {
+  const params = new URLSearchParams({ organization_id: orgId, offset: String(offset) });
+  return apiClient.get<ApiSuccess<PropostaResumo[]>>("/api/v1/proposals?" + params, { signal });
+}
+
+function validarLote(res: ApiSuccess<PropostaResumo[]>, anteriores: PropostaResumo[], previsto?: number) {
+  const total = res.meta?.total;
+  const final = anteriores.length + res.data.length;
+  if (
+    typeof total !== "number" || !Number.isSafeInteger(total) || final > total ||
+    (previsto !== undefined && total !== previsto) ||
+    (final < total && res.data.length === 0) ||
+    new Set([...anteriores, ...res.data].map((p) => p.id)).size !== final
+  ) {
+    throw new Error("Falha ao listar propostas.");
+  }
+  return total;
+}
+
+export function ProposalsClient({ podeCriar, orgId }: { podeCriar: boolean; orgId: string }) {
   const t = useT();
   const statusLabels: Record<ProposalStatus, string> = {
     rascunho: t("Rascunho"),
@@ -95,16 +114,19 @@ export function ProposalsClient({ podeCriar }: { podeCriar: boolean }) {
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState(false);
   const [tentativa, setTentativa] = useState(0);
+  const [totalDisponivel, setTotalDisponivel] = useState(0);
+  const [buscandoMais, setBuscandoMais] = useState(false);
+  const adicional = useRef<AbortController | null>(null);
+  const parcial = propostas.length < totalDisponivel;
 
   useEffect(() => {
     const controller = new AbortController();
 
-    apiClient
-      .get<ApiSuccess<PropostaResumo[]>>("/api/v1/proposals", {
-        signal: controller.signal,
-      })
+    buscarLote(orgId, 0, controller.signal)
       .then((res) => {
-        if (!controller.signal.aborted) setPropostas(ordenarParaRevisao(res.data));
+        if (controller.signal.aborted) return;
+        setTotalDisponivel(validarLote(res, []));
+        setPropostas(ordenarParaRevisao(res.data));
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
@@ -115,8 +137,33 @@ export function ProposalsClient({ podeCriar }: { podeCriar: boolean }) {
         if (!controller.signal.aborted) setCarregando(false);
       });
 
-    return () => controller.abort();
-  }, [tentativa]);
+    return () => {
+      controller.abort();
+      adicional.current?.abort();
+    };
+  }, [tentativa, orgId]);
+
+  async function carregarMais() {
+    if (!parcial || adicional.current) return;
+    const controller = new AbortController();
+    adicional.current = controller;
+    setBuscandoMais(true);
+    try {
+      const res = await buscarLote(orgId, propostas.length, controller.signal);
+      if (controller.signal.aborted) return;
+      // Uma inserção ou remoção entre leituras pode deslocar a página.
+      // Nunca apresentar o conjunto como completo depois de tal divergência.
+      validarLote(res, propostas, totalDisponivel);
+      setPropostas(ordenarParaRevisao([...propostas, ...res.data]));
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setErro(true);
+      showApiError(error);
+    } finally {
+      if (adicional.current === controller) adicional.current = null;
+      if (!controller.signal.aborted) setBuscandoMais(false);
+    }
+  }
 
   const resumo = useMemo(() => {
     const total = propostas.length;
@@ -211,12 +258,27 @@ export function ProposalsClient({ podeCriar }: { podeCriar: boolean }) {
         </div>
       ) : (
         <>
+          {parcial ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-4">
+              <div role="status" className="space-y-1 text-sm">
+                <p className="font-medium text-text tabular-nums">
+                  {propostas.length.toLocaleString("pt-BR")} {t("de")} {totalDisponivel.toLocaleString("pt-BR")} {t("propostas")}
+                </p>
+                <p className="text-text-muted">
+                  {t("Indicadores e filtros consideram apenas as propostas carregadas.")}
+                </p>
+              </div>
+              <Button type="button" size="sm" variant="outline" disabled={buscandoMais} onClick={carregarMais}>
+                {buscandoMais ? t("Carregando…") : t("Carregar mais")}
+              </Button>
+            </div>
+          ) : null}
           <section
             aria-label={t("Resumo das propostas")}
             className="grid grid-cols-1 gap-3 sm:grid-cols-3"
           >
             <KpiMetricCard
-              label={t("Total de propostas")}
+              label={parcial ? t("Propostas carregadas") : t("Total de propostas")}
               value={resumo.total.toLocaleString("pt-BR")}
               tone="accent"
               prominent
@@ -285,7 +347,7 @@ export function ProposalsClient({ podeCriar }: { podeCriar: boolean }) {
 
           {propostasFiltradas.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border bg-surface p-8 text-center">
-              <p className="text-sm text-text-muted">{t("Nenhuma proposta com este status.")}</p>
+              <p className="text-sm text-text-muted">{parcial ? t("Nenhuma proposta carregada com este status.") : t("Nenhuma proposta com este status.")}</p>
               <Button size="sm" variant="outline" onClick={() => setStatusFiltro("")}>
                 {t("Limpar filtro")}
               </Button>

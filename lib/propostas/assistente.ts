@@ -41,6 +41,7 @@ const respostaShape = {
 
 export interface EstadoDaProposta {
   titulo: string;
+  moeda: string;
   condicoes: string | null;
   valid_until: string | null;
   itens: Array<ProposalItemInput & { id: string }>;
@@ -49,22 +50,23 @@ export interface EstadoDaProposta {
 
 /**
  * Aplica uma lista de mudanças JÁ REVISADAS pela pessoa (vindas do POST
- * .../assistant, nunca geradas de novo aqui). Item referenciado que não
- * existe mais é IGNORADO — silencioso de propósito (rascunho pode ter mudado
- * entre gerar e aplicar; a revision otimista da Tarefa 10 cobre o resto).
+ * .../assistant, nunca geradas de novo aqui). Se um item desaparecer,
+ * devolve null para que a rota descarte o conjunto e peça uma nova sugestão.
  */
-export function aplicarMudancas(estado: EstadoDaProposta, mudancas: readonly Mudanca[]): EstadoDaProposta {
+export function aplicarMudancas(estado: EstadoDaProposta, mudancas: readonly Mudanca[]): EstadoDaProposta | null {
   let novo: EstadoDaProposta = { ...estado, itens: estado.itens.map((it) => ({ ...it })) };
 
   for (const m of mudancas) {
-    if (m.tipo === "editar_item") {
+    if (m.tipo === "editar_item" || m.tipo === "remover_item") {
       const idx = novo.itens.findIndex((it) => it.id === m.item_id);
-      if (idx === -1) continue;
+      if (idx === -1) return null;
+      if (m.tipo === "remover_item") {
+        novo.itens.splice(idx, 1);
+        continue;
+      }
       const item = novo.itens[idx]!;
       const valor = m.campo === "descricao" ? String(m.para) : Number(m.para);
-      novo = { ...novo, itens: novo.itens.map((it, i) => (i === idx ? { ...item, [m.campo]: valor } : it)) };
-    } else if (m.tipo === "remover_item") {
-      novo = { ...novo, itens: novo.itens.filter((it) => it.id !== m.item_id) };
+      novo.itens[idx] = { ...item, [m.campo]: valor };
     } else if (m.tipo === "editar_proposta") {
       novo = { ...novo, [m.campo]: m.para };
     } else if (m.tipo === "editar_briefing") {
@@ -75,12 +77,14 @@ export function aplicarMudancas(estado: EstadoDaProposta, mudancas: readonly Mud
 }
 
 function promptDoEstado(estado: EstadoDaProposta): string {
+  const valor = (centavos: number) => `${estado.moeda} ${(centavos / 100).toFixed(2)}`;
   const itens = estado.itens
-    .map((it) => `- [${it.id}] ${it.descricao} — qtd ${it.quantidade} × ${it.preco_unitario_cents === null ? "a definir" : `R$ ${(it.preco_unitario_cents / 100).toFixed(2)}`}, desconto R$ ${(it.desconto_cents / 100).toFixed(2)}`)
+    .map((it) => `- [${it.id}] ${it.descricao} — qtd ${it.quantidade} × ${it.preco_unitario_cents === null ? "a definir" : valor(it.preco_unitario_cents)}, desconto ${valor(it.desconto_cents)}`)
     .join("\n");
   return [
     `Proposta atual:`,
     `Título: ${estado.titulo}`,
+    `Moeda: ${estado.moeda}`,
     `Validade: ${estado.valid_until ?? "não definida"}`,
     `Condições: ${estado.condicoes ?? "nenhuma"}`,
     `Briefing atual (jsonb): ${JSON.stringify(estado.briefing)}`,
@@ -109,7 +113,8 @@ export async function gerarMudancas(input: {
     system:
       "Você ajusta uma proposta comercial a partir de uma instrução curta, usando a ferramenta " +
       "propor_mudancas. Devolva só as mudanças pedidas — nunca mexa em item ou campo que a " +
-      "instrução não mencionou. Para informação de briefing (segmento, serviço, estágio, " +
+      "instrução não mencionou. Mantenha a moeda da proposta e devolva preços e descontos " +
+      "em centavos inteiros. Para informação de briefing (segmento, serviço, estágio, " +
       "identidade, público, objetivo do projeto), use tipo 'editar_briefing' com 'campo' em " +
       "caminho pontuado (ex.: project.name, project.objective, client.company_or_name, " +
       "scope.pages_list) — são os MESMOS nomes que o documento final usa, então o valor " +

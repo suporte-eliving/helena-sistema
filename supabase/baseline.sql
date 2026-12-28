@@ -71846,6 +71846,405 @@ begin
   return new;
 end $$;
 
+-- ---- consistência de obrigações e lançamentos de caixa (migration 9232) ----
+-- manifest: Impede baixa sem lançamento conciliado e troca silenciosa de moeda na integração entre Operações e Caixa.
+create or replace function public.fn_erp_obrigacao_provisionar_ou_pagar(
+  p_org uuid,
+  p_obligation_id uuid,
+  p_account_id uuid,
+  p_pagar_agora boolean default false
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $f$
+declare
+  v_ob record;
+  v_entry_id uuid;
+  v_account_currency text;
+  v_novo_status_ob text;
+  v_novo_status_entry text;
+begin
+  if auth.uid() is null or not public.fn_role_at_least(p_org, 'manager') then
+    raise exception 'operacoes_forbidden' using errcode = '42501';
+  end if;
+
+  if to_regclass('public.erp_tax_obligations') is null then
+    raise exception 'modulo_nao_instalado' using errcode = 'P0001',
+      hint = 'O módulo erp_operacoes não está instalado nesta instalação.';
+  end if;
+
+  select currency
+    into v_account_currency
+    from public.financial_accounts
+   where id = p_account_id
+     and organization_id = p_org
+     and is_active = true
+   for share;
+
+  if not found then
+    raise exception 'conta_financeira_invalida' using errcode = '22023';
+  end if;
+
+  execute $q$
+    select id,
+           organization_id,
+           supplier_id,
+           account_plan_id,
+           financial_entry_id,
+           title,
+           obligation_type,
+           competence_month,
+           due_date,
+           amount_cents,
+           currency,
+           status
+      from public.erp_tax_obligations
+     where id = $1
+       and organization_id = $2
+     for update
+  $q$ into v_ob using p_obligation_id, p_org;
+
+  if v_ob.id is null then
+    raise exception 'obrigacao_nao_encontrada' using errcode = 'P0002';
+  end if;
+
+  if v_ob.status = 'cancelada' then
+    raise exception 'obrigacao_cancelada' using errcode = '22023';
+  end if;
+
+  if v_ob.currency is null or v_account_currency is distinct from v_ob.currency then
+    raise exception 'moeda_obrigacao_divergente' using errcode = '22023';
+  end if;
+
+  if v_ob.status in ('paga', 'provisionada') and v_ob.financial_entry_id is null then
+    raise exception 'vinculo_financeiro_inconsistente' using errcode = 'P0001';
+  end if;
+
+  if v_ob.status = 'paga' then
+    if not exists (
+      select 1 from public.financial_entries
+       where id = v_ob.financial_entry_id and organization_id = p_org
+         and status = 'paid' and direction = 'out'
+         and currency = v_ob.currency and amount_cents = v_ob.amount_cents
+    ) then
+      raise exception 'vinculo_financeiro_inconsistente' using errcode = 'P0001';
+    end if;
+    return jsonb_build_object(
+      'obligation_id', v_ob.id,
+      'financial_entry_id', v_ob.financial_entry_id,
+      'status', 'paga',
+      'ja_paga', true
+    );
+  end if;
+
+  if v_ob.amount_cents <= 0 then
+    raise exception 'valor_obrigacao_invalido' using errcode = '22023';
+  end if;
+
+  if v_ob.account_plan_id is not null and not exists (
+    select 1
+      from public.account_plans
+     where id = v_ob.account_plan_id
+       and organization_id = p_org
+       and is_active = true
+  ) then
+    raise exception 'plano_de_contas_invalido' using errcode = '22023';
+  end if;
+
+  if v_ob.financial_entry_id is not null then
+    -- A repetição da provisão também precisa de um lançamento válido.
+    perform 1 from public.financial_entries
+     where id = v_ob.financial_entry_id
+       and organization_id = p_org
+       and status = 'pending'
+       and direction = 'out'
+       and amount_cents = v_ob.amount_cents
+       and currency = v_ob.currency
+     for update;
+    if not found then
+      raise exception 'vinculo_financeiro_inconsistente' using errcode = 'P0001';
+    end if;
+
+    if p_pagar_agora then
+      update public.financial_entries
+         set status = 'paid',
+             paid_at = now(),
+             account_id = p_account_id
+       where id = v_ob.financial_entry_id
+         and organization_id = p_org
+         and status = 'pending';
+      if not found then
+        raise exception 'vinculo_financeiro_inconsistente' using errcode = 'P0001';
+      end if;
+
+      execute $q$
+        update public.erp_tax_obligations
+           set status = 'paga',
+               paid_at = now(),
+               updated_at = now()
+         where id = $1
+           and organization_id = $2
+      $q$ using v_ob.id, p_org;
+
+      return jsonb_build_object(
+        'obligation_id', v_ob.id,
+        'financial_entry_id', v_ob.financial_entry_id,
+        'status', 'paga'
+      );
+    end if;
+
+    return jsonb_build_object(
+      'obligation_id', v_ob.id,
+      'financial_entry_id', v_ob.financial_entry_id,
+      'status', v_ob.status,
+      'ja_provisionada', true
+    );
+  end if;
+
+  v_novo_status_entry := case when p_pagar_agora then 'paid' else 'pending' end;
+  v_novo_status_ob := case when p_pagar_agora then 'paga' else 'provisionada' end;
+
+  insert into public.financial_entries (
+    organization_id,
+    account_id,
+    account_plan_id,
+    supplier_id,
+    direction,
+    amount_cents,
+    currency,
+    description,
+    entry_date,
+    competence_date,
+    due_date,
+    status,
+    paid_at,
+    origin,
+    created_by_user_id
+  )
+  values (
+    p_org,
+    p_account_id,
+    v_ob.account_plan_id,
+    v_ob.supplier_id,
+    'out',
+    v_ob.amount_cents,
+    v_ob.currency,
+    format('Obrigação fiscal: %s', v_ob.title),
+    case when p_pagar_agora then current_date else v_ob.due_date end,
+    v_ob.competence_month,
+    v_ob.due_date,
+    v_novo_status_entry,
+    case when p_pagar_agora then now() else null end,
+    'manual',
+    auth.uid()
+  )
+  returning id into v_entry_id;
+
+  execute $q$
+    update public.erp_tax_obligations
+       set status = $1,
+           financial_entry_id = $2,
+           paid_at = case when $3 then now() else paid_at end,
+           updated_at = now()
+     where id = $4
+       and organization_id = $5
+  $q$ using v_novo_status_ob, v_entry_id, p_pagar_agora, v_ob.id, p_org;
+
+  return jsonb_build_object(
+    'obligation_id', v_ob.id,
+    'financial_entry_id', v_entry_id,
+    'status', v_novo_status_ob
+  );
+end $f$;
+
+revoke execute on function public.fn_erp_obrigacao_provisionar_ou_pagar(uuid, uuid, uuid, boolean) from public, anon;
+grant execute on function public.fn_erp_obrigacao_provisionar_ou_pagar(uuid, uuid, uuid, boolean) to authenticated, service_role;
+
+-- ---- uma geração por recorrência e mês (migration 9233) ----
+-- manifest: Evita gerar a mesma recorrência duas vezes no mês após uma mudança de vencimento e confere a conta antes de lançar.
+-- A série pertence ao molde. Nenhum lançamento antigo é alterado, mesmo em
+-- instalações que já tenham mais de uma data para o mesmo mês.
+create or replace function public.fn_financeiro_conferir_recorrencia_mensal()
+returns trigger
+language plpgsql
+security invoker
+set search_path = pg_catalog, pg_temp
+as $f$
+declare
+  molde public.recurring_entries%rowtype;
+  inicio date := date_trunc('month', new.entry_date::timestamp)::date;
+  proximo date := (inicio + interval '1 month')::date;
+begin
+  -- A geração e a alteração do vencimento disputam a mesma linha. Ler o
+  -- histórico depois do bloqueio permite observar a geração que acabou de concluir.
+  select * into molde
+    from public.recurring_entries
+   where organization_id = new.organization_id and id = new.recurring_entry_id
+   for update;
+  if not found or not molde.is_active then
+    raise exception using errcode = '23514', message = 'recorrencia_indisponivel';
+  end if;
+
+  if exists (
+    select 1 from public.financial_entries
+     where organization_id = new.organization_id
+       and recurring_entry_id = molde.id
+       and entry_date >= inicio and entry_date < proximo
+  ) then
+    -- O cron reconhece 23505 como ocorrência previamente gerada.
+    raise exception using errcode = '23505', message = 'recorrencia_ja_gerada_no_mes';
+  end if;
+
+  -- A listagem do cron pode ter precedido a troca da conta ou do valor.
+  if new.account_id is distinct from molde.account_id
+     or new.currency is distinct from molde.currency
+     or new.amount_cents is distinct from molde.amount_cents
+     or new.direction is distinct from molde.direction
+     or new.account_plan_id is distinct from molde.account_plan_id
+     or new.supplier_id is distinct from molde.supplier_id
+     or new.entry_date is distinct from least(inicio + (molde.day_of_month - 1), proximo - 1) then
+    raise exception using errcode = '23514', message = 'recorrencia_alterada';
+  end if;
+
+  perform 1 from public.financial_accounts
+   where organization_id = new.organization_id and id = molde.account_id
+     and is_active and currency = molde.currency
+   for share;
+  if not found then
+    raise exception using errcode = '23514', message = 'conta_da_recorrencia_incompativel';
+  end if;
+
+  return new;
+end $f$;
+
+revoke execute on function public.fn_financeiro_conferir_recorrencia_mensal() from public, anon, authenticated;
+grant execute on function public.fn_financeiro_conferir_recorrencia_mensal() to service_role;
+
+drop trigger if exists trg_financial_entries_recorrencia_mensal on public.financial_entries;
+create trigger trg_financial_entries_recorrencia_mensal
+  before insert on public.financial_entries
+  for each row when (new.origin = 'recurring' and new.recurring_entry_id is not null)
+  execute function public.fn_financeiro_conferir_recorrencia_mensal();
+
+-- ---- Edição atômica da proposta e de seus itens (migration 9234) ----
+-- manifest: Grava a proposta e seus itens na mesma transação para preservar o rascunho quando o catálogo, a revisão ou a gravação mudarem.
+-- As políticas das tabelas continuam em vigor. A função não eleva o papel da sessão.
+create or replace function public.fn_proposta_gravar_rascunho(
+  p_org uuid, p_id uuid, p_revision bigint, p_dados jsonb, p_itens jsonb
+) returns jsonb
+language plpgsql
+security invoker
+set search_path = pg_catalog, pg_temp
+as $f$
+declare
+  r public.crm_proposals%rowtype;
+  lista jsonb := '[]'::jsonb;
+  total bigint := 0;
+  precificacao text := 'missing';
+begin
+  if jsonb_typeof(p_dados) is distinct from 'object'
+     or (p_itens is not null and jsonb_typeof(p_itens) is distinct from 'array')
+     or (p_id is null) <> (p_revision is null) then
+    raise exception using errcode = '22023', message = 'rascunho_invalido';
+  end if;
+
+  if p_itens is not null then
+    -- A soma acompanha a resolução dos preços no servidor. Desconto nenhum
+    -- reduz o total de outro item. Sem preço ainda não entra na soma.
+    select coalesce(sum(greatest(0, round(i.quantidade * i.preco_unitario_cents) - i.desconto_cents)), 0),
+           case when count(*) = 0 or bool_or(i.preco_unitario_cents is null) then 'missing'
+                when bool_and(i.product_id is not null) then 'catalog' else 'manual' end
+      into total, precificacao
+      from jsonb_to_recordset(p_itens) as i(product_id uuid, quantidade numeric,
+             preco_unitario_cents bigint, desconto_cents bigint);
+    if total is distinct from (p_dados->>'total_cents')::bigint
+       or precificacao is distinct from p_dados->>'pricing_status' then
+      raise exception using errcode = '23514', message = 'valores_da_proposta_divergentes';
+    end if;
+  end if;
+
+  if p_id is null then
+    insert into public.crm_proposals (
+      organization_id, lead_id, contact_id, titulo, condicoes, valid_until,
+      prazo_dias_uteis, pagamento, resumo_comercial, template_slug, moeda,
+      total_cents, pricing_status, status
+    ) values (
+      p_org, (p_dados->>'lead_id')::uuid, (p_dados->>'contact_id')::uuid,
+      p_dados->>'titulo', p_dados->>'condicoes', (p_dados->>'valid_until')::date,
+      (p_dados->>'prazo_dias_uteis')::int, p_dados->>'pagamento',
+      p_dados->>'resumo_comercial', p_dados->>'template_slug', p_dados->>'moeda',
+      total, precificacao, 'rascunho'
+    ) returning * into r;
+  else
+    -- O próprio UPDATE bloqueia o rascunho e confere a versão antes de substituir os itens.
+    update public.crm_proposals p set
+      titulo = case when p_dados ? 'titulo' then p_dados->>'titulo' else p.titulo end,
+      condicoes = case when p_dados ? 'condicoes' then p_dados->>'condicoes' else p.condicoes end,
+      valid_until = case when p_dados ? 'valid_until' then (p_dados->>'valid_until')::date else p.valid_until end,
+      prazo_dias_uteis = case when p_dados ? 'prazo_dias_uteis' then (p_dados->>'prazo_dias_uteis')::int else p.prazo_dias_uteis end,
+      pagamento = case when p_dados ? 'pagamento' then p_dados->>'pagamento' else p.pagamento end,
+      resumo_comercial = case when p_dados ? 'resumo_comercial' then p_dados->>'resumo_comercial' else p.resumo_comercial end,
+      template_slug = case when p_dados ? 'template_slug' then p_dados->>'template_slug' else p.template_slug end,
+      template_slug_sugerido = case when p_dados ? 'template_slug' then null else p.template_slug_sugerido end,
+      briefing_json = case when p_dados ? 'briefing_json' then p_dados->'briefing_json' else p.briefing_json end,
+      total_cents = case when p_itens is null then p.total_cents else total end,
+      pricing_status = case when p_itens is null then p.pricing_status else precificacao end,
+      revision = p.revision + 1, updated_at = now()
+    where p.organization_id = p_org and p.id = p_id
+      and p.status = 'rascunho' and p.revision = p_revision
+    returning p.* into r;
+    if not found then return null; end if;
+  end if;
+
+  -- Uma edição só de condições usa NULL. Uma lista vazia remove os itens por escolha do usuário.
+  if p_itens is not null then
+    if exists (
+      select 1 from jsonb_to_recordset(p_itens) as i(product_id uuid, preco_unitario_cents bigint)
+       where i.product_id is not null and not exists (
+         select 1 from public.catalog_products prod
+          where prod.organization_id = p_org and prod.id = i.product_id and prod.ativo
+            and prod.preco_cents = i.preco_unitario_cents and prod.moeda = r.moeda
+       )
+    ) then
+      raise exception using errcode = '40001', message = 'catalogo_da_proposta_mudou';
+    end if;
+    delete from public.crm_proposal_items
+     where organization_id = p_org and proposal_id = r.id;
+    if exists (select 1 from public.crm_proposal_items where organization_id = p_org and proposal_id = r.id) then
+      raise exception using errcode = '42501', message = 'itens_da_proposta_nao_substituidos';
+    end if;
+    with salvos as (
+      insert into public.crm_proposal_items (
+        organization_id, proposal_id, product_id, descricao, quantidade,
+        preco_unitario_cents, desconto_cents, position
+      )
+      select p_org, r.id, i.product_id, i.descricao, i.quantidade,
+             i.preco_unitario_cents, i.desconto_cents, i.position
+        from jsonb_to_recordset(p_itens) as i(product_id uuid, descricao text,
+             quantidade numeric, preco_unitario_cents bigint, desconto_cents bigint, "position" numeric)
+      returning id, product_id, descricao, quantidade, preco_unitario_cents, desconto_cents, position
+    )
+    select coalesce(jsonb_agg(to_jsonb(s) order by s.position, s.id), '[]'::jsonb)
+      into lista from salvos s;
+    if jsonb_array_length(lista) <> jsonb_array_length(p_itens) then
+      raise exception using errcode = '23514', message = 'itens_da_proposta_incompletos';
+    end if;
+  end if;
+
+  return jsonb_build_object('items', lista, 'proposal', jsonb_build_object(
+    'id', r.id, 'titulo', r.titulo, 'status', r.status, 'pricing_status', r.pricing_status,
+    'total_cents', r.total_cents, 'moeda', r.moeda, 'valid_until', r.valid_until,
+    'prazo_dias_uteis', r.prazo_dias_uteis, 'condicoes', r.condicoes, 'pagamento', r.pagamento,
+    'resumo_comercial', r.resumo_comercial, 'template_slug', r.template_slug,
+    'revision', r.revision, 'updated_at', r.updated_at
+  ));
+end $f$;
+
+revoke execute on function public.fn_proposta_gravar_rascunho(uuid, uuid, bigint, jsonb, jsonb) from public, anon;
+grant execute on function public.fn_proposta_gravar_rascunho(uuid, uuid, bigint, jsonb, jsonb) to authenticated, service_role;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

@@ -9,6 +9,8 @@ import Link from "next/link";
 
 import { loadAuthUser, resolveActiveOrg } from "@/lib/auth/server";
 import { env } from "@/lib/env";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { getNewLauncherConfig, toPublicNewLauncherConfig } from "@/lib/newlauncher/config";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ArrowBendUpLeft, PlugsConnected } from "@/lib/ui/icons";
@@ -22,6 +24,8 @@ export const dynamic = "force-dynamic";
 
 export default async function NewLauncherIntegrationPage() {
   const user = await loadAuthUser();
+  const idioma = user?.idioma ?? IDIOMA_PADRAO;
+  const t = (texto: string) => traduzir(texto, idioma);
   const activeOrg = user ? await resolveActiveOrg(user) : null;
 
   const isAdmin =
@@ -38,30 +42,19 @@ export default async function NewLauncherIntegrationPage() {
           .eq("is_archived", false)
           .order("position", { ascending: true }),
       ])
-    : [null, { data: [] }];
+    : [null, { data: [], error: null }];
 
-  const publicConfig = storedConfig
-    ? toPublicNewLauncherConfig(storedConfig)
-    : {
-        enabled: false,
-        base_url: null,
-        tenant_slug: null,
-        pipeline_id: null,
-        sync_inbound: true,
-        sync_outbound: true,
-        auto_move_stage: true,
-        complete_tasks_on_paid: true,
-        lock_tv_on_cancel: false,
-        webhook_path_token: null,
-        has_shared_secret: false,
-        shared_secret_last4: null,
-        last_sync_at: null,
-        last_sync_status: null,
-        last_sync_error: null,
-        last_sync_direction: null,
-        updated_at: null,
-      };
+  // Uma leitura interrompida não deve virar um formulário de redefinição.
+  if (!activeOrg || !storedConfig || pipelinesRes.error) {
+    return (
+      <div className="mx-auto max-w-3xl space-y-4">
+        <Link href="/app/integrations">{t("Voltar para Integrações")}</Link>
+        <p role="alert">{t("Não foi possível carregar os dados.")}</p>
+      </div>
+    );
+  }
 
+  const publicConfig = toPublicNewLauncherConfig(storedConfig);
   const baseAppUrl = env.NEXT_PUBLIC_APP_URL.trim().replace(/\/+$/, "");
   const webhookUrl = publicConfig.webhook_path_token
     ? `${baseAppUrl}/api/v1/webhooks/newlauncher/${publicConfig.webhook_path_token}`
@@ -77,7 +70,7 @@ export default async function NewLauncherIntegrationPage() {
           className="inline-flex items-center gap-1.5 rounded-md text-xs font-medium text-muted-foreground transition-colors duration-150 ease-out hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ArrowBendUpLeft size={14} aria-hidden="true" />
-          Voltar para Integrações
+          {t("Voltar para Integrações")}
         </Link>
       </div>
 
@@ -95,10 +88,11 @@ export default async function NewLauncherIntegrationPage() {
             NewLauncher (VPN / TV)
           </h1>
           <p className="max-w-2xl text-sm text-muted-foreground">
-            Sincronização bidirecional em tempo real entre o funil de assinaturas de TV e a
-            Launcher/VPN auxiliar — exclusiva para{" "}
+            {t(
+              "Sincronização bidirecional em tempo real entre o funil de assinaturas de TV e a Launcher/VPN auxiliar — exclusiva para",
+            )}{" "}
             <span className="font-medium text-text">
-              {activeOrg?.name ?? "esta organização"}
+              {activeOrg?.name ?? t("esta organização")}
             </span>
             .
           </p>
@@ -106,10 +100,11 @@ export default async function NewLauncherIntegrationPage() {
       </header>
 
       <NewLauncherConfigClient
+        key={activeOrg.orgId}
         initialConfig={publicConfig}
         initialWebhookUrl={webhookUrl}
         pipelines={pipelines}
-        organizationName={activeOrg?.name ?? "esta organização"}
+        organizationName={activeOrg?.name ?? t("esta organização")}
         isAdmin={isAdmin}
       />
     </div>

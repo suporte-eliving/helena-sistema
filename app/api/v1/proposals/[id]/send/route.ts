@@ -71,13 +71,16 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
     return fail("proposal_context_stale", t("Esta proposta não pode ser enviada neste estado."), 409, { requestId });
   }
 
-  const { data: itens } = await admin
+  const { data: itens, error: erroItens, count: totalItens } = await admin
     .from("crm_proposal_items")
-    .select("*")
+    .select("*", { count: "exact" })
     .eq("organization_id", authz.org.orgId)
     .eq("proposal_id", id)
     .order("position");
-  if (!itens || itens.length === 0) {
+  if (erroItens || !Array.isArray(itens) || totalItens !== itens.length) {
+    return fail("internal_error", t("Falha ao carregar os itens."), 500, { requestId });
+  }
+  if (itens.length === 0) {
     return fail("validation_failed", t("A proposta não tem itens."), 422, { requestId });
   }
 

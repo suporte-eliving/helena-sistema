@@ -44,6 +44,46 @@ type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>
 export const DICIONARIO: Traducoes = {
   ...TEXTOS_ARQUITETURA_INTEGRADA,
   ...TEXTOS_MAESTRO,
+  "recorrente": { es: "recurrente" },
+  "estorno": { es: "anulación" },
+  "automático": { es: "automático" },
+  "Desativar recorrência": { es: "Desactivar recurrencia" },
+  "Programe entradas e saídas mensais.": { es: "Programa ingresos y gastos mensuales." },
+  "Cada lançamento fica pendente até a confirmação no caixa. Desativar a recorrência preserva o histórico.": {
+    es: "Cada movimiento queda pendiente hasta que lo confirmes en caja. Desactivar la recurrencia conserva el historial.",
+  },
+  "Não foi possível carregar os lançamentos recorrentes.": { es: "No se pudieron cargar los movimientos recurrentes." },
+  "Não foi possível carregar as contas financeiras.": { es: "No se pudieron cargar las cuentas financieras." },
+  "Nenhuma conta ativa nesta moeda.": { es: "No hay cuentas activas en esta moneda." },
+  "Não foi possível confirmar a moeda da organização.": { es: "No se pudo confirmar la moneda de la organización." },
+  "Não foi possível conferir a recorrência.": { es: "No se pudo comprobar el registro recurrente." },
+  "Não foi possível conferir a conta financeira.": { es: "No se pudo comprobar la cuenta financiera." },
+  "Confira a conta e a moeda do lançamento.": { es: "Revisa la cuenta y la moneda del movimiento." },
+  "Escolha uma conta ativa na moeda do lançamento.": { es: "Elige una cuenta activa en la moneda del movimiento." },
+  "Salvar rascunho e pausar o uso na IA?": { es: "¿Guardar el borrador y pausar su uso en la IA?" },
+  "O rascunho substituirá a versão aprovada. Os agentes deixarão de usar o dossiê até uma nova aprovação.": { es: "El borrador sustituirá la versión aprobada. Los agentes dejarán de usar el dosier hasta que se apruebe de nuevo." },
+  "Salvar e pausar": { es: "Guardar y pausar" },
+  "Uso do dossiê na IA pausado. O formulário não foi salvo.": { es: "Se pausó el uso del dosier en la IA. No se guardó el formulario." },
+  "Este código já existe. Para alterar o cadastro, cancele e use Editar.": { es: "Este código ya existe. Para modificar el registro, cancela y usa Editar." },
+  "Editar personagem": { es: "Editar personaje" },
+  "Novo personagem": { es: "Nuevo personaje" },
+  "Agente indisponível": { es: "Agente no disponible" },
+  "Todos os personagens do modelo já existem.": { es: "Todos los personajes del modelo ya existen." },
+  "Personagens adicionados": { es: "Personajes añadidos" },
+  "Ver personagens de exemplo": { es: "Ver personajes de ejemplo" },
+  "Personagens de exemplo da eLiving": { es: "Personajes de ejemplo de eLiving" },
+  "Os novos personagens serão criados sem agente vinculado. Os personagens existentes, seus vínculos e suas pausas serão preservados.": { es: "Los personajes nuevos se crearán sin agente vinculado. Se conservarán los personajes existentes, sus vínculos y sus pausas." },
+  "Manter cadastro atual": { es: "Conservar registro actual" },
+  "Adicionar novos": { es: "Añadir nuevos" },
+  "Não foi possível conferir os personagens desta empresa.": { es: "No se pudieron verificar los personajes de esta empresa." },
+  "Cadastre seu primeiro personagem ou veja os exemplos disponíveis.": { es: "Registra tu primer personaje o consulta los ejemplos disponibles." },
+  "Remover personagem?": { es: "¿Eliminar personaje?" },
+  "O vínculo com o agente também será removido.": { es: "También se eliminará el vínculo con el agente." },
+  "Exemplo carregado no formulário. Revise os campos antes de salvar.": { es: "Ejemplo cargado en el formulario. Revisa los campos antes de guardar." },
+  "Ver dossiê de exemplo": { es: "Ver dosier de ejemplo" },
+  "Usar o exemplo da eLiving?": { es: "¿Usar el ejemplo de eLiving?" },
+  "O exemplo substituirá os textos, as cores e a tipografia do formulário. Alterações não salvas serão perdidas. O dossiê gravado só muda quando você salvar.": { es: "El ejemplo sustituirá los textos, los colores y la tipografía del formulario. Se perderán los cambios sin guardar. El dosier guardado solo cambia cuando lo guardes." },
+  "Preencher formulário": { es: "Completar formulario" },
   "Custo AI / dia (US$)": { es: "Costo IA / día (US$)" },
   "chamadas sem preço": { es: "llamadas sin precio" },
   "A empresa ativa mudou. Recarregue a página antes de continuar.": { es: "La empresa activa cambió. Recarga la página antes de continuar." },
@@ -17317,6 +17357,15 @@ export const DICIONARIO: Traducoes = {
   "Fechar a venda": {"es": "Cerrar la venta"},
   "Configure a validade padrão e condições para propostas comerciais.": {"es": "Configure la validez predeterminada y las condiciones para propuestas comerciales."},
   "Rascunhe, revise e envie propostas comerciais — do orçamento ao aceite.": {"es": "Redacta, revisa y envía propuestas comerciales — del presupuesto a la aceptación."},
+  "Conclua ou cancele a edição do documento antes de continuar.": { es: "Termina o cancela la edición del documento antes de continuar." },
+  "Não foi possível abrir esta proposta.": { es: "No se pudo abrir esta propuesta." },
+  "Não foi possível atualizar a tela após a operação. Tente consultar a proposta novamente.": { es: "No se pudo actualizar la pantalla tras la operación. Intenta consultar la propuesta de nuevo." },
+  "Não foi possível confirmar o salvamento. Suas alterações continuam na tela.": { es: "No se pudo confirmar el guardado. Tus cambios siguen en pantalla." },
+  "Não foi possível confirmar a decisão. Consulte a proposta antes de tentar novamente.": { es: "No se pudo confirmar la decisión. Consulta la propuesta antes de volver a intentarlo." },
+  "Não foi possível confirmar o envio. Confira o estado da proposta antes de tentar novamente.": { es: "No se pudo confirmar el envío. Comprueba el estado de la propuesta antes de volver a intentarlo." },
+  "Salve as alterações antes de usar o assistente.": { es: "Guarda los cambios antes de usar el asistente." },
+  "Salve as alterações para conferir a prévia atualizada.": { es: "Guarda los cambios para ver la vista previa actualizada." },
+  "Não foi possível aplicar a sugestão. Confira o rascunho antes de tentar novamente.": { es: "No se pudo aplicar la sugerencia. Revisa el borrador antes de volver a intentarlo." },
   "A proposta mudou desde que você abriu. Recarregue antes de editar.": {"es": "La propuesta cambió desde que la abriste. Recarga antes de editar."},
   "Título da proposta": {"es": "Título de la propuesta"},
   "Condições": {"es": "Condiciones"},
@@ -20267,6 +20316,10 @@ export const DICIONARIO: Traducoes = {
   "funis ativos": { es: "embudos activos" },
   "Resumo das propostas": { es: "Resumen de las propuestas" },
   "Total de propostas": { es: "Total de propuestas" },
+  "Há mais negócios. A busca considera apenas os negócios carregados.": { es: "Hay más negocios. La búsqueda solo incluye los negocios cargados." },
+  "Indicadores e filtros consideram apenas as propostas carregadas.": { es: "Los indicadores y filtros solo incluyen las propuestas cargadas." },
+  "Propostas carregadas": { es: "Propuestas cargadas" },
+  "Nenhuma proposta carregada com este status.": { es: "Ninguna propuesta cargada tiene este estado." },
   "pendentes de revisão": { es: "pendientes de revisión" },
   "em rascunho": { es: "en borrador" },
   "enviadas": { es: "enviadas" },
@@ -20339,6 +20392,181 @@ export const DICIONARIO: Traducoes = {
     {
       es: "Para evitar la pérdida de datos ya registrados, el guardado permanece bloqueado hasta que el dossier se cargue correctamente.",
     },
+  // Integrações e configuração do NewLauncher.
+  "URL de webhook copiado para a área de transferência.": {
+    es: "Se copió la URL del webhook al portapapeles.",
+  },
+  "Segredo HMAC copiado para a área de transferência.": {
+    es: "Se copió el secreto HMAC al portapapeles.",
+  },
+  "Conexão confirmada em {tempo} ms. O NewLauncher está pronto para receber dados.": {
+    es: "Conexión confirmada en {tempo} ms. NewLauncher está listo para recibir datos.",
+  },
+  "Falha na conexão (HTTP {status}).": { es: "Error de conexión (HTTP {status})." },
+  "Sincronização concluída. Confirmações recebidas: {confirmados} de {selecionados}.": {
+    es: "Sincronización completada. Confirmaciones recibidas: {confirmados} de {selecionados}.",
+  },
+  "Integração exclusiva da organização {organizacao} — Launcher/VPN e serviço de TV geridos juntos no mesmo cliente": {
+    es: "Integración exclusiva de la organización {organizacao} — Launcher/VPN y el servicio de TV se gestionan juntos para el mismo cliente",
+  },
+  "direção:": { es: "dirección:" },
+  "Configurado (final ****{final})": { es: "Configurado (termina en ****{final})" },
+  "O teste não confirmou a sincronização (HTTP {status}).": {
+    es: "La prueba no confirmó la sincronización (HTTP {status}).",
+  },
+  "Sincronizações confirmadas: {confirmados} de {selecionados}. Total no funil: {total}. Lotes: {lotes}.": {
+    es: "Sincronizaciones confirmadas: {confirmados} de {selecionados}. Total en el embudo: {total}. Lotes: {lotes}.",
+  },
+  "Sincronização incompleta. Clientes sem confirmação: {quantidade}.": {
+    es: "Sincronización incompleta. Clientes sin confirmación: {quantidade}.",
+  },
+  "Aceites do NewLauncher sem confirmação no CRM: {quantidade}. Confira os vínculos no CRM antes de reenviar.": {
+    es: "Clientes aceptados por NewLauncher sin confirmación en el CRM: {quantidade}. Revisa los vínculos en el CRM antes de volver a enviar.",
+  },
+  "Conecte serviços externos de forma isolada para": {
+    es: "Conecta servicios externos de forma aislada para",
+  },
+  "sua organização": { es: "tu organización" },
+  "Sincronização bidirecional entre assinaturas de TV no CRM e a Launcher/VPN auxiliar.": {
+    es: "Sincronización bidireccional entre las suscripciones de TV en el CRM y el servicio auxiliar Launcher/VPN.",
+  },
+  "Vencimentos, baixa PIX, dispositivos e alertas SOS": {
+    es: "Vencimientos, confirmación de pagos PIX, dispositivos y alertas SOS",
+  },
+  "Sincroniza pedidos, produtos e clientes da sua loja via OAuth e webhooks.": {
+    es: "Sincroniza pedidos, productos y clientes de tu tienda mediante OAuth y webhooks.",
+  },
+  "Desconectada": { es: "Desconectada" },
+  "Pedidos, catálogo e histórico de compra no funil": {
+    es: "Pedidos, catálogo e historial de compras en el embudo",
+  },
+  "Voltar para Integrações": { es: "Volver a Integraciones" },
+  "Sincronização bidirecional em tempo real entre o funil de assinaturas de TV e a Launcher/VPN auxiliar — exclusiva para": {
+    es: "Sincronización bidireccional en tiempo real entre el embudo de suscripciones de TV y el servicio auxiliar Launcher/VPN, exclusiva para",
+  },
+  "esta organização": { es: "esta organización" },
+  "Não foi possível copiar automaticamente.": { es: "No se pudo copiar automáticamente." },
+  "Novo segredo HMAC gerado e salvo. Copie agora — ele não será exibido novamente.": {
+    es: "Se generó y guardó el nuevo secreto HMAC. Cópialo ahora, ya que no volverá a mostrarse.",
+  },
+  "Token da URL de webhook regenerado. Atualize a URL no NewLauncher.": {
+    es: "Se regeneró el token de la URL del webhook. Actualiza la URL en NewLauncher.",
+  },
+  "Configurações do NewLauncher salvas.": { es: "Se guardó la configuración de NewLauncher." },
+  "Erro ao salvar configurações.": { es: "Error al guardar la configuración." },
+  "Falha ao testar conexão.": { es: "No se pudo probar la conexión." },
+  "O CRM não conseguiu confirmar a sincronização. Confira o resultado antes de reenviar.": {
+    es: "El CRM no pudo confirmar la sincronización. Revisa el resultado antes de volver a enviar.",
+  },
+  "Nenhum cliente selecionado para envio.": {
+    es: "No se seleccionó ningún cliente para el envío.",
+  },
+  "Falha na sincronização em lote.": { es: "Error en la sincronización por lotes." },
+  "Nunca executada": { es: "Nunca se ha ejecutado" },
+  "A Launcher/VPN é um serviço auxiliar de controle (aparelhos, bloqueio de tela e baixa PIX), enquanto a assinatura de TV continua sendo o cadastro principal no funil. Se um cliente for removido ou desvinculado no NewLauncher, apenas o vínculo da Launcher é desativado no card — a assinatura de TV permanece intacta e não vai para Cancelado.": {
+    es: "Launcher/VPN es un servicio auxiliar de control de dispositivos, bloqueo de pantalla y confirmación de pagos PIX. La suscripción de TV sigue siendo el registro principal en el embudo. Si se elimina o desvincula un cliente en NewLauncher, solo se desactiva el vínculo con Launcher en la tarjeta. La suscripción de TV permanece intacta y no pasa a la etapa Cancelado.",
+  },
+  "Estado da sincronização": { es: "Estado de la sincronización" },
+  "Última atividade: OK": { es: "Última actividad: OK" },
+  "Última atividade: Erro": { es: "Última actividad: Error" },
+  "Última atividade:": { es: "Última actividad:" },
+  "Integração ligada": { es: "Integración activada" },
+  "Último erro registrado:": { es: "Último error registrado:" },
+  "Conexão e credenciais HMAC": { es: "Conexión y credenciales HMAC" },
+  "Informe o endereço do servidor NewLauncher, o slug do tenant e compartilhe o segredo HMAC-SHA256 nos dois sistemas.": {
+    es: "Indica la dirección del servidor NewLauncher y el slug del tenant. Usa el mismo secreto HMAC-SHA256 en ambos sistemas.",
+  },
+  "URL base do NewLauncher": { es: "URL base de NewLauncher" },
+  "Slug do tenant no NewLauncher": { es: "Slug del tenant en NewLauncher" },
+  "Funil de assinaturas vinculado": { es: "Embudo de suscripciones vinculado" },
+  "Selecione o funil": { es: "Selecciona el embudo" },
+  "Automático (assinaturas-topflix ou funil padrão)": {
+    es: "Automático (assinaturas-topflix o embudo predeterminado)",
+  },
+  "URL de webhook deste CRM (colar no NewLauncher)": {
+    es: "URL del webhook de este CRM para pegar en NewLauncher",
+  },
+  "Salve as configurações uma primeira vez para gerar a URL.": {
+    es: "Guarda la configuración por primera vez para generar la URL.",
+  },
+  "Regenerar": { es: "Regenerar" },
+  "Segredo compartilhado HMAC-SHA256": { es: "Secreto compartido HMAC-SHA256" },
+  "Ainda não configurado": { es: "Aún sin configurar" },
+  "Deixe em branco para manter o segredo atual": {
+    es: "Deja el campo vacío para conservar el secreto actual",
+  },
+  "Cole o segredo (mín. 16 caracteres) ou clique em Gerar": {
+    es: "Pega el secreto (mín. 16 caracteres) o haz clic en Generar",
+  },
+  "Gerar segredo forte": { es: "Generar secreto seguro" },
+  "Novo segredo gerado — copie agora e cole na configuração do NewLauncher (exibido uma única vez):": {
+    es: "Se generó un nuevo secreto. Cópialo ahora y pégalo en la configuración de NewLauncher. Solo se mostrará una vez.",
+  },
+  "Regras da sincronização bidirecional": { es: "Reglas de sincronización bidireccional" },
+  "Controle o que entra e o que sai entre a assinatura de TV e a Launcher/VPN auxiliar.": {
+    es: "Controla qué datos se intercambian entre la suscripción de TV y el servicio auxiliar Launcher/VPN.",
+  },
+  "Receber atualizações do NewLauncher (entrada)": {
+    es: "Recibir actualizaciones de NewLauncher (entrada)",
+  },
+  "Atualiza vencimentos, baixa PIX, status da TV Box/Fire Stick, tag launcher-ativo e alertas SOS no card do cliente.": {
+    es: "Actualiza los vencimientos, la confirmación de pagos PIX, el estado de TV Box/Fire Stick, la etiqueta launcher-ativo y las alertas SOS en la tarjeta del cliente.",
+  },
+  "Enviar alterações do CRM para o NewLauncher (saída)": {
+    es: "Enviar cambios del CRM a NewLauncher (salida)",
+  },
+  "Propaga em tempo real criação, edição, renovação e atualização de telefone/nome do contato com proteção anti-loop.": {
+    es: "Propaga en tiempo real las altas, ediciones, renovaciones y actualizaciones del teléfono o nombre del contacto con protección contra bucles.",
+  },
+  "Mover etapa do funil automaticamente por faixa de vencimento": {
+    es: "Mover automáticamente la tarjeta de etapa en el embudo según el vencimiento",
+  },
+  "Posiciona o card entre Vencido, Vence hoje–3 dias, 4–7 dias, 8–15 dias e Ativo 16+ dias. Desvincular a Launcher nunca move o card para Cancelado.": {
+    es: "Ubica la tarjeta en Vencido, Vence hoy o en hasta 3 días, 4–7 días, 8–15 días o Activo 16+ días. Desvincular Launcher nunca mueve la tarjeta a Cancelado.",
+  },
+  "Concluir tarefas de cobrança ao receber baixa PIX": {
+    es: "Completar las tareas de cobro al confirmar un pago PIX",
+  },
+  "Marca automaticamente como concluídas tarefas pendentes de cobrança/renovação ligadas ao cliente quando o pagamento for confirmado.": {
+    es: "Al confirmar el pago, se marcan automáticamente como completadas las tareas pendientes de cobro o renovación vinculadas al cliente.",
+  },
+  "Travar TV na Launcher ao cancelar negócio no CRM": {
+    es: "Bloquear la TV en Launcher al cancelar el negocio en el CRM",
+  },
+  "Desligado por padrão. A Launcher/VPN é um serviço auxiliar; habilite apenas se desejar que cancelar o negócio de TV também solicite bloqueio do aparelho no NewLauncher.": {
+    es: "Desactivado de forma predeterminada. Launcher/VPN es un servicio auxiliar. Activa esta opción solo si quieres que cancelar el negocio de TV también solicite el bloqueo del dispositivo en NewLauncher.",
+  },
+  "Salvar, testar e sincronizar funil": { es: "Guardar, probar y sincronizar el embudo" },
+  "Teste a comunicação HMAC ou dispare uma carga em lote do funil selecionado para o NewLauncher.": {
+    es: "Prueba la comunicación HMAC o envía el embudo seleccionado a NewLauncher por lotes.",
+  },
+  "Somente administradores da organização podem alterar ou disparar a sincronização.": {
+    es: "Solo los administradores de la organización pueden modificar o iniciar la sincronización.",
+  },
+  "Salve as alterações antes de testar a conexão ou enviar o funil.": {
+    es: "Guarda los cambios antes de probar la conexión o enviar el embudo.",
+  },
+  "Salvar configurações": { es: "Guardar configuración" },
+  "Testando...": { es: "Probando..." },
+  "Testar conexão (ping)": { es: "Probar conexión (ping)" },
+  "O teste não confirmou a conexão.": { es: "La prueba no confirmó la conexión." },
+  "Escopo da sincronização em lote": { es: "Alcance de la sincronización por lotes" },
+  "Somente clientes já vinculados à Launcher/VPN (recomendado)": {
+    es: "Solo clientes ya vinculados a Launcher/VPN (recomendado)",
+  },
+  "Todos os clientes de TV do funil selecionado": {
+    es: "Todos los clientes de TV del embudo seleccionado",
+  },
+  "Escolha “Somente clientes já vinculados” para atualizar apenas quem já usa a Launcher/VPN, ou “Todos os clientes de TV” para enviar o funil inteiro em lotes de 50.": {
+    es: "Elige “Solo clientes ya vinculados” para actualizar únicamente a quienes ya usan Launcher/VPN, o “Todos los clientes de TV” para enviar todo el embudo en lotes de 50.",
+  },
+  "Sincronizando funil...": { es: "Sincronizando el embudo..." },
+  "Sincronizar funil agora": { es: "Sincronizar el embudo ahora" },
+  "Somente vinculados": { es: "Solo vinculados" },
+  "Todos do funil": { es: "Todos los del embudo" },
+  "Os totais do lote divergem dos recibos individuais. Confira o resultado antes de reenviar.": {
+    es: "Los totales del lote difieren de los comprobantes individuales. Revisa el resultado antes de volver a enviar.",
+  },
 };
 
 /**

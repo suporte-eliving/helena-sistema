@@ -82,7 +82,7 @@ import { renderLgpdPdf } from "@/lib/lgpd/pdf-renderer";
 
 async function textoDoPdf(bytes: Uint8Array | Buffer): Promise<string> {
   const fonts =
-    join(dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json")), "standard_fonts") + sep;
+    join(dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json")), "standard_fonts").split(sep).join("/") + "/";
   const task = getDocument({ data: new Uint8Array(bytes), standardFontDataUrl: fonts });
   const documento = await task.promise;
   try {

@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, sep } from "node:path";
 import { expect, it } from "vitest";
@@ -64,7 +63,7 @@ function payload(): ExportPayload {
     campaign_suppressions: [],
     channel_session_groups: [],
     group_messages_authored: [],
-  appointment_notices: [
+    appointment_notices: [
       {
         id: "aviso-aberto",
         ref_id: "compromisso-confirmado",
@@ -93,7 +92,7 @@ async function rendered(data: ExportPayload) {
     join(
       dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json")),
       "standard_fonts",
-    ) + sep;
+    ).split(sep).join("/") + "/";
   const task = getDocument({ data: new Uint8Array(bytes), standardFontDataUrl: fonts });
   const document = await task.promise;
   try {

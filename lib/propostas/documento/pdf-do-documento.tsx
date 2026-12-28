@@ -2,7 +2,7 @@
 import { Document, Image, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import React from "react";
 
-import { formatarMoeda } from "../moeda";
+import { formatarMoeda, formatarSubtotalDoItem } from "../moeda";
 import type { SecaoRenderizada } from "./renderer";
 
 const styles = StyleSheet.create({
@@ -22,7 +22,7 @@ const styles = StyleSheet.create({
 export interface ItemDoPdf {
   descricao: string;
   quantidade: number;
-  precoUnitarioCents: number;
+  precoUnitarioCents: number | null;
   descontoCents: number;
   imagemUrl?: string | null;
 }
@@ -77,10 +77,10 @@ function Itens({ d, accent }: { d: DocumentoPdfInput; accent: string | undefined
           <View style={styles.itemTexto}>
             {it.imagemUrl ? <Image src={it.imagemUrl} style={styles.itemImagem} /> : null}
             <Text>
-              {it.descricao} (x{it.quantidade})
+              {it.descricao} (x{it.quantidade.toLocaleString("pt-BR", { maximumFractionDigits: 20 })})
             </Text>
           </View>
-          <Text>{formatarMoeda(it.quantidade * it.precoUnitarioCents - it.descontoCents, d.moeda)}</Text>
+          <Text>{formatarSubtotalDoItem(it, d.moeda)}</Text>
         </View>
       ))}
       <Text style={[styles.total, accent ? { color: accent } : {}]}>Total: {formatarMoeda(d.totalCents, d.moeda)}</Text>
@@ -125,7 +125,7 @@ function DocumentoPdfDoc({ d }: { d: DocumentoPdfInput }): React.ReactElement {
           ),
         )}
 
-        {d.validUntil ? <Text style={{ marginTop: 12 }}>Válida até {d.validUntil}</Text> : null}
+        {d.validUntil ? <Text style={{ marginTop: 12 }}>Válida até {d.validUntil.replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$3/$2/$1")}</Text> : null}
         {d.condicoes ? <Text style={{ marginTop: 8 }}>{d.condicoes}</Text> : null}
 
         <Text

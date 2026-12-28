@@ -26,7 +26,7 @@ import { z } from "zod";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
-import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { moedaConfirmadaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { percentualDoItem } from "@/lib/financeiro/comissao-do-item";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { moduloLigado } from "@/lib/instalacao/modulos";
@@ -89,7 +89,10 @@ export async function POST(req: NextRequest): Promise<Response> {
   // nascia em BRL (default `'BRL'` de `sales.currency`) em toda organização
   // que opera em euro, e o faturamento em lote escrevia a venda no bloco BRL
   // do relatório (#2160). O corpo nem declara `currency`: o Zod descarta.
-  const moeda = await moedaDaOrganizacao(supabase, org);
+  const moeda = await moedaConfirmadaDaOrganizacao(supabase, org);
+  if (!moeda) {
+    return fail("internal_error", "Não foi possível confirmar a moeda da organização.", 500, { requestId });
+  }
 
   for (const ag of agendamentos ?? []) {
     const tipo = Array.isArray(ag.calendar_event_types)

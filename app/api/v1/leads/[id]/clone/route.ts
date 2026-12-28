@@ -25,6 +25,7 @@ import { createLeadHandler } from "@/app/api/v1/leads/_handler";
 import { ocultarProvaMetaNaResposta } from "@/lib/leads/prova-meta-lead-submitted";
 import { modoDeReabertura } from "@/lib/leads/reabertura";
 import {
+  camposComAnexo,
   recusaDeCamposObrigatorios,
   settingsDoFunil,
   validaCamposExigidos,
@@ -225,9 +226,7 @@ export async function POST(
       return fail("pipeline_not_found", t(FUNIL_DE_DESTINO_NAO_ENCONTRADO), 404, { requestId });
     }
 
-    // O funil de ORIGEM responde DUAS coisas antes da primeira escrita: se um
-    // encerrado pode ser clonado (issue #1538 — só num funil `novo_negocio`) e,
-    // abaixo, se o `lost_reason` do chamador está no vocabulário dele.
+    // A origem define a reabertura, os motivos válidos e os campos de perda.
     const { data: pipelineOrigem, error: origemPipeErr } = await supabase
       .from("crm_pipelines")
       .select("settings, name")
@@ -238,9 +237,8 @@ export async function POST(
     if (origemPipeErr) {
       return fail("internal_error", origemPipeErr.message, 500, { requestId });
     }
-    const modoDaOrigem = modoDeReabertura(
-      (pipelineOrigem as { settings?: unknown } | null)?.settings,
-    );
+    const settingsDaOrigem = (pipelineOrigem as { settings?: unknown } | null)?.settings ?? null;
+    const modoDaOrigem = modoDeReabertura(settingsDaOrigem);
 
     const recusa = recusaTrocaDeFunil(
       origem as OrigemParaClonar,
@@ -264,7 +262,7 @@ export async function POST(
     // e o trigger lê `new.pipeline_id` (supabase/baseline.sql).
     const motivoRecusado = recusaDeMotivoForaDoVocabulario({
       motivo: input.lost_reason,
-      settingsDoFunil: (pipelineOrigem as { settings?: unknown } | null)?.settings ?? null,
+      settingsDoFunil: settingsDaOrigem,
       idioma: authz.user.idioma,
     });
     if (motivoRecusado) {
@@ -360,6 +358,7 @@ export async function POST(
         .eq("pipeline_id", (origem as OrigemParaClonar).pipeline_id)
         .eq("is_lost", true)
         .eq("is_archived", false)
+        .order("position", { ascending: true })
         .limit(1)
         .maybeSingle();
 
@@ -373,6 +372,25 @@ export async function POST(
           422,
           { requestId },
         );
+      }
+
+      // Use a mesma etapa e os mesmos anexos que encerraDemanda vai conferir.
+      // Uma recusa por campo ausente precisa ocorrer antes de criar o destino.
+      const { faltando } = validaCamposExigidos({
+        lead: origem as Record<string, unknown>,
+        settingsDoFunil: settingsDaOrigem,
+        camposComAnexo: await camposComAnexo(
+          supabase,
+          settingsDaOrigem,
+          handlerCtx.organization_id,
+          leadId,
+        ),
+        destino: { stageId: etapaDePerdaDaOrigem.id, desfecho: "lost" },
+        motivoDeGanho: null,
+      });
+      if (faltando.length > 0) {
+        const recusa = recusaDeCamposObrigatorios(faltando, authz.user.idioma);
+        return fail(recusa.codigo, recusa.mensagem, 422, { details: { faltando }, requestId });
       }
     }
 

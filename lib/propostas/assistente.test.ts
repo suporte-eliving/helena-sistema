@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
+import type * as ModuloModelo from "@/lib/agent-engine/edge/llm/run-model-call";
 import { aplicarMudancas, gerarMudancas } from "./assistente";
 import type { EstadoDaProposta } from "./assistente";
 
 function estado(): EstadoDaProposta {
   return {
-    titulo: "Site institucional", condicoes: null, valid_until: "2026-10-01",
+    titulo: "Site institucional", condicoes: null, valid_until: "2026-10-01", moeda: "BRL",
     briefing: { project: { objective: "vender mais apartamentos" } },
     itens: [
       { id: "item-1", product_id: null, descricao: "Site institucional", quantidade: 1, preco_unitario_cents: 800000, desconto_cents: 0, position: 1000 },
@@ -18,30 +19,40 @@ describe("aplicarMudancas", () => {
     const r = aplicarMudancas(estado(), [
       { tipo: "editar_item", item_id: "item-1", campo: "preco_unitario_cents", de: 800000, para: 720000 },
     ]);
-    expect(r.itens.find((i) => i.id === "item-1")?.preco_unitario_cents).toBe(720000);
-    expect(r.itens.find((i) => i.id === "item-2")?.preco_unitario_cents).toBe(120000);
+    expect(r?.itens.find((i) => i.id === "item-1")?.preco_unitario_cents).toBe(720000);
+    expect(r?.itens.find((i) => i.id === "item-2")?.preco_unitario_cents).toBe(120000);
   });
 
   it("remover_item tira o item da lista", () => {
     const r = aplicarMudancas(estado(), [
       { tipo: "remover_item", item_id: "item-2", descricao: "Hospedagem anual" },
     ]);
-    expect(r.itens).toHaveLength(1);
-    expect(r.itens[0]?.id).toBe("item-1");
+    expect(r?.itens).toHaveLength(1);
+    expect(r?.itens[0]?.id).toBe("item-1");
   });
 
   it("editar_proposta muda titulo/condicoes/valid_until", () => {
     const r = aplicarMudancas(estado(), [
       { tipo: "editar_proposta", campo: "valid_until", de: "2026-10-01", para: "2026-10-31" },
     ]);
-    expect(r.valid_until).toBe("2026-10-31");
+    expect(r?.valid_until).toBe("2026-10-31");
   });
 
-  it("mudanca referenciando item_id inexistente é IGNORADA, não lança", () => {
-    const r = aplicarMudancas(estado(), [
+  it("recusa a proposta de mudanças inteira se o item editado não existe", () => {
+    const inicial = estado();
+    const r = aplicarMudancas(inicial, [
+      { tipo: "editar_proposta", campo: "titulo", de: inicial.titulo, para: "Outro nome" },
       { tipo: "editar_item", item_id: "item-999", campo: "preco_unitario_cents", de: 1, para: 2 },
     ]);
-    expect(r).toEqual(estado());
+    expect(r).toBeNull();
+    expect(inicial).toEqual(estado());
+  });
+
+  it("recusa remover duas vezes o mesmo item sem alterar o objeto original", () => {
+    const inicial = estado();
+    const remover = { tipo: "remover_item", item_id: "item-1", descricao: "Site institucional" } as const;
+    expect(aplicarMudancas(inicial, [remover, remover])).toBeNull();
+    expect(inicial).toEqual(estado());
   });
 
   it("lista vazia de mudancas devolve o estado idêntico", () => {
@@ -53,7 +64,7 @@ describe("aplicarMudancas", () => {
       { tipo: "editar_item", item_id: "item-1", campo: "preco_unitario_cents", de: 800000, para: 720000 },
       { tipo: "editar_item", item_id: "item-1", campo: "quantidade", de: 1, para: 2 },
     ]);
-    const item = r.itens.find((i) => i.id === "item-1");
+    const item = r?.itens.find((i) => i.id === "item-1");
     expect(item?.preco_unitario_cents).toBe(720000);
     expect(item?.quantidade).toBe(2);
   });
@@ -62,14 +73,14 @@ describe("aplicarMudancas", () => {
     const r = aplicarMudancas(estado(), [
       { tipo: "editar_briefing", campo: "project.name", de: null, para: "Site Catálogo Imobiliário" },
     ]);
-    expect(r.briefing).toMatchObject({ project: { name: "Site Catálogo Imobiliário" } });
+    expect(r?.briefing).toMatchObject({ project: { name: "Site Catálogo Imobiliário" } });
   });
 
   it("editar_briefing NÃO apaga campo irmão já preenchido no mesmo objeto pai (Review Focus)", () => {
     const r = aplicarMudancas(estado(), [
       { tipo: "editar_briefing", campo: "project.name", de: null, para: "Site Catálogo Imobiliário" },
     ]);
-    expect(r.briefing).toMatchObject({
+    expect(r?.briefing).toMatchObject({
       project: { name: "Site Catálogo Imobiliário", objective: "vender mais apartamentos" },
     });
   });
@@ -79,7 +90,7 @@ describe("aplicarMudancas", () => {
       { tipo: "editar_briefing", campo: "project.name", de: null, para: "Site Catálogo" },
       { tipo: "editar_briefing", campo: "client.company_or_name", de: null, para: "Imobiliária Acme" },
     ]);
-    expect(r.briefing).toMatchObject({
+    expect(r?.briefing).toMatchObject({
       project: { name: "Site Catálogo", objective: "vender mais apartamentos" },
       client: { company_or_name: "Imobiliária Acme" },
     });
@@ -87,16 +98,33 @@ describe("aplicarMudancas", () => {
 
   it("editar_briefing num caminho de 1 nível só (sem ponto) também funciona", () => {
     const r = aplicarMudancas(estado(), [{ tipo: "editar_briefing", campo: "segmento", de: null, para: "imobiliário" }]);
-    expect(r.briefing.segmento).toBe("imobiliário");
+    expect(r?.briefing.segmento).toBe("imobiliário");
   });
 });
 
 vi.mock("@/lib/agent-engine/edge/llm/run-model-call", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/agent-engine/edge/llm/run-model-call")>();
+  const real = await importOriginal<typeof ModuloModelo>();
   return { ...real, runModelCall: vi.fn() };
 });
 
 describe("gerarMudancas", () => {
+  it.each(["USD", "EUR", "BRL"])("identifica preço e desconto na moeda %s da proposta", async (moeda) => {
+    const { runModelCall } = await import("@/lib/agent-engine/edge/llm/run-model-call");
+    vi.mocked(runModelCall).mockResolvedValueOnce({ result: { toolCalls: [] } } as never);
+    const ficha = estado();
+    ficha.moeda = moeda;
+    ficha.itens[0]!.desconto_cents = 125;
+    await gerarMudancas({
+      instrucao: "revise o preço", estado: ficha,
+      pool: {} as never, cfg: {} as never, tenantId: "org-1",
+    });
+    const chamada = vi.mocked(runModelCall).mock.calls.at(-1)?.[2];
+    const texto = String(chamada?.messages?.[0]?.content);
+    expect(texto).toContain("Moeda: " + moeda);
+    expect(texto).toContain("× " + moeda + " 8000.00, desconto " + moeda + " 1.25");
+    if (moeda !== "BRL") expect(texto).not.toContain("R$");
+  });
+
   it("monta a chamada com tenantId/purpose corretos e devolve o argumento da tool-call", async () => {
     const { runModelCall } = await import("@/lib/agent-engine/edge/llm/run-model-call");
     vi.mocked(runModelCall).mockResolvedValue({

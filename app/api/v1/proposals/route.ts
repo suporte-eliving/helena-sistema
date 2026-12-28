@@ -13,7 +13,7 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { resolverItensDaProposta } from "@/lib/propostas/itens";
-import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { moedaConfirmadaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { resolverPadroesDaProposta } from "@/lib/propostas/padroes-da-organizacao";
 import { propostaCreateSchema } from "@/lib/schemas/propostas";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -34,20 +34,47 @@ export async function GET(req: NextRequest): Promise<Response> {
   const supabase = await createClient();
   const status = req.nextUrl.searchParams.get("status");
   const leadId = req.nextUrl.searchParams.get("lead_id");
+  // Clientes antigos do Kanban continuam recebendo a lista sem metadados.
+  // O painel pede contagem exata e um intervalo estável em cada leitura.
+  const deslocamento = req.nextUrl.searchParams.get("offset");
+  const paginado = deslocamento !== null;
+  const limite = 500;
+  const inicio = Number(deslocamento ?? 0);
+  if (paginado && (!/^(0|[1-9][0-9]{0,9})$/.test(deslocamento) || inicio > 2_147_483_647 - limite)) {
+    return fail("validation_failed", traduzir("Campos inválidos.", authz.user.idioma), 422, { requestId });
+  }
+  const orgDaTela = req.nextUrl.searchParams.get("organization_id");
+  if (orgDaTela !== null && orgDaTela !== authz.org.orgId) {
+    return fail("conflict", traduzir("Falha ao listar propostas.", authz.user.idioma), 409, { requestId });
+  }
+
   let q = supabase
     .from("crm_proposals")
-    .select("id, lead_id, titulo, status, total_cents, moeda, numero, ano, versao, valid_until, created_at, drafted_by_agent_id")
+    .select(
+      "id, lead_id, titulo, status, total_cents, moeda, numero, ano, versao, valid_until, created_at, drafted_by_agent_id",
+      paginado ? { count: "exact" } : {},
+    )
     .eq("organization_id", authz.org.orgId)
     .order("created_at", { ascending: false })
-    .limit(500);
+    .order("id", { ascending: false });
+  q = paginado ? q.range(inicio, inicio + limite - 1) : q.limit(limite);
   if (status) q = q.eq("status", status);
   // D10: a tela de excluir negócio consulta este filtro para avisar quando
   // há proposta enviada antes de apagar (KanbanCardActions / BulkActionBar).
   if (leadId) q = q.eq("lead_id", leadId);
 
-  const { data, error } = await q;
+  const { data, error, count } = await q;
   if (error) return fail("internal_error", "Falha ao listar propostas.", 500, { requestId });
-  return ok(data ?? [], { requestId });
+  if (!paginado) return ok(data ?? [], { requestId });
+
+  const proximo = inicio + (data?.length ?? 0);
+  if (count == null || !Number.isSafeInteger(count) || !data || proximo > count || (!data.length && proximo < count)) {
+    return fail("internal_error", traduzir("Falha ao listar propostas.", authz.user.idioma), 500, { requestId });
+  }
+  return ok(data, {
+    requestId,
+    meta: { total: count, has_more: proximo < count, cursor: proximo < count ? String(proximo) : null },
+  });
 }
 
 export async function POST(req: NextRequest): Promise<Response> {
@@ -98,13 +125,14 @@ export async function POST(req: NextRequest): Promise<Response> {
   // §5.3 — um rascunho aberto por negócio. Pré-checagem para dar mensagem
   // clara; o índice único (migration 0402) é quem garante de verdade sob
   // corrida (capturado como 23505 logo abaixo).
-  const { data: rascunhoExistente } = await supabase
+  const { data: rascunhoExistente, error: erroRascunho } = await supabase
     .from("crm_proposals")
     .select("id")
     .eq("organization_id", authz.org.orgId)
     .eq("lead_id", input.lead_id)
     .eq("status", "rascunho")
     .maybeSingle();
+  if (erroRascunho) return fail("internal_error", t("Falha ao carregar as propostas."), 500, { requestId });
   if (rascunhoExistente) {
     return fail(
       "validation_failed",
@@ -116,7 +144,8 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   // D11 — a proposta nasce na moeda da organização; item de catálogo em
   // moeda diferente é recusado dentro do resolvedor, nunca convertido.
-  const moeda = await moedaDaOrganizacao(supabase, authz.org.orgId);
+  const moeda = await moedaConfirmadaDaOrganizacao(supabase, authz.org.orgId);
+  if (!moeda) return fail("internal_error", t("Não foi possível confirmar a moeda da organização."), 500, { requestId });
   const resolvido = await resolverItensDaProposta(supabase, authz.org.orgId, input.itens, moeda);
   if (!resolvido.ok) {
     return fail("validation_failed", t(resolvido.motivo), 422, { requestId });

@@ -44,19 +44,17 @@ async function autorizarLeitura(requestId: string): Promise<RoleCheck> {
   try {
     const primeira = await requireRole("viewer", { requestId, resource: "settings_tags" });
     if (primeira.ok || primeira.response.status < 500) return primeira;
-  } catch (err) {
+  } catch {
     logger.warn("tags/cores: falha transitória na verificação de papel; tentando novamente", {
       requestId,
-      cause: err instanceof Error ? err.message : String(err),
     });
   }
 
   try {
     return await requireRole("viewer", { requestId, resource: "settings_tags" });
-  } catch (err) {
+  } catch {
     logger.warn("tags/cores: verificação de papel falhou após retentativa", {
       requestId,
-      cause: err instanceof Error ? err.message : String(err),
     });
     return {
       ok: false,
@@ -70,9 +68,6 @@ export async function GET(): Promise<Response> {
   const auth = await autorizarLeitura(requestId);
   if (!auth.ok) return auth.response;
 
-  let settings: unknown = null;
-  let erroFinal: string | null = null;
-
   for (let tentativa = 0; tentativa < 2; tentativa += 1) {
     try {
       const db = await createClient();
@@ -82,31 +77,16 @@ export async function GET(): Promise<Response> {
         .eq("id", auth.org.orgId)
         .maybeSingle();
 
-      if (!error) {
-        settings = data?.settings ?? null;
-        erroFinal = null;
-        break;
+      if (!error && data) {
+        const tags = etiquetasComCor(data.settings);
+        return ok(tags, { requestId, meta: { total: tags.length } });
       }
-      erroFinal = error.message;
-    } catch (err) {
-      erroFinal = err instanceof Error ? err.message : String(err);
+    } catch {
+      // Uma leitura interrompida recebe a mesma tentativa adicional que um erro do banco.
     }
   }
 
-  if (erroFinal !== null) {
-    // Cor é reforço visual puramente decorativo (`CoresDasEtiquetas.tsx`):
-    // após autenticação e autorização bem-sucedidas, uma falha transitória de
-    // leitura sob navegação concorrente degrada para lista vazia em vez de 500.
-    logger.warn("tags/cores: falha transitória ao carregar cores; degradando para lista vazia", {
-      requestId,
-      orgId: auth.org.orgId,
-      cause: erroFinal,
-    });
-    return ok([], { requestId, meta: { total: 0 } });
-  }
-
-  // A MESMA função que o mapa do chip usa (`etiquetasComCor`): uma
-  // interpretação só de "etiqueta com cor", testável sem servidor.
-  const tags = etiquetasComCor(settings);
-  return ok(tags, { requestId, meta: { total: tags.length } });
+  // Um erro não é um vocabulário vazio. O cliente pode manter a última leitura desta empresa.
+  logger.warn("tags/cores: leitura indisponível após duas tentativas", { requestId });
+  return fail("internal_error", "Não foi possível carregar as cores.", 500, { requestId });
 }

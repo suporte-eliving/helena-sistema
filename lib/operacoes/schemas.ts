@@ -53,7 +53,8 @@ export const obrigacaoSchema = z.object({
   competence_month: dataIsoSchema,
   due_date: dataIsoSchema,
   amount_cents: z.number().int().min(0),
-  status: z.enum(STATUS_OBRIGACAO).default("pendente"),
+  // A provisão e o pagamento exigem o recibo da função transacional do caixa.
+  status: z.enum(["pendente", "cancelada"]).default("pendente"),
   document_code: textoOpcional(120),
   supplier_id: uuidOpcional,
   account_plan_id: uuidOpcional,

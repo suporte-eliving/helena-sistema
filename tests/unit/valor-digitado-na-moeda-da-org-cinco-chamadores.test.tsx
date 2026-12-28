@@ -159,7 +159,7 @@ describe("faturamento — o lançamento avulso é lido na moeda da organização
     renderRTL(
       <ListaDeLancamentos
         lancamentos={[]}
-        contas={[{ id: "conta-1", name: "Caixa" }]}
+        contas={[{ id: "conta-1", name: "Caixa", currency: moeda, is_active: true }]}
         moeda={moeda}
         podeLancar
         onCriar={onCriar}

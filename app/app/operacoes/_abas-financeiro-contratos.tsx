@@ -3,14 +3,11 @@
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { DataCivil } from "@/components/ui/data-civil";
 import { useT } from "@/hooks/i18n/useT";
 import { diaDeHojeLocal } from "@/lib/ai/pacing-knobs";
 import { formatCents, parseReaisToCents } from "@/lib/money";
-import {
-  CICLOS_COBRANCA_CONTRATO,
-  TIPOS_CONTRATO,
-  TIPOS_OBRIGACAO,
-} from "@/lib/operacoes/schemas";
+import { CICLOS_COBRANCA_CONTRATO, TIPOS_CONTRATO, TIPOS_OBRIGACAO } from "@/lib/operacoes/schemas";
 
 import {
   traduzirCicloCobranca,
@@ -71,8 +68,8 @@ export function SecaoFornecedores({
 }: {
   itens: FornecedorRow[];
   podeGerenciar: boolean;
-  onCriar: (payload: Record<string, unknown>) => Promise<void>;
-  onRemover: (id: string) => Promise<void>;
+  onCriar: (payload: Record<string, unknown>) => Promise<boolean>;
+  onRemover: (id: string, nome: string) => void;
 }) {
   const t = useT();
   const [razaoSocial, setRazaoSocial] = useState("");
@@ -88,7 +85,9 @@ export function SecaoFornecedores({
           {t("Cadastro de Fornecedores")}
         </h3>
         <p className="text-xs text-text-muted">
-          {t("Fornecedores ativos ficam disponíveis para vincular lançamentos, contratos e obrigações.")}
+          {t(
+            "Fornecedores ativos ficam disponíveis para vincular lançamentos, contratos e obrigações.",
+          )}
         </p>
       </div>
 
@@ -100,12 +99,13 @@ export function SecaoFornecedores({
             if (razaoSocial.trim().length < 2 || salvando) return;
             setSalvando(true);
             try {
-              await onCriar({
+              const salvo = await onCriar({
                 legal_name: razaoSocial.trim(),
                 tax_id: documento.trim() || null,
                 category: categoria.trim() || null,
                 pix_key: chavePix.trim() || null,
               });
+              if (!salvo) return;
               setRazaoSocial("");
               setDocumento("");
               setCategoria("");
@@ -121,7 +121,7 @@ export function SecaoFornecedores({
               required
               value={razaoSocial}
               onChange={(e) => setRazaoSocial(e.target.value)}
-              className="w-full min-w-0 rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="w-full min-w-0 rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
             />
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-text-muted lg:col-span-2">
@@ -129,7 +129,7 @@ export function SecaoFornecedores({
             <input
               value={documento}
               onChange={(e) => setDocumento(e.target.value)}
-              className="w-full min-w-0 rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="w-full min-w-0 rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
             />
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-text-muted lg:col-span-2">
@@ -138,7 +138,7 @@ export function SecaoFornecedores({
               value={categoria}
               placeholder={t("Ex.: Tecnologia, Contabilidade")}
               onChange={(e) => setCategoria(e.target.value)}
-              className="w-full min-w-0 rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="w-full min-w-0 rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
             />
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-text-muted sm:col-span-2 lg:col-span-4">
@@ -146,7 +146,7 @@ export function SecaoFornecedores({
             <input
               value={chavePix}
               onChange={(e) => setChavePix(e.target.value)}
-              className="w-full min-w-0 rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="w-full min-w-0 rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
             />
           </label>
           <div className="flex items-end lg:col-span-2 lg:justify-end">
@@ -162,32 +162,68 @@ export function SecaoFornecedores({
           {t("Nenhum fornecedor cadastrado.")}
         </p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
+        <div className="min-w-0 md:overflow-x-auto">
+          <table className="w-full text-sm max-md:block" aria-label={t("Fornecedores")}>
+            <thead className="max-md:sr-only">
               <tr className="border-b border-border text-left text-xs font-medium text-text-muted">
-                <th scope="col" className="pb-2.5 pr-4">{t("Fornecedor")}</th>
-                <th scope="col" className="pb-2.5 pr-4">{t("CNPJ / CPF")}</th>
-                <th scope="col" className="pb-2.5 pr-4">{t("Categoria")}</th>
-                <th scope="col" className="pb-2.5 pr-4">{t("Chave PIX")}</th>
-                {podeGerenciar ? <th scope="col" className="pb-2.5 text-right">{t("Ações")}</th> : null}
+                <th scope="col" className="pr-4 pb-2.5">
+                  {t("Fornecedor")}
+                </th>
+                <th scope="col" className="pr-4 pb-2.5 whitespace-nowrap">
+                  {t("CNPJ / CPF")}
+                </th>
+                <th scope="col" className="pr-4 pb-2.5">
+                  {t("Categoria")}
+                </th>
+                <th scope="col" className="pr-4 pb-2.5">
+                  {t("Chave PIX")}
+                </th>
+                {podeGerenciar ? (
+                  <th scope="col" className="pb-2.5 text-right">
+                    {t("Ações")}
+                  </th>
+                ) : null}
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-md:grid max-md:grid-cols-1 max-md:gap-3">
               {itens.map((f) => (
                 <tr
                   key={f.id}
-                  className="border-b border-border/50 transition-colors last:border-b-0 hover:bg-surface-elevated/40"
+                  className="border-border/50 transition-colors hover:bg-surface-elevated/40 max-md:grid max-md:min-w-0 max-md:grid-cols-1 max-md:gap-2 max-md:rounded-lg max-md:border max-md:p-3 md:border-b md:last:border-b-0"
                 >
-                  <td className="py-2.5 pr-4 font-medium text-text">{f.legal_name}</td>
-                  <td className="whitespace-nowrap py-2.5 pr-4 tabular-nums text-text-muted">
-                    {f.tax_id ?? "—"}
+                  <td
+                    id={`fornecedor-${f.id}`}
+                    className="font-medium text-text max-md:wrap-anywhere md:py-2.5 md:pr-4"
+                  >
+                    {f.legal_name}
                   </td>
-                  <td className="py-2.5 pr-4 text-text-muted">{f.category ?? "—"}</td>
-                  <td className="py-2.5 pr-4 text-text-muted">{f.pix_key ?? "—"}</td>
+                  <td className="text-text-muted tabular-nums max-md:flex max-md:flex-wrap max-md:justify-between max-md:gap-x-3 md:py-2.5 md:pr-4 md:whitespace-nowrap">
+                    <span aria-hidden="true" className="text-xs md:hidden">
+                      {t("CNPJ / CPF")}
+                    </span>
+                    <span className="max-md:wrap-anywhere">{f.tax_id ?? "—"}</span>
+                  </td>
+                  <td className="text-text-muted max-md:flex max-md:flex-wrap max-md:justify-between max-md:gap-x-3 md:py-2.5 md:pr-4">
+                    <span aria-hidden="true" className="text-xs md:hidden">
+                      {t("Categoria")}
+                    </span>
+                    <span className="max-md:wrap-anywhere">{f.category ?? "—"}</span>
+                  </td>
+                  <td className="text-text-muted max-md:flex max-md:flex-wrap max-md:justify-between max-md:gap-x-3 md:py-2.5 md:pr-4">
+                    <span aria-hidden="true" className="text-xs md:hidden">
+                      {t("Chave PIX")}
+                    </span>
+                    <span className="max-md:wrap-anywhere">{f.pix_key ?? "—"}</span>
+                  </td>
                   {podeGerenciar ? (
-                    <td className="py-2.5 text-right">
-                      <Button variant="ghost" size="sm" onClick={() => void onRemover(f.id)}>
+                    <td className="text-right max-md:border-t max-md:border-border/60 max-md:pt-1 md:py-2.5">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-describedby={`fornecedor-${f.id}`}
+                        className="max-md:min-h-11 max-md:min-w-11"
+                        onClick={() => onRemover(f.id, f.legal_name)}
+                      >
                         {t("Remover")}
                       </Button>
                     </td>
@@ -219,9 +255,13 @@ export function SecaoObrigacoes({
   fornecedores: Array<{ id: string; legal_name: string }>;
   moedaPadrao: string;
   podeGerenciar: boolean;
-  onCriar: (payload: Record<string, unknown>) => Promise<void>;
-  onLancarNoCaixa: (id: string, accountId: string, pagarAgora: boolean) => Promise<void>;
-  onRemover: (id: string) => Promise<void>;
+  onCriar: (payload: Record<string, unknown>) => Promise<boolean>;
+  onLancarNoCaixa: (
+    ob: ObrigacaoRow,
+    conta: { id: string; name: string; currency: string },
+    pagarAgora: boolean,
+  ) => void;
+  onRemover: (id: string, nome: string) => void;
 }) {
   const t = useT();
   const hoje = diaDeHojeLocal();
@@ -235,7 +275,7 @@ export function SecaoObrigacoes({
   const [contaSelecionada, setContaSelecionada] = useState(contas[0]?.id ?? "");
   const [salvando, setSalvando] = useState(false);
 
-  const contaAtiva = contaSelecionada || contas[0]?.id || "";
+  const contaAtiva = contas.find((conta) => conta.id === contaSelecionada) ?? contas[0];
   const cents = parseReaisToCents(valor, moedaPadrao);
 
   return (
@@ -246,16 +286,18 @@ export function SecaoObrigacoes({
             {t("Obrigações Fiscais e Impostos")}
           </h3>
           <p className="text-xs text-text-muted">
-            {t("Provisione ou liquide impostos diretamente no caixa oficial sem duplicar lançamentos.")}
+            {t(
+              "Provisione ou liquide impostos diretamente no caixa oficial sem duplicar lançamentos.",
+            )}
           </p>
         </div>
         {podeGerenciar && contas.length > 0 ? (
           <label className="flex items-center gap-2 text-xs font-medium text-text-muted">
             {t("Conta para lançar no caixa")}:
             <select
-              value={contaAtiva}
+              value={contaAtiva?.id ?? ""}
               onChange={(e) => setContaSelecionada(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-1.5 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-1.5 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
             >
               {contas.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -275,7 +317,7 @@ export function SecaoObrigacoes({
             if (titulo.trim().length < 2 || cents === null || salvando) return;
             setSalvando(true);
             try {
-              await onCriar({
+              const salvo = await onCriar({
                 title: titulo.trim(),
                 obligation_type: tipo,
                 competence_month: competencia,
@@ -284,6 +326,7 @@ export function SecaoObrigacoes({
                 ...(planoId ? { account_plan_id: planoId } : {}),
                 ...(fornecedorId ? { supplier_id: fornecedorId } : {}),
               });
+              if (!salvo) return;
               setTitulo("");
               setValor("");
             } finally {
@@ -298,7 +341,7 @@ export function SecaoObrigacoes({
               value={titulo}
               placeholder={t("Ex.: DAS Simples Nacional")}
               onChange={(e) => setTitulo(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
             />
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
@@ -306,7 +349,7 @@ export function SecaoObrigacoes({
             <select
               value={tipo}
               onChange={(e) => setTipo(e.target.value as (typeof TIPOS_OBRIGACAO)[number])}
-              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
             >
               {TIPOS_OBRIGACAO.map((op) => (
                 <option key={op} value={op}>
@@ -321,7 +364,7 @@ export function SecaoObrigacoes({
               type="date"
               value={competencia}
               onChange={(e) => setCompetencia(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
             />
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
@@ -330,7 +373,7 @@ export function SecaoObrigacoes({
               type="date"
               value={vencimento}
               onChange={(e) => setVencimento(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
             />
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
@@ -341,7 +384,7 @@ export function SecaoObrigacoes({
               placeholder="0,00"
               value={valor}
               onChange={(e) => setValor(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-right text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-right text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
             />
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
@@ -349,7 +392,7 @@ export function SecaoObrigacoes({
             <select
               value={planoId}
               onChange={(e) => setPlanoId(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
             >
               <option value="">{t("Sem plano (classificar depois)")}</option>
               {planosSaida.map((p) => (
@@ -364,7 +407,7 @@ export function SecaoObrigacoes({
             <select
               value={fornecedorId}
               onChange={(e) => setFornecedorId(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
             >
               <option value="">{t("Sem vínculo direto")}</option>
               {fornecedores.map((f) => (
@@ -387,15 +430,27 @@ export function SecaoObrigacoes({
           {t("Nenhuma obrigação fiscal registrada.")}
         </p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="-mx-1 overflow-x-auto px-1">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-left text-xs font-medium text-text-muted">
-                <th scope="col" className="pb-2.5 pr-4">{t("Obrigação")}</th>
-                <th scope="col" className="pb-2.5 pr-4">{t("Vencimento")}</th>
-                <th scope="col" className="pb-2.5 pr-4 text-right">{t("Valor")}</th>
-                <th scope="col" className="pb-2.5 pr-4">{t("Situação")}</th>
-                {podeGerenciar ? <th scope="col" className="pb-2.5 text-right">{t("Ações")}</th> : null}
+                <th scope="col" className="pr-4 pb-2.5">
+                  {t("Obrigação")}
+                </th>
+                <th scope="col" className="pr-4 pb-2.5">
+                  {t("Vencimento")}
+                </th>
+                <th scope="col" className="pr-4 pb-2.5 text-right">
+                  {t("Valor")}
+                </th>
+                <th scope="col" className="pr-4 pb-2.5">
+                  {t("Situação")}
+                </th>
+                {podeGerenciar ? (
+                  <th scope="col" className="pb-2.5 text-right">
+                    {t("Ações")}
+                  </th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
@@ -405,10 +460,10 @@ export function SecaoObrigacoes({
                   className="border-b border-border/50 transition-colors last:border-b-0 hover:bg-surface-elevated/40"
                 >
                   <td className="py-2.5 pr-4 font-medium text-text">{ob.title}</td>
-                  <td className="whitespace-nowrap py-2.5 pr-4 tabular-nums text-text-muted">
-                    {ob.due_date}
+                  <td className="py-2.5 pr-4 whitespace-nowrap text-text-muted tabular-nums">
+                    <DataCivil valor={ob.due_date} />
                   </td>
-                  <td className="whitespace-nowrap py-2.5 pr-4 text-right font-medium text-text tabular-nums">
+                  <td className="py-2.5 pr-4 text-right font-medium whitespace-nowrap text-text tabular-nums">
                     {formatCents(ob.amount_cents, ob.currency)}
                   </td>
                   <td className="py-2.5 pr-4">
@@ -425,27 +480,39 @@ export function SecaoObrigacoes({
                     </span>
                   </td>
                   {podeGerenciar ? (
-                    <td className="whitespace-nowrap py-2.5 text-right">
-                      <div className="inline-flex items-center justify-end gap-1.5">
-                        {ob.status === "pendente" && contaAtiva ? (
+                    <td className="py-2.5 text-right">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        {(ob.status === "pendente" || ob.status === "provisionada") &&
+                        contaAtiva?.currency !== ob.currency ? (
+                          <span className="max-w-48 text-xs whitespace-normal text-text-muted">
+                            {t("Selecione uma conta na moeda da obrigação.")}
+                          </span>
+                        ) : null}
+                        {ob.status === "pendente" &&
+                        !ob.financial_entry_id &&
+                        contaAtiva?.currency === ob.currency ? (
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => void onLancarNoCaixa(ob.id, contaAtiva, false)}
+                            onClick={() => onLancarNoCaixa(ob, contaAtiva, false)}
                           >
                             {t("Provisionar")}
                           </Button>
                         ) : null}
-                        {(ob.status === "pendente" || ob.status === "provisionada") && contaAtiva ? (
-                          <Button
-                            size="sm"
-                            onClick={() => void onLancarNoCaixa(ob.id, contaAtiva, true)}
-                          >
+                        {(ob.status === "pendente" || ob.status === "provisionada") &&
+                        contaAtiva?.currency === ob.currency ? (
+                          <Button size="sm" onClick={() => onLancarNoCaixa(ob, contaAtiva, true)}>
                             {t("Pagar no caixa")}
                           </Button>
                         ) : null}
-                        {ob.status !== "paga" ? (
-                          <Button variant="ghost" size="sm" onClick={() => void onRemover(ob.id)}>
+                        {ob.status !== "paga" &&
+                        ob.status !== "provisionada" &&
+                        !ob.financial_entry_id ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => onRemover(ob.id, ob.title)}
+                          >
                             {t("Remover")}
                           </Button>
                         ) : null}
@@ -472,8 +539,8 @@ export function SecaoContratos({
   itens: ContratoRow[];
   moedaPadrao: string;
   podeGerenciar: boolean;
-  onCriar: (payload: Record<string, unknown>) => Promise<void>;
-  onRemover: (id: string) => Promise<void>;
+  onCriar: (payload: Record<string, unknown>) => Promise<boolean>;
+  onRemover: (id: string, nome: string) => void;
 }) {
   const t = useT();
   const hoje = diaDeHojeLocal();
@@ -496,7 +563,9 @@ export function SecaoContratos({
           {t("Gestão de Contratos")}
         </h3>
         <p className="text-xs text-text-muted">
-          {t("Controle vigência, valor recorrente e antecedência de renovação com fornecedores, clientes e parceiros.")}
+          {t(
+            "Controle vigência, valor recorrente e antecedência de renovação com fornecedores, clientes e parceiros.",
+          )}
         </p>
       </div>
 
@@ -515,7 +584,7 @@ export function SecaoContratos({
             }
             setSalvando(true);
             try {
-              await onCriar({
+              const salvo = await onCriar({
                 title: titulo.trim(),
                 counterparty_name: contraparte.trim(),
                 contract_type: tipo,
@@ -525,6 +594,7 @@ export function SecaoContratos({
                 renewal_notice_days: Number(avisoDias) || 30,
                 amount_cents: cents,
               });
+              if (!salvo) return;
               setTitulo("");
               setContraparte("");
               setValor("");
@@ -540,7 +610,7 @@ export function SecaoContratos({
               required
               value={titulo}
               onChange={(e) => setTitulo(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
             />
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
@@ -549,7 +619,7 @@ export function SecaoContratos({
               required
               value={contraparte}
               onChange={(e) => setContraparte(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
             />
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
@@ -557,7 +627,7 @@ export function SecaoContratos({
             <select
               value={tipo}
               onChange={(e) => setTipo(e.target.value as (typeof TIPOS_CONTRATO)[number])}
-              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
             >
               {TIPOS_CONTRATO.map((op) => (
                 <option key={op} value={op}>
@@ -573,7 +643,7 @@ export function SecaoContratos({
               onChange={(e) =>
                 setCiclo(e.target.value as (typeof CICLOS_COBRANCA_CONTRATO)[number])
               }
-              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
             >
               {CICLOS_COBRANCA_CONTRATO.map((op) => (
                 <option key={op} value={op}>
@@ -588,7 +658,7 @@ export function SecaoContratos({
               type="date"
               value={inicio}
               onChange={(e) => setInicio(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
             />
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
@@ -597,7 +667,7 @@ export function SecaoContratos({
               type="date"
               value={fim}
               onChange={(e) => setFim(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
             />
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
@@ -608,7 +678,7 @@ export function SecaoContratos({
               max={365}
               value={avisoDias}
               onChange={(e) => setAvisoDias(e.target.value)}
-              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-right text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-right text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
             />
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
@@ -619,7 +689,7 @@ export function SecaoContratos({
                 placeholder="0,00"
                 value={valor}
                 onChange={(e) => setValor(e.target.value)}
-                className="w-full rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-right text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-full rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-right text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
               />
               <Button type="submit" disabled={salvando || titulo.trim().length < 2}>
                 {t("Salvar")}
@@ -638,11 +708,23 @@ export function SecaoContratos({
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-left text-xs font-medium text-text-muted">
-                <th scope="col" className="pb-2.5 pr-4">{t("Contrato")}</th>
-                <th scope="col" className="pb-2.5 pr-4">{t("Contraparte")}</th>
-                <th scope="col" className="pb-2.5 pr-4">{t("Vigência")}</th>
-                <th scope="col" className="pb-2.5 pr-4 text-right">{t("Valor")}</th>
-                {podeGerenciar ? <th scope="col" className="pb-2.5 text-right">{t("Ações")}</th> : null}
+                <th scope="col" className="pr-4 pb-2.5">
+                  {t("Contrato")}
+                </th>
+                <th scope="col" className="pr-4 pb-2.5">
+                  {t("Contraparte")}
+                </th>
+                <th scope="col" className="pr-4 pb-2.5">
+                  {t("Vigência")}
+                </th>
+                <th scope="col" className="pr-4 pb-2.5 text-right">
+                  {t("Valor")}
+                </th>
+                {podeGerenciar ? (
+                  <th scope="col" className="pb-2.5 text-right">
+                    {t("Ações")}
+                  </th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
@@ -653,10 +735,11 @@ export function SecaoContratos({
                 >
                   <td className="py-2.5 pr-4 font-medium text-text">{ct.title}</td>
                   <td className="py-2.5 pr-4 text-text-muted">{ct.counterparty_name}</td>
-                  <td className="whitespace-nowrap py-2.5 pr-4 tabular-nums text-text-muted">
-                    {ct.start_date} → {ct.end_date ?? t("Indeterminado")}
+                  <td className="py-2.5 pr-4 whitespace-nowrap text-text-muted tabular-nums">
+                    <DataCivil valor={ct.start_date} /> →{" "}
+                    {ct.end_date ? <DataCivil valor={ct.end_date} /> : t("Indeterminado")}
                   </td>
-                  <td className="whitespace-nowrap py-2.5 pr-4 text-right font-medium text-text tabular-nums">
+                  <td className="py-2.5 pr-4 text-right font-medium whitespace-nowrap text-text tabular-nums">
                     {formatCents(ct.amount_cents, ct.currency)}{" "}
                     <span className="font-normal text-text-muted">
                       / {traduzirCicloCobranca(ct.billing_cycle, t)}
@@ -664,7 +747,7 @@ export function SecaoContratos({
                   </td>
                   {podeGerenciar ? (
                     <td className="py-2.5 text-right">
-                      <Button variant="ghost" size="sm" onClick={() => void onRemover(ct.id)}>
+                      <Button variant="ghost" size="sm" onClick={() => onRemover(ct.id, ct.title)}>
                         {t("Remover")}
                       </Button>
                     </td>

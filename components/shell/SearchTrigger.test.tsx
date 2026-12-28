@@ -10,13 +10,33 @@
  * texto de qualquer jeito: o que este caso segura é a CLASSE, que é o que decide
  * o nome no navegador de verdade.
  */
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
-
-vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
-vi.mock("@/components/shell/CommandPalette", () => ({ CommandPalette: () => null }));
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { SearchTrigger } from "./SearchTrigger";
+
+vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
+vi.mock("@/components/shell/CommandPalette", () => ({
+  CommandPalette: ({ open }: { open: boolean }) => open ? <div role="dialog">Busca</div> : null,
+}));
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("Busca no computador", () => {
+  it.each([["Win32", "Ctrl+K", "Control+k"], ["Linux", "Ctrl+K", "Control+k"], ["MacIntel", "⌘K", "Meta+k"]])(
+    "exibe o atalho de %s e abre o painel", (platform, label, keys) => {
+      vi.spyOn(window.navigator, "platform", "get").mockReturnValue(platform);
+      render(<SearchTrigger />);
+      expect(screen.getByText(label)).toBeTruthy();
+      const botao = screen.getByRole("button");
+      expect(botao.getAttribute("aria-keyshortcuts")).toBe(keys);
+      fireEvent.click(botao);
+      expect(screen.getByRole("dialog")).toBeTruthy();
+    },
+  );
+});
 
 describe("lupa da busca no topo", () => {
   it("o rótulo fica na árvore de acessibilidade abaixo de md", () => {

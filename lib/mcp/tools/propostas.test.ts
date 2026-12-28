@@ -454,6 +454,17 @@ describe("crm_draft_proposal", () => {
     expect(mundo.propostasExcluidas).toEqual(["proposal-1"]);
   });
 
+  it("não cria uma proposta na moeda errada quando a consulta da organização falha", async () => {
+    const mundo = montarMundoDeFerramenta({ moedaDaOrganizacao: "" });
+    const r = await crmDraftProposal.handler(
+      { lead_id: mundo.leadId, titulo: "Serviço", conversation_id: mundo.conversationId,
+        itens: [{ descricao: "Serviço", quantidade: 1, preco_unitario_cents: 100 }], briefing: briefingCompleto() },
+      mundo.ctx,
+    );
+    expect((r as { error?: string }).error).toContain("moeda");
+    expect(mundo.propostaCriada).toBeNull();
+  });
+
   it("grava a MOEDA DA ORGANIZAÇÃO na proposta, não sempre BRL (D11)", async () => {
     const mundo = montarMundoDeFerramenta({ moedaDaOrganizacao: "USD" });
     const r = await crmDraftProposal.handler(

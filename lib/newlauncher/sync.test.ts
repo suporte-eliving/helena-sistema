@@ -8,7 +8,12 @@ vi.mock("@/lib/audit", () => ({
 import { audit } from "@/lib/audit";
 import { CANONICAL_LOST_REASONS } from "@/lib/schemas/leads";
 import { encryptNewLauncherSecret } from "./crypto";
-import type { NewLauncherSyncConfigStored } from "./config";
+import {
+  NewLauncherConfigConflict,
+  saveNewLauncherConfig,
+  updateNewLauncherSyncTelemetry,
+  type NewLauncherSyncConfigStored,
+} from "./config";
 import {
   computeSyncHash,
   newLauncherWebhookEventSchema,
@@ -23,6 +28,7 @@ import {
   pushAllPipelineLeadsToNewLauncher,
   syncContactLeadsToNewLauncher,
   syncLeadToNewLauncher,
+  testNewLauncherConnection,
 } from "./sync-outbound";
 
 interface Row {
@@ -34,12 +40,18 @@ interface Row {
  * (suporta `.eq`, `.in`, `.is`, `.filter("col->>key", "eq", val)`, `.order`, `.limit`,
  * `.select`, `.insert`, `.update`, `.single`, `.maybeSingle`, `.rpc`).
  */
-function createFakeAdminDb(initial: Record<string, Row[]>) {
+function createFakeAdminDb(
+  initial: Record<string, Row[]>,
+  falhaAoGravarLead?: "erro" | "sem_linha" | "excecao",
+) {
   const tables: Record<string, Row[]> = {};
   for (const [name, rows] of Object.entries(initial)) {
     tables[name] = rows.map((r) => structuredClone(r));
   }
   let seq = 1;
+  const leituras: { tabela: string; inicio: number; fim: number; ordem: string[] }[] = [];
+  const pagina = { teto: 500, interromperEm: -1 };
+  const funil = { leituras: 0, interromperEm: -1 };
 
   function resolvePath(row: Row, expr: string): unknown {
     const jsonText = /^([a-z0-9_]+)->>([a-z0-9_]+)$/i.exec(expr);
@@ -71,7 +83,8 @@ function createFakeAdminDb(initial: Record<string, Row[]>) {
     let mode: "select" | "insert" | "update" = "select";
     let payload: unknown = null;
     let limitCount: number | null = null;
-    let orderBy: { col: string; ascending: boolean } | null = null;
+    const ordens: Array<{ col: string; ascending: boolean }> = [];
+    let exato = false;
 
     const getTable = () => {
       if (!tables[tableName]) tables[tableName] = [];
@@ -107,7 +120,7 @@ function createFakeAdminDb(initial: Record<string, Row[]>) {
       }
 
       let rows = matched.map((r) => structuredClone(r));
-      if (orderBy) {
+      for (const orderBy of [...ordens].reverse()) {
         const { col, ascending } = orderBy;
         rows.sort((a, b) => {
           const av = a[col];
@@ -124,7 +137,8 @@ function createFakeAdminDb(initial: Record<string, Row[]>) {
     };
 
     const builder: Record<string, unknown> = {
-      select() {
+      select(_campos?: string, opcoes?: { count?: string }) {
+        exato = opcoes?.count === "exact";
         return builder;
       },
       insert(data: unknown) {
@@ -156,8 +170,20 @@ function createFakeAdminDb(initial: Record<string, Row[]>) {
         return builder;
       },
       order(col: string, opts?: { ascending?: boolean }) {
-        orderBy = { col, ascending: opts?.ascending ?? true };
+        ordens.push({ col, ascending: opts?.ascending ?? true });
         return builder;
+      },
+      range(inicio: number, fim: number) {
+        const rows = execute().data as Row[];
+        leituras.push({ tabela: tableName, inicio, fim, ordem: ordens.map(({ col }) => col) });
+        return Promise.resolve({
+          data:
+            inicio === pagina.interromperEm
+              ? []
+              : rows.slice(inicio, Math.min(fim + 1, inicio + pagina.teto)),
+          count: exato ? rows.length : null,
+          error: null,
+        });
       },
       limit(n: number) {
         limitCount = n;
@@ -169,6 +195,16 @@ function createFakeAdminDb(initial: Record<string, Row[]>) {
         return Promise.resolve({ data: rows[0] ?? null, error: null });
       },
       maybeSingle() {
+        if (tableName === "crm_pipelines" && ++funil.leituras === funil.interromperEm) {
+          return Promise.resolve({ data: null, error: { message: "leitura interrompida" } });
+        }
+        if (mode === "update" && tableName === "crm_leads" && falhaAoGravarLead) {
+          if (falhaAoGravarLead === "excecao") throw new Error("interrupção local");
+          return Promise.resolve({
+            data: null,
+            error: falhaAoGravarLead === "erro" ? { message: "escrita recusada" } : null,
+          });
+        }
         const res = execute();
         const rows = res.data as Row[];
         return Promise.resolve({ data: rows[0] ?? null, error: null });
@@ -185,7 +221,7 @@ function createFakeAdminDb(initial: Record<string, Row[]>) {
     rpc: vi.fn().mockResolvedValue({ data: null, error: { message: "pgcrypto_not_configured" } }),
   } as unknown as SupabaseClient;
 
-  return { client, tables };
+  return { client, tables, leituras, pagina, funil };
 }
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
@@ -218,6 +254,92 @@ const BASE_CONFIG: NewLauncherSyncConfigStored = {
   last_sync_direction: null,
   updated_at: null,
 };
+
+describe("NewLauncher · gravação de preferências por empresa", () => {
+  const inicial = "2026-12-28T14:10:10.010001+00:00";
+  const posterior = "2026-12-28T14:10:10.010002+00:00";
+  const banco = () => createFakeAdminDb({
+    organizations: [
+      { id: ORG_ID, updated_at: inicial, settings: { painel: "A", newlauncher_sync: { ...BASE_CONFIG, outro: true } } },
+      { id: "outra", updated_at: inicial, settings: { painel: "B" } },
+    ],
+  });
+  const telemetria = {
+    last_sync_at: "2026-12-28T14:11:00.000Z",
+    last_sync_status: "ok",
+    last_sync_error: null,
+    last_sync_direction: "inbound",
+  } as const;
+
+  it("preserva as outras preferências, a segunda empresa e usa a nova versão ao salvar de novo", async () => {
+    const db = banco();
+    const salva = await saveNewLauncherConfig(db.client, ORG_ID, { enabled: false, expected_updated_at: null });
+    expect(salva.config.updated_at).toBeTruthy();
+    expect(db.tables.organizations![0]!.settings).toMatchObject({
+      painel: "A", newlauncher_sync: { enabled: false, outro: true },
+    });
+    expect(db.tables.organizations![1]!.settings).toEqual({ painel: "B" });
+    const nova = await saveNewLauncherConfig(db.client, ORG_ID, {
+      expected_updated_at: salva.config.updated_at, enabled: true,
+    });
+    expect(nova.config.updated_at).not.toBe(salva.config.updated_at);
+    expect(nova.config.enabled).toBe(true);
+  });
+
+  it("recusa a revisão de uma aba desatualizada antes de gerar novo segredo", async () => {
+    const db = banco();
+    await saveNewLauncherConfig(db.client, ORG_ID, { enabled: false });
+    const antes = structuredClone(db.tables.organizations);
+    await expect(saveNewLauncherConfig(db.client, ORG_ID, {
+      expected_updated_at: null, enabled: true, generate_secret: true,
+    })).rejects.toBeInstanceOf(NewLauncherConfigConflict);
+    expect(db.tables.organizations).toEqual(antes);
+    expect(db.client.rpc).not.toHaveBeenCalled();
+  });
+
+  it("preserva uma atualização concorrente mesmo com diferença de um microssegundo", async () => {
+    const db = banco();
+    const grava = saveNewLauncherConfig(db.client, ORG_ID, { enabled: false });
+    // O banco em memória capturou a leitura e ainda não executou o update.
+    const org = db.tables.organizations![0]!;
+    org.updated_at = posterior;
+    org.settings = { painel: "novo", newlauncher_sync: BASE_CONFIG };
+    await expect(grava).rejects.toBeInstanceOf(NewLauncherConfigConflict);
+    expect(org.settings).toEqual({ painel: "novo", newlauncher_sync: BASE_CONFIG });
+  });
+
+  it("não confirma uma organização que desapareceu entre a leitura e a escrita", async () => {
+    const db = banco();
+    const grava = saveNewLauncherConfig(db.client, ORG_ID, { enabled: false });
+    db.tables.organizations!.shift();
+    await expect(grava).rejects.toBeInstanceOf(NewLauncherConfigConflict);
+    expect(db.tables.organizations![0]!.settings).toEqual({ painel: "B" });
+  });
+
+  it("mescla a telemetria com a configuração que venceu uma disputa", async () => {
+    const db = banco();
+    const grava = updateNewLauncherSyncTelemetry(db.client, ORG_ID, telemetria);
+    const org = db.tables.organizations![0]!;
+    org.updated_at = posterior;
+    org.settings = { painel: "novo", newlauncher_sync: { ...BASE_CONFIG, enabled: false, extra: 3 } };
+    await grava;
+    expect(org.settings).toMatchObject({
+      painel: "novo", newlauncher_sync: { ...telemetria, enabled: false, extra: 3 },
+    });
+    expect(db.tables.organizations![1]!.settings).toEqual({ painel: "B" });
+  });
+
+  it("não substitui o resultado mais recente de outra sincronização", async () => {
+    const db = banco();
+    const grava = updateNewLauncherSyncTelemetry(db.client, ORG_ID, telemetria);
+    const org = db.tables.organizations![0]!;
+    org.updated_at = posterior;
+    const atual = { last_sync_at: posterior, last_sync_status: "error", last_sync_error: "pendente" };
+    org.settings = { newlauncher_sync: atual };
+    await grava;
+    expect(org.settings).toEqual({ newlauncher_sync: atual });
+  });
+});
 
 describe("newlauncher sync — entrada (NewLauncher → CRM)", () => {
   const REF_DATE = new Date("2026-12-10T12:00:00Z");
@@ -863,6 +985,7 @@ describe("newlauncher sync — saída (CRM → NewLauncher) e anti-loop", () => 
 
     db.tables.organizations!.push({
       id: ORG_ID,
+      updated_at: "2026-12-27T14:10:10.100001+00:00",
       settings: { newlauncher_sync: { ...BASE_CONFIG, shared_secret_enc: encrypted } },
     });
     db.tables.crm_leads!.push({
@@ -928,6 +1051,7 @@ describe("newlauncher sync — saída (CRM → NewLauncher) e anti-loop", () => 
     const encrypted = await encryptNewLauncherSecret(db.client, SHARED_SECRET);
     db.tables.organizations!.push({
       id: ORG_ID,
+      updated_at: "2026-12-27T14:10:10.100001+00:00",
       settings: { newlauncher_sync: { ...BASE_CONFIG, shared_secret_enc: encrypted } },
     });
 
@@ -1004,6 +1128,7 @@ describe("newlauncher sync — saída (CRM → NewLauncher) e anti-loop", () => 
     const encrypted = await encryptNewLauncherSecret(db.client, SHARED_SECRET);
     db.tables.organizations!.push({
       id: ORG_ID,
+      updated_at: "2026-12-27T14:10:10.100001+00:00",
       settings: { newlauncher_sync: { ...BASE_CONFIG, shared_secret_enc: encrypted } },
     });
 
@@ -1085,6 +1210,7 @@ describe("newlauncher sync — saída (CRM → NewLauncher) e anti-loop", () => 
     const encrypted = await encryptNewLauncherSecret(db.client, SHARED_SECRET);
     db.tables.organizations!.push({
       id: ORG_ID,
+      updated_at: "2026-12-27T14:10:10.100001+00:00",
       settings: { newlauncher_sync: { ...BASE_CONFIG, shared_secret_enc: encrypted } },
     });
 
@@ -1148,6 +1274,7 @@ describe("newlauncher sync — saída (CRM → NewLauncher) e anti-loop", () => 
     const encrypted = await encryptNewLauncherSecret(db.client, SHARED_SECRET);
     db.tables.organizations!.push({
       id: ORG_ID,
+      updated_at: "2026-12-27T14:10:10.100001+00:00",
       settings: { newlauncher_sync: { ...BASE_CONFIG, shared_secret_enc: encrypted } },
     });
 
@@ -1216,6 +1343,7 @@ describe("newlauncher sync — saída (CRM → NewLauncher) e anti-loop", () => 
     const encrypted = await encryptNewLauncherSecret(db.client, SHARED_SECRET);
     db.tables.organizations!.push({
       id: ORG_ID,
+      updated_at: "2026-12-27T14:10:10.100001+00:00",
       settings: {
         newlauncher_sync: {
           ...BASE_CONFIG,
@@ -1247,7 +1375,7 @@ describe("newlauncher sync — saída (CRM → NewLauncher) e anti-loop", () => 
         JSON.stringify({
           success: true,
           data: parsed.leads
-            ? { results: parsed.leads.map((l) => ({ crm_lead_id: l.crm_lead_id, ok: true })) }
+            ? { results: parsed.leads.map((l) => ({ crm_lead_id: l.crm_lead_id, customer_id: "nl-lock-1", ok: true })) }
             : { customer_id: "nl-lock-1" },
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
@@ -1338,6 +1466,7 @@ describe("newlauncher sync — saída (CRM → NewLauncher) e anti-loop", () => 
     const encrypted = await encryptNewLauncherSecret(db.client, SHARED_SECRET);
     db.tables.organizations!.push({
       id: ORG_ID,
+      updated_at: "2026-12-27T14:10:10.100001+00:00",
       settings: { newlauncher_sync: { ...BASE_CONFIG, shared_secret_enc: encrypted } },
     });
 
@@ -1365,7 +1494,9 @@ describe("newlauncher sync — saída (CRM → NewLauncher) e anti-loop", () => 
     });
     expect(batchRes.ok).toBe(false);
     expect(batchRes.synced).toBe(1);
-    expect(batchRes.failed).toBe(3);
+    expect(batchRes.failed).toBe(2);
+    expect(batchRes.synced + batchRes.failed).toBe(batchRes.selected);
+    expect(batchRes.errors.some((msg) => msg.includes("divergência no total failed"))).toBe(true);
 
     // Edição de contato sincroniza lead com status "won"
     db.tables.contacts![0]!.name = "Cliente Won Editado";
@@ -1385,4 +1516,343 @@ describe("newlauncher sync — saída (CRM → NewLauncher) e anti-loop", () => 
     });
     expect(contactSyncSent).toEqual(["ld-b1"]);
   });
+
+  async function baseSaida(n: number, falha?: "erro" | "sem_linha" | "excecao") {
+    const db = createFakeAdminDb(
+      {
+        organizations: [],
+        contacts: [],
+        crm_stages: STAGES,
+        crm_leads: Array.from({ length: n }, (_, indice) => ({
+          id: `ld-${indice + 1}`,
+          organization_id: ORG_ID,
+          pipeline_id: PIPE_ID,
+          stage_id: "st-16+",
+          contact_id: null,
+          title: `Contato fictício ${indice + 1}`,
+          status: "open",
+          tags: ["launcher-ativo"],
+          custom_fields: { newlauncher_launcher_ativo: true },
+        })),
+      },
+      falha,
+    );
+    const encrypted = await encryptNewLauncherSecret(db.client, SHARED_SECRET);
+    db.tables.organizations!.push({
+      id: ORG_ID,
+      updated_at: "2026-12-27T14:10:10.100001+00:00",
+      settings: { newlauncher_sync: { ...BASE_CONFIG, shared_secret_enc: encrypted } },
+    });
+    return db;
+  }
+
+  const aceito = (id: string) => ({
+    crm_lead_id: id,
+    action: "updated",
+    customer_id: `cliente-${id}`,
+    newlauncher_customer_id: `cliente-${id}`,
+  });
+  const responder = (retorno: unknown) =>
+    vi.fn(async () => new Response(JSON.stringify(retorno), { status: 200 }));
+
+  const ping = {
+    event: "sync.ping",
+    pong: true,
+    tenant_slug: BASE_CONFIG.tenant_slug,
+    enabled: true,
+    sync_inbound: true,
+  };
+  it.each([
+    ["ping confirmado", { success: true, data: ping }, true],
+    ["revendedor diferente", { ...ping, tenant_slug: "outro" }, false],
+    ["corpo vazio", null, false],
+    ["recusa", { success: false, data: ping }, false],
+    ["evento inesperado", { ...ping, event: "sync.batch" }, false],
+    ["sem confirmação", { ...ping, pong: false }, false],
+    ["sem indicação de entrada", { ...ping, sync_inbound: null }, false],
+  ] as const)("verifica o contrato do ping com %s", async (_, body, ok) => {
+    const db = await baseSaida(0);
+    const resultado = await testNewLauncherConnection(ORG_ID, {
+      admin: db.client,
+      fetchImpl: responder(body),
+    });
+    expect(resultado).toMatchObject({ ok, status: 200 });
+    expect((db.tables.organizations![0]!.settings as Row).newlauncher_sync).toMatchObject({
+      last_sync_status: ok ? "ok" : "error",
+    });
+  });
+
+  it.each(["enabled", "sync_inbound"])(
+    "avisa que o servidor respondeu mas %s está desligado",
+    async (campo) => {
+      const db = await baseSaida(0);
+      const resultado = await testNewLauncherConnection(ORG_ID, {
+        admin: db.client,
+        fetchImpl: responder({ success: true, data: { ...ping, [campo]: false } }),
+      });
+      expect(resultado).toMatchObject({ ok: false, status: 200 });
+      expect(resultado.error).toContain("Conexão confirmada. Ative");
+    },
+  );
+
+  it.each([1, 2, -1])(
+    "só usa o funil padrão após confirmar ausência do funil de assinaturas (falha %i)",
+    async (interrupcao) => {
+      const db = await baseSaida(1);
+      const settings = db.tables.organizations![0]!.settings as Row;
+      (settings.newlauncher_sync as Row).pipeline_id = null;
+      db.tables.crm_pipelines = [
+        {
+          id: PIPE_ID,
+          organization_id: ORG_ID,
+          is_default: true,
+          is_archived: false,
+          slug: "outro",
+        },
+      ];
+      db.funil.interromperEm = interrupcao;
+      const remoto = responder({ data: { results: [aceito("ld-1")] } });
+      const resultado = await pushAllPipelineLeadsToNewLauncher(ORG_ID, {
+        mode: "all",
+        admin: db.client,
+        fetchImpl: remoto,
+      });
+      if (interrupcao > 0) {
+        expect(db.funil.leituras).toBe(interrupcao);
+        expect(resultado).toMatchObject({ ok: false, selected: 0, batches: 0, pipeline_id: null });
+        expect(resultado.errors[0]).toContain("Falha ao consultar");
+        expect(remoto).not.toHaveBeenCalled();
+      } else {
+        expect(resultado).toMatchObject({ ok: true, synced: 1, pipeline_id: PIPE_ID });
+        expect(remoto).toHaveBeenCalledTimes(1);
+      }
+    },
+  );
+
+  it.each([
+    ["sem lista", { success: true, data: { total: 2, failed: 0 } }, 0],
+    ["lista vazia", { results: [] }, 0],
+    ["resposta incompleta", { results: [aceito("ld-1")] }, 1],
+    ["resposta malformada", "texto sem recibo", 0],
+    ["erro explícito", { ok: false, results: [aceito("ld-1")] }, 0],
+    ["erro no envelope", { success: false, data: { results: [aceito("ld-1")] } }, 0],
+    ["sem aceite", { results: [{ crm_lead_id: "ld-1" }] }, 0],
+    ["ok sem cliente", { results: [{ crm_lead_id: "ld-1", ok: true }] }, 0],
+    ["aceite malformado", { results: [{ ...aceito("ld-1"), ok: "false" }] }, 0],
+    [
+      "clientes contraditórios",
+      { results: [{ ...aceito("ld-1"), newlauncher_customer_id: "outro" }] },
+      0,
+    ],
+    ["sem ID", { results: [null, { ok: true }, aceito("ld-1")] }, 1],
+    ["ID desconhecido", { results: [aceito("ld-1"), aceito("ld-2"), aceito("estranho")] }, 2],
+    [
+      "ID duplicado conflitante",
+      { results: [aceito("ld-1"), { crm_lead_id: "ld-1", ok: false }] },
+      0,
+    ],
+    ["contagem incompatível", { results: [aceito("ld-1"), aceito("ld-2")], total: 3 }, 2],
+  ] as const)(
+    "contabiliza por pessoa e aponta inconsistência de lote com %s",
+    async (_, body, confirmados) => {
+      const db = await baseSaida(2);
+      const resultado = await pushAllPipelineLeadsToNewLauncher(ORG_ID, {
+        mode: "all",
+        admin: db.client,
+        fetchImpl: responder(body),
+      });
+      expect(resultado).toMatchObject({
+        ok: false,
+        selected: 2,
+        synced: confirmados,
+        failed: 2 - confirmados,
+      });
+      expect(resultado.errors.length).toBeGreaterThan(0);
+      expect(
+        db.tables.crm_leads!.filter((row) => (row.custom_fields as Row).newlauncher_sync_hash),
+      ).toHaveLength(confirmados);
+      expect((db.tables.organizations![0]!.settings as Row).newlauncher_sync).toMatchObject({
+        last_sync_status: "error",
+      });
+    },
+  );
+
+  it("reconcilia pela identidade, mesmo em ordem invertida e com ação unchanged", async () => {
+    const db = await baseSaida(2);
+    const resultado = await pushAllPipelineLeadsToNewLauncher(ORG_ID, {
+      mode: "all",
+      admin: db.client,
+      fetchImpl: responder({
+        success: true,
+        data: {
+          event: "sync.batch",
+          total: 2,
+          created: 0,
+          updated: 1,
+          unchanged: 1,
+          failed: 0,
+          results: [{ ...aceito("ld-2"), action: "unchanged" }, aceito("ld-1")],
+        },
+      }),
+    });
+    expect(resultado).toMatchObject({ ok: true, synced: 2, failed: 0, errors: [] });
+    for (const lead of db.tables.crm_leads!) {
+      expect((lead.custom_fields as Row).newlauncher_customer_id).toBe(`cliente-${lead.id}`);
+    }
+  });
+
+  it.each(["erro", "sem_linha", "excecao"] as const)(
+    "distingue aceite remoto e %s local no lote e envio único",
+    async (falha) => {
+      const db = await baseSaida(1, falha);
+      const remoto = responder({ success: true, data: aceito("ld-1") });
+      const individual = await syncLeadToNewLauncher({
+        organizationId: ORG_ID,
+        leadId: "ld-1",
+        event: "lead.updated",
+        admin: db.client,
+        fetchImpl: remoto,
+      });
+      expect(individual).toMatchObject({
+        sent: false,
+        remote_accepted: true,
+        reason: "local_write_failed",
+        customer_id: "cliente-ld-1",
+      });
+      expect(remoto).toHaveBeenCalledTimes(1);
+      const lote = responder({ data: { results: [aceito("ld-1")], total: 1, failed: 0 } });
+      const resultado = await pushAllPipelineLeadsToNewLauncher(ORG_ID, {
+        mode: "all",
+        admin: db.client,
+        fetchImpl: lote,
+      });
+      expect(lote).toHaveBeenCalledTimes(1);
+      expect(resultado).toMatchObject({
+        ok: false,
+        selected: 1,
+        synced: 0,
+        failed: 1,
+        reconciliation_failed: 1,
+      });
+      expect(resultado.errors[0]).toContain("antes de reenviar");
+      expect(resultado.errors).toHaveLength(1);
+      expect((db.tables.crm_leads![0]!.custom_fields as Row).newlauncher_sync_hash).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ["ID divergente", { success: true, data: aceito("outro") }],
+    ["ID nulo", { success: true, data: { ...aceito("ld-1"), crm_lead_id: null } }],
+    ["recusa", { success: false, data: aceito("ld-1") }],
+    ["resposta vazia", null],
+    ["ok sem cliente", { ok: true }],
+  ] as const)("recusa um 2xx individual com %s", async (_, body) => {
+    const db = await baseSaida(1);
+    const resultado = await syncLeadToNewLauncher({
+      organizationId: ORG_ID,
+      leadId: "ld-1",
+      event: "lead.paid",
+      admin: db.client,
+      fetchImpl: responder(body),
+    });
+    expect(resultado.sent).toBe(false);
+    expect((db.tables.crm_leads![0]!.custom_fields as Row).newlauncher_sync_hash).toBeUndefined();
+  });
+
+  it("preserva 50 confirmações e identifica a falha do segundo lote", async () => {
+    const db = await baseSaida(51);
+    const tamanhos: number[] = [];
+    const remoto = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const { leads } = JSON.parse(String(init?.body)) as { leads: Array<{ crm_lead_id: string }> };
+      tamanhos.push(leads.length);
+      if (tamanhos.length === 2) return new Response("falha", { status: 422 });
+      return new Response(
+        JSON.stringify({ data: { results: leads.map((l) => aceito(l.crm_lead_id)) } }),
+      );
+    });
+    const resultado = await pushAllPipelineLeadsToNewLauncher(ORG_ID, {
+      mode: "all",
+      admin: db.client,
+      fetchImpl: remoto,
+    });
+    expect(tamanhos).toEqual([50, 1]);
+    expect(resultado).toMatchObject({ ok: false, selected: 51, synced: 50, failed: 1, batches: 2 });
+    const ultimos = db.tables.crm_leads!.filter(
+      (row) => !(row.custom_fields as Row).newlauncher_sync_hash,
+    );
+    expect(ultimos.map((row) => row.id)).toEqual(["ld-9"]);
+  });
+
+  it("percorre páginas com data empatada antes de enviar e preserva o escopo da seleção", async () => {
+    const db = await baseSaida(502);
+    db.pagina.teto = 47;
+    db.tables.crm_leads![0]!.organization_id = "outra-empresa";
+    db.tables.crm_leads![1]!.pipeline_id = "outro-funil";
+    for (const lead of db.tables.crm_leads!) lead.created_at = "2026-12-07";
+    const enviados: string[] = [];
+    const remoto = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const { leads } = JSON.parse(String(init?.body)) as { leads: Array<{ crm_lead_id: string }> };
+      enviados.push(...leads.map((item) => item.crm_lead_id));
+      return new Response(
+        JSON.stringify({ data: { results: leads.map((l) => aceito(l.crm_lead_id)) } }),
+      );
+    });
+    const resultado = await pushAllPipelineLeadsToNewLauncher(ORG_ID, {
+      mode: "all",
+      admin: db.client,
+      fetchImpl: remoto,
+    });
+    expect(resultado).toMatchObject({
+      ok: true,
+      total_in_pipeline: 500,
+      selected: 500,
+      synced: 500,
+      failed: 0,
+      batches: 10,
+    });
+    expect(enviados).toEqual(
+      db.tables
+        .crm_leads!.slice(2)
+        .map((lead) => lead.id)
+        .sort(),
+    );
+    const leituras = db.leituras.filter((item) => item.tabela === "crm_leads");
+    expect(leituras).toHaveLength(11);
+    expect(leituras[1]).toEqual({
+      tabela: "crm_leads",
+      inicio: 47,
+      fim: 546,
+      ordem: ["created_at", "id"],
+    });
+  });
+
+  it("não inicia o envio com seleção interrompida em página posterior", async () => {
+    const db = await baseSaida(501);
+    db.pagina.interromperEm = 500;
+    const remoto = responder({});
+    const resultado = await pushAllPipelineLeadsToNewLauncher(ORG_ID, {
+      mode: "all",
+      admin: db.client,
+      fetchImpl: remoto,
+    });
+    expect(resultado).toMatchObject({ ok: false, batches: 0, synced: 0 });
+    expect(resultado.errors[0]).toContain("todos os registros");
+    expect(remoto).not.toHaveBeenCalled();
+  });
+
+  it.each(["contact_id", "stage_id"])(
+    "não envia lote com %s ausente no cadastro",
+    async (chave) => {
+      const db = await baseSaida(1);
+      db.tables.crm_leads![0]![chave] = "ausente";
+      const remoto = responder({});
+      const resultado = await pushAllPipelineLeadsToNewLauncher(ORG_ID, {
+        mode: "all",
+        admin: db.client,
+        fetchImpl: remoto,
+      });
+      expect(resultado).toMatchObject({ ok: false, failed: 1, selected: 1, batches: 0 });
+      expect(remoto).not.toHaveBeenCalled();
+    },
+  );
 });

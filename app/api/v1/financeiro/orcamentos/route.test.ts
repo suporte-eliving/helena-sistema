@@ -104,6 +104,20 @@ beforeEach(() => {
 });
 
 describe("POST /api/v1/financeiro/orcamentos", () => {
+  it("não define uma meta com moeda não confirmada", async () => {
+    montarSessao("???");
+    const { POST } = await import("./route");
+    const res = await POST(
+      new NextRequest("http://localhost/api/v1/financeiro/orcamentos", {
+        method: "POST",
+        body: JSON.stringify({ account_plan_id: PLANO, period_month: "2026-11", budget_cents: 250000 }),
+      }),
+    );
+    expect(res.status).toBe(500);
+    expect(upserts.financial_budgets).toBeUndefined();
+    expect(auditSpy).not.toHaveBeenCalled();
+  });
+
   it("grava na moeda da organização, ignora org/moeda do corpo e sanitiza texto livre no audit", async () => {
     montarSessao("USD");
     const notaSensivel = "meta reservada para acordo confidencial com socio fulano";
@@ -151,6 +165,7 @@ describe("PATCH /api/v1/financeiro/lancamentos/[id]", () => {
   it("permite classificar plano de contas e competência mesmo em lançamento já pago", async () => {
     montarSessao("BRL", {
       id: LANCAMENTO,
+      updated_at: "2026-11-02T14:30:10.000Z",
       status: "paid",
       origin: "sale",
       amount_cents: 90000,

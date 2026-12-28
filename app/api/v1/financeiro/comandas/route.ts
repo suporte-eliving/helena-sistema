@@ -17,7 +17,7 @@ import type { NextRequest } from "next/server";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
-import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { moedaConfirmadaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { abrirComandaSchema } from "@/lib/financeiro/comanda";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { moduloLigado } from "@/lib/instalacao/modulos";
@@ -128,7 +128,10 @@ export async function POST(req: NextRequest): Promise<Response> {
   // toda organização que opera em euro, e a tela mostrava R$ ao lado do € que
   // a própria lista de pendentes exibia — dois números para o mesmo
   // atendimento (#2160). O corpo nem declara `currency`: o Zod descarta.
-  const moeda = await moedaDaOrganizacao(supabase, org);
+  const moeda = await moedaConfirmadaDaOrganizacao(supabase, org);
+  if (!moeda) {
+    return fail("internal_error", "Não foi possível confirmar a moeda da organização.", 500, { requestId });
+  }
 
   const { data, error } = await supabase
     .from("sales")

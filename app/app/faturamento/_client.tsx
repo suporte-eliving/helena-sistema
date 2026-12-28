@@ -44,6 +44,7 @@ import {
   corDaSerie,
 } from "@/components/charts";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
+import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
 import { diaDeHojeLocal } from "@/lib/ai/pacing-knobs";
 import { apiClient } from "@/lib/api/client";
@@ -229,12 +230,14 @@ export function Faturamento({
   // O RELATÓRIO ENTRA NA INVALIDAÇÃO junto com a lista, e não só ela: lançar uma
   // saída muda o saldo do período, e deixar o cartão com o número velho seria a
   // tela se contradizendo a três centímetros de distância.
-  const recarregar = () => {
-    void qc.invalidateQueries({ queryKey: ["lancamentos"] });
-    void qc.invalidateQueries({ queryKey: ["relatorio", "financeiro"] });
-    void qc.invalidateQueries({ queryKey: ["relatorio", "dre"] });
-    void qc.invalidateQueries({ queryKey: ["relatorio", "orcamento"] });
-    void qc.invalidateQueries({ queryKey: ["relatorio", "fluxo-projetado"] });
+  const recarregar = async () => {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["lancamentos"] }),
+      qc.invalidateQueries({ queryKey: ["relatorio", "financeiro"] }),
+      qc.invalidateQueries({ queryKey: ["relatorio", "dre"] }),
+      qc.invalidateQueries({ queryKey: ["relatorio", "orcamento"] }),
+      qc.invalidateQueries({ queryKey: ["relatorio", "fluxo-projetado"] }),
+    ]);
   };
 
   const criar = useMutation({
@@ -264,7 +267,7 @@ export function Faturamento({
     onError: showApiError,
   });
 
-  const r = relatorio.data;
+  const r = relatorio.isSuccess ? relatorio.data : undefined;
   const blocos = r ? blocosPorMoeda(r, moedaDaOrg) : [];
   const variasMoedas = blocos.length > 1;
 
@@ -393,9 +396,12 @@ export function Faturamento({
       ) : (
         <>
           {relatorio.isError ? (
-            <p className="rounded-lg border border-[color:var(--color-error)]/30 bg-[color:var(--color-error-bg)] px-4 py-3 text-sm text-[color:var(--color-error-fg)]">
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color:var(--color-error)]/30 bg-[color:var(--color-error-bg)] px-4 py-3 text-sm text-[color:var(--color-error-fg)]">
               {t("Não foi possível carregar o período.")}
-            </p>
+              <Button type="button" variant="outline" disabled={relatorio.isFetching} onClick={() => void relatorio.refetch()}>
+                {t("Tentar novamente")}
+              </Button>
+            </div>
           ) : null}
 
           {variasMoedas ? (
@@ -436,14 +442,16 @@ export function Faturamento({
 
           <ListaDeLancamentos
             lancamentos={lancamentos.data ?? []}
+            estadoLista={lancamentos.isError ? "erro" : lancamentos.isPending ? "carregando" : "pronta"}
+            onTentarNovamente={() => void lancamentos.refetch()}
             contas={contas.data ?? []}
             planos={planos.data ?? []}
             fornecedores={fornecedores.data ?? []}
             moeda={moedaDaOrg}
             podeLancar={podeLancar}
-            onCriar={(corpo) => criar.mutate(corpo)}
-            onPagar={(id) => pagar.mutate(id)}
-            onRemover={(id) => remover.mutate(id)}
+            onCriar={(corpo) => criar.mutateAsync(corpo)}
+            onPagar={(id) => pagar.mutateAsync(id)}
+            onRemover={(id) => remover.mutateAsync(id)}
             onClassificar={(id, corpo) => classificar.mutate({ id, corpo })}
           />
         </>
