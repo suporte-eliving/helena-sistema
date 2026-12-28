@@ -3268,6 +3268,9 @@ TMP_DDL_C="$(mktemp -d)"
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$DOCKER_LOG"
 case "$1" in
+  run) case " $* " in
+    *" pg_dump "*) printf '%s\n' 'COPY public.contacts (id) FROM stdin;' '\.' ;;
+  esac ;;
   compose) case "$*" in *" exec "*) printf 'healthy\n{"data":{"status":"healthy"}}\n' ;; esac; exit 0 ;;
 esac
 exit 0
