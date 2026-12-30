@@ -75,7 +75,6 @@ function extrairVoiceSnapshotInicial(
   credentials: MaestroOpenAiCredentialItem[],
 ): MaestroInitialVoiceSnapshot {
   const googleCred = credentials.find((c) => c.provider === "google") ?? null;
-  const openAiCred = credentials.find((c) => c.provider === "openai") ?? null;
 
   let voiceObj: Record<string, unknown> = {};
   if (settings && typeof settings === "object" && !Array.isArray(settings)) {
@@ -97,12 +96,12 @@ function extrairVoiceSnapshotInicial(
         ? voiceObj.speaking_rate
         : 1.0,
     auto_listen: typeof voiceObj.auto_listen === "boolean" ? voiceObj.auto_listen : false,
-    always_speak: typeof voiceObj.always_speak === "boolean" ? voiceObj.always_speak : false,
+    always_speak: false,
     has_google_key: Boolean(googleCred),
     google_key_label: googleCred?.label ?? null,
     google_key_last4: googleCred?.api_key_last4 ?? null,
     google_key_validated: Boolean(googleCred?.validated_at),
-    has_openai_fallback: Boolean(openAiCred),
+    has_openai_fallback: false,
   };
 }
 

@@ -119,7 +119,7 @@ export async function POST(req: NextRequest) {
   const orgId = authz.org.orgId;
   const admin = createAdminClient();
 
-  const [credsRes, orgRes, bindingRes, glossaryPrompt] = await Promise.all([
+  const [credsRes, orgRes, _bindingRes, glossaryPrompt] = await Promise.all([
     admin
       .from("ai_provider_credentials")
       .select("id, provider, is_active, validated_at")
@@ -204,13 +204,7 @@ export async function POST(req: NextRequest) {
       chaveOpenaiResolvida = cred?.apiKey ?? null;
       return chaveOpenaiResolvida;
     },
-    elevenlabsEscolhido: async () => {
-      const b = bindingRes.data;
-      if (!b?.is_enabled || b.provider !== "elevenlabs") return null;
-      const cred = await carregarChaveDoProvedor("elevenlabs", b.credential_id);
-      if (!cred) return null;
-      return { apiKey: cred.apiKey, modelId: b.model_id || "scribe_v1" };
-    },
+    elevenlabsEscolhido: async () => null,
   });
 
   if (!decisao.transcriber) {

@@ -1,3 +1,4 @@
+import { criarModeloDaAssinatura } from "@/lib/ai/credenciais/fetch-da-assinatura";
 /**
  * Registro de providers da camada agnóstica. ÚNICO lugar (junto do resto de
  * edge/llm/) onde SDK de vendor é importado. Instância POR CHAMADA com a chave
@@ -359,11 +360,7 @@ export function createDefaultRegistry(opts?: {
      * contrato oficial Sign in with ChatGPT; este runtime continua em /v1/responses.
      */
     [PROVEDOR_POR_ASSINATURA]: (apiKey, modelId) =>
-      createOpenAI({
-        apiKey,
-        baseURL: OPENAI_CODEX_ENDPOINT,
-        fetch: contain(OPENAI_CODEX_ENDPOINT),
-      })(modelId),
+      criarModeloDaAssinatura(apiKey, modelId, OPENAI_CODEX_ENDPOINT, contain(OPENAI_CODEX_ENDPOINT)),
     google: (apiKey, modelId) =>
       createGoogleGenerativeAI({ apiKey, fetch: contain(GOOGLE_ENDPOINT) })(modelId),
     /**

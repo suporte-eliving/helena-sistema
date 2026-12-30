@@ -26,6 +26,7 @@ import { PROVEDOR_POR_ASSINATURA } from '@/lib/ai/pontos/provedores';
 import { chamarComRetryUnicoEm401 } from '@/lib/ai/pontos/renovacao-da-assinatura';
 import { sincronizarAvisoDaAssinatura } from '@/lib/ai/credenciais/aviso-da-assinatura';
 import * as loginCodex from '@/lib/ai/credenciais/login-codex';
+import { origemCompartilhada } from '@/lib/ai/credenciais/compartilhamento';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { PONTO_POR_ID } from '@/lib/ai/pontos/registro';
 // O par (provedor, modelo) é a mesma régua em TODOS os caminhos de execução:
@@ -44,6 +45,7 @@ import {
   resolveOrgLlmConfig,
   temChaveDeReserva,
   type LlmEdgeConfig,
+  type LlmResolveOverride,
   type OrcamentoDaOrg,
   type OrgLlmConfig,
   type OrigemDaChaveLlm,
@@ -306,7 +308,7 @@ export interface RunModelCallInput {
    * Override de provider/credencial vindo da versão PUBLICADA do agente (Fase
    * 2B) — resolvido no seam, nunca no call site. Sem ele, config da org.
    */
-  llmOverride?: import('./credentials').LlmResolveOverride;
+  llmOverride?: LlmResolveOverride;
   /**
    * Só o fechamento do turno: repete no modelo do agente depois de duas recusas
    * de formato no modelo do ponto (`fecharOTurno`, em `agent/abertura/checkpoint.ts`).
@@ -956,6 +958,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     padraoDaOrg,
   );
 
+  const orgDoLogin = config.compartilhamento?.sourceOrgId ?? input.tenantId;
   const modeloDecidido = decisao.modelId;
   if (modeloDecidido === null || modeloDecidido === undefined) {
     throw new Error(
@@ -1033,7 +1036,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       model,
       origem: decisao.origem,
       baseUrl: decisao.baseUrl,
-      degrau: degrauDoEnderecoProprio(deps.agora ?? new Date()),
+      degrau: config.compartilhamento ? 'recusa' : degrauDoEnderecoProprio(deps.agora ?? new Date()),
       ...(deps.log ? { log: deps.log } : {}),
     });
     if (erroOuNulo) throw erroOuNulo;
@@ -1300,13 +1303,24 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       },
       renovarApos401: async () => {
         const admin = createAdminClient();
-        const r = await loginCodex.renovarAssinaturaNoTurno({
+        const grant = cfgUsada.compartilhamento;
+        const acessoVigente = async () => {
+          if (!grant) return true;
+          const origem = await origemCompartilhada(admin, input.tenantId, PROVEDOR_POR_ASSINATURA)
+            .catch(() => null);
+          return origem?.id === grant.credentialId && origem.organization_id === grant.sourceOrgId;
+        };
+        // A política pode ter sido revogada depois da primeira chamada.
+        if (!(await acessoVigente())) return false;
+        const cofre = {
           admin,
-          orgId: input.tenantId,
-        });
+          orgId: grant?.sourceOrgId ?? input.tenantId,
+          ...(grant ? { credentialId: grant.credentialId } : {}),
+        };
+        const r = await loginCodex.renovarAssinaturaNoTurno(cofre);
         if (r.ok) {
           const novoToken = r.tokens?.access_token;
-          if (!novoToken || novoToken === cfgAtual.apiKey) {
+          if (!novoToken || novoToken === cfgAtual.apiKey || !(await acessoVigente())) {
             return false;
           }
           cfgAtual = { ...cfgAtual, apiKey: novoToken };
@@ -1321,9 +1335,9 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
         if (r.motivo === 'em_curso') {
           const relido =
             typeof loginCodex.lerLoginCodex === 'function'
-              ? await loginCodex.lerLoginCodex({ admin, orgId: input.tenantId })
+              ? await loginCodex.lerLoginCodex(cofre)
               : null;
-          if (relido?.access_token && relido.access_token !== cfgAtual.apiKey) {
+          if (relido?.access_token && relido.access_token !== cfgAtual.apiKey && await acessoVigente()) {
             cfgAtual = { ...cfgAtual, apiKey: relido.access_token };
             deps.log?.warn('llm: a assinatura respondeu 401 — token atualizado por renovação concorrente', {
               organization_id: input.tenantId,
@@ -1601,7 +1615,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       renovacaoDoTurno.recusa !== null
     ) {
       await sincronizarAvisoDaAssinatura(createAdminClient(), {
-        organizationId: input.tenantId,
+        organizationId: orgDoLogin,
         conectada: false,
         recusa: renovacaoDoTurno.recusa,
       }).catch(() => 'falhou');

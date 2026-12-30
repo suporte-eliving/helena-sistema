@@ -164,7 +164,9 @@ async function inserirCredencial(p: PedidoDeGuardar): Promise<ResultadoDeGuardar
       // login é a troca do código colado, que acabou de acontecer aqui em
       // cima. `loadCredential` recusa credencial sem `validated_at`, então
       // gravar sem isto faria a fiação encontrar a credencial e recusá-la.
-      ...(p.provider === PROVEDOR_POR_ASSINATURA ? { validated_at: new Date().toISOString() } : {}),
+      ...(p.provider === PROVEDOR_POR_ASSINATURA
+        ? { validated_at: new Date().toISOString(), updated_at: new Date().toISOString() }
+        : {}),
       is_active: true,
       created_by: p.userId,
     })
@@ -229,13 +231,20 @@ export interface PedidoDeRotacionar {
    * não passa este campo e continua zerando a lista.
    */
   manterModelos?: boolean;
+  /** Impede uma conexão/renovação concorrente de sobrescrever o cofre lido. */
+  atualizadoEmEsperado?: string;
   requestId?: string;
 }
 
 export async function rotacionarCredencial(
   p: PedidoDeRotacionar,
 ): Promise<ResultadoDeRotacionar> {
-  const patch: Record<string, unknown> = {};
+  // A versão precisa avançar inclusive quando duas gravações ocorrem no mesmo milissegundo.
+  const previousVersionMs = p.atualizadoEmEsperado ? Date.parse(p.atualizadoEmEsperado) : NaN;
+  const updatedAt = new Date(
+    Math.max(Date.now(), Number.isFinite(previousVersionMs) ? previousVersionMs + 1 : 0),
+  ).toISOString();
+  const patch: Record<string, unknown> = p.atualizadoEmEsperado ? { updated_at: updatedAt } : {};
   let last4: string | null = null;
 
   if (p.apiKey !== undefined) {
@@ -271,13 +280,13 @@ export async function rotacionarCredencial(
 
   if (p.label !== undefined) patch.label = p.label;
 
-  const { data: updated, error } = await p.admin
+  let update = p.admin
     .from("ai_provider_credentials")
     .update(patch)
     .eq("id", p.credentialId)
-    .eq("organization_id", p.orgId)
-    .select("id")
-    .maybeSingle();
+    .eq("organization_id", p.orgId);
+  if (p.atualizadoEmEsperado) update = update.eq("updated_at", p.atualizadoEmEsperado);
+  const { data: updated, error } = await update.select("id").maybeSingle();
 
   if (error) {
     if (error.code === "23505") return { ok: false, motivo: "label_em_uso" };

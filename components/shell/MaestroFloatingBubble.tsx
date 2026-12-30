@@ -526,6 +526,8 @@ export function MaestroFloatingBubble() {
   const [desfazendoMissaoId, setDesfazendoMissaoId] = useState<string | null>(null);
 
   const [responderComVoz, setResponderComVoz] = useState(false);
+  // Uma resposta de voz em trânsito não pode tocar depois de minimizar e reabrir.
+  const sessaoAudio = useRef(0);
   const [modoConversaVoz, setModoConversaVoz] = useState(false);
   const [vozPreferida, setVozPreferida] = useState("Kore");
   const [falandoMissaoId, setFalandoMissaoId] = useState<string | null>(null);
@@ -558,11 +560,13 @@ export function MaestroFloatingBubble() {
     setFalandoMissaoId(null);
   }, []);
 
-  useEffect(() => {
-    return () => {
-      pararAudioAtual();
-    };
+  const encerrarSessaoDeAudio = useCallback(() => {
+    sessaoAudio.current++;
+    modoConversaVozRef.current = false;
+    pararAudioAtual();
   }, [pararAudioAtual]);
+
+  useEffect(() => encerrarSessaoDeAudio, [encerrarSessaoDeAudio]);
 
   const capturaVoz = useVoiceCapture({
     autoStopOnSilence: true,
@@ -620,8 +624,8 @@ export function MaestroFloatingBubble() {
             .catch(() => null),
           apiClient
             .get<
-              | { voice_name?: string; always_speak?: boolean }
-              | { data: { voice_name?: string; always_speak?: boolean } }
+              | { voice_name?: string }
+              | { data: { voice_name?: string } }
             >("/api/v1/ai/maestro/voice-config")
             .catch(() => null),
         ]);
@@ -641,9 +645,6 @@ export function MaestroFloatingBubble() {
 
         if (typeof voiceRes?.voice_name === "string" && voiceRes.voice_name) {
           setVozPreferida(voiceRes.voice_name);
-        }
-        if (typeof voiceRes?.always_speak === "boolean") {
-          setResponderComVoz(voiceRes.always_speak);
         }
 
         const query = sessId
@@ -756,6 +757,18 @@ export function MaestroFloatingBubble() {
     [pathname],
   );
 
+  const desligarVoz = useCallback(() => {
+    encerrarSessaoDeAudio();
+    setModoConversaVoz(false);
+    setResponderComVoz(false);
+    if (capturaVoz.isRecording || capturaVoz.isTranscribing) capturaVoz.cancelRecording();
+  }, [capturaVoz, encerrarSessaoDeAudio]);
+
+  const minimizarPainel = useCallback(() => {
+    desligarVoz();
+    setAberto(false);
+  }, [desligarVoz]);
+
   const enviarPedido = useCallback(
     async (textoBruto: string, modoEntrada: "text" | "audio") => {
       const comando = textoBruto.trim();
@@ -783,7 +796,9 @@ export function MaestroFloatingBubble() {
 
       try {
         const ctx = capturarContextoDaTelaAtual(pathname);
-        const deveFalar = responderComVoz || modoEntrada === "audio" || modoConversaVozRef.current;
+        const sessaoDoPedido = sessaoAudio.current;
+      // Ditar um pedido não altera a preferência de saída.
+        const deveFalar = responderComVoz || modoConversaVozRef.current;
 
         const respostaBruta = await apiClient.post<unknown>(
           "/api/v1/ai/maestro/missions",
@@ -843,20 +858,20 @@ export function MaestroFloatingBubble() {
           if (normalizado.audio) {
             audiosCacheRef.current.set(missaoReal.id, normalizado.audio);
             setVozPreferida(normalizado.audio.voiceName);
-            if (deveFalar) {
+            if (deveFalar && sessaoDoPedido === sessaoAudio.current) {
               await tocarAudio(missaoReal.id, normalizado.audio, () => {
                 if (modoConversaVozRef.current && missaoReal.status !== "failed") {
                   setTimeout(() => {
-                    if (modoConversaVozRef.current) {
+                    if (sessaoDoPedido === sessaoAudio.current && modoConversaVozRef.current) {
                       void capturaVoz.startRecording({ autoStopOnSilence: true });
                     }
                   }, 350);
                 }
               });
             }
-          } else if (modoConversaVozRef.current && missaoReal.status !== "failed") {
+          } else if (sessaoDoPedido === sessaoAudio.current && modoConversaVozRef.current && missaoReal.status !== "failed") {
             setTimeout(() => {
-              if (modoConversaVozRef.current) {
+              if (sessaoDoPedido === sessaoAudio.current && modoConversaVozRef.current) {
                 void capturaVoz.startRecording({ autoStopOnSilence: true });
               }
             }, 350);
@@ -922,6 +937,7 @@ export function MaestroFloatingBubble() {
   const confirmarPassoCritico = useCallback(
     async (missaoId: string, stepId: string) => {
       if (confirmandoStepId) return;
+      const sessaoDaConfirmacao = sessaoAudio.current;
       setConfirmandoStepId(stepId);
       try {
         const resBruto = await apiClient.post<unknown>(
@@ -945,7 +961,7 @@ export function MaestroFloatingBubble() {
 
           if (normalizado.audio) {
             audiosCacheRef.current.set(atualizada.id, normalizado.audio);
-            if (responderComVoz || modoConversaVozRef.current) {
+            if (sessaoDaConfirmacao === sessaoAudio.current && (responderComVoz || modoConversaVozRef.current)) {
               await tocarAudio(atualizada.id, normalizado.audio);
             }
           }
@@ -1024,12 +1040,13 @@ export function MaestroFloatingBubble() {
                 ? atual
                 : "texto";
         }
-        setAberto(!aberto);
+        if (aberto) minimizarPainel();
+        else setAberto(true);
       }
     }
     window.addEventListener("keydown", aoPressionarAtalho);
     return () => window.removeEventListener("keydown", aoPressionarAtalho);
-  }, [aberto]);
+  }, [aberto, minimizarPainel]);
 
   const reproduzirRespostaDaMissao = useCallback(
     async (missao: MissaoResumida) => {
@@ -1043,6 +1060,7 @@ export function MaestroFloatingBubble() {
         return;
       }
       if (!missao.final_summary) return;
+      const sessaoDaAmostra = sessaoAudio.current;
       setSintetizandoMissaoId(missao.id);
       try {
         const resBruto = await apiClient.post<
@@ -1060,7 +1078,7 @@ export function MaestroFloatingBubble() {
             voiceName: res.voice_name || vozPreferida,
           };
           audiosCacheRef.current.set(missao.id, item);
-          await tocarAudio(missao.id, item);
+          if (sessaoDaAmostra === sessaoAudio.current) await tocarAudio(missao.id, item);
         }
       } catch (err) {
         showApiError(err);
@@ -1073,21 +1091,19 @@ export function MaestroFloatingBubble() {
 
   const alternarModoConversaPorVoz = useCallback(async () => {
     if (modoConversaVoz) {
-      setModoConversaVoz(false);
-      capturaVoz.cancelRecording();
-      pararAudioAtual();
+      desligarVoz();
       return;
     }
-    setResponderComVoz(true);
     setModoConversaVoz(true);
     pararAudioAtual();
-    await capturaVoz.startRecording({ autoStopOnSilence: true });
-  }, [capturaVoz, modoConversaVoz, pararAudioAtual]);
+    if (!(await capturaVoz.startRecording({ autoStopOnSilence: true }))) {
+      setModoConversaVoz(false);
+    }
+  }, [capturaVoz, desligarVoz, modoConversaVoz, pararAudioAtual]);
 
   const abrirDiretoPorVoz = useCallback(async () => {
     origem.current = "voz";
     setAberto(true);
-    setResponderComVoz(true);
     pararAudioAtual();
     await capturaVoz.startRecording({ autoStopOnSilence: true });
   }, [capturaVoz, pararAudioAtual]);
@@ -1200,7 +1216,7 @@ export function MaestroFloatingBubble() {
             if (capturaVoz.isRecording || capturaVoz.isTranscribing) return;
             evento.preventDefault();
             evento.stopPropagation();
-            setAberto(false);
+            minimizarPainel();
           }}
           aria-label={t("Maestro — Orquestrador Geral")}
           data-testid="maestro-floating-panel"
@@ -1280,7 +1296,7 @@ export function MaestroFloatingBubble() {
                 title={t("Minimizar assistente")}
                 aria-label={t("Minimizar assistente")}
                 ref={minimizar}
-                onClick={() => setAberto(false)}
+                onClick={minimizarPainel}
               >
                 <X size={16} aria-hidden />
               </Button>
@@ -1600,16 +1616,20 @@ export function MaestroFloatingBubble() {
             <div className="mt-2 flex items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => setResponderComVoz((atual) => !atual)}
+                aria-pressed={responderComVoz || modoConversaVoz}
+                onClick={() => {
+                  if (responderComVoz || modoConversaVoz) desligarVoz();
+                  else setResponderComVoz(true);
+                }}
                 className={cn(
                   "inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors",
-                  responderComVoz
+                  responderComVoz || modoConversaVoz
                     ? "bg-primary/10 text-primary"
                     : "bg-muted text-muted-foreground hover:text-foreground",
                 )}
               >
                 <Waveform size={13} aria-hidden />
-                {responderComVoz ? t("Voz ligada") : t("Só texto")}
+                {responderComVoz || modoConversaVoz ? t("Voz ligada") : t("Só texto")}
               </button>
 
               <div className="flex items-center gap-1.5">

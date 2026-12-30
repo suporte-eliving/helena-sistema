@@ -1,17 +1,15 @@
 /**
  * Síntese de voz neural do Maestro — Google Cloud Chirp 3: HD como motor
  * primário (via Cloud Text-to-Speech v1 ou Gemini Audio TTS com as mesmas vozes
- * Chirp 3 HD), com queda automática para OpenAI TTS e ElevenLabs.
+ * Chirp 3 HD), exclusivamente Google, sem fallback para outros provedores.
  *
  * Isolado por organização: lê apenas credenciais ativas e sem erro da própria
  * empresa (`organization_id`) e nunca aceita credencial de login por assinatura.
  */
-import { PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
 import { byteaToBuffer, decryptKey } from "@/lib/crypto/aes_gcm";
 import type { MaestroVoiceEngineUsed, MaestroVoicePreference } from "@/lib/maestro/types";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
-import { sintetizarVoz } from "./sintetizar";
 import { textoFalavel } from "./texto-falavel";
 
 export interface Chirp3HdVoiceOption {
@@ -113,7 +111,6 @@ const MAX_SPEAKING_RATE = 1.35;
 const DEFAULT_SPEAKING_RATE = 1.0;
 const MAX_CARACTERES_MAESTRO = 1800;
 const DEFAULT_GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts";
-const DEFAULT_ELEVENLABS_VOICE_ID = "21m00Tcm4TlvDq8ikWAM";
 
 function resolverOpcaoDeVozChirp3(valor?: string | null): Chirp3HdVoiceOption {
   const padrao = CHIRP3_HD_VOICES[0]!;
@@ -190,8 +187,8 @@ export function lerPreferenciaDeVozDoMaestro(settingsRaw: unknown): MaestroVoice
   return {
     voiceName: resolverOpcaoDeVozChirp3(rawVoice).id,
     speakingRate: normalizarVelocidade(rawRate),
-    autoListen: typeof rawAutoListen === "boolean" ? rawAutoListen : true,
-    alwaysSpeak: typeof rawAlwaysSpeak === "boolean" ? rawAlwaysSpeak : true,
+    autoListen: typeof rawAutoListen === "boolean" ? rawAutoListen : false,
+    alwaysSpeak: typeof rawAlwaysSpeak === "boolean" ? rawAlwaysSpeak : false,
   };
 }
 
@@ -207,7 +204,7 @@ interface CredencialCifradaRow {
 }
 
 function decifrarCredencial(cred: CredencialCifradaRow): string | null {
-  if (cred.provider === PROVEDOR_POR_ASSINATURA) return null;
+  if (cred.provider !== "google") return null;
   try {
     const chave = decryptKey({
       ciphertext: byteaToBuffer(cred.api_key_encrypted),
@@ -297,18 +294,10 @@ export async function sintetizarVozDoMaestro(
       : preferencia.speakingRate;
 
   const credenciais = ((credsRes.data ?? []) as CredencialCifradaRow[]).filter(
-    (c) => c.provider !== PROVEDOR_POR_ASSINATURA,
+    (c) => c.provider === "google",
   );
 
   // ── Caminho 1: Google Chirp 3: HD (Cloud TTS v1 → Gemini Audio TTS) ────────
-  // Quando `ogg_opus` é solicitado (WhatsApp), o Gemini Audio TTS só entrega PCM/WAV;
-  // guardamos como último recurso para preferir OpenAI/ElevenLabs em OGG/Opus nativo.
-  let fallbackGeminiWav: {
-    result: SintetizarVozMaestroResult;
-    model: string;
-    latencyMs: number;
-  } | null = null;
-
   const credenciaisGoogle = credenciais.filter((c) => c.provider === "google");
   for (const credGoogle of credenciaisGoogle) {
     const googleApiKey = decifrarCredencial(credGoogle);
@@ -443,167 +432,30 @@ export async function sintetizarVozDoMaestro(
               mimeType = "audio/wav";
             }
 
-            const latencyMs = Math.max(0, Date.now() - inicio1B);
-            const resultadoGemini: SintetizarVozMaestroResult = {
-              audio,
-              mimeType,
-              voiceName: voiceOption.id,
-              engineUsed: "google_gemini_chirp3_hd",
-              characters: limpo.length,
-            };
-
-            if (formatoPreferido === "ogg_opus" && !mimeType.startsWith("audio/ogg")) {
-              if (!fallbackGeminiWav) {
-                fallbackGeminiWav = {
-                  result: resultadoGemini,
-                  model: ttsModel,
-                  latencyMs,
-                };
-              }
-              continue;
-            }
-
             await registrarTelemetriaDeVoz({
               admin,
               organizationId,
               provider: "google",
               model: ttsModel,
               caracteres: limpo.length,
-              latencyMs,
+              latencyMs: Math.max(0, Date.now() - inicio1B),
             });
 
-            return resultadoGemini;
-          }
-        }
-      }
-    } catch {
-      // Tenta próxima credencial Google ou cai nos fallbacks abaixo.
-    }
-  }
-
-  // ── Caminho 2: Fallback OpenAI TTS (`gpt-4o-mini-tts` → `tts-1-hd`) ────────
-  const credenciaisOpenAi = credenciais.filter((c) => c.provider === "openai");
-  for (const credOpenAi of credenciaisOpenAi) {
-    const openAiKey = decifrarCredencial(credOpenAi);
-    if (!openAiKey) continue;
-
-    const responseFormat = formatoPreferido === "ogg_opus" ? "opus" : "mp3";
-    const mimeType =
-      formatoPreferido === "ogg_opus" ? "audio/ogg;codecs=opus" : "audio/mpeg";
-
-    const tentativasOpenAi: ReadonlyArray<{ model: string; voice: string }> = [
-      { model: "gpt-4o-mini-tts", voice: voiceOption.openAiFallbackVoice },
-      { model: "tts-1-hd", voice: voiceOption.gender === "female" ? "nova" : "onyx" },
-    ];
-
-    for (const tentativa of tentativasOpenAi) {
-      try {
-        const inicioOpenAi = Date.now();
-        const resOpenAi = await fetchFn("https://api.openai.com/v1/audio/speech", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${openAiKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            model: tentativa.model,
-            voice: tentativa.voice,
-            input: limpo,
-            response_format: responseFormat,
-            speed: speakingRate,
-          }),
-        });
-
-        if (resOpenAi.ok) {
-          const audio = Buffer.from(await resOpenAi.arrayBuffer());
-          if (audio.length > 0) {
-            await registrarTelemetriaDeVoz({
-              admin,
-              organizationId,
-              provider: "openai",
-              model: tentativa.model,
-              caracteres: limpo.length,
-              latencyMs: Math.max(0, Date.now() - inicioOpenAi),
-            });
             return {
               audio,
               mimeType,
-              voiceName: tentativa.voice,
-              engineUsed: "openai_tts_fallback",
+              voiceName: voiceOption.id,
+              engineUsed: "google_gemini_chirp3_hd",
               characters: limpo.length,
             };
           }
         }
-      } catch {
-        // Segue para a segunda tentativa OpenAI ou para o fallback seguinte.
       }
-    }
-  }
-
-  // ── Caminho 3: Fallback ElevenLabs (`sintetizarVoz`) ───────────────────────
-  const credenciaisElevenLabs = credenciais.filter((c) => c.provider === "elevenlabs");
-  const settingsObj =
-    settings && typeof settings === "object" ? (settings as Record<string, unknown>) : {};
-  const vozOrg =
-    settingsObj.voz && typeof settingsObj.voz === "object"
-      ? (settingsObj.voz as Record<string, unknown>)
-      : {};
-  const voiceId =
-    typeof vozOrg.voice_id === "string" && vozOrg.voice_id.trim().length > 0
-      ? vozOrg.voice_id.trim()
-      : DEFAULT_ELEVENLABS_VOICE_ID;
-  const modelId =
-    typeof vozOrg.model_id === "string" && vozOrg.model_id.trim().length > 0
-      ? vozOrg.model_id.trim()
-      : undefined;
-
-  for (const credEleven of credenciaisElevenLabs) {
-    const elevenKey = decifrarCredencial(credEleven);
-    if (!elevenKey) continue;
-
-    try {
-      const inicioEleven = Date.now();
-      const resultado = await sintetizarVoz(
-        {
-          apiKey: elevenKey,
-          voiceId,
-          ...(modelId ? { modelId } : {}),
-          texto: limpo,
-          formato: formatoPreferido,
-        },
-        fetchFn,
-      );
-      await registrarTelemetriaDeVoz({
-        admin,
-        organizationId,
-        provider: "elevenlabs",
-        model: modelId ?? "eleven_multilingual_v2",
-        caracteres: resultado.caracteres,
-        latencyMs: Math.max(0, Date.now() - inicioEleven),
-      });
-      return {
-        audio: resultado.audio,
-        mimeType: resultado.mimeType,
-        voiceName: voiceId,
-        engineUsed: "elevenlabs_fallback",
-        characters: resultado.caracteres,
-      };
     } catch {
-      continue;
+      // Tenta a próxima credencial Google, sem trocar de provedor.
     }
   }
 
-  if (fallbackGeminiWav) {
-    await registrarTelemetriaDeVoz({
-      admin,
-      organizationId,
-      provider: "google",
-      model: fallbackGeminiWav.model,
-      caracteres: limpo.length,
-      latencyMs: fallbackGeminiWav.latencyMs,
-    });
-    return fallbackGeminiWav.result;
-  }
-
+  // Não trocar o provedor de voz do Maestro em caso de falha.
   return null;
 }

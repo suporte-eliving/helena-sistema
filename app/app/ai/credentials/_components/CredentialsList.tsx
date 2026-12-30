@@ -115,7 +115,9 @@ export function CredentialsList({
           <h2 className="font-medium">{t("Nenhuma chave cadastrada ainda")}</h2>
           <p className="max-w-md text-sm text-muted-foreground">
             {t(
-              "Seus agentes só conseguem pensar depois que você cola aqui uma chave da Anthropic, da OpenAI ou do Google. A cobrança vai direto para a sua conta no provedor, e a chave fica guardada criptografada.",
+              instalacaoTemIa
+                ? "Há uma conexão de IA disponível pela instalação. Você também pode adicionar uma credencial própria para esta empresa."
+                : "Adicione uma credencial própria ou solicite ao administrador uma conexão compartilhada. As chaves ficam guardadas criptografadas.",
             )}
           </p>
           {canWrite && (

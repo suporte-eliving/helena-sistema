@@ -643,9 +643,6 @@ export function MaestroConsoleClient({
   const [speakingRate, setSpeakingRate] = useState<number>(
     initialVoiceSnapshot?.speaking_rate ?? 1.0,
   );
-  const [alwaysSpeak, setAlwaysSpeak] = useState<boolean>(
-    initialVoiceSnapshot?.always_speak ?? false,
-  );
   const [autoListenPref, setAutoListenPref] = useState<boolean>(
     initialVoiceSnapshot?.auto_listen ?? false,
   );
@@ -662,17 +659,6 @@ export function MaestroConsoleClient({
     initialVoiceSnapshot?.google_key_last4 ??
       initialCredentials.find((c) => c.provider === "google")?.api_key_last4 ??
       null,
-  );
-  const [hasOpenAiFallback, setHasOpenAiFallback] = useState<boolean>(
-    initialVoiceSnapshot?.has_openai_fallback ??
-      initialCredentials.some((c) => c.provider === "openai"),
-  );
-  const [activeEnginePreview, setActiveEnginePreview] = useState<string>(
-    initialVoiceSnapshot?.has_google_key
-      ? "google_chirp3_hd"
-      : initialVoiceSnapshot?.has_openai_fallback
-        ? "openai_tts_fallback"
-        : "none",
   );
   const [editingGoogleKey, setEditingGoogleKey] = useState(false);
   const [googleApiKeyInput, setGoogleApiKeyInput] = useState("");
@@ -700,9 +686,7 @@ export function MaestroConsoleClient({
   // ── Estado de Comando, Missões e Áudio Mãos-Livres ────────────────────────
   const [commandText, setCommandText] = useState<string>(initialPrompt);
   const [inputMode, setInputMode] = useState<"text" | "audio">("text");
-  const [replyWithVoice, setReplyWithVoice] = useState<boolean>(
-    initialVoiceSnapshot?.always_speak ?? false,
-  );
+  const [replyWithVoice, setReplyWithVoice] = useState(false);
   const [handsFreeMode, setHandsFreeMode] = useState<boolean>(false);
 
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -722,6 +706,8 @@ export function MaestroConsoleClient({
   const selectedVoiceRef = useRef(selectedVoice);
   const speakingRateRef = useRef(speakingRate);
   const replyWithVoiceRef = useRef(replyWithVoice);
+  // Desligar o áudio invalida também uma resposta que ainda está no servidor.
+  const sessaoAudio = useRef(0);
   const activeSessionIdRef = useRef<string | null>(activeSession?.id ?? null);
   const activeContextRef = useRef<Record<string, string>>(activeContext);
 
@@ -760,6 +746,7 @@ export function MaestroConsoleClient({
   }, [activeContext]);
 
   const pararAudioAtual = useCallback(() => {
+    sessaoAudio.current++;
     if (reopenMicTimerRef.current !== null) {
       clearTimeout(reopenMicTimerRef.current);
       reopenMicTimerRef.current = null;
@@ -782,6 +769,8 @@ export function MaestroConsoleClient({
 
   useEffect(() => {
     return () => {
+      handsFreeModeRef.current = false;
+      replyWithVoiceRef.current = false;
       pararAudioAtual();
     };
   }, [pararAudioAtual]);
@@ -818,6 +807,7 @@ export function MaestroConsoleClient({
       if (handsFreeModeRef.current) {
         setHandsFreeMode(false);
         handsFreeModeRef.current = false;
+        pararAudioAtual();
         toast.info(t("Conversa por voz pausada por ausência de fala."));
       }
     },
@@ -900,16 +890,10 @@ export function MaestroConsoleClient({
       if (!d) return;
       if (d.voice_name) setSelectedVoice(d.voice_name);
       if (typeof d.speaking_rate === "number") setSpeakingRate(d.speaking_rate);
-      if (typeof d.always_speak === "boolean") {
-        setAlwaysSpeak(d.always_speak);
-        if (d.always_speak) setReplyWithVoice(true);
-      }
       if (typeof d.auto_listen === "boolean") setAutoListenPref(d.auto_listen);
       setHasGoogleKey(Boolean(d.has_google_key));
       setGoogleKeyLabel(d.google_key_label ?? null);
       setGoogleKeyLast4(d.google_key_last4 ?? null);
-      setHasOpenAiFallback(Boolean(d.has_openai_fallback));
-      setActiveEnginePreview(d.active_engine_preview ?? "none");
       if (Array.isArray(d.voices) && d.voices.length > 0) {
         setVoicesCatalog(d.voices);
       }
@@ -1012,9 +996,10 @@ export function MaestroConsoleClient({
       const texto = textoBruto.trim();
       if (!texto || isSubmitting) return;
 
+      const sessaoDoPedido = sessaoAudio.current;
       const responderComVoz =
         forcarRespostaEmVoz ??
-        (handsFreeModeRef.current || replyWithVoiceRef.current || alwaysSpeak);
+        (handsFreeModeRef.current || replyWithVoiceRef.current);
 
       setIsSubmitting(true);
       try {
@@ -1063,6 +1048,7 @@ export function MaestroConsoleClient({
           normalizado.sessionId ?? activeSessionIdRef.current ?? null;
         void carregarMemoriaViva(proximoSessionId, true);
 
+        if (sessaoDoPedido !== sessaoAudio.current) return;
         if (normalizado.voiceAudioBase64 && responderComVoz) {
           await tocarAudioBase64(
             normalizado.voiceAudioBase64,
@@ -1087,6 +1073,7 @@ export function MaestroConsoleClient({
               voice_name: selectedVoiceRef.current,
               speaking_rate: speakingRateRef.current,
             });
+            if (sessaoDoPedido !== sessaoAudio.current) return;
             if (ttsRes.data?.audio_base64) {
               missionAudioCacheRef.current.set(criada.id, {
                 base64: ttsRes.data.audio_base64,
@@ -1104,7 +1091,7 @@ export function MaestroConsoleClient({
               );
             }
           } catch {
-            if (handsFreeModeRef.current) {
+            if (sessaoDoPedido === sessaoAudio.current && handsFreeModeRef.current) {
               reopenMicTimerRef.current = setTimeout(() => {
                 if (handsFreeModeRef.current) {
                   void voz.startRecording({ autoStopOnSilence: true });
@@ -1127,7 +1114,7 @@ export function MaestroConsoleClient({
         setIsSubmitting(false);
       }
     },
-    [alwaysSpeak, carregarMemoriaViva, isSubmitting, t, tocarAudioBase64, voz],
+    [carregarMemoriaViva, isSubmitting, t, tocarAudioBase64, voz],
   );
 
   useEffect(() => {
@@ -1153,8 +1140,6 @@ export function MaestroConsoleClient({
     pararAudioAtual();
     setHandsFreeMode(true);
     handsFreeModeRef.current = true;
-    setReplyWithVoice(true);
-    replyWithVoiceRef.current = true;
 
     const abriu = await voz.startRecording({ autoStopOnSilence: true });
     if (!abriu) {
@@ -1167,12 +1152,14 @@ export function MaestroConsoleClient({
     pararAudioAtual();
     setHandsFreeMode(true);
     handsFreeModeRef.current = true;
-    setReplyWithVoice(true);
-    replyWithVoiceRef.current = true;
-    await voz.startRecording({ autoStopOnSilence: true });
+    if (!(await voz.startRecording({ autoStopOnSilence: true }))) {
+      setHandsFreeMode(false);
+      handsFreeModeRef.current = false;
+    }
   }
 
   async function handleOuvirMissao(mission: MaestroMissionWithSteps) {
+    const sessaoDaAmostra = sessaoAudio.current;
     if (isPlayingVoice && playingMissionId === mission.id) {
       pararAudioAtual();
       return;
@@ -1201,7 +1188,7 @@ export function MaestroConsoleClient({
         voice_name: selectedVoice,
         speaking_rate: speakingRate,
       });
-      if (res.data?.audio_base64) {
+      if (sessaoDaAmostra === sessaoAudio.current && res.data?.audio_base64) {
         const vozUsada = res.data.voice_name || selectedVoice;
         missionAudioCacheRef.current.set(mission.id, {
           base64: res.data.audio_base64,
@@ -1222,6 +1209,7 @@ export function MaestroConsoleClient({
 
   async function handleOuvirAmostraDeVoz() {
     if (loadingTtsKey) return;
+    const sessaoDaAmostra = sessaoAudio.current;
     setLoadingTtsKey("sample");
     try {
       const res = await apiClient.post<{
@@ -1237,7 +1225,7 @@ export function MaestroConsoleClient({
         voice_name: selectedVoice,
         speaking_rate: speakingRate,
       });
-      if (res.data?.audio_base64) {
+      if (sessaoDaAmostra === sessaoAudio.current && res.data?.audio_base64) {
         await tocarAudioBase64(res.data.audio_base64, res.data.mime_type, {
           voiceName: res.data.voice_name || selectedVoice,
         });
@@ -1407,6 +1395,7 @@ export function MaestroConsoleClient({
   async function handleConfirmarPasso(missionId: string, stepId?: string) {
     const lockKey = `${missionId}:${stepId ?? "all"}`;
     if (confirmingStepKey) return;
+    const sessaoDaConfirmacao = sessaoAudio.current;
     setConfirmingStepKey(lockKey);
     try {
       const res = await apiClient.post<{ data: unknown }>(
@@ -1433,8 +1422,9 @@ export function MaestroConsoleClient({
       }
 
       if (
+        sessaoDaConfirmacao === sessaoAudio.current &&
         normalizado.voiceAudioBase64 &&
-        (handsFreeModeRef.current || replyWithVoiceRef.current || alwaysSpeak)
+        (handsFreeModeRef.current || replyWithVoiceRef.current)
       ) {
         await tocarAudioBase64(
           normalizado.voiceAudioBase64,
@@ -1936,7 +1926,7 @@ export function MaestroConsoleClient({
                       <p className="text-xs text-muted-foreground">
                         {hasGoogleKey
                           ? t("Timbre neural Google Chirp 3: HD ativo")
-                          : t("Síntese de voz ativa")}
+                          : t("Aguardando chave de voz")}
                       </p>
                     </div>
                   </div>
@@ -2047,10 +2037,6 @@ export function MaestroConsoleClient({
                       {t("Google Chirp 3: HD conectado")}
                       {googleKeyLast4 ? ` (•••• ${googleKeyLast4})` : ""}
                     </Badge>
-                  ) : hasOpenAiFallback || activeEnginePreview === "openai_tts_fallback" ? (
-                    <Badge variant="warning">
-                      {t("Usando voz provisória OpenAI")}
-                    </Badge>
                   ) : (
                     <Badge variant="neutral">{t("Aguardando chave de voz")}</Badge>
                   )}
@@ -2123,13 +2109,9 @@ export function MaestroConsoleClient({
                       : t("Ative o timbre ultrarrealista Google Chirp 3: HD em 1 passo")}
                   </p>
                   <p className="max-w-[68ch] text-xs leading-relaxed text-muted-foreground">
-                    {hasOpenAiFallback
-                      ? t(
-                          "O Maestro já está falando com voz provisória da OpenAI. Para ativar as 8 vozes oficiais Google Chirp 3: HD em português brasileiro, cole sua chave AIza... abaixo.",
-                        )
-                      : t(
-                          "Cole sua chave AIza... do Google para liberar imediatamente as 8 vozes neurais Chirp 3: HD.",
-                        )}
+                    {t(
+                      "Cole sua chave AIza... do Google para liberar imediatamente as 8 vozes neurais Chirp 3: HD.",
+                    )}
                   </p>
                 </div>
 
@@ -2268,25 +2250,6 @@ export function MaestroConsoleClient({
               </div>
 
               <div className="flex flex-wrap items-center gap-5 text-xs">
-                <div className="flex items-center gap-2">
-                  <Switch
-                    id="maestro-always-speak"
-                    aria-label={t("Responder sempre com voz")}
-                    checked={alwaysSpeak}
-                    onCheckedChange={(val) => {
-                      setAlwaysSpeak(val);
-                      setReplyWithVoice(val);
-                      void salvarPreferenciasDeVoz({ always_speak: val });
-                    }}
-                  />
-                  <label
-                    htmlFor="maestro-always-speak"
-                    className="cursor-pointer font-medium text-foreground select-none"
-                  >
-                    {t("Responder sempre com voz")}
-                  </label>
-                </div>
-
                 <div className="flex items-center gap-2">
                   <Switch
                     id="maestro-auto-listen"
@@ -2636,8 +2599,13 @@ export function MaestroConsoleClient({
               <Switch
                 id="maestro-reply-voice"
                 aria-label={t("Responder também em áudio")}
-                checked={replyWithVoice}
-                onCheckedChange={setReplyWithVoice}
+                checked={replyWithVoice || handsFreeMode}
+                disabled={handsFreeMode}
+                onCheckedChange={(ligada) => {
+                  replyWithVoiceRef.current = ligada;
+                  setReplyWithVoice(ligada);
+                  if (!ligada) pararAudioAtual();
+                }}
               />
               <label htmlFor="maestro-reply-voice" className="cursor-pointer select-none">
                 {t("Responder também em áudio")}

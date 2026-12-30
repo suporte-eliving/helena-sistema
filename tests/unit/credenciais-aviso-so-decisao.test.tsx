@@ -81,6 +81,25 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
+// A página também consulta a política de compartilhamento com service role.
+// Nesta bancada não há política autorizando uma conexão compartilhada: o aviso
+// deve continuar dependendo somente das credenciais próprias e da instalação.
+// Dublar a fronteira do banco evita que um teste de tela faça HTTP ao Supabase;
+// a decisão fail-closed de origemCompartilhada continua sendo executada de verdade.
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: (table: string) => {
+      if (table !== "platform_config") throw new Error(`Consulta admin inesperada: ${table}`);
+      const query = {
+        select: () => query,
+        eq: () => query,
+        maybeSingle: async () => ({ data: null, error: null }),
+      };
+      return query;
+    },
+  }),
+}));
+
 vi.mock("@/lib/ai/gateway-binding", () => ({
   resolverModeloDoPonto: vi.fn(async () =>
     banco.iaPrincipal ? { model: {}, modelId: "anthropic/claude-haiku-4-5", origem: "padrao" } : null,

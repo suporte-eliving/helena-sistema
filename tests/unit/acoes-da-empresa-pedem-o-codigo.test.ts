@@ -70,7 +70,7 @@ import {
   atualizarInterfaceDaEmpresa,
 } from "@/app/actions/settings/atualizarInterfaceDaEmpresa";
 import { atualizarLembreteDeCasoParado } from "@/app/actions/settings/atualizarLembreteDeCasoParado";
-import { conectarLoginCodex, desconectarLoginCodexAgora } from "@/app/actions/settings/conectarLoginCodex";
+import { conectarLoginCodex, desconectarLoginCodexAgora, usarContaChatGpt } from "@/app/actions/settings/conectarLoginCodex";
 import { updatePipelineConfig } from "@/app/actions/settings/updatePipelineConfig";
 import { updateTenant } from "@/app/actions/settings/updateTenant";
 
@@ -81,7 +81,8 @@ const ACOES: Array<[string, () => Promise<{ ok: boolean; error?: string }>]> = [
   ["atualizarBloqueioAteAssumir", () => atualizarBloqueioAteAssumir(true)],
   ["atualizarLembreteDeCasoParado", () => atualizarLembreteDeCasoParado({ ligado: true, intervaloHoras: 24, teto: 3 })],
   ["conectarLoginCodex", () => conectarLoginCodex({ codigo: "x", codeVerifier: "v".repeat(43) })],
-  ["desconectarLoginCodexAgora", () => desconectarLoginCodexAgora()],
+  ["usarContaChatGpt", () => usarContaChatGpt("conta-b", ORG)],
+  ["desconectarLoginCodexAgora", () => desconectarLoginCodexAgora(ORG)],
   ["updatePipelineConfig", () => updatePipelineConfig("ffffffff-0000-4000-8000-00000000000f", {})],
   [
     "updateTenant",
@@ -113,6 +114,27 @@ async function desfecho(acao: () => Promise<{ ok: boolean; error?: string }>): P
 
 beforeEach(() => {
   h.clientes = 0;
+});
+
+describe("empresa exibida nas contas ChatGPT", () => {
+  it.each([
+    ["aba de outra empresa", "33333333-3333-4333-8333-333333333333"],
+    ["empresa vazia", ""],
+    ["empresa ausente", undefined],
+  ] as const)("recusa seleção e desconexão sem abrir o cofre em %s", async (_caso, empresa) => {
+    h.emDivida = false;
+    const recusa = { ok: false, error: "empresa_alterada" };
+    expect(await usarContaChatGpt("conta-b", empresa)).toEqual(recusa);
+    expect(await desconectarLoginCodexAgora(empresa)).toEqual(recusa);
+    expect(h.clientes).toBe(0);
+  });
+
+  it("só permite chegar ao cofre quando a empresa da tela coincide com a sessão", async () => {
+    h.emDivida = false;
+    expect(await desfecho(() => usarContaChatGpt("conta-b", ORG))).toBe(PASSOU);
+    expect(await desfecho(() => desconectarLoginCodexAgora(ORG))).toBe(PASSOU);
+    expect(h.clientes).toBe(2);
+  });
 });
 
 describe("admin da plataforma devendo o código nesta sessão", () => {

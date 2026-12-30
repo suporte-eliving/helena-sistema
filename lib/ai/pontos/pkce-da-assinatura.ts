@@ -19,6 +19,8 @@ export const CHAVE_DO_HOST_SIWC = "OPENAI_SIWC_EXT_AGENT_HOST_ID";
 
 /** O envelope inteiro continua armazenado cifrado em ai_provider_credentials. */
 export interface TokensDoCodex {
+  /** Contas adicionais da mesma empresa, cifradas; nunca enviadas ao cliente. */
+  contasSalvas?: TokensDoCodex[];
   access_token: string;
   refresh_token: string;
   client_id?: string;
@@ -143,6 +145,7 @@ export class ErroDeToken extends Error {
     readonly motivo: MotivoDeFalhaDeToken,
     readonly status: number | null,
     detalhe?: string,
+    readonly codigoOAuth?: string,
   ) {
     super(detalhe ?? `falha na troca de token (${status ?? "sem resposta"})`);
     this.name = "ErroDeToken";
@@ -195,6 +198,8 @@ async function trocar(entrada: {
     throw new ErroDeToken(
       classificarFalhaDeToken(resposta.ok ? 400 : resposta.status, corpo),
       resposta.status,
+      undefined,
+      codigoSeguroOAuth(corpo),
     );
   }
   const segundos = typeof dados.expires_in === "number" ? dados.expires_in : null;
@@ -206,6 +211,14 @@ async function trocar(entrada: {
     ...(typeof dados.scope === "string" ? { scopes: dados.scope.split(/\s+/).filter(Boolean) } : {}),
     expires_at: segundos === null ? null : Date.now() + segundos * 1000,
   };
+}
+
+/** Somente códigos conhecidos; nunca incluir error_description/corpo em logs. */
+function codigoSeguroOAuth(corpo: unknown): string | undefined {
+  const error = (corpo as { error?: unknown } | null)?.error;
+  const codigo = typeof error === "string" ? error : (error as { code?: unknown } | null)?.code;
+  return typeof codigo === "string" && ["invalid_grant", "invalid_client", "invalid_request", "access_denied", "temporarily_unavailable"].includes(codigo)
+    ? codigo : undefined;
 }
 
 export function trocarCodigoPorTokens(entrada: {

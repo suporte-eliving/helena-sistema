@@ -7,7 +7,8 @@
  * cliente), vincula os 3 pontos de IA em `ai_purpose_bindings` e expõe o status
  * consolidado do esquadrão.
  */
-import { createOpenAI } from "@ai-sdk/openai";
+import { resolverConexaoCompartilhada } from "@/lib/ai/credenciais/compartilhamento";
+import { criarModeloDaAssinatura } from "@/lib/ai/credenciais/fetch-da-assinatura";
 import {
   generateObject,
   generateText,
@@ -1189,6 +1190,14 @@ export interface ResolvedMaestroRuntimeModel {
   maxSteps: number;
 }
 
+/** A reserva não herda o endereço, o identificador nem as credenciais de um binding. */
+async function reservaDoMaestro(admin: SupabaseClient, organizationId: string, provider?: string) {
+  if (provider && provider !== "openai" && provider !== PROVEDOR_POR_ASSINATURA) return null;
+  const shared = await resolverConexaoCompartilhada(admin, organizationId, provider).catch(() => null);
+  if (!shared) return null;
+  return { effectiveProvider: shared.provider, apiKey: shared.apiKey, baseUrl: null };
+}
+
 async function resolverChaveParaProvider(
   admin: SupabaseClient,
   organizationId: string,
@@ -1467,7 +1476,7 @@ function resolverLinguagemDoMaestro(
 ): LanguageModel {
   const mapaDireto: Record<string, ((m: string) => LanguageModel) | undefined> = {
     [PROVEDOR_POR_ASSINATURA]: (m: string) =>
-      createOpenAI({ apiKey, baseURL: OPENAI_CODEX_ENDPOINT })(m),
+      criarModeloDaAssinatura(apiKey, m, OPENAI_CODEX_ENDPOINT),
   };
   const fabricaAssinatura = mapaDireto[provider];
   if (fabricaAssinatura) {
@@ -1604,7 +1613,7 @@ export async function resolveMaestroModelForOrg(params: {
           ver.provider,
           ver.credential_id,
           null,
-        );
+        ) ?? (ver.credential_id ? null : await reservaDoMaestro(admin, organizationId, ver.provider));
 
         if (chaveRes) {
           const bare = extrairModeloBare(chaveRes.effectiveProvider, ver.model);
@@ -1676,7 +1685,7 @@ export async function resolveMaestroModelForOrg(params: {
         b.provider,
         b.credential_id,
         b.base_url,
-      );
+      ) ?? (b.credential_id || b.base_url ? null : await reservaDoMaestro(admin, organizationId, b.provider));
       if (chaveRes) {
         const bare = extrairModeloBare(chaveRes.effectiveProvider, b.model_id);
         const par = validarParProvedorModelo(chaveRes.effectiveProvider, bare);
@@ -1711,9 +1720,12 @@ export async function resolveMaestroModelForOrg(params: {
     "anthropic",
     "openrouter",
     "google",
+    null, // A reserva só entra após as conexões próprias e da instalação.
   ];
   for (const prov of candidatosProvedor) {
-    const chaveRes = await resolverChaveParaProvider(admin, organizationId, prov, null, null);
+    const chaveRes = prov === null
+      ? await reservaDoMaestro(admin, organizationId)
+      : await resolverChaveParaProvider(admin, organizationId, prov, null, null);
     if (!chaveRes) continue;
     const modeloPadrao = modeloPadraoParaPonto(
       chaveRes.effectiveProvider,

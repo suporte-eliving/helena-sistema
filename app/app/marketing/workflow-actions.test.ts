@@ -10,12 +10,13 @@ import {
 } from "./workflow-actions";
 
 const m = vi.hoisted(() => ({
+  env: { MARKETING_PUBLICATION_FLOW: "editorial" },
   role: vi.fn(), read: vi.fn(), insert: vi.fn(), eq: vi.fn(), entregas: vi.fn(),
   combinado: vi.fn(), save: vi.fn(), approve: vi.fn(), schedule: vi.fn(), cancel: vi.fn(), worker: vi.fn(),
   change: vi.fn(), retry: vi.fn(), review: vi.fn(), create: vi.fn(), reschedule: vi.fn(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("@/lib/env", () => ({ env: {} }));
+vi.mock("@/lib/env", () => ({ env: m.env }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: m.role }));
 vi.mock("@/lib/impersonate/support", () => ({ supportWriteError: () => null }));
 vi.mock("@/lib/supabase/admin", () => ({
@@ -71,6 +72,7 @@ const agendar = (operation: string, expectedRevision = 8) =>
 
 beforeEach(() => {
   vi.resetAllMocks();
+  m.env.MARKETING_PUBLICATION_FLOW = "editorial";
   m.role.mockResolvedValue({ ok: true, org: { orgId: organizationId, role: "manager" }, user: { id: "gestor" } });
   m.read.mockResolvedValue({ data: atual, error: null });
   m.approve.mockResolvedValue({ ...atual, status: "approved", approved_revision: 8 });
@@ -331,6 +333,21 @@ describe("Cada decisão corresponde à versão exibida", () => {
     expect(m.schedule).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: postId, revision: 8 }));
     expect(m.worker).not.toHaveBeenCalled();
   });
+  it.each([
+    ["off", "schedule"], ["off", "publish_now"],
+    ["videos", "schedule"], ["videos", "publish_now"],
+  ] as const)("preserva o rascunho com a fila editorial pausada em %s ao pedir %s", async (fluxo, comando) => {
+    m.env.MARKETING_PUBLICATION_FLOW = fluxo;
+    m.read.mockResolvedValue({ data: { ...atual, status: "draft", approval_required: false } });
+
+    expect(await agendar(comando)).toEqual({
+      ok: false,
+      error: "A fila editorial está pausada. A postagem não foi agendada. Confira o fluxo de publicação com o administrador.",
+    });
+    expect(m.read).not.toHaveBeenCalled();
+    semEfeito();
+  });
+
   it("mantém o agendamento para um rascunho com dispensa explícita de revisão", async () => {
     m.read.mockResolvedValue({ data: { ...atual, status: "draft", approval_required: false } });
     expect((await agendar("schedule")).ok).toBe(true);

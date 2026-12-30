@@ -25,6 +25,7 @@ import {
   submitMarketingPostForReview,
   type MarketingActorContext,
 } from "@/lib/channels/marketing/service";
+import { env } from "@/lib/env";
 import { supportWriteError } from "@/lib/impersonate/support";
 import { horarioEditorial } from "@/lib/marketing/horario-editorial";
 import { agendamentoDoCalendario } from "@/lib/marketing/agendamento-editorial";
@@ -290,10 +291,18 @@ export async function transitionMarketingPostWorkflowAction(
   const parsed = transitionInputSchema.safeParse(rawInput);
   if (!parsed.success) return { ok: false, error: "Comando editorial inválido." };
 
+  const d = parsed.data;
+  // Com dispensa de revisão, a aprovação seria gravada antes da verificação no agendamento.
+  if ((d.operation === "schedule" || d.operation === "publish_now") && env.MARKETING_PUBLICATION_FLOW !== "editorial") {
+    return {
+      ok: false,
+      error: "A fila editorial está pausada. A postagem não foi agendada. Confira o fluxo de publicação com o administrador.",
+    };
+  }
+
   const db = createAdminClient();
   const udb = asUntyped(db);
   const orgId = authz.org.orgId;
-  const d = parsed.data;
 
   const { data: postRow, error: readError } = await udb
     .from("marketing_posts")

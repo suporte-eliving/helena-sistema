@@ -1,5 +1,5 @@
 /**
- * POST /api/v1/ai/maestro/tts — Sintetiza em áudio (Google Chirp 3: HD ou fallback)
+ * POST /api/v1/ai/maestro/tts — Sintetiza em áudio (somente Google)
  * um texto avulso ou o resumo final de uma missão do Maestro na organização ativa.
  */
 import { randomUUID } from "node:crypto";
@@ -127,7 +127,7 @@ export async function POST(req: NextRequest) {
   if (!res) {
     return fail(
       "provider_unavailable",
-      "Nenhum motor de voz ativo foi encontrado. Conecte uma chave Google ou OpenAI.",
+      "A voz Google está indisponível. Confira a credencial Google; o chat continua disponível em texto.",
       422,
       { requestId },
     );
