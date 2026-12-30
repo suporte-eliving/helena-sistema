@@ -46,6 +46,7 @@ export default async function IntegrationsIndexPage() {
     : [null, null];
 
   const play = playSettings.safeParse(env);
+  const registrations = play.success && play.data.ELIVING_PLAY_RECEIVER === "production-registrations";
   const showPlay =
     play.success &&
     activeOrg?.orgId === play.data.ELIVING_PLAY_ORG_ID &&
@@ -75,10 +76,10 @@ export default async function IntegrationsIndexPage() {
                 <div className="space-y-1">
                   <CardTitle className="text-base">eLiving.Play</CardTitle>
                   <CardDescription>
-                    {t("Acompanhe matrículas gratuitas, progresso e certificados.")}
+                    {registrations ? t("Acompanhe as adesões de alunos adultos ao CRM.") : t("Acompanhe matrículas gratuitas, progresso e certificados.")}
                   </CardDescription>
                 </div>
-                <Badge variant="secondary">{t("Homologação")}</Badge>
+                <Badge variant="secondary">{registrations ? t("Cadastros opcionais") : t("Homologação")}</Badge>
               </CardHeader>
               <CardContent className="flex items-center justify-between text-xs text-muted-foreground">
                 {t("Abrir jornada de educação")}

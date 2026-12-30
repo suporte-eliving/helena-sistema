@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { z } from "zod";
 import { events } from "@/lib/eliving-play/contract";
 
@@ -22,6 +23,11 @@ const labels: Record<(typeof events)[number], string> = {
 };
 export const summary = z.strictObject({
   students: n,
+  privacy_open: n.optional(),
+  privacy_cases: z.array(z.strictObject({
+    contact_id: z.uuid(),
+    withdrawn_at: z.iso.datetime({ offset: true }),
+  })).optional(),
   active: n,
   inactive: n,
   started: n,
@@ -44,13 +50,18 @@ export const summary = z.strictObject({
     }),
   ),
 });
-export function PlayPanel({ stats: s }: { stats: z.infer<typeof summary> }) {
+export function PlayPanel({ stats: s, registrations = false }: { stats: z.infer<typeof summary>, registrations?: boolean }) {
   const date = new Intl.DateTimeFormat("pt-BR", {
     dateStyle: "short",
     timeStyle: "short",
     timeZone: "America/Sao_Paulo",
   });
-  const metrics = [
+  const metrics = registrations ? [
+    ["Alunos vinculados", s.students],
+    ["Recebidos", s.received],
+    ["Pendentes", s.waiting],
+    ["Aguardando revisão", s.review],
+  ] as const : [
     ["Alunos vinculados", s.students],
     ["Ativos em 7 dias", s.active],
     ["Inativos", s.inactive],
@@ -64,7 +75,7 @@ export function PlayPanel({ stats: s }: { stats: z.infer<typeof summary> }) {
     <section className="space-y-5">
       <header className="space-y-2">
         <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-          Educação / Homologação
+          Educação / {registrations ? "Cadastros opcionais" : "Homologação"}
         </p>
         <h1 className="text-2xl font-semibold">eLiving.Play</h1>
         <p className="text-sm text-muted-foreground">
@@ -82,29 +93,51 @@ export function PlayPanel({ stats: s }: { stats: z.infer<typeof summary> }) {
           </div>
         ))}
       </dl>
+      {registrations && Boolean(s.privacy_open) && (
+        <section className="space-y-2 rounded-lg border border-border p-4 text-sm">
+          <h2 className="font-semibold">Retiradas para revisão LGPD ({s.privacy_open})</h2>
+          <p>
+            A Play criou estes contatos. Confira outros vínculos e eventual obrigação legal de retenção
+            antes de usar o procedimento de anonimização. Os pedidos mais antigos aparecem primeiro.
+          </p>
+          <ul>
+            {s.privacy_cases?.map((item) => (
+              <li key={item.contact_id}>
+                <Link href={"/app/contacts/" + item.contact_id} className="underline">
+                  Revisar contato · {date.format(new Date(item.withdrawn_at))}
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <Link href="/app/lgpd/requests" className="underline">Consultar solicitações LGPD</Link>
+        </section>
+      )}
       <div className="space-y-1 rounded-lg border border-border p-4 text-sm">
         <h2 className="font-semibold">Preferências de comunicação</h2>
         <p>
           {s.email} por e-mail · {s.whatsapp} pelo WhatsApp
         </p>
         <p className="text-muted-foreground">
-          As preferências valem para o curso. O WhatsApp ainda exige número e canal confirmados.
+          {registrations
+            ? "O cadastro é opcional e não autoriza mensagens, campanhas ou cobranças."
+            : "As preferências valem para o curso. O WhatsApp ainda exige número e canal confirmados."}
         </p>
       </div>
       <div className="space-y-3">
         <h2 className="font-semibold">Recebimentos recentes</h2>
         <p className="text-sm text-muted-foreground">
           {s.received} recebidos · {s.applied} processados · {s.waiting} em espera · {s.review} em
-          revisão · {s.erased} com dados apagados
+          revisão · {s.erased} sem vínculo ativo
         </p>
         {s.review > 0 && (
           <p role="status" className="text-sm">
-            Confira a identidade e a versão do curso pelos recibos em revisão antes de tentar
-            novamente.
+            {registrations
+              ? "Confira os vínculos dos cadastros em revisão antes de tentar novamente."
+              : "Confira a identidade e a versão do curso pelos recibos em revisão antes de tentar novamente."}
           </p>
         )}
         {!s.recent.length ? (
-          <p className="text-sm">Aguardando o primeiro evento de teste.</p>
+          <p className="text-sm">{registrations ? "Ainda não há solicitações de cadastro." : "Aguardando o primeiro evento de teste."}</p>
         ) : (
           <table className="w-full text-left text-sm">
             <thead>
@@ -120,8 +153,8 @@ export function PlayPanel({ stats: s }: { stats: z.infer<typeof summary> }) {
               {s.recent.map((row) => (
                 <tr key={row.id} className="border-t border-border">
                   <td className="p-2">{date.format(new Date(row.received_at))}</td>
-                  <td className="p-2">{labels[row.event_type]}</td>
-                  <td className="p-2">{states[row.state]}</td>
+                  <td className="p-2">{registrations && row.event_type === "student.updated" ? "Retirada de autorização" : labels[row.event_type]}</td>
+                  <td className="p-2">{registrations && row.state === "erased" ? "Sem vínculo ativo" : states[row.state]}</td>
                   <td className="p-2 font-mono text-xs">{row.id}</td>
                 </tr>
               ))}

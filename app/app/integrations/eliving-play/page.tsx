@@ -19,7 +19,8 @@ export default async function Education() {
     org.orgId !== config.data.ELIVING_PLAY_ORG_ID
   )
     notFound();
-  const { data, error } = await createAdminClient().rpc("fn_play_summary", {
+  const registrations = config.data.ELIVING_PLAY_RECEIVER === "production-registrations";
+  const { data, error } = await createAdminClient().rpc(registrations ? "fn_play_registration_summary" : "fn_play_summary", {
     p_org: org.orgId,
     p_connection: config.data.ELIVING_PLAY_CONNECTION_ID,
   });
@@ -31,11 +32,11 @@ export default async function Education() {
       </Link>
       {error || !result.success ? (
         <p role="alert">
-          Não foi possível consultar os recibos. Verifique a empresa de homologação e a migração de
+          Não foi possível consultar os recibos. Verifique a empresa configurada e a migração de
           cursos.
         </p>
       ) : (
-        <PlayPanel stats={result.data} />
+        <PlayPanel stats={result.data} registrations={registrations} />
       )}
     </div>
   );

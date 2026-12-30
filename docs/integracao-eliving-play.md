@@ -2,9 +2,29 @@
 
 Aulas abertas, conta opcional, cobrança desativada. A primeira entrega integra somente bancos descartáveis por HTTP local. Produção continua fechada nos dois lados. O curso não recebe acesso ao banco do CRM.
 
-## Identidade e percurso
+## Cadastro opcional da Play hospedada na Cloudflare
 
-- A origem é `eliving-play`. A única combinação habilitável neste piloto é `staging` com `play-hml`. O nome externo de produção reservado é `eliving-cursos`. Vinculá-lo à empresa titular exige decisão própria. O corpo nunca escolhe a organização.
+A versão de acesso por código de e-mail usa a função de acesso da Play. O piloto de nove eventos do servidor Node é independente. Em uma instalação nova, ambos os receptores ficam desligados.
+
+O perfil `production-registrations` aceita somente dois eventos assinados por uma conexão da escola. O alias externo `eliving-cursos` corresponde à empresa `eliving` no CRM. A Helena confere o UUID e o slug da organização ativa, o UUID da conexão e a data de início aprovada. O aluno continua na Play, com as aulas abertas e sem usuário interno do CRM.
+
+- `student.created` requer conta criada a partir do início definido, e-mail verificado, declaração de maioridade pelo aluno e adesão expressa para atendimento em até 15 minutos após o cadastro. Os canais de campanha ficam desautorizados. Um vínculo preexistente não recebe nova permissão de comunicação.
+- `student.updated` registra a retirada sem retransmitir o nome ou o e-mail. A retirada prevalece mesmo se chegar antes da adesão. O recebimento do pedido de retirada não atesta a exclusão de um contato com outras relações comerciais.
+- O histórico de aulas, as métricas de progresso e os certificados ficam na escola. Os campos de atividade são nulos. Visitantes e quem não aceitar continuam com acesso às aulas.
+
+### Preparação no ambiente isolado
+
+1. Conferir em banco descartável as migrações 9247 e 9252 e a tabela de adesão da Play. Antes de qualquer uso real, validar compatibilidade, cópia recuperável e reversão para os bancos envolvidos. Nunca reaplicar o instalador em produção.
+2. Manter a conexão desligada até a revisão conjunta. No servidor da Helena, preparar `ELIVING_PLAY_ORG_ID`, `ELIVING_PLAY_CONNECTION_ID`, `ELIVING_PLAY_CUTOVER_AT` em UTC com milissegundos e `ELIVING_PLAY_WEBHOOK_SECRET` em um cofre. A chave de assinatura tem 32 bytes aleatórios em hexadecimal minúsculo. A chave da fila da escola é distinta. Nunca levar chaves ao navegador.
+3. A tabela `play_registration_binding` começa vazia. Para receber, ela exige vínculo habilitado da empresa, conexão e instante de corte. Conferir o mesmo corte nos dois servidores. O perfil da escola é `new-adults-v1`. A escola assina o corpo e a hora da tentativa, usa HTTPS e recusa redirecionamentos.
+4. Com dados fictícios, verificar recusa, adesão, consulta do recibo, entrega repetida, conflito, fila interrompida, retirada e troca de empresa. Conferir a ausência de mensagens, leads automáticos, importação de histórico e vínculos entre empresas.
+5. Para pausar novas adesões, usar o modo `withdraw-only` da escola e `withdraw_only` no vínculo. Processar retiradas pendentes e revisar registros em conflito antes de desativar o transporte. Preservar os comprovantes e o acesso normal às aulas.
+
+## Piloto isolado de nove eventos no servidor Node
+
+### Identidade e percurso
+
+- A origem é `eliving-play`. A única combinação habilitável neste piloto é `staging` com `play-hml`. O fluxo de nove eventos fica restrito ao teste. O corpo nunca escolhe a organização.
 - A conta confirmada de um adulto pode registrar fatos. Visitantes estudam sem gravar em um usuário compartilhado. Contas locais sem e-mail verificado, menores e idade desconhecida não participam da entrega identificada.
 - O identificador da escola é estável por aluno. O CRM associa a ficha por e-mail verificado na organização da conexão. Mudança de e-mail conflitante fica para revisão. Um responsável pode ter mais de uma jornada. Uma recusa geral na Helena prevalece.
 - O primeiro currículo publicado inclui a abertura e as quatro aulas do Ato 1. O código é `ELIVING_PLAY_T01`, o identificador é `curso-eliving-play-ingles-musical` e a versão é 1. Uma nova edição precisa de versão própria.

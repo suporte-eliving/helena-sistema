@@ -125,3 +125,80 @@ describe("eLiving.Play • contrato da conexão de teste", () => {
     ).toBe(false);
   });
 });
+
+describe("Adesão da Play separada de campanhas e do histórico", () => {
+  const id = randomUUID();
+  const cadastro = {
+    ...base,
+    occurredAt: time,
+    idempotencyKey: "eliving-play:student.created:" + id + ":1",
+    source: {
+      platform: "eliving-play",
+      platformVersion: "access-signup-v1",
+      companyId: "eliving-cursos",
+      environment: "production",
+    },
+    student: {
+      ...base.student,
+      id,
+      registeredAt: time,
+      registrationConsent: {
+        granted: true,
+        proofId: randomUUID(),
+        source: "play-otp-adult-v1",
+        changedAt: time,
+        purpose: "cadastro_opcional_crm",
+      },
+    },
+  };
+
+  function receber(evento: unknown, corte = time) {
+    const { headers, body } = signed(evento);
+    return decodePlay(headers, body, secret, now, corte).status;
+  }
+
+  it("aceita adesão opcional desde o corte e rejeita o mesmo evento no perfil de teste", () => {
+    expect(receber(cadastro)).toBe(200);
+    const { headers, body } = signed(cadastro);
+    expect(decodePlay(headers, body, secret, now).status).toBe(422);
+    expect(receber(base)).toBe(422);
+    expect(receber(cadastro, new Date(now + 1).toISOString())).toBe(422);
+  });
+
+  it.each([
+    { isMinor: true },
+    { emailVerified: false },
+    { registrationConsent: null },
+    { registrationConsent: { ...cadastro.student.registrationConsent, granted: false } },
+    { communicationConsent: { ...base.student.communicationConsent, emailOptIn: true } },
+    { communicationConsent: { ...base.student.communicationConsent, whatsappOptIn: true } },
+  ])("recusa cadastro fora da finalidade específica %#", (mudancas) => {
+    expect(receber({ ...cadastro, student: { ...cadastro.student, ...mudancas } })).toBe(422);
+  });
+
+  it("rejeita histórico, atividade escolar e troca de empresa", () => {
+    const antes = new Date(now - 900001).toISOString();
+    expect(receber({ ...cadastro, student: { ...cadastro.student, registeredAt: antes } }, antes)).toBe(422);
+    expect(receber({ ...cadastro, progress: { percent: 100 } })).toBe(422);
+    expect(receber({ ...cadastro, source: { ...cadastro.source, companyId: "outra" } })).toBe(422);
+  });
+
+  it("aceita retirada tardia sem reenviar nome ou e-mail", () => {
+    const antes = new Date(now - 86400000).toISOString();
+    const retirada = {
+      ...cadastro,
+      eventType: "student.updated",
+      idempotencyKey: "eliving-play:student.updated:" + id + ":2",
+      student: {
+        ...cadastro.student,
+        registeredAt: antes,
+        name: null,
+        email: null,
+        profileVersion: 2,
+        registrationConsent: { ...cadastro.student.registrationConsent, granted: false },
+      },
+    };
+    expect(receber(retirada, antes)).toBe(200);
+    expect(receber({ ...retirada, student: { ...retirada.student, email: base.student.email } }, antes)).toBe(422);
+  });
+});

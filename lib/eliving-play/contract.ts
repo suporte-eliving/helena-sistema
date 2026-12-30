@@ -161,8 +161,67 @@ export const envelope = z
   });
 export type PlayEvent = z.infer<typeof envelope>;
 
+// Perfil independente da homologação. A verificação da conta não libera marketing.
+const registration = z.strictObject({
+  eventId: z.string().regex(/^evt_[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/),
+  schemaVersion: z.literal("1.0"),
+  eventType: z.enum(["student.created", "student.updated"]),
+  occurredAt: utc,
+  idempotencyKey: z.string(),
+  source: z.strictObject({
+    platform: z.literal("eliving-play"),
+    companyId: z.literal("eliving-cursos"),
+    environment: z.literal("production"),
+    platformVersion: z.literal("access-signup-v1"),
+  }),
+  student: z.strictObject({
+    id: z.uuidv4(),
+    profileVersion: z.union([z.literal(1), z.literal(2)]),
+    registeredAt: utc,
+    emailVerified: z.literal(true),
+    isMinor: z.literal(false),
+    name: z.string().trim().min(1).max(80).regex(/^[^\u0000-\u001f<>]+$/u).nullable(),
+    email: z.email().max(254).nullable(),
+    level: z.null(),
+    placementLevel: z.null(),
+    registrationConsent: z.strictObject({
+      granted: z.boolean(),
+      proofId: z.uuidv4(),
+      changedAt: utc,
+      source: z.literal("play-otp-adult-v1"),
+      purpose: z.literal("cadastro_opcional_crm"),
+    }),
+    communicationConsent: z.strictObject({
+      version: z.literal(0),
+      emailOptIn: z.literal(false),
+      whatsappOptIn: z.literal(false),
+      consentedAt: z.null(),
+      email: z.null(),
+      whatsapp: z.null(),
+    }),
+  }),
+  course: z.null(),
+  module: z.null(),
+  lesson: z.null(),
+  progress: z.null(),
+  certificate: z.null(),
+  inactivity: z.null(),
+}).refine((e) => {
+  const s = e.student;
+  const grant = e.eventType === "student.created";
+  return s.registrationConsent.granted === grant &&
+    s.registrationConsent.changedAt === e.occurredAt &&
+    s.registeredAt <= e.occurredAt &&
+    (!grant || Date.parse(e.occurredAt) - Date.parse(s.registeredAt) <= 900000) &&
+    s.profileVersion === (grant ? 1 : 2) &&
+    Boolean(s.email) === grant && Boolean(s.name) === grant &&
+    e.idempotencyKey === "eliving-play:" + e.eventType + ":" + s.id + ":" + s.profileVersion;
+});
+
 // Autenticar os bytes recebidos. A hora da entrega muda em cada tentativa.
-export function decodePlay(headers: Headers, raw: Uint8Array, secret: string, now = Date.now()) {
+export function decodePlay(headers: Headers, raw: Uint8Array, secret: string, now = Date.now(),
+  registrationCutover?: string,
+) {
   const header = (suffix: string) => headers.get("X-Eliving-Play-" + suffix);
   const timestamp = header("Timestamp");
   const signature = header("Signature");
@@ -183,11 +242,15 @@ export function decodePlay(headers: Headers, raw: Uint8Array, secret: string, no
   if (!timingSafeEqual(digest, Buffer.from(signature.slice(7), "hex")))
     return { status: 401 } as const;
   try {
-    const result = envelope.safeParse(
+    const validator = registrationCutover === undefined ? envelope : registration;
+    const result = validator.safeParse(
       JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw)),
     );
     if (
       result.success &&
+      (registrationCutover === undefined ||
+        (utc.safeParse(registrationCutover).success &&
+          "registeredAt" in result.data.student && result.data.student.registeredAt >= registrationCutover)) &&
       Date.parse(result.data.occurredAt) <= now + 300000 &&
       header("Event-Id") === result.data.eventId &&
       header("Platform") === result.data.source.platform &&
@@ -200,9 +263,16 @@ export function decodePlay(headers: Headers, raw: Uint8Array, secret: string, no
   return { status: 422 } as const;
 }
 
-export const playSettings = z.object({
-  ELIVING_PLAY_RECEIVER: z.literal("staging"),
+const commonSettings = z.object({
   ELIVING_PLAY_CONNECTION_ID: z.uuidv4(),
   ELIVING_PLAY_ORG_ID: z.uuid(),
   ELIVING_PLAY_WEBHOOK_SECRET: z.string().min(32),
 });
+export const playSettings = z.discriminatedUnion("ELIVING_PLAY_RECEIVER", [
+  commonSettings.extend({ ELIVING_PLAY_RECEIVER: z.literal("staging") }),
+  commonSettings.extend({
+    ELIVING_PLAY_RECEIVER: z.literal("production-registrations"),
+    ELIVING_PLAY_CUTOVER_AT: utc,
+    ELIVING_PLAY_WEBHOOK_SECRET: z.string().regex(/^[0-9a-f]{64}$/),
+  }),
+]);

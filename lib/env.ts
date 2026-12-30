@@ -121,6 +121,7 @@ const schema = z.object({
   // Cron / interno
   INTERNAL_SECRET: required("INTERNAL_SECRET"),
   // Piloto eLiving.Play. A rota fica fechada sem configuração completa.
+  ELIVING_PLAY_CUTOVER_AT: z.string().optional(),
   ELIVING_PLAY_RECEIVER: z.string().optional(),
   ELIVING_PLAY_CONNECTION_ID: z.string().optional(),
   ELIVING_PLAY_ORG_ID: z.string().optional(),
