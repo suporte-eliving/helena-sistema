@@ -4,6 +4,12 @@ import { resetRealtimeAuthentication } from "@/lib/supabase/browser";
 import { createPortal } from "react-dom";
 
 const Context = createContext<{ begin: (label: string) => void; cancel: () => void } | null>(null);
+const EmTransicao = createContext(false);
+
+/** Permite suspender efeitos do documento antigo até a nova empresa assumir a tela. */
+export function useOrganizacaoEmTransicao() {
+  return useContext(EmTransicao);
+}
 export const AVISO = "support-context-transition";
 
 /** Aviso gravado depois de ESTE documento começar a carregar: ele pode ter sido renderizado com o contexto anterior. */
@@ -56,7 +62,7 @@ export function OrganizationTransitionProvider({ children }: { children: ReactNo
   // Providers autenticados podem estar aninhados; só a raiz é dona da transição.
   if (parent) return children;
   return <Context.Provider value={controls}>
-    {children}
+    <EmTransicao.Provider value={pending !== null}>{children}</EmTransicao.Provider>
     {pending !== null && createPortal(<div role="status" aria-live="polite" data-testid="organization-transition"
       className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-background text-foreground">
       {pending}

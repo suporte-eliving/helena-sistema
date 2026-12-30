@@ -29,7 +29,9 @@
 
 import { useEffect } from "react";
 
+import { useOrganizacaoEmTransicao } from "@/components/shell/OrganizationTransitionProvider";
 import { deveEmitirSinal, INTERVALO_DO_SINAL_SEGUNDOS } from "@/lib/atendimento/presenca";
+import { HEADER_ORG_DA_ABA, orgDaAba } from "@/lib/auth/org-da-aba";
 
 /** A rota do emissor. Uma só, e ela escreve uma coluna. */
 export const URL_DO_SINAL_DE_PRESENCA = "/api/v1/attendants/presence";
@@ -41,22 +43,27 @@ export const URL_DO_SINAL_DE_PRESENCA = "/api/v1/attendants/presence";
  * uma batida que só colhe 403 é ruído de rede em nome de ninguém.
  */
 export function useSinalDePresenca(ativo: boolean): void {
+  const emTransicao = useOrganizacaoEmTransicao();
   useEffect(() => {
-    if (!ativo) return;
+    if (!ativo || emTransicao) return;
+    // RegistroDaAba já executou o efeito de layout. A instância de AppShell
+    // pertence a essa empresa, mesmo quando outra aba muda o cookie de sessão.
+    const orgId = orgDaAba()?.orgId;
+    if (!orgId) return;
 
     let ultimoEnvioEm: Date | null = null;
     let parado = false;
 
     const bater = () => {
       const agora = new Date();
-      if (parado || !deveEmitirSinal({ ultimoEnvioEm, now: agora })) return;
+      if (parado || orgDaAba()?.orgId !== orgId || !deveEmitirSinal({ ultimoEnvioEm, now: agora })) return;
       // Marca ANTES de enviar: o espaçamento é o teto de custo, e uma resposta
       // lenta não pode virar duas escritas no mesmo minuto.
       ultimoEnvioEm = agora;
       void fetch(URL_DO_SINAL_DE_PRESENCA, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", [HEADER_ORG_DA_ABA]: orgId },
         body: "{}",
       }).catch(() => {
         // Silencioso de propósito: perder uma batida não é erro para quem usa a
@@ -86,5 +93,5 @@ export function useSinalDePresenca(ativo: boolean): void {
       window.clearInterval(tique);
       document.removeEventListener("visibilitychange", aoVoltar);
     };
-  }, [ativo]);
+  }, [ativo, emTransicao]);
 }

@@ -44,7 +44,8 @@ ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL \
 # do Sentry (tree-shake + upload de sourcemap em build-time) é ignorado, mas o
 # Sentry RUNTIME segue ativo (DSN hardcoded nas configs); aqui o ganho de tempo
 # de build é o que importa pro leigo.
-RUN pnpm build
+# Um processo para gerar as páginas durante o build na VPS compartilhada.
+RUN CIRCLE_NODE_TOTAL=2 RAYON_NUM_THREADS=2 UV_THREADPOOL_SIZE=2 NODE_OPTIONS=--max-old-space-size=4150 pnpm build
 
 # `outputFileTracingIncludes` (next.config.ts) copia o CONTEÚDO de pdfjs-dist e
 # @napi-rs/canvas pro standalone, mas não os DOIS SYMLINKS que pnpm cria e que a
