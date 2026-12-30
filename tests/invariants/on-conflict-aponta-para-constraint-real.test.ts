@@ -101,11 +101,18 @@ function conjuntosUnicos(tabela: string): string[][] {
     select string_agg(a.attname, ',' order by a.attname)
       from pg_class t
       join pg_index i on i.indrelid = t.oid
-      join pg_attribute a on a.attrelid = t.oid and a.attnum = any(i.indkey)
+      join lateral unnest(i.indkey) with ordinality as k(attnum, pos)
+        on k.pos <= i.indnkeyatts
+      join pg_attribute a on a.attrelid = t.oid and a.attnum = k.attnum
       join pg_namespace n on n.oid = t.relnamespace
      where n.nspname = 'public'
        and t.relname = '${tabela}'
-       and i.indisunique
+       -- O PostgREST fornece apenas os nomes das colunas, sem expressão ou
+       -- predicado. Colunas INCLUDE não integram a chave de conflito.
+       and i.indisunique and i.indisvalid and i.indisready and i.indislive
+       and i.indimmediate
+       and i.indpred is null
+       and i.indexprs is null
      group by i.indexrelid;
   `);
   return out

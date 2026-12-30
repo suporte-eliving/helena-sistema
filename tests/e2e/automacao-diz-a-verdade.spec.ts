@@ -61,7 +61,7 @@ const RULE_NAME = `E2E Abordar ${ts}`;
 const LEAD_NAME = `Carlos Verdade ${ts}`;
 
 /**
- * Sobe do texto até o CARD do design system (o container com `border-border`).
+ * Sobe do título até o Card que reúne o estado e o detalhe da execução.
  *
  * Mesmo helper de `webhooks.spec.ts`, e a razão de ele existir foi medida aqui:
  * `locator("div").filter({ has: texto }).last()` devolve o div mais INTERNO que
@@ -70,7 +70,7 @@ const LEAD_NAME = `Carlos Verdade ${ts}`;
  */
 function cardDe(locator: Locator): Locator {
   return locator.locator(
-    "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' border-border ')][1]",
+    "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' border-border/90 ')][1]",
   );
 }
 
@@ -247,7 +247,7 @@ test.describe("a automação conta o que aconteceu de verdade", () => {
         page.getByText(RULE_NAME, { exact: true }).first(),
         "a execução existe no banco mas a aba Atividade não a mostra",
       ).toBeVisible({ timeout: 20_000 });
-
+      await expect(cartao).toBeVisible();
       // ═══ A ASSERÇÃO QUE ESTE ARQUIVO EXISTE PARA FAZER ═══
       //
       // O WhatsApp está fora do ar neste ambiente, então a mensagem não saiu.

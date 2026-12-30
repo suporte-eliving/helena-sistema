@@ -49,7 +49,8 @@ import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
 import { diaDeHojeLocal } from "@/lib/ai/pacing-knobs";
-import { apiClient } from "@/lib/api/client";
+import { caminhoDosLancamentos, erroDoPeriodo, type PendenciasDre } from "@/lib/financeiro/gerencial";
+import { apiDoFaturamento } from "./_api";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { formatCents } from "@/lib/money";
 import { CalendarBlank, Gear } from "@/lib/ui/icons";
@@ -139,22 +140,41 @@ type AbaFinanceira =
 export function Faturamento({
   podeLancar,
   podeGerirOrcamento = false,
+  acessoGateways = null,
+  orgIdGateways,
   moedaDaOrg,
   moduloOperacoesAtivo = false,
 }: {
   podeLancar: boolean;
   podeGerirOrcamento?: boolean;
+  acessoGateways?: "gestao" | "leitura" | null;
+  orgIdGateways?: string;
   moedaDaOrg: string;
   moduloOperacoesAtivo?: boolean;
 }) {
   const t = useT();
   const qc = useQueryClient();
-  const [aba, setAba] = useState<AbaFinanceira>("visao_geral");
+  const orgId = orgIdGateways;
+  const apiClient = apiDoFaturamento(orgId);
+  const [abaEscolhida, mudarPara] = useState<AbaFinanceira>("visao_geral");
+  const [classificacao, setClassificacao] = useState<PendenciasDre | null>(null);
+  const [regimeDaDre, setRegimeDaDre] = useState<PendenciasDre["regime"]>("competencia");
+
+  function setAba(destino: AbaFinanceira) {
+    setClassificacao(null);
+    mudarPara(destino);
+  }
+
+  const aba = abaEscolhida === "gateways_pagamento" && !acessoGateways ? "visao_geral" : abaEscolhida;
   const [de, setDe] = useState(primeiroDoMes);
   const [ate, setAte] = useState(hoje);
+  const erroPeriodo = erroDoPeriodo(de, ate, t);
+  const verLista = aba === "visao_geral" && !erroPeriodo;
+  const verResumo = verLista && !classificacao;
 
   const relatorio = useQuery({
-    queryKey: ["relatorio", "financeiro", de, ate],
+    enabled: verResumo,
+    queryKey: ["relatorio", "financeiro", orgId, de, ate],
     queryFn: async () =>
       (
         await apiClient.get<{ data: Relatorio }>(
@@ -166,7 +186,8 @@ export function Faturamento({
   // Os nomes de quem atendeu não vêm do relatório: ele devolve o id, e juntar
   // aqui evita que a função no banco precise conhecer a tabela de equipe.
   const equipe = useQuery({
-    queryKey: ["team", "assignable"],
+    enabled: verResumo,
+    queryKey: ["team", "assignable", orgId],
     queryFn: async () => (await apiClient.get<{ data: Pessoa[] }>("/api/v1/team/assignable")).data,
   });
 
@@ -179,7 +200,8 @@ export function Faturamento({
   // Os nomes dos clientes, pelo mesmo motivo dos da equipe: o relatório devolve
   // id, e resolver aqui evita que a função no banco precise conhecer contatos.
   const contatos = useQuery({
-    queryKey: ["contacts", "para-relatorio"],
+    enabled: verResumo,
+    queryKey: ["contacts", "para-relatorio", orgId],
     queryFn: async () =>
       (
         await apiClient.get<{ data: Array<{ id: string; display_name: string | null; name: string | null }> }>(
@@ -195,32 +217,34 @@ export function Faturamento({
     );
 
   const lancamentos = useQuery({
-    queryKey: ["lancamentos", de, ate],
+    enabled: verLista,
+    queryKey: ["lancamentos", orgId, de, ate, classificacao],
     queryFn: async () =>
       (
         await apiClient.get<{ data: Lancamento[] }>(
-          `/api/v1/financeiro/lancamentos?de=${de}&ate=${ate}`,
+          caminhoDosLancamentos(de, ate, classificacao),
         )
       ).data,
   });
 
   const contas = useQuery({
-    queryKey: ["financeiro", "catalogo", "contas"],
+    enabled: verLista,
+    queryKey: ["financeiro", "catalogo", "contas", orgId],
     queryFn: async () =>
       (await apiClient.get<{ data: Conta[] }>("/api/v1/financeiro/catalogo/contas")).data,
   });
 
   const planos = useQuery({
-    enabled: podeLancar,
-    queryKey: ["financeiro", "catalogo", "planos_de_conta"],
+    enabled: verLista && podeLancar,
+    queryKey: ["financeiro", "catalogo", "planos_de_conta", orgId],
     queryFn: async () =>
       (await apiClient.get<{ data: PlanoResumo[] }>("/api/v1/financeiro/catalogo/planos_de_conta"))
         .data,
   });
 
   const fornecedores = useQuery({
-    enabled: moduloOperacoesAtivo,
-    queryKey: ["operacoes", "fornecedores", "ativos"],
+    enabled: verLista && moduloOperacoesAtivo,
+    queryKey: ["operacoes", "fornecedores", "ativos", orgId],
     queryFn: async () =>
       (
         await apiClient.get<{ data: FornecedorOpcao[] }>(
@@ -285,7 +309,7 @@ export function Faturamento({
     onError: showApiError,
   });
 
-  const r = relatorio.isSuccess ? relatorio.data : undefined;
+  const r = verResumo && relatorio.isSuccess ? relatorio.data : undefined;
   const blocos = r ? blocosPorMoeda(r, moedaDaOrg) : [];
   const variasMoedas = blocos.length > 1;
 
@@ -347,19 +371,21 @@ export function Faturamento({
         >
           {t("Fluxo de Caixa Projetado")}
         </button>
-        <button
-          type="button"
-          onClick={() => setAba("gateways_pagamento")}
-          data-testid="aba-btn-gateways-pagamento"
-          aria-pressed={aba === "gateways_pagamento"}
-          className={`rounded-md px-3.5 py-2 text-sm font-medium transition-[color,background-color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 ${
-            aba === "gateways_pagamento"
-              ? "bg-surface-elevated text-text shadow-xs ring-1 ring-border/80"
-              : "text-text-muted hover:bg-surface-elevated/60 hover:text-text"
-          }`}
-        >
-          {t("Gateways de Pagamento")}
-        </button>
+        {acessoGateways ? (
+          <button
+            type="button"
+            onClick={() => setAba("gateways_pagamento")}
+            data-testid="aba-btn-gateways-pagamento"
+            aria-pressed={aba === "gateways_pagamento"}
+            className={`rounded-md px-3.5 py-2 text-sm font-medium transition-[color,background-color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 ${
+              aba === "gateways_pagamento"
+                ? "bg-surface-elevated text-text shadow-xs ring-1 ring-border/80"
+                : "text-text-muted hover:bg-surface-elevated/60 hover:text-text"
+            }`}
+          >
+            {t("Gateways de Pagamento")}
+          </button>
+        ) : null}
         <Link
           href="/app/settings/tenant/financeiro"
           className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-xs font-medium text-text-muted transition-[color,background-color,border-color] duration-150 ease-out hover:border-border-strong hover:bg-surface-elevated hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
@@ -370,7 +396,7 @@ export function Faturamento({
       </nav>
 
       {aba === "visao_geral" || aba === "dre" ? (
-        <form className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface px-4 py-3 shadow-xs">
+        <form onSubmit={(e) => e.preventDefault()} className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface px-4 py-3 shadow-xs">
           <div className="flex items-center gap-2 pr-1 text-xs font-medium text-text-muted">
             <CalendarBlank size={15} aria-hidden className="text-accent" />
             <span>{t("Período")}</span>
@@ -380,6 +406,9 @@ export function Faturamento({
             <input
               type="date"
               value={de}
+              required
+              aria-invalid={Boolean(erroPeriodo)}
+              aria-describedby={erroPeriodo ? "periodo-invalido" : undefined}
               data-testid="periodo-de"
               onChange={(e) => setDe(e.target.value)}
               className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-1.5 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
@@ -390,6 +419,9 @@ export function Faturamento({
             <input
               type="date"
               value={ate}
+              required
+              aria-invalid={Boolean(erroPeriodo)}
+              aria-describedby={erroPeriodo ? "periodo-invalido" : undefined}
               data-testid="periodo-ate"
               onChange={(e) => setAte(e.target.value)}
               className="rounded-md border border-border bg-surface-elevated/70 px-2.5 py-1.5 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
@@ -398,22 +430,53 @@ export function Faturamento({
         </form>
       ) : null}
 
-      {aba === "dre" ? (
+      {(aba === "dre" || aba === "visao_geral") && erroPeriodo ? (
+        <p id="periodo-invalido" role="alert" className="rounded-lg border border-border bg-surface p-4 text-sm text-[color:var(--color-error-fg)]">
+          {erroPeriodo}
+        </p>
+      ) : aba === "dre" ? (
         <AbaDreGerencial
+          orgId={orgId}
+          podeClassificar={podeLancar}
+          regimeInicial={regimeDaDre}
+          onMudarRegime={setRegimeDaDre}
           de={de}
           ate={ate}
           moedaDaOrg={moedaDaOrg}
-          onIrParaClassificacao={() => setAba("visao_geral")}
+          onIrParaClassificacao={(filtro) => {
+            setClassificacao(filtro);
+            mudarPara("visao_geral");
+          }}
         />
       ) : aba === "orcamento" ? (
-        <AbaOrcamento moedaDaOrg={moedaDaOrg} podeGerirOrcamento={podeGerirOrcamento} />
+        <AbaOrcamento orgId={orgId} moedaDaOrg={moedaDaOrg} podeGerirOrcamento={podeGerirOrcamento} />
       ) : aba === "fluxo_projetado" ? (
-        <AbaFluxoProjetado moedaDaOrg={moedaDaOrg} />
+        <AbaFluxoProjetado orgId={orgId} moedaDaOrg={moedaDaOrg} />
       ) : aba === "gateways_pagamento" ? (
-        <AbaGatewaysPagamento moedaDaOrg={moedaDaOrg} podeGerir={podeLancar} />
+        <AbaGatewaysPagamento
+          key={(orgIdGateways ?? "") + ":" + acessoGateways}
+          orgId={orgIdGateways}
+          moedaDaOrg={moedaDaOrg}
+          podeGerir={acessoGateways === "gestao"}
+        />
       ) : (
         <>
-          {relatorio.isError ? (
+          {classificacao ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3">
+              <p role="status" className="text-sm font-medium text-text" data-testid="recorte-dre">
+                {t("Pendências da DRE")} · {classificacao.moeda} ·{" "}
+                {classificacao.regime === "caixa" ? t("Caixa") : t("Competência")}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setAba("visao_geral")}>
+                  {t("Ver todos os lançamentos")}
+                </Button>
+                <Button type="button" size="sm" onClick={() => setAba("dre")}>
+                  {t("Voltar à DRE")}
+                </Button>
+              </div>
+            </div>
+          ) : relatorio.isError ? (
             <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color:var(--color-error)]/30 bg-[color:var(--color-error-bg)] px-4 py-3 text-sm text-[color:var(--color-error-fg)]">
               {t("Não foi possível carregar o período.")}
               <Button type="button" variant="outline" disabled={relatorio.isFetching} onClick={() => void relatorio.refetch()}>
@@ -459,6 +522,7 @@ export function Faturamento({
           })}
 
           <ListaDeLancamentos
+            regimeDaClassificacao={classificacao?.regime}
             lancamentos={lancamentos.data ?? []}
             estadoLista={lancamentos.isError ? "erro" : lancamentos.isPending ? "carregando" : "pronta"}
             onTentarNovamente={() => void lancamentos.refetch()}

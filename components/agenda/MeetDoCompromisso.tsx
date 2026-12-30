@@ -50,11 +50,17 @@ export function MeetDoCompromisso({
   // número, a correção de uma remarcação não chegou — não tinha caminho pelo
   // produto e acabava mandando o link à mão, fora do CRM.
   const jaEnviado = mesmaConversa && meeting.delivery_state === "sent";
+  const semConfirmacao = meeting.delivery_state === "unconfirmed";
   // Aguardando continua trancando, e isso não é descuido: ali a entrega já está
   // a caminho, e repetir empilharia pedido.
   const aguardando =
     mesmaConversa && ["waiting_for_link", "queued"].includes(meeting.delivery_state);
-  const [confirmando, setConfirmando] = useState(false);
+  const [confirmando, setConfirmando] = useState<{
+    id: string;
+    revision: string;
+    sendTo: string;
+    meeting: MeetingDetail;
+  } | null>(null);
   const ehMeet = (meeting.location_kind ?? "google_meet") === "google_meet";
   const action = useMutation({
     mutationFn: (kind: "retry" | "deliver" | "resend") =>
@@ -160,11 +166,13 @@ export function MeetDoCompromisso({
         </Button>
       )}
       <p className="text-sm">
-        {t(
-          (meeting.delivery_error ? meetingDeliveryErrors[meeting.delivery_error] : null) ??
-            deliveryLabel[meeting.delivery_state] ??
-            (ehMeet ? "Link não enviado ainda." : "Dados não enviados ainda."),
-        )}
+        {semConfirmacao
+          ? t("Não foi possível confirmar o envio. Atualize o compromisso antes de tentar novamente.")
+          : t(
+              (meeting.delivery_error ? meetingDeliveryErrors[meeting.delivery_error] : null) ??
+                deliveryLabel[meeting.delivery_state] ??
+                (ehMeet ? "Link não enviado ainda." : "Dados não enviados ainda."),
+            )}
       </p>
       {meeting.can_manage && meeting.state !== "cancelled" && (
         <div className="space-y-2">
@@ -175,7 +183,10 @@ export function MeetDoCompromisso({
             id={`meet-destination-${id}`}
             className="h-9 w-full rounded-md border border-input bg-surface px-3 text-sm text-text transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             value={sendTo}
-            onChange={(e) => setDestination(e.target.value)}
+            onChange={(e) => {
+              setConfirmando(null);
+              setDestination(e.target.value);
+            }}
             disabled={!meeting.destinations.length || action.isPending}
           >
             {!meeting.destinations.length && (
@@ -191,12 +202,14 @@ export function MeetDoCompromisso({
             size="sm"
             // `state === "failed"` é falha de CRIAR LINK: só tranca onde há link.
             disabled={
-              !sendTo || action.isPending || (ehMeet && meeting.state === "failed") || aguardando
+              !sendTo || action.isPending || (ehMeet && meeting.state === "failed") || aguardando || semConfirmacao
             }
-            onClick={() => (jaEnviado ? setConfirmando(true) : action.mutate("deliver"))}
+            onClick={() => (jaEnviado ? setConfirmando({ id, revision, sendTo, meeting }) : action.mutate("deliver"))}
           >
             {t(
-              aguardando
+              semConfirmacao
+                ? "Envio não confirmado"
+                : aguardando
                 ? "Envio já autorizado"
                 : jaEnviado
                   ? "Enviar de novo"
@@ -207,7 +220,8 @@ export function MeetDoCompromisso({
                       : "Enviar quando ficar pronto",
             )}
           </Button>
-          {confirmando ? (
+          {jaEnviado && confirmando?.meeting === meeting && confirmando.id === id &&
+          confirmando.revision === revision && confirmando.sendTo === sendTo ? (
             /* A confirmação é o que substitui, do lado da tela, a proteção que o
                banco dá ao `deliver`: lá o `return false` em estado `sent` impede
                envio em dobro por clique nervoso, e o `resend` passa reto de
@@ -229,13 +243,13 @@ export function MeetDoCompromisso({
                 <Button
                   size="sm"
                   onClick={() => {
-                    setConfirmando(false);
+                    setConfirmando(null);
                     action.mutate("resend");
                   }}
                 >
                   {t("Mandar de novo")}
                 </Button>
-                <Button size="sm" variant="ghost" onClick={() => setConfirmando(false)}>
+                <Button size="sm" variant="ghost" onClick={() => setConfirmando(null)}>
                   {t("Cancelar")}
                 </Button>
               </div>

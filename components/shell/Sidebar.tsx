@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useT } from "@/hooks/i18n/useT";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { ArrowRight, BookOpen, CaretDoubleLeft, CaretDoubleRight, CaretDown, Gear } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
 import { toggleSidebar } from "@/app/actions/shell/toggleSidebar";
@@ -21,6 +21,41 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { usePrefetchPorIntencao } from "@/hooks/navigation/prefetchPorIntencao";
 
 const CHAVE_GRUPOS_FECHADOS = "sidebar-grupos-fechados";
+const PREFERENCIA_ALTERADA = "helena:grupos-da-barra";
+
+function ouvirGrupos(atualizar: () => void) {
+  const aoMudar = (evento: StorageEvent) => {
+    if (evento.key === CHAVE_GRUPOS_FECHADOS || evento.key === null) atualizar();
+  };
+  window.addEventListener("storage", aoMudar);
+  window.addEventListener(PREFERENCIA_ALTERADA, atualizar);
+  return () => {
+    window.removeEventListener("storage", aoMudar);
+    window.removeEventListener(PREFERENCIA_ALTERADA, atualizar);
+  };
+}
+
+function lerPreferencia() {
+  try {
+    return window.localStorage.getItem(CHAVE_GRUPOS_FECHADOS);
+  } catch {
+    return null;
+  }
+}
+
+function gruposDaPreferencia(valor: string | null) {
+  if (valor && valor.length < 4096) {
+    try {
+      const grupos: unknown = JSON.parse(valor);
+      if (Array.isArray(grupos) && grupos.every((id) => typeof id === "string")) {
+        return new Set<string>(grupos);
+      }
+    } catch {
+      // Preferência inválida. As seções continuam acessíveis.
+    }
+  }
+  return new Set<string>();
+}
 
 interface SidebarContentProps {
   collapsed: boolean;
@@ -89,14 +124,12 @@ export function SidebarContent({
    */
   const ajuda = grupoDoRodape?.items.find((d) => d.href === "/app/ajuda");
 
-  /**
-   * Grupo fechado é preferência POR NAVEGADOR, não por conta: começa vazio (tudo
-   * aberto) em toda renderização — servidor, primeira pintura do cliente e nos
-   * testes, que nunca clicam em nada — e só muda depois do mount, se o
-   * `localStorage` tiver algo salvo. Guardar o CONJUNTO DOS FECHADOS, e não dos
-   * abertos, é o que faz "sem preferência salva" já significar "tudo aberto".
-   */
-  const [gruposFechados, setGruposFechados] = useState<Set<string>>(() => new Set());
+  // O servidor e a hidratação começam com todos os grupos abertos.
+  // A preferência acompanha as abas do navegador e pode ficar só nesta sessão.
+  const salvo = useSyncExternalStore(ouvirGrupos, lerPreferencia, () => null);
+  const [temporario, setTemporario] = useState<string | null>(null);
+  const gruposFechados = useMemo(() => gruposDaPreferencia(temporario ?? salvo), [temporario, salvo]);
+  const idSaudeRodape = useId();
   const navRef = useRef<HTMLElement>(null);
   const [rolagemNav, setRolagemNav] = useState({ acima: false, abaixo: false });
 
@@ -122,26 +155,19 @@ export function SidebarContent({
       observador?.disconnect();
     };
   }, [collapsed, gruposFechados, grupos.length]);
-  useEffect(() => {
-    try {
-      const salvo = window.localStorage.getItem(CHAVE_GRUPOS_FECHADOS);
-      if (salvo) setGruposFechados(new Set(JSON.parse(salvo) as string[]));
-    } catch {
-      // Storage bloqueado (aba privada) — fica tudo aberto, que é o padrão.
-    }
-  }, []);
+
   function toggleGrupo(id: string) {
-    setGruposFechados((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      try {
-        window.localStorage.setItem(CHAVE_GRUPOS_FECHADOS, JSON.stringify([...next]));
-      } catch {
-        // Clique continua funcionando nesta sessão; só não sobrevive a um F5.
-      }
-      return next;
-    });
+    const next = new Set(gruposFechados);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    const valor = JSON.stringify([...next]);
+    try {
+      window.localStorage.setItem(CHAVE_GRUPOS_FECHADOS, valor);
+      setTemporario(null);
+      window.dispatchEvent(new Event(PREFERENCIA_ALTERADA));
+    } catch {
+      setTemporario(valor);
+    }
   }
 
   const brand = useMarcaDaInstalacao();
@@ -208,8 +234,8 @@ export function SidebarContent({
               build — a imagem pré-buildada rejeitaria o domínio do self-hoster.
               Altura fixa e largura livre porque a arte enviada tem proporção
               desconhecida; forçar as duas distorceria o logo de quem configurou. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             {logo ? (
+              // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={logo}
                 alt={nome}
@@ -301,64 +327,16 @@ export function SidebarContent({
           />
         </div>
       )}
-      {/*
-        A DENSIDADE É MEDIDA, NÃO ESTÉTICA.
-
-        O e2e `navegacao.spec.ts` exige que o menu inteiro caiba em 1280×900 sem
-        rolar — porque um grupo abaixo da dobra é indistinguível de um grupo que
-        não existe. Com 18 links a margem era de ~4px: a tela nova de Produtos
-        estourou a dobra por uma linha, e reprovou no CI.
-
-        `py-1.5` → `py-1` (linha de 32px para 28px) e o intervalo entre grupos de
-        12px para 8px devolvem ~90px — folga para o próximo item, em vez de
-        deixar a próxima tela nova repetir esta corrida.
-
-        ⚠️ Isto é remendo de densidade, não conserto estrutural. O menu vai
-        estourar de novo: a saída existente é o HUB (o grupo IA já a usa — nove
-        das treze telas dele moram atrás do "Ver tudo em IA"), e o CRM ainda não
-        tem um. Quando o quinto destino de CRM aparecer, é hub que se cria, não
-        mais 4px que se raspa.
-
-        ✅ O QUINTO APARECEU, e a promessa foi paga. Tarefas (PR #546) levou o
-        CRM a cinco telas e a dobra estourou em 13px — medido em 1280×900,
-        `scrollHeight` 776 contra 763 de altura. O conserto foi `/app/crm`, o
-        hub do grupo: Produtos e Etapas do funil saíram do menu para dentro
-        dele, e nenhum valor deste arquivo mudou por causa disso.
-
-        Fica valendo o mesmo, agora para o próximo grupo: com hub em CRM, IA e
-        Organização, tela nova de qualquer um dos três não pressiona mais o
-        menu. Quem pressionar é um grupo SEM hub — Atendimento (4), Canais (3)
-        ou Análise (3). Quando um deles passar de quatro, a resposta é a mesma:
-        cria-se o hub, não se raspa densidade.
-
-        ✅ ANÁLISE FOI A SEGUINTE, e a regra valeu igual. Atividades (PR #583)
-        levou o grupo a cinco telas e a dobra estourou de novo — medido em
-        1280×900, logado como admin: `scrollHeight` 776 contra 763 de altura
-        visível, 13px de excesso, com o link "Audit Log" 13px abaixo da caixa de
-        conteúdo da nav. O conserto foi `/app/analise`, o hub do grupo: Evolução
-        da IA e Audit Log saíram do menu para dentro dele, e NENHUM valor deste
-        arquivo mudou por causa disso. Sobrou 19px de folga — a mesma que havia
-        antes de Atividades chegar.
-
-        Ficam sem hub Atendimento e Canais (4 e 2 destinos quando isto foi
-        medido) — em qualquer um deles, o quinto destino é que cria o hub, nunca
-        mais densidade raspada. A conta é fechada e vale conferir antes de abrir
-        o PR: cada linha custa 32px (28px de altura + 4px de `space-y-1`), e
-        trocar N destinos do menu por um único link de hub devolve (N-1)×32px.
-        ✅ O RODAPÉ TAMBÉM PESA — e ele não tem hub. O link da Ajuda (#3567) entrou
-        na coluna fixa embaixo: uma linha de 32px (28px de item + `mb-1`) que sai
-        direto da altura desta nav. Medido em 1280×900, o conteúdo daqui NÃO mudou
-        — 744px —, mas a caixa visível caiu de 763 para 731 e o `navegacao.spec.ts`
-        reprovou por 13px. Os 16px devolvidos vieram da MOLDURA, não de item:
-        4px no topo/rodapé desta nav (`p-2` → `px-2 py-1`), 4px no rodapé fixo e
-        2px entre os dois links fixos (`mb-1` → `mb-0.5`). Os `py-1`/`text-sm` de
-        cada destino continuam os mesmos: a regra do hub vale para destino novo,
-        e nenhum destino novo apareceu aqui.
-      */}
+      {/* Nos cinco grupos, a entrada da seção inteira fica junto ao título.
+          A lista se mantém legível em 1280×900 e o rodapé continua fixo.
+          No trilho de ícones, a seção tem um atalho próprio com tooltip. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
         <nav
           ref={navRef}
-          className="flex-1 space-y-2 overflow-y-auto px-2 py-1"
+          className={cn(
+            "flex-1 space-y-2 overflow-y-auto px-2 py-1",
+            !collapsed && "lg:[@media(max-height:839px)]:space-y-1",
+          )}
           aria-label={t("Navegação principal")}
         >
         {grupos.map(({ group, items }, idx) => {
@@ -366,8 +344,32 @@ export function SidebarContent({
           // Recolhido o sidebar inteiro (rail de 64px), o grupo sempre mostra
           // seus itens — não há onde desenhar cabeçalho nem seta para fechá-lo.
           const aberto = collapsed || !gruposFechados.has(group.id);
+          const rotuloHub = group.hub ? t(group.hub.label) : "";
+          const hubAtivo = group.hub?.href === pathname;
+          const hub = group.hub && (
+            <Link
+              href={group.hub.href}
+              {...intencao(group.hub.href)}
+              title={rotuloHub}
+              aria-label={rotuloHub}
+              aria-current={hubAtivo ? "page" : undefined}
+              onClick={onNavigate}
+              className={cn(
+                "flex shrink-0 items-center rounded-md transition-colors duration-fast ease-out focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden",
+                collapsed
+                  ? "mx-auto h-10 w-10 justify-center"
+                  : "min-h-6 gap-1 px-2 text-xs font-medium",
+                hubAtivo
+                  ? "bg-accent text-accent-foreground shadow-xs"
+                  : "text-primary hover:bg-surface-elevated hover:text-text",
+              )}
+            >
+              {!collapsed && <span>{t("Ver tudo")}</span>}
+              <ArrowRight size={collapsed ? 18 : 13} aria-hidden />
+            </Link>
+          );
           return (
-            <div key={group.id} className="space-y-1">
+            <div key={group.id} className={cn("space-y-1", !collapsed && "lg:[@media(max-height:839px)]:space-y-0")}>
               {/* Colapsado, o sidebar tem 64px: seis rótulos ali seriam ilegíveis.
                   Vira um filete separador entre grupos (idx > 0), preservando o
                   agrupamento sem texto. */}
@@ -376,31 +378,37 @@ export function SidebarContent({
                   <div aria-hidden className="mx-2.5 my-1.5 border-t border-border/80" />
                 ) : null
               ) : (
-                <h2 id={tituloId}>
-                  <button
-                    type="button"
-                    onClick={() => toggleGrupo(group.id)}
-                    aria-expanded={aberto}
-                    className="flex w-full items-center justify-between rounded-md px-3 py-1 text-xs font-medium text-text-muted transition-colors duration-fast ease-out hover:bg-surface-elevated hover:text-text focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden"
-                  >
-                    {t(group.label)}
-                    <CaretDown
-                      size={12}
-                      weight="bold"
-                      className={cn(
-                        "shrink-0 text-text-subtle transition-transform duration-fast ease-out",
-                        !aberto && "-rotate-90",
-                      )}
-                      aria-hidden
-                    />
-                  </button>
-                </h2>
+                <div className="flex items-center justify-between gap-1">
+                  <h2 id={tituloId} className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => toggleGrupo(group.id)}
+                      aria-expanded={aberto}
+                      className="flex min-h-6 w-full items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold text-text-muted transition-colors duration-fast ease-out hover:bg-surface-elevated hover:text-text focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden"
+                    >
+                      {t(group.label)}
+                      <CaretDown
+                        size={12}
+                        weight="bold"
+                        className={cn(
+                          "shrink-0 text-text-subtle transition-transform duration-fast ease-out",
+                          !aberto && "-rotate-90",
+                        )}
+                        aria-hidden
+                      />
+                    </button>
+                  </h2>
+                  {aberto && hub}
+                </div>
               )}
               {aberto && (
                 <ul
                   aria-labelledby={collapsed ? undefined : tituloId}
                   aria-label={collapsed ? t(group.label) : undefined}
-                  className="space-y-1"
+                  className={cn(
+                    "space-y-1",
+                    !collapsed && "lg:[@media(max-height:939px)]:space-y-0.5 lg:[@media(max-height:839px)]:space-y-0",
+                  )}
                 >
                   {items.map((item) => {
                     const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
@@ -415,6 +423,7 @@ export function SidebarContent({
                         onClick={onNavigate}
                         className={cn(
                           "relative flex items-center gap-3 rounded-md px-3 py-1 text-sm transition-[background-color,color,box-shadow] duration-fast ease-out focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden",
+                          !collapsed && "lg:[@media(max-height:839px)]:py-0.5",
                           isActive
                             ? "bg-accent font-medium text-accent-foreground shadow-xs"
                             : "text-text-muted hover:bg-surface-elevated hover:text-text",
@@ -450,43 +459,16 @@ export function SidebarContent({
                       </li>
                     );
                   })}
-                  {group.hub && (() => {
-                    const rotuloHub = t(group.hub.label);
-                    const hubAtivo = pathname === group.hub.href;
-                    const linkHub = (
-                      <Link
-                        href={group.hub.href}
-                        {...intencao(group.hub.href)}
-                        title={collapsed ? rotuloHub : undefined}
-                        aria-current={hubAtivo ? "page" : undefined}
-                        onClick={onNavigate}
-                        className={cn(
-                          "flex items-center gap-3 rounded-md px-3 py-1 text-sm transition-[background-color,color,box-shadow] duration-fast ease-out focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden",
-                          hubAtivo
-                            ? "bg-accent font-medium text-accent-foreground shadow-xs"
-                            : "text-text-muted hover:bg-surface-elevated hover:text-text",
-                          collapsed && "mx-auto h-10 w-10 justify-center px-0",
-                        )}
-                      >
-                        <ArrowRight size={18} aria-hidden />
-                        <span className={collapsed ? "sr-only" : "truncate"}>{rotuloHub}</span>
-                      </Link>
-                    );
-                    return (
-                      <li>
-                        {collapsed ? (
-                          <Tooltip>
-                            <TooltipTrigger asChild>{linkHub}</TooltipTrigger>
-                            <TooltipContent side="right" sideOffset={8}>
-                              {rotuloHub}
-                            </TooltipContent>
-                          </Tooltip>
-                        ) : (
-                          linkHub
-                        )}
-                      </li>
-                    );
-                  })()}
+                  {collapsed && hub && (
+                    <li>
+                      <Tooltip>
+                        <TooltipTrigger asChild>{hub}</TooltipTrigger>
+                        <TooltipContent side="right" sideOffset={8}>
+                          {rotuloHub}
+                        </TooltipContent>
+                      </Tooltip>
+                    </li>
+                  )}
                 </ul>
               )}
             </div>
@@ -518,6 +500,8 @@ export function SidebarContent({
               href={rodape.href}
               {...intencao(rodape.href)}
               title={collapsed ? rotuloRodape : undefined}
+              aria-label={rotuloRodape}
+              aria-describedby={mostrarSaudeNoRodape ? idSaudeRodape : undefined}
               aria-current={ativoRodape ? "page" : undefined}
               onClick={onNavigate}
               className={cn(
@@ -532,6 +516,7 @@ export function SidebarContent({
               <span className={collapsed ? "sr-only" : "truncate"}>{rotuloRodape}</span>
               {mostrarSaudeNoRodape && (
                 <ConnectionHealthDot
+                  id={idSaudeRodape}
                   className={cn(collapsed ? "absolute top-1.5 right-1.5" : "ml-auto")}
                 />
               )}

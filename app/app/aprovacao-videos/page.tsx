@@ -8,7 +8,7 @@ import { roleAtLeast } from "@/lib/auth/types";
 import { AprovacaoVideosClient } from "./_client";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Aprovação de Vídeos" };
+export const metadata: Metadata = { title: "Aprovação de vídeos e imagens" };
 
 export default async function AprovacaoVideosPage() {
   const user = await requireAuth();
@@ -38,7 +38,13 @@ export default async function AprovacaoVideosPage() {
         </div>
       }
     >
-      <AprovacaoVideosClient />
+      <AprovacaoVideosClient
+        userId={user.id}
+        orgId={activeOrg.orgId}
+        orgName={activeOrg.name}
+        podeVerImagens={roleAtLeast(activeOrg.role, "manager") || Boolean(user.is_platform_admin && !user.support)}
+        podeAlternar={!user.support && user.organizations.length > 1}
+      />
     </Suspense>
   );
 }

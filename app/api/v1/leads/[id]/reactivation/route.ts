@@ -76,7 +76,10 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     .select("id, expires_at")
     .maybeSingle();
 
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+  if (error?.code === "42501") {
+    return fail("forbidden", t("Você não tem permissão para decidir esta retomada."), 403, { requestId });
+  }
+  if (error) return fail("internal_error", t("Não foi possível confirmar a decisão. Atualize o negócio."), 500, { requestId });
   if (!decidida) {
     // Não distinguimos "não existe" de "já não está pendente" na MENSAGEM por
     // vazamento? Não: aqui distinguir ajuda e não expõe nada — a pessoa precisa
@@ -84,6 +87,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     const { data: existe } = await supabase
       .from("crm_lead_reactivations")
       .select("status")
+      .eq("organization_id", orgId)
       .eq("id", proposal_id)
       .eq("lead_id", leadId)
       .maybeSingle();
@@ -100,9 +104,10 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     return fail("not_found", t("Sugestão não encontrada."), 404, { requestId });
   }
 
-  const { data: lead } = await supabase
+  const { data: lead, error: leadErr } = await supabase
     .from("crm_leads")
     .select("contact_id")
+    .eq("organization_id", orgId)
     .eq("id", leadId)
     .maybeSingle();
   const contactId = (lead as { contact_id: string | null } | null)?.contact_id ?? null;
@@ -120,9 +125,15 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // confirmações repetidas" — e vale igual aqui. Na prática é raro (lead com
   // follow-up agendado está `em_voo`, não `em_risco`, e não recebe proposta),
   // mas o raro acontece quando o agente agenda ENTRE a proposta e o clique.
-  let envioAgendado = false;
-  if (decision === "accept" && contactId) {
-    const { data: pendente } = await supabase
+  // A decisão já foi gravada. Só afirmar que agendou após obter um recibo
+  // da mesma empresa e do mesmo contato, pela sessão que tomou a decisão.
+  async function agendarRetorno() {
+    if (decision !== "accept") return "dispensado";
+    if (leadErr?.code === "42501") return "negado";
+    if (leadErr || !lead) return "indisponivel";
+    if (!contactId) return "sem_contato";
+    // Um retorno vencido ainda habilitado também pode estar prestes a sair.
+    const pendencia = () => supabase
       .from("cron_jobs")
       .select("id")
       .eq("organization_id", orgId)
@@ -130,10 +141,14 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
       .eq("kind", "at")
       .eq("job_kind", "followup_turn")
       .eq("enabled", true)
-      .gt("next_run_at", new Date().toISOString())
+      .is("cancelled_at", null)
+      .limit(1)
       .maybeSingle();
-    if (!pendente) {
-      const { error: cronErr } = await supabase.from("cron_jobs").insert({
+    const antes = await pendencia();
+    if (antes.error) return antes.error.code === "42501" ? "negado" : "indisponivel";
+    if (antes.data?.id) return "pendente";
+    const { data: recibo, error: cronErr } = await supabase.from("cron_jobs")
+      .insert({
         organization_id: orgId,
         contact_id: contactId,
         kind: "at",
@@ -148,11 +163,28 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
           source: "reactivation",
           proposal_id,
         },
-      });
-      envioAgendado = !cronErr;
+      })
+      .select("id,organization_id,contact_id,kind,job_kind,enabled")
+      .maybeSingle();
+    if (cronErr?.code === "42501") return "negado";
+    if (cronErr?.code === "23505") {
+      // Violação de unicidade não comprova qual fila ou contato motivou o conflito.
+      const atual = await pendencia();
+      if (atual.error) return atual.error.code === "42501" ? "negado" : "indisponivel";
+      return atual.data?.id ? "pendente" : "conflito";
     }
+    if (cronErr || !recibo?.id || recibo.organization_id !== orgId || recibo.contact_id !== contactId ||
+        recibo.kind !== "at" || recibo.job_kind !== "followup_turn" || recibo.enabled !== true) return "incerto";
+    return "agendado";
   }
 
+  const resultado = await agendarRetorno();
+  const envioAgendado = resultado === "agendado";
+  const details = {
+    decisao_registrada: true,
+    status: decision === "accept" ? "accepted" : "dismissed",
+    envio_agendado: resultado === "incerto" ? null : envioAgendado,
+  };
   const atividade = await emitLeadActivity(supabase, {
     organizationId: orgId,
     leadId,
@@ -184,10 +216,20 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     });
     return fail(
       "activity_write_failed",
-      t("A decisão não pôde ser registrada. Nada foi enviado ao cliente."),
+      t("A decisão foi salva, mas faltou registrar a atividade. Confira o histórico e a fila antes de continuar."),
       500,
-      { requestId },
+      { requestId, details },
     );
+  }
+
+  if (resultado === "negado") {
+    return fail("forbidden", t("Retomada aprovada. Sem permissão para consultar ou agendar o retorno. Confira a fila com o responsável."), 403, { requestId, details });
+  }
+  if (resultado === "conflito") {
+    return fail("state_conflict", t("Retomada aprovada. Houve um conflito no agendamento. Confira a fila antes de continuar."), 409, { requestId, details });
+  }
+  if (resultado === "indisponivel" || resultado === "incerto") {
+    return fail("reactivation_schedule_unconfirmed", t("Retomada aprovada. Não foi possível confirmar o agendamento. Confira a fila antes de continuar."), 500, { requestId, details });
   }
 
   return ok(

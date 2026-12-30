@@ -22,9 +22,9 @@ import { pgComoSupabase } from "../pg-como-supabase";
  * nunca SQL escrito à mão: SQL à mão prova que o banco se defende, e o que
  * está em disputa é o que o código manda.
  *
- * As duas bordas de autenticação da rota de LGPD são as ÚNICAS coisas
- * substituídas (`createClient` e `requireRole`). O corpo da rota — a cascata,
- * a ordem, o objeto do UPDATE — é o de produção.
+ * A sessão autenticada e o cliente administrativo usam conexões distintas
+ * do mesmo banco efêmero. A rota, a cascata e os handlers são os de produção.
+ * As bordas de autenticação e suporte permanecem sob controle do teste.
  */
 const container = process.env.TEST_DB_CONTAINER;
 if (!container) {
@@ -46,6 +46,10 @@ const requestDbPool = new pg.Pool({
   max: 1,
 });
 let requestUser = USUARIO;
+
+// O cliente administrativo usa o pool da suíte. A sessão de quem fez a
+// requisição continua em requestDbPool, com o papel e as claims do usuário.
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => db }));
 
 /**
  * A rota de LGPD é um Route Handler: ela busca o client dela sozinha. Trocamos

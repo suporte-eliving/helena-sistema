@@ -653,6 +653,7 @@ interface UnifiedEditorialItem {
 
 export function AgendaPage() {
 	const { data, accountId, refresh } = useWorkspace();
+	const canOpenMarketing = readWorkspaceSocialSnapshot(data).canOpenMarketing;
 	const searchParams = useSearchParams();
 	const queryAssetId = searchParams.get("asset") || "";
 
@@ -713,7 +714,7 @@ export function AgendaPage() {
 				assetName,
 				caption: pub.caption || "",
 				whenIso,
-				isScheduled: Boolean(pub.scheduledFor),
+				isScheduled: pub.status === "scheduled",
 				dateKey: zonedDateKey(whenIso, orgTimeZone),
 				timeLabel: formatTimeOnly(whenIso, orgTimeZone),
 				statusLabel: statusInfo.label,
@@ -913,6 +914,7 @@ export function AgendaPage() {
 		) || [];
 
 	function renderEditorialItemCard(item: UnifiedEditorialItem) {
+		const noMarketing = item.rawSocial && ["review", "draft", "unconfirmed"].includes(item.rawSocial.status);
 		return (
 			<div className="ops-item" key={item.uid}>
 				<div className="ops-row between wrap" style={{ gap: 8 }}>
@@ -983,7 +985,16 @@ export function AgendaPage() {
 							</a>
 						))}
 
-					{item.kind === "social" && (
+					{noMarketing && (
+						canOpenMarketing ? (
+							<a className="ops-button small" href="/app/marketing/postagens" target="_top">
+								Conferir no Marketing
+							</a>
+						) : (
+							<span>Peça a um gestor que confira a postagem no Marketing antes de repetir.</span>
+						)
+					)}
+					{item.kind === "social" && !noMarketing && (
 						<>
 							<button
 								type="button"

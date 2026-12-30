@@ -32,6 +32,10 @@ import {
   conferirAlteracaoDeRecorrencia,
   conferirContaDoLancamento,
 } from "@/lib/financeiro/conta-do-lancamento";
+import {
+  AVISO_CLASSIFICACAO_ALTERADA,
+  conferirPlanoDoCatalogo,
+} from "@/lib/financeiro/plano-do-catalogo";
 import { grupoDrePadrao } from "@/lib/financeiro/gerencial";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -136,6 +140,11 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
         requestId,
       });
     }
+  }
+  const plano = await conferirPlanoDoCatalogo(supabase, authz.org.orgId, e.tipo, linha, undefined);
+  if (!plano.ok) {
+    const status = { validation_failed: 422, conflict: 409, not_found: 404, internal_error: 500 } as const;
+    return fail(plano.codigo, t(plano.mensagem), status[plano.codigo], { requestId });
   }
   if (temColunaDeMoeda(e.tipo)) {
     const moeda = await moedaConfirmadaDaOrganizacao(supabase, authz.org.orgId);
@@ -255,13 +264,18 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
       });
     }
   }
-  const { data, error } = await supabase
+  const plano = await conferirPlanoDoCatalogo(supabase, authz.org.orgId, e.tipo, campos, base.data.id);
+  if (!plano.ok) {
+    const status = { validation_failed: 422, conflict: 409, not_found: 404, internal_error: 500 } as const;
+    return fail(plano.codigo, t(plano.mensagem), status[plano.codigo], { requestId });
+  }
+  let edicao = supabase
     .from(e.tabela)
-    .update(campos)
+    .update(plano.versao ? { ...campos, updated_at: new Date().toISOString() } : campos)
     .eq("id", base.data.id)
-    .eq("organization_id", authz.org.orgId)
-    .select(COLUNAS_POR_ENTIDADE[e.tipo])
-    .maybeSingle();
+    .eq("organization_id", authz.org.orgId);
+  if (plano.versao) edicao = edicao.eq("updated_at", plano.versao);
+  const { data, error } = await edicao.select(COLUNAS_POR_ENTIDADE[e.tipo]).maybeSingle();
 
   if (error) {
     if (error.code === "23505") {
@@ -283,6 +297,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     }
     return fail("internal_error", error.message, 500, { requestId });
   }
+  if (!data && plano.versao) return fail("conflict", t(AVISO_CLASSIFICACAO_ALTERADA), 409, { requestId });
   if (!data) return fail("not_found", t("Não encontrado."), 404, { requestId });
 
   void audit({

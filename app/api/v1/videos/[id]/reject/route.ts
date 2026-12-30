@@ -5,11 +5,11 @@ import { z } from "zod";
 
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { alterarVideoDaFila } from "@/lib/video-approval/edicao";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
-import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { rejectVideoSchema, type SocialVideoQueueRecord } from "@/lib/video-approval/types";
+import { rejectVideoSchema } from "@/lib/video-approval/types";
 
 export const dynamic = "force-dynamic";
 
@@ -36,7 +36,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
     return fail("validation_failed", "Identificador de vídeo inválido.", 400, { requestId });
   }
 
-  const rawBody = await req.json().catch(() => ({}));
+  const rawBody = req.body ? await req.json().catch(() => null) : {};
   const parsed = rejectVideoSchema.safeParse(rawBody ?? {});
   if (!parsed.success) {
     return fail("validation_failed", "Motivo de reprovação inválido.", 422, {
@@ -48,32 +48,12 @@ export async function POST(req: NextRequest, context: RouteContext) {
   const reason = parsed.data.reason.trim();
   const admin = createAdminClient();
 
-  const { data: updated, error } = await admin
-    .from("social_video_queue")
-    .update({
-      status: "rejected",
-      rejected_reason: reason || null,
-      scheduled_for: null,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", id)
-    .eq("organization_id", authz.org.orgId)
-    .select("*")
-    .maybeSingle();
-
-  if (error) {
-    logger.error("video_approval.reject: erro ao reprovar video", {
-      requestId,
-      organizationId: authz.org.orgId,
-      videoId: id,
-      error: error.message,
-    });
-    return fail("internal_error", "Não foi possível reprovar o vídeo.", 500, { requestId });
-  }
-
-  if (!updated) {
-    return fail("not_found", "Vídeo não encontrado nesta organização.", 404, { requestId });
-  }
+  const r = await alterarVideoDaFila(admin, authz.org.orgId, id, {
+    status: "rejected", rejected_reason: reason || null, scheduled_for: null,
+    next_retry_at: null, updated_at: new Date().toISOString(),
+  }, parsed.data.expectedUpdatedAt);
+  if (!r.ok) return fail(r.code, r.message, r.status, { requestId });
+  const updated = r.item;
 
   await audit({
     action: "video_approval.rejected",
@@ -84,9 +64,9 @@ export async function POST(req: NextRequest, context: RouteContext) {
     requestId,
     metadata: {
       has_reason: Boolean(reason),
-      character_name: (updated as SocialVideoQueueRecord).character_name,
+      character_name: updated.character_name,
     },
   });
 
-  return ok({ item: updated as SocialVideoQueueRecord }, { requestId });
+  return ok({ item: updated }, { requestId });
 }

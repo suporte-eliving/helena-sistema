@@ -126,6 +126,7 @@ describe("Rotas REST /api/v1/operacoes/**", () => {
     });
     expect(auditMock).toHaveBeenCalledWith(
       expect.objectContaining({
+        organizationId: ORG_ID, actorUserId: "user-admin",
         action: "operacoes.corporate_partner_saved",
         resourceId: "socio-1",
       }),
@@ -197,6 +198,7 @@ describe("Rotas REST /api/v1/operacoes/**", () => {
     });
     expect(auditMock).toHaveBeenCalledWith(
       expect.objectContaining({
+        organizationId: ORG_ID, actorUserId: "user-mgr",
         action: "operacoes.tax_obligation_settled",
         resourceId: OBRIGACAO_ID,
       }),

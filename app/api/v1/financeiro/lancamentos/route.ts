@@ -24,9 +24,12 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { moedaConfirmadaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { dreQuerySchema } from "@/lib/financeiro/gerencial";
 import { conferirContaDoLancamento } from "@/lib/financeiro/conta-do-lancamento";
+import { conferirPlanoDoLancamento } from "@/lib/financeiro/plano-do-lancamento";
 import { lancamentosComObrigacao } from "@/lib/financeiro/vinculos-operacoes";
 import { lerConjunto } from "@/lib/operacoes/paginas";
+import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createClient } from "@/lib/supabase/server";
 
@@ -66,6 +69,16 @@ export async function GET(req: NextRequest): Promise<Response> {
   const ate = url.searchParams.get("ate");
   const status = url.searchParams.get("status");
   const semPlano = url.searchParams.get("sem_plano") === "1";
+  const regime = url.searchParams.get("regime");
+  const moeda = url.searchParams.get("moeda");
+  // A consulta comum continua aceitando períodos abertos. O recorte da DRE,
+  // por sua vez, só existe para uma moeda, um regime e um período completos.
+  if (regime !== null || moeda !== null) {
+    if (!semPlano || status !== null || !moeda || !/^[A-Z]{3}$/.test(moeda) ||
+        !dreQuerySchema.safeParse({ de, ate, regime }).success) {
+      return fail("validation_failed", "Filtro de classificação da DRE inválido.", 422, { requestId });
+    }
+  }
 
   if (de && !dataIsoSchema.safeParse(de).success) {
     return fail("validation_failed", "Data inicial inválida.", 422, { requestId });
@@ -86,9 +99,21 @@ export async function GET(req: NextRequest): Promise<Response> {
       .order("entry_date", { ascending: false })
       .order("id");
 
-    if (de) q = q.gte("entry_date", de);
-    if (ate) q = q.lte("entry_date", ate);
-    if (status === "pending" || status === "paid") q = q.eq("status", status);
+    if (regime && moeda && de && ate) {
+      // Mesmo recorte de fn_dre_gerencial. São datas civis já validadas.
+      // O Postgres aplica o mesmo fuso da sessão a paid_at e ao limite diário.
+      const coluna = regime === "caixa" ? "paid_at" : "competence_date";
+      const ultimo = regime === "caixa" ? ate + "T23:59:59.999999" : ate;
+      q = q.eq("currency", moeda).or(
+        `and(${coluna}.gte.${de},${coluna}.lte.${ultimo}),` +
+        `and(${coluna}.is.null,entry_date.gte.${de},entry_date.lte.${ate})`,
+      );
+      q = regime === "caixa" ? q.eq("status", "paid") : q.in("status", ["paid", "pending"]);
+    } else {
+      if (de) q = q.gte("entry_date", de);
+      if (ate) q = q.lte("entry_date", ate);
+      if (status === "pending" || status === "paid") q = q.eq("status", status);
+    }
     if (semPlano) q = q.is("account_plan_id", null).is("sale_id", null);
 
     return q.range(inicio, fim);
@@ -165,6 +190,14 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail(recusa.codigo, recusa.mensagem, recusa.codigo === "internal_error" ? 500 : 422, { requestId });
   }
 
+  const plano = await conferirPlanoDoLancamento(
+    supabase, authz.org.orgId, lido.data.account_plan_id, lido.data.direction,
+  );
+  if (plano) {
+    return fail(plano.codigo, traduzir(plano.mensagem, authz.user.idioma),
+      plano.codigo === "internal_error" ? 500 : 422, { requestId });
+  }
+
   const bloqueio = await intencao.reservar();
   if (bloqueio) return bloqueio;
 
@@ -208,6 +241,8 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
   await intencao.confirmar(data.id);
   await audit({
+    organizationId: authz.org.orgId,
+    actorUserId: authz.user.id,
     action: "financeiro.lancamento_criado",
     resourceType: "financial_entry",
     resourceId: data.id,

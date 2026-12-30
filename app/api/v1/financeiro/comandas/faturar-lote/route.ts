@@ -238,6 +238,8 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   if (faturados > 0) {
     await audit({
+      organizationId: authz.org.orgId,
+      actorUserId: authz.user.id,
       action: "comanda.faturada_em_lote",
       resourceType: "sale",
       requestId,

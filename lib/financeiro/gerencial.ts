@@ -113,15 +113,17 @@ export function statusExecucaoOrcamento(
   faixa: FaixaExecucaoOrcamento;
   diferenca_cents: number;
 } {
-  const percentual =
-    budgetCents > 0 ? Math.round((realizedCents / budgetCents) * 100) : realizedCents > 0 ? 100 : 0;
+  // A faixa usa o valor em centavos. Arredondar antes da comparação pode
+  // antecipar o cumprimento da meta ou esconder um excesso de um centavo.
+  const proporcao = budgetCents > 0 ? realizedCents / budgetCents : realizedCents > 0 ? 1 : 0;
+  const percentual = Math.round(proporcao * 10_000) / 100;
 
   if (direction === "out") {
     const diferenca_cents = budgetCents - realizedCents;
     const faixa: FaixaExecucaoOrcamento =
-      (budgetCents === 0 && realizedCents > 0) || percentual > 100
+      realizedCents > budgetCents
         ? "estouro"
-        : percentual >= 85
+        : proporcao >= 0.85
           ? "atencao"
           : "saudavel";
     return { percentual, faixa, diferenca_cents };
@@ -129,27 +131,52 @@ export function statusExecucaoOrcamento(
 
   const diferenca_cents = realizedCents - budgetCents;
   const faixa: FaixaExecucaoOrcamento =
-    percentual >= 100 ? "meta_batida" : percentual >= 70 ? "em_andamento" : "abaixo_da_meta";
+    proporcao >= 1 ? "meta_batida" : proporcao >= 0.7 ? "em_andamento" : "abaixo_da_meta";
   return { percentual, faixa, diferenca_cents };
 }
 
 export const JANELA_MAXIMA_DIAS_RELATORIO = 400;
 
-export const dreQuerySchema = z
-  .object({
-    de: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inicial inválida."),
-    ate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data final inválida."),
-    regime: z.enum(["competencia", "caixa"]).default("competencia"),
-  })
-  .refine((v) => v.de <= v.ate, {
-    message: "A data inicial é depois da final.",
-  })
-  .refine(
-    (v) => (Date.parse(v.ate) - Date.parse(v.de)) / 86_400_000 <= JANELA_MAXIMA_DIAS_RELATORIO,
-    {
-      message: "O período não pode passar de 400 dias.",
-    },
-  );
+export function dataCivilDoRelatorio(valor: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(valor) || valor.startsWith("0000-")) return false;
+  const data = new Date(valor + "T00:00:00.000Z");
+  return Number.isFinite(data.getTime()) && data.toISOString().slice(0, 10) === valor;
+}
+
+export function erroDoPeriodo(
+  de: string, ate: string,
+  t: (texto: string) => string = (texto) => texto,
+): string | null {
+  if (!de || !ate) return t("Preencha as duas datas do período.");
+  if (!dataCivilDoRelatorio(de)) return t("Data inicial inválida.");
+  if (!dataCivilDoRelatorio(ate)) return t("Data final inválida.");
+  if (de > ate) return t("A data inicial é depois da final.");
+  if ((Date.parse(ate) - Date.parse(de)) / 86_400_000 > JANELA_MAXIMA_DIAS_RELATORIO) {
+    return t("O período não pode passar de 400 dias.");
+  }
+  return null;
+}
+
+export const dreQuerySchema = z.object({
+  de: z.string(),
+  ate: z.string(),
+  regime: z.enum(["competencia", "caixa"]).default("competencia"),
+}).superRefine(({ de, ate }, ctx) => {
+  const message = erroDoPeriodo(de, ate);
+  if (message) ctx.addIssue({ code: "custom", message });
+});
+
+export type PendenciasDre = { regime: "competencia" | "caixa"; moeda: string };
+
+export function caminhoDosLancamentos(de: string, ate: string, filtro: PendenciasDre | null): string {
+  const p = new URLSearchParams({ de, ate });
+  if (filtro) {
+    p.set("sem_plano", "1");
+    p.set("regime", filtro.regime);
+    p.set("moeda", filtro.moeda);
+  }
+  return "/api/v1/financeiro/lancamentos?" + p;
+}
 
 export const orcadoVsRealizadoQuerySchema = z.object({
   mes: mesOrcamentoSchema,
@@ -180,4 +207,3 @@ export function blocosPorMoedaGenerico<T>(
     a === moedaPadrao ? -1 : b === moedaPadrao ? 1 : a.localeCompare(b),
   );
 }
-

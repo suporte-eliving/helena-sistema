@@ -57,6 +57,8 @@ export type { ChannelSessionRef } from "./session-ref";
 export type {
   ChannelAdapter,
   ChannelCapabilities,
+  ChannelGroup,
+  ChannelGroupParticipant,
   ChannelProvider,
   ContatoDoAparelho,
   ProviderDeMensagem,

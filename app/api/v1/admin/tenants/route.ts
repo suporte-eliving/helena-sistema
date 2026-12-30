@@ -7,6 +7,7 @@ import { falhaDaEscritaDePlatformAdmin, requirePlatformAdmin, requirePlatformAdm
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { invalidarUsuario } from "@/lib/auth/cache-curto";
 import { createHash, randomUUID } from "node:crypto";
 import { lerPlano } from "@/lib/cobranca/dono";
 import { moduloLigado } from "@/lib/instalacao/modulos";
@@ -128,12 +129,20 @@ export async function POST(req: NextRequest) {
   }
   const normalizado = { ...parsed.data, owner_email: parsed.data.owner_email.trim().toLowerCase() };
   const request = cobrancaLigada ? { ...normalizado, plan: undefined } : normalizado;
-  const { data: org, error } = await admin.rpc("fn_create_tenant_with_owner", {
-    p_actor: adminCtx.user.id,
-    p_key: key,
-    p_request: request,
-    p_hash: createHash("sha256").update(JSON.stringify(request)).digest("hex"),
-  });
+  // A criação já vincula o ator, mesmo se o proprietário for assumir depois.
+  let gravacao;
+  invalidarUsuario(adminCtx.user.id);
+  try {
+    gravacao = await admin.rpc("fn_create_tenant_with_owner", {
+      p_actor: adminCtx.user.id,
+      p_key: key,
+      p_request: request,
+      p_hash: createHash("sha256").update(JSON.stringify(request)).digest("hex"),
+    });
+  } finally {
+    invalidarUsuario(adminCtx.user.id);
+  }
+  const { data: org, error } = gravacao;
   if (error) {
     // Corrida: a chave desligou ou o plano foi arquivado entre a leitura acima e
     // a função (Task 5 levanta 22023 com a mensagem). Sem isto, o 22023 caía no

@@ -33,6 +33,9 @@ import { createClient } from "@/lib/supabase/server";
  *  4. **Resposta antiga (sem as etapas) não desenha seletor vazio.**
  */
 
+vi.mock("@/lib/auth/require-role", () => ({
+  requireRole: async () => ({ ok: true, user: { idioma: "pt-BR" }, org: { orgId: ORG } }),
+}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/users/nome-do-atendente", () => ({ nomesDosAtendentes: async () => new Map() }));
 

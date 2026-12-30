@@ -11,8 +11,14 @@ const state = vi.hoisted(() => ({
   filters: [] as unknown[][],
   admin: vi.fn(),
 }));
+vi.mock("@/lib/auth/server", () => ({
+  loadAuthUser: async () => state.user ? { id: "user-a", idioma: "pt-BR" } : null,
+  orgAtivaSemPortao: async () => ({ orgId: "org-a", role: "viewer", org_status: "active" }),
+  mfaEmDivida: async () => false,
+}));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
+    rpc: async () => ({ data: "viewer", error: null }),
     auth: {
       getUser: async () => ({ data: { user: state.user ? { id: "user-a" } : null }, error: null }),
     },

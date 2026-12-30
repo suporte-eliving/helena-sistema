@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { useT } from "@/hooks/i18n/useT";
 import {
@@ -18,18 +18,22 @@ import { useAnonymizeContact } from "@/hooks/contacts/useAnonymizeContact";
 
 interface Props {
   contactId: string;
+  organizationId: string;
+  retomada: boolean;
   open: boolean;
   onOpenChange: (v: boolean) => void;
 }
 
 const CONFIRM_TEXT = "ANONIMIZAR";
 
-export function AnonymizeDialog({ contactId, open, onOpenChange }: Props) {
+export function AnonymizeDialog({ contactId, organizationId, retomada, open, onOpenChange }: Props) {
   const t = useT();
   const anon = useAnonymizeContact();
   const [step, setStep] = useState<1 | 2>(1);
   const [justification, setJustification] = useState("");
   const [confirm, setConfirm] = useState("");
+  const enviando = useRef(false);
+  const justificativaValida = justification.trim().length >= 10 && justification.length <= 1000;
 
   function reset() {
     setStep(1);
@@ -38,31 +42,43 @@ export function AnonymizeDialog({ contactId, open, onOpenChange }: Props) {
   }
 
   async function handleSubmit() {
+    if (!open || step !== 2 || confirm !== CONFIRM_TEXT || !justificativaValida) return;
+    if (enviando.current || anon.isPending) return;
+    enviando.current = true;
     try {
       const res = await anon.mutateAsync({
         contact_id: contactId,
+        expected_organization_id: organizationId,
+        expected_anonymized: retomada,
         justification: justification.trim(),
       });
-      // Três desfechos, e o do meio existia sem nome: uma cascata retomada —
-      // leads e atividades redigidas AGORA, num contato cujo `is_anonymized` já
-      // era verdadeiro — dizia "Contato já estava anonimizado.", que é a frase
-      // que descreve o DEFEITO. O toast afirmava que nada tinha acontecido no
-      // exato momento em que a redação pendente acabara de acontecer.
-      if (res.data.action === "resumed") {
-        toast.success(t("Anonimização retomada: o que faltava foi redigido agora."));
+      const limite = {
+        description: t("O sistema não informa se houve alterações nas interações do Instagram."),
+      };
+      if (res.data.contact_id !== contactId) {
+        toast.error(t("Não foi possível confirmar o contato. Reabra a ficha."));
+        return;
+      }
+      if (res.data.redaction_partial) {
+        toast.warning(t("Algumas etapas falharam. Confira a ficha e retome a anonimização."), limite);
+      } else if (res.data.action === "resumed") {
+        toast.success(t("A retomada atualizou registros vinculados ao contato."), limite);
       } else if (res.data.action === "already_anonymized") {
-        toast.info(t("Contato já estava anonimizado, e não faltava nada."));
+        toast.info(t("O pedido foi reprocessado. A data original foi mantida."), limite);
       } else {
-        toast.success(t("Contato anonimizado."));
+        toast.success(t("Contato anonimizado."), limite);
       }
       reset();
       onOpenChange(false);
     } catch {
       // hook handles toast
+    } finally {
+      enviando.current = false;
     }
   }
 
   function handleOpenChange(v: boolean) {
+    if (enviando.current || anon.isPending) return;
     if (!v) reset();
     onOpenChange(v);
   }
@@ -71,11 +87,15 @@ export function AnonymizeDialog({ contactId, open, onOpenChange }: Props) {
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle className="text-error-fg">{t("Anonimizar contato (LGPD)")}</DialogTitle>
+          <DialogTitle className="text-error-fg">
+            {retomada ? t("Retomar anonimização (LGPD)") : t("Anonimizar contato (LGPD)")}
+          </DialogTitle>
           <DialogDescription>
-            {t(
-              "Esta ação é irreversível. O nome será substituído por \"Cliente Anonimizado #N\", email, telefone e documento serão limpos, e atividades terão conteúdo redigido.",
-            )}
+            {retomada
+              ? t("Esta ação é irreversível. O pedido será reprocessado e a data original será preservada.")
+              : t("Esta ação é irreversível. O nome será substituído por \"Cliente Anonimizado #N\", email, telefone e documento serão limpos, e atividades terão conteúdo redigido.")}
+            {" "}
+            {t("A revisão inclui interações do Instagram registradas aqui e ligadas a este contato, diretamente ou pela conversa. O sistema não informa quais interações foram alteradas.")}
           </DialogDescription>
         </DialogHeader>
 
@@ -88,6 +108,7 @@ export function AnonymizeDialog({ contactId, open, onOpenChange }: Props) {
                 value={justification}
                 onChange={(e) => setJustification(e.target.value)}
                 placeholder={t("Ex.: Solicitação formal do titular via email em DD/MM/YYYY")}
+                maxLength={1000}
                 rows={4}
               />
               <p className="text-xs tabular-nums text-muted-foreground">
@@ -101,7 +122,7 @@ export function AnonymizeDialog({ contactId, open, onOpenChange }: Props) {
               <Button
                 variant="destructive"
                 onClick={() => setStep(2)}
-                disabled={justification.trim().length < 10}
+                disabled={!justificativaValida}
               >
                 {t("Continuar")}
               </Button>
@@ -129,9 +150,11 @@ export function AnonymizeDialog({ contactId, open, onOpenChange }: Props) {
               <Button
                 variant="destructive"
                 onClick={handleSubmit}
-                disabled={confirm !== CONFIRM_TEXT || anon.isPending}
+                disabled={!justificativaValida || confirm !== CONFIRM_TEXT || anon.isPending}
               >
-                {anon.isPending ? t("Anonimizando…") : t("Anonimizar permanentemente")}
+                {anon.isPending
+                  ? t("Anonimizando…")
+                  : retomada ? t("Confirmar retomada") : t("Anonimizar permanentemente")}
               </Button>
             </DialogFooter>
           </div>

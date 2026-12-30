@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { usePathname } from "next/navigation";
+import { useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { useT } from "@/hooks/i18n/useT";
@@ -17,7 +18,16 @@ import {
 import { Button } from "@/components/ui/button";
 import { setActiveOrg } from "@/app/actions/shell/setActiveOrg";
 
+// A entrada em /app redireciona para a primeira tela permitida. Abrir o
+// menu nessa página transitória perderia a escolha no redirecionamento.
+const semEventos = () => () => {};
+const noNavegador = () => true;
+const noServidor = () => false;
+
 export function TenantSwitcher() {
+  const caminho = usePathname();
+  const hidratado = useSyncExternalStore(semEventos, noNavegador, noServidor);
+  const entrando = !hidratado || caminho === "/app" || caminho === "/app/";
   const t = useT();
   const user = useUser();
   const active = useActiveOrg();
@@ -41,7 +51,9 @@ export function TenantSwitcher() {
   if (user.organizations.length <= 1 && !user.is_platform_admin) return null;
 
   return (
-    <DropdownMenu>
+    // O cabeçalho é sticky. Bloquear a rolagem do body ao abrir o menu
+    // muda sua referência e desloca o seletor para fora da janela em páginas longas.
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         {/*
           ⚠️ NO CELULAR ESTE BOTÃO É SÓ O ÍCONE, e isso não é economia de estilo:
@@ -66,7 +78,8 @@ export function TenantSwitcher() {
         <Button
           variant="ghost"
           size="sm"
-          disabled={isPending || !!user.support}
+          disabled={entrando || isPending || !!user.support}
+          aria-busy={entrando || isPending || undefined}
           className="gap-2 font-medium text-text hover:bg-surface-elevated"
           aria-label={`${t("Organização")}: ${active?.name ?? t("Selecionar org")}`}
           title={user.support ? "Saia do acompanhamento para trocar de organização" : undefined}
@@ -79,7 +92,7 @@ export function TenantSwitcher() {
           <CaretDown size={12} aria-hidden className="hidden shrink-0 text-text-muted md:inline" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-[220px]">
+      <DropdownMenuContent data-menu-empresa="" align="start" className="min-w-[220px]">
         {user.organizations.map((org) => (
           <DropdownMenuItem
             key={org.organization_id}

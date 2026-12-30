@@ -5,8 +5,10 @@ import type { NextRequest } from "next/server";
 import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { listarContasPublicacaoCrm, type EstadoContasPublicacaoCrm } from "@/lib/channels/social/publicacao";
+import { traduzir } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { TAMANHO_DA_PAGINA } from "@/lib/supabase/pagina";
 import { temDriveConectadoViaMaton } from "@/lib/video-approval/google-drive";
 import {
   DEFAULT_COVER_TIMESTAMP_MS,
@@ -80,6 +82,70 @@ function mapSourcePublic(row: Record<string, unknown> | null): SocialDriveSource
   };
 }
 
+type LinhaDaEmpresa = { id: string; organization_id: string };
+type Pagina<T> = { data: T[] | null; count: number | null; error: unknown };
+type Resumo = LinhaDaEmpresa & Pick<SocialVideoQueueRecord,
+  "status" | "character_name" | "views_count" | "likes_count" | "comments_count" |
+  "shares_count" | "saves_count" | "leads_count"
+>;
+
+// Um limite de linhas do PostgREST pode devolver uma lista parcial sem erro.
+// Ordem estável e ids distintos evitam aceitar páginas que repetem um recibo.
+async function lerPaginas<T extends LinhaDaEmpresa>(
+  orgId: string, ler: (inicio: number, fim: number) => PromiseLike<Pagina<T>>,
+): Promise<T[] | null> {
+  const resultado: T[] = [];
+  const vistos = new Set<string>();
+  const tamanho = TAMANHO_DA_PAGINA;
+  // A instância pode ter max_rows menor. Avance pelo número lido e
+  // confira o mesmo total a cada página, inclusive se o teto for baixo.
+  let total: number | null = null;
+  do {
+    const inicio = resultado.length;
+    const { data, count, error } = await ler(inicio, inicio + tamanho - 1);
+    if (error || !Array.isArray(data) || count === null || !Number.isSafeInteger(count) ||
+        count < 0 || (total !== null && total !== count) ||
+        data.length > Math.min(tamanho, count - inicio) || (!data.length && count !== inicio)) return null;
+    total = count;
+    for (const item of data) {
+      if (!item?.id || item.organization_id !== orgId || vistos.has(item.id)) return null;
+      vistos.add(item.id);
+      resultado.push(item);
+    }
+  } while (resultado.length < total);
+  return resultado;
+}
+
+async function lerRecibos(
+  admin: ReturnType<typeof createAdminClient>, orgId: string, videos: SocialVideoQueueRecord[],
+) {
+  const porVideo = new Map<string, SocialPublishJobRecord[]>();
+  const vistos = new Set<string>();
+  // A fila pode trazer 500 UUIDs. Enviá-los juntos excede o limite da URL
+  // em alguns servidores. Manter o mesmo teto de conferir-reenvio.ts.
+  for (let inicio = 0; inicio < videos.length; inicio += 75) {
+    const ids = videos.slice(inicio, inicio + 75).map((v) => v.id);
+    const jobs = await lerPaginas<SocialPublishJobRecord & LinhaDaEmpresa>(orgId, (de, ate) =>
+      admin.from("social_publish_jobs")
+        .select(
+          "id, organization_id, video_id, platform, account_id, account_label, content_type, status, external_post_id, permalink, error_message, attempts, submitted_at, published_at, metrics",
+          { count: "exact" },
+        )
+        .eq("organization_id", orgId).in("video_id", ids)
+        .order("created_at", { ascending: true }).order("id", { ascending: true }).range(de, ate),
+    );
+    if (!jobs) return null;
+    for (const { organization_id: empresa, ...job } of jobs) {
+      if (empresa !== orgId || !ids.includes(job.video_id) || vistos.has(job.id)) return null;
+      vistos.add(job.id);
+      const lista = porVideo.get(job.video_id) ?? [];
+      lista.push(job);
+      porVideo.set(job.video_id, lista);
+    }
+  }
+  return porVideo;
+}
+
 export async function GET(req: NextRequest) {
   const requestId = req.headers.get("x-request-id") ?? randomUUID();
   const authz = await requireRole("agent", {
@@ -93,59 +159,86 @@ export async function GET(req: NextRequest) {
   const statusParam = (url.searchParams.get("status") ?? "").trim();
   const characterParam = (url.searchParams.get("character") ?? "").trim();
   const queryParam = (url.searchParams.get("q") ?? "").trim();
+  const rawOffset = url.searchParams.get("offset");
+  if (rawOffset !== null && !/^(0|[1-9]\d{0,8})$/.test(rawOffset)) {
+    return fail("validation_failed", traduzir("Parâmetros inválidos.", authz.user.idioma), 422, { requestId });
+  }
+  const offset = Number(rawOffset ?? 0);
+  // Na continuação a tela já possui o resumo e as contas da primeira página.
+  const somenteItens = offset > 0 && url.searchParams.get("continuacao") === "1";
   const rawLimit = Number(url.searchParams.get("limit") ?? "500");
   const limit = Number.isFinite(rawLimit)
     ? Math.max(1, Math.min(500, Math.floor(rawLimit)))
     : 500;
 
-  if (statusParam && statusParam !== "all" && !VALID_STATUS_SET.has(statusParam)) {
+  const outros = statusParam === "approved,publishing";
+  if (statusParam && statusParam !== "all" && !outros && !VALID_STATUS_SET.has(statusParam)) {
     return fail("validation_failed", "Filtro de status inválido.", 422, { requestId });
   }
 
   const admin = createAdminClient();
   let queueQuery = admin
     .from("social_video_queue")
-    .select("*")
-    .eq("organization_id", authz.org.orgId)
-    .order("created_at", { ascending: false })
-    .limit(limit);
+    .select("*", { count: "exact" })
+    .eq("organization_id", authz.org.orgId);
+  if (statusParam === "scheduled" && rawOffset !== null) {
+    queueQuery = queueQuery.order("scheduled_for", { ascending: true, nullsFirst: false });
+  }
+  queueQuery = queueQuery.order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(offset, offset + limit - 1);
 
-  if (statusParam && statusParam !== "all") {
+  if (outros) {
+    queueQuery = queueQuery.in("status", ["approved", "publishing"]);
+  } else if (statusParam && statusParam !== "all") {
     queueQuery = queueQuery.eq("status", statusParam);
   }
-  if (characterParam && characterParam !== "all") {
-    queueQuery = queueQuery.eq("character_name", characterParam);
-  }
-  if (queryParam) {
-    const safeQuery = queryParam.replace(/[%_,()]/g, " ").trim();
-    if (safeQuery) {
-      queueQuery = queueQuery.or(
-        `title.ilike.%${safeQuery}%,drive_file_name.ilike.%${safeQuery}%,character_name.ilike.%${safeQuery}%,caption_instagram.ilike.%${safeQuery}%,caption_tiktok.ilike.%${safeQuery}%`,
-      );
-    }
-  }
+  const personagem = characterParam && characterParam !== "all" ? characterParam : "";
+  const safeQuery = queryParam.replace(/[%_,()]/g, " ").trim();
+  const busca = safeQuery ? `title.ilike.%${safeQuery}%,drive_file_name.ilike.%${safeQuery}%,character_name.ilike.%${safeQuery}%,caption_instagram.ilike.%${safeQuery}%,caption_tiktok.ilike.%${safeQuery}%` : "";
+  if (personagem) queueQuery = queueQuery.eq("character_name", personagem);
+  if (busca) queueQuery = queueQuery.or(busca);
+
+  // Os contadores das abas consideram o personagem e a busca, mas nunca o
+  // status da aba ou o tamanho da página. As métricas gerais continuam intactas.
+  const contarFiltro = rawOffset !== null && !somenteItens && Boolean(personagem || busca);
+  const porFiltro = contarFiltro
+    ? lerPaginas<LinhaDaEmpresa & { status: VideoApprovalStatus }>(authz.org.orgId, (de, ate) => {
+        let consulta = admin.from("social_video_queue")
+          .select("id, organization_id, status", { count: "exact" })
+          .eq("organization_id", authz.org.orgId);
+        if (personagem) consulta = consulta.eq("character_name", personagem);
+        if (busca) consulta = consulta.or(busca);
+        return consulta.order("id", { ascending: true }).range(de, ate);
+      })
+    : null;
 
   const [
     queueResult,
     summaryResult,
+    filtrados,
     sourceResult,
     socialAccounts,
     matonDriveConnected,
     trackingLinksResult,
   ] = await Promise.all([
     queueQuery,
-    admin
-      .from("social_video_queue")
-      .select(
-        "status, character_name, views_count, likes_count, comments_count, shares_count, saves_count, leads_count",
-      )
-      .eq("organization_id", authz.org.orgId),
-    admin
+    somenteItens ? [] : lerPaginas<Resumo>(authz.org.orgId, (de, ate) =>
+      admin.from("social_video_queue")
+        .select(
+          "id, organization_id, status, character_name, views_count, likes_count, comments_count, shares_count, saves_count, leads_count",
+          { count: "exact" },
+        )
+        .eq("organization_id", authz.org.orgId)
+        .order("id", { ascending: true }).range(de, ate),
+    ),
+    porFiltro,
+    somenteItens ? { data: null, error: null } : admin
       .from("social_drive_sources")
       .select(SOURCE_PUBLIC_COLUMNS)
       .eq("organization_id", authz.org.orgId)
       .maybeSingle(),
-    listarContasPublicacaoCrm(admin, authz.org.orgId).catch((err: unknown) => {
+    somenteItens ? EMPTY_SOCIAL_ACCOUNTS : listarContasPublicacaoCrm(admin, authz.org.orgId).catch((err: unknown) => {
       logger.warn("video_approval.list: falha ao listar contas sociais", {
         requestId,
         organizationId: authz.org.orgId,
@@ -153,20 +246,25 @@ export async function GET(req: NextRequest) {
       });
       return EMPTY_SOCIAL_ACCOUNTS;
     }),
-    temDriveConectadoViaMaton(admin, authz.org.orgId),
-    admin
+    somenteItens ? false : temDriveConectadoViaMaton(admin, authz.org.orgId),
+    somenteItens ? { data: [] } : admin
       .from("ad_tracking_links")
       .select("id, name, whatsapp_e164, enabled")
       .eq("organization_id", authz.org.orgId)
       .order("created_at", { ascending: true }),
   ]);
 
-  if (queueResult.error || summaryResult.error || sourceResult.error) {
+  const rows = queueResult.data as SocialVideoQueueRecord[] | null;
+  if (queueResult.error || !summaryResult || (contarFiltro && !filtrados) || sourceResult.error || !Array.isArray(rows) ||
+      queueResult.count === null || !Number.isSafeInteger(queueResult.count) || queueResult.count < 0 ||
+      rows.length !== Math.min(Math.max(0, queueResult.count - offset), limit) ||
+      rows.some((row) => !row?.id || row.organization_id !== authz.org.orgId) ||
+      new Set(rows.map((row) => row.id)).size !== rows.length) {
     logger.error("video_approval.list: erro ao consultar fila de videos", {
       requestId,
       organizationId: authz.org.orgId,
       queueError: queueResult.error?.message,
-      summaryError: summaryResult.error?.message,
+      summaryIncomplete: !summaryResult,
       sourceError: sourceResult.error?.message,
     });
     return fail("internal_error", "Não foi possível carregar a fila de vídeos.", 500, {
@@ -174,39 +272,32 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  const rows = (queueResult.data ?? []) as SocialVideoQueueRecord[];
-  const videoIds = rows.map((row) => row.id);
-
-  const jobsByVideo = new Map<string, SocialPublishJobRecord[]>();
-  if (videoIds.length > 0) {
-    const { data: jobsData, error: jobsError } = await admin
-      .from("social_publish_jobs")
-      .select(
-        "id, video_id, platform, account_id, account_label, content_type, status, external_post_id, permalink, error_message, attempts, submitted_at, published_at, metrics",
-      )
-      .eq("organization_id", authz.org.orgId)
-      .in("video_id", videoIds)
-      .order("created_at", { ascending: true });
-
-    if (jobsError) {
-      logger.warn("video_approval.list: erro ao carregar jobs de publicacao", {
-        requestId,
-        organizationId: authz.org.orgId,
-        error: jobsError.message,
-      });
-    } else {
-      for (const job of (jobsData ?? []) as SocialPublishJobRecord[]) {
-        const list = jobsByVideo.get(job.video_id) ?? [];
-        list.push(job);
-        jobsByVideo.set(job.video_id, list);
-      }
-    }
+  const jobsByVideo = await lerRecibos(admin, authz.org.orgId, rows);
+  if (!jobsByVideo) {
+    logger.error("video_approval.list: não foi possível conferir os recibos de publicação", {
+      requestId, organizationId: authz.org.orgId,
+    });
+    return fail("internal_error", traduzir("Não foi possível conferir os envios anteriores.", authz.user.idioma), 500, {
+      requestId,
+    });
   }
 
   const items: SocialVideoQueueRecord[] = rows.map((row) => ({
     ...row,
     jobs: jobsByVideo.get(row.id) ?? [],
   }));
+
+  const nextOffset = offset + rows.length < queueResult.count ? offset + rows.length : null;
+  const pagination = { orgId: authz.org.orgId, offset, total: queueResult.count, nextOffset };
+  const meta = { total: queueResult.count, has_more: nextOffset !== null };
+  if (somenteItens) return ok({ items, pagination }, { requestId, meta });
+
+  const filteredCountsByStatus: Record<string, number> = {};
+  for (const row of filtrados ?? []) {
+    if (VALID_STATUS_SET.has(row.status)) {
+      filteredCountsByStatus[row.status] = (filteredCountsByStatus[row.status] ?? 0) + 1;
+    }
+  }
 
   const countsByStatus = Object.fromEntries(
     VIDEO_APPROVAL_STATUSES.map((st) => [st, 0]),
@@ -222,16 +313,7 @@ export async function GET(req: NextRequest) {
     byCharacter: {} as Record<string, { views: number; likes: number; leads: number }>,
   };
 
-  for (const row of (summaryResult.data ?? []) as Array<{
-    status: string;
-    character_name: string | null;
-    views_count?: number | null;
-    likes_count?: number | null;
-    comments_count?: number | null;
-    shares_count?: number | null;
-    saves_count?: number | null;
-    leads_count?: number | null;
-  }>) {
+  for (const row of summaryResult) {
     if (VALID_STATUS_SET.has(row.status)) {
       const key = row.status as VideoApprovalStatus;
       countsByStatus[key] = (countsByStatus[key] ?? 0) + 1;
@@ -269,6 +351,8 @@ export async function GET(req: NextRequest) {
   return ok(
     {
       items,
+      ...(rawOffset !== null ? { pagination } : {}),
+      ...(contarFiltro ? { filteredCountsByStatus } : {}),
       countsByStatus,
       countsByCharacter,
       metricsSummary,
@@ -276,6 +360,6 @@ export async function GET(req: NextRequest) {
       source: effectiveSource,
       socialAccounts: socialAccounts.accounts,
     },
-    { requestId },
+    { requestId, meta },
   );
 }

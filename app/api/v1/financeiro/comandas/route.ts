@@ -94,7 +94,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   const authz = await requireRole("agent", { requestId, resource: "financeiro" });
   if (!authz.ok) return authz.response;
 
-  const lido = abrirComandaSchema.safeParse(await req.json().catch(() => ({})));
+  const lido = abrirComandaSchema.safeParse(await req.json().catch(() => null));
   if (!lido.success) {
     return fail("validation_failed", lido.error.issues[0]?.message ?? "corpo inválido", 422, {
       requestId,
@@ -104,13 +104,59 @@ export async function POST(req: NextRequest): Promise<Response> {
   const supabase = await createClient();
   const org = authz.org.orgId;
 
+  // O operador pode pertencer a mais de uma empresa. Um UUID visível
+  // pela sessão, sozinho, não confirma o vínculo com a empresa da venda.
+  const contato = lido.data.contact_id ?? null;
+  const agendamento = lido.data.appointment_id ?? null;
+  if (contato) {
+    const { data: pessoa, error } = await supabase
+      .from("contacts")
+      .select("id")
+      .eq("organization_id", org)
+      .eq("id", contato)
+      .maybeSingle();
+    if (error) return fail("internal_error", "Não foi possível conferir o contato.", 500, { requestId });
+    if (pessoa?.id !== contato) {
+      return fail("validation_failed", "Confira o contato da comanda.", 422, { requestId });
+    }
+  }
+  let contatoDaAgenda: string | null = null;
+  if (agendamento) {
+    const { data: horario, error } = await supabase
+      .from("calendar_appointments")
+      .select("id, contact_id")
+      .eq("organization_id", org)
+      .eq("id", agendamento)
+      .maybeSingle();
+    if (error) return fail("internal_error", "Não foi possível conferir o agendamento.", 500, { requestId });
+    if (horario?.id !== agendamento || (contato && horario.contact_id !== contato)) {
+      return fail("validation_failed", "Confira o agendamento e o contato da comanda.", 422, { requestId });
+    }
+    contatoDaAgenda = horario.contact_id ?? null;
+  }
+
+  // Não preencher o contato omitido na abertura. Ao recuperar uma venda,
+  // porém, um contato já vinculado deve corresponder à agenda consultada.
+  function contatoCompativel(vinculo: unknown) {
+    if (contato !== null) return vinculo === contato;
+    if (agendamento === null) return true;
+    return vinculo === null || vinculo === contatoDaAgenda;
+  }
+
   const intencao = await prepararIntencao({
     req, db: supabase, organizationId: authz.org.orgId, actorId: authz.user.id, requestId,
     endpoint: "POST /api/v1/financeiro/comandas", corpo: lido.data, alvo: lido.data.appointment_id ?? undefined,
-    reler: (registro) => supabase.from("sales").select("id, number, status")
-      .eq("organization_id", authz.org.orgId).eq("id", registro)
-      .eq("created_by_user_id", authz.user.id).eq("status", "open")
-      .maybeSingle(),
+    reler: async (registro) => {
+      let consulta = supabase.from("sales").select("id, number, status, contact_id")
+        .eq("organization_id", org).eq("id", registro)
+        .eq("created_by_user_id", authz.user.id).eq("status", "open");
+      if (contato) consulta = consulta.eq("contact_id", contato);
+      if (agendamento) consulta = consulta.eq("appointment_id", agendamento);
+      const { data, error } = await consulta.maybeSingle();
+      if (error || !data || !contatoCompativel(data.contact_id)) return { data: null, error };
+      const { id, number, status } = data;
+      return { data: { id, number, status }, error: null };
+    },
   });
   if ("resposta" in intencao) return intencao.resposta;
 
@@ -120,16 +166,22 @@ export async function POST(req: NextRequest): Promise<Response> {
   // não passam pelas duas consultas). Este atalho existe para o caso comum, o
   // toque repetido, devolver a comanda que já existe em vez de um 409 que a tela
   // teria de traduzir.
-  if (lido.data.appointment_id) {
+  if (agendamento) {
     const { data: existente, error: erroLeitura } = await supabase
       .from("sales")
-      .select("id, number, status")
+      .select("id, number, status, contact_id")
       .eq("organization_id", org)
-      .eq("appointment_id", lido.data.appointment_id)
+      .eq("appointment_id", agendamento)
       .neq("status", "cancelled")
       .maybeSingle();
     if (erroLeitura) return fail("internal_error", "Não foi possível consultar a comanda.", 500, { requestId });
-    if (existente) return ok({ ...existente, ja_existia: true }, { requestId });
+    if (existente) {
+      if (!contatoCompativel(existente.contact_id)) {
+        return fail("conflict", "Confira o contato da comanda vinculada ao agendamento.", 409, { requestId });
+      }
+      const { id, number, status } = existente;
+      return ok({ id, number, status, ja_existia: true }, { requestId });
+    }
   }
 
   // A MOEDA VEM DA ORGANIZAÇÃO, nunca do corpo e nunca do default da coluna.
@@ -157,14 +209,14 @@ export async function POST(req: NextRequest): Promise<Response> {
     .insert({
       organization_id: org,
       number: numero,
-      contact_id: lido.data.contact_id ?? null,
-      appointment_id: lido.data.appointment_id ?? null,
+      contact_id: contato,
+      appointment_id: agendamento,
       attendant_user_id: authz.user.id,
       created_by_user_id: authz.user.id,
       notes: lido.data.notes ?? null,
       currency: moeda,
     })
-    .select("id, number, status")
+    .select("id, number, status, organization_id, contact_id, appointment_id, currency")
     .single();
 
   if (error) {
@@ -176,11 +228,17 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail("internal_error", "Não foi possível confirmar a abertura da comanda.", 500, { requestId });
   }
 
-  if (!data?.id || data.number !== numero || data.status !== "open") {
+  if (
+    !data?.id || data.number !== numero || data.status !== "open" ||
+    data.organization_id !== org || data.currency !== moeda ||
+    data.contact_id !== contato || data.appointment_id !== agendamento
+  ) {
     return fail("idempotency_in_progress", "Não foi possível confirmar a abertura. Confira a lista de comandas antes de repetir.", 409, { requestId });
   }
   await intencao.confirmar(data.id);
   await audit({
+    organizationId: authz.org.orgId,
+    actorUserId: authz.user.id,
     action: "comanda.aberta",
     resourceType: "sale",
     resourceId: data.id,
@@ -188,5 +246,5 @@ export async function POST(req: NextRequest): Promise<Response> {
     metadata: { number: data.number, appointment_id: lido.data.appointment_id ?? null },
   });
 
-  return ok(data, { requestId });
+  return ok({ id: data.id, number: data.number, status: data.status }, { requestId });
 }

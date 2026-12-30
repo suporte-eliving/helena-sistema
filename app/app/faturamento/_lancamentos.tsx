@@ -44,6 +44,7 @@ export type Lancamento = {
   currency: string;
   description: string | null;
   entry_date: string;
+  paid_at?: string | null;
   status: "pending" | "paid";
   origin: string;
 };
@@ -73,6 +74,7 @@ export function ListaDeLancamentos({
   fornecedores = [],
   moeda,
   podeLancar,
+  regimeDaClassificacao,
   onCriar,
   onPagar,
   onRemover,
@@ -92,6 +94,7 @@ export function ListaDeLancamentos({
    */
   moeda: string;
   podeLancar: boolean;
+  regimeDaClassificacao?: "competencia" | "caixa";
   onCriar: (corpo: Record<string, unknown>, idempotencyKey: string) => void | Promise<unknown>;
   onPagar: (id: string) => void | Promise<unknown>;
   onRemover: (id: string) => void | Promise<unknown>;
@@ -159,13 +162,14 @@ export function ListaDeLancamentos({
   const pode =
     podeLancar && !salvando && !intencao.bloqueado && descricao.trim().length > 0 && cents !== null && contaAtual;
 
+  const podeMovimentar = podeLancar && !regimeDaClassificacao;
   return (
     <section className="rounded-lg border border-border bg-surface p-4 shadow-xs">
       <h2 className="mb-3 border-b border-border/60 pb-2 text-sm font-semibold tracking-tight text-text">
-        {t("Lançamentos do período")}
+        {regimeDaClassificacao ? t("Lançamentos sem plano de contas") : t("Lançamentos do período")}
       </h2>
 
-      {podeLancar ? (
+      {podeMovimentar ? (
         <form
           inert={salvando}
           aria-busy={salvando}
@@ -384,7 +388,7 @@ export function ListaDeLancamentos({
         </p>
       ) : lancamentos.length === 0 ? (
         <p className="py-4 text-center text-sm text-text-muted">
-          {t("Nenhum lançamento no período.")}
+          {regimeDaClassificacao ? t("Nenhuma pendência para classificar neste período.") : t("Nenhum lançamento no período.")}
         </p>
       ) : (
         <div className="overflow-x-auto">
@@ -403,7 +407,7 @@ export function ListaDeLancamentos({
                 <th scope="col" className="pr-3 pb-2 text-right">
                   {t("Situação")}
                 </th>
-                {podeLancar ? (
+                {podeMovimentar ? (
                   <th scope="col" className="pb-2 text-right">
                     {t("Ações")}
                   </th>
@@ -417,7 +421,9 @@ export function ListaDeLancamentos({
                   className="border-b border-border/50 transition-colors last:border-b-0 hover:bg-surface-elevated/40 max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:py-2"
                 >
                   <td className="py-2 pr-3 whitespace-nowrap text-text-muted tabular-nums">
-                    <DataCivil valor={l.entry_date} />
+                    <DataCivil valor={regimeDaClassificacao === "caixa"
+                      ? (l.paid_at?.slice(0, 10) || l.entry_date)
+                      : regimeDaClassificacao === "competencia" ? (l.competence_date || l.entry_date) : l.entry_date} />
                   </td>
                   <td className="py-2 pr-3 max-md:order-first max-md:basis-full">
                     <span className="font-medium text-text">{l.description ?? "—"}</span>
@@ -477,7 +483,7 @@ export function ListaDeLancamentos({
                   <td className="py-2 pr-3 text-right text-xs whitespace-nowrap text-text-muted">
                     {l.status === "paid" ? t("pago") : t("pendente")}
                   </td>
-                  {podeLancar ? (
+                  {podeMovimentar ? (
                     <td className="py-2 text-right whitespace-nowrap max-md:ml-auto md:w-24">
                       {l.status === "pending" && l.vinculado_obrigacao ? (
                         <Link

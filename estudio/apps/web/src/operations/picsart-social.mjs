@@ -95,7 +95,7 @@ const SOCIAL_CACHE_TTL_MS = 30_000;
 const SOCIAL_POLL_THROTTLE_MS = 45_000;
 const MAX_BRIDGE_OUTPUT_BYTES = 256 * 1024;
 
-const socialCache = (globalThis.__estudioPicsartSocialCache ??= new Map());
+const socialCache = (globalThis.__estudioPicsartBaseSocialCache ??= new Map());
 const socialPollThrottle = (globalThis.__estudioSocialPollThrottle ??=
 	new Map());
 const socialPollInflight = (globalThis.__estudioSocialPollInflight ??=
@@ -613,6 +613,7 @@ function mergeCrmSocialIntoSnapshot(snapshot, crmResponse) {
 		supportedPlatforms: [...supportedSet],
 		accounts: mergedAccounts,
 		crmSocialConfigured,
+		canOpenMarketing: data.canOpenMarketing === true,
 	};
 }
 
@@ -631,30 +632,34 @@ export async function getPicsartSocialStatus({
 		return emptyPicsartSocialStatus(new Date(now()).toISOString());
 	}
 
+	// O CRM filtra por usuário e pela concessão vigente. A cache da empresa
+	// reaproveita somente os outros motores, mesmo durante chamadas concorrentes.
+	const skipImplicitNetworkInUnitMock =
+		spawnImpl !== spawnSafe && typeof fetchImpl !== "function";
+	const crmPromise = skipImplicitNetworkInUnitMock
+		? Promise.resolve(null)
+		: callCrmEstudioEndpoint("/api/v1/estudio/social?accounts=1", {
+				method: "GET",
+				orgId: cacheKey,
+				timeoutMs: 4_000,
+				fetchImpl,
+				env,
+			}).catch(() => null);
+	const withCrm = async (base) => mergeCrmSocialIntoSnapshot(await base, await crmPromise);
+
 	const existing = socialCache.get(cacheKey);
 	if (
 		!force &&
 		existing?.value &&
 		now() - existing.at < SOCIAL_CACHE_TTL_MS
 	) {
-		return existing.value;
+		return withCrm(existing.value);
 	}
 	if (!force && existing?.inflight) {
-		return existing.inflight;
+		return withCrm(existing.inflight);
 	}
 
 	const inflight = (async () => {
-		const skipImplicitNetworkInUnitMock =
-			spawnImpl !== spawnSafe && typeof fetchImpl !== "function";
-		const crmPromise = skipImplicitNetworkInUnitMock
-			? Promise.resolve(null)
-			: callCrmEstudioEndpoint("/api/v1/estudio/social", {
-					method: "GET",
-					orgId: cacheKey,
-					timeoutMs: 4_000,
-					fetchImpl,
-					env,
-				}).catch(() => null);
 
 		let baseSnapshot = emptyPicsartSocialStatus(new Date(now()).toISOString());
 		try {
@@ -678,15 +683,13 @@ export async function getPicsartSocialStatus({
 			baseSnapshot = emptyPicsartSocialStatus(new Date(now()).toISOString());
 		}
 
-		const crmRes = await crmPromise;
-		const finalSnapshot = mergeCrmSocialIntoSnapshot(baseSnapshot, crmRes);
 
 		socialCache.set(cacheKey, {
 			at: now(),
-			value: finalSnapshot,
+			value: baseSnapshot,
 			inflight: null,
 		});
-		return finalSnapshot;
+		return baseSnapshot;
 	})();
 
 	socialCache.set(cacheKey, {
@@ -695,7 +698,7 @@ export async function getPicsartSocialStatus({
 		inflight,
 	});
 
-	return inflight;
+	return withCrm(inflight);
 }
 
 export function extractMatonConnectionId(accountId) {
@@ -977,6 +980,9 @@ export async function getPicsartTikTokOptions(
 }
 
 const PENDING_SOCIAL_PUBLICATION_STATUSES = new Set([
+	"review",
+	"draft",
+	"unconfirmed",
 	"scheduled",
 	"queued",
 	"publishing",
@@ -1872,14 +1878,17 @@ export async function publishPicsartSocial(
 		}
 	}
 
-	try {
-		socialStatus = await getPicsartSocialStatus({
-			orgId: binding?.orgId || orgId,
-			binding,
-			...deps,
-		});
-	} catch {
-		// Continua com lista vazia caso a leitura de enriquecimento oscile.
+	// Destinos explícitos do CRM dispensam consulta ou upload em outro motor.
+	if (!targets.every((t) => inferTargetProvider(t, []) === "crm_social")) {
+		try {
+			socialStatus = await getPicsartSocialStatus({
+				orgId: binding?.orgId || orgId,
+				binding,
+				...deps,
+			});
+		} catch {
+			// Continua com lista vazia caso a leitura de enriquecimento oscile.
+		}
 	}
 
 	const accountMap = new Map(
@@ -1908,6 +1917,15 @@ export async function publishPicsartSocial(
 	const crmTargets = indexedTargets.filter((t) => t.provider === "crm_social");
 	const waTargets = indexedTargets.filter((t) => t.provider === "whatsapp");
 
+	if (crmTargets.length > 0) {
+		if (crmTargets.length !== indexedTargets.length) {
+			throw new Error("Solicite a revisão do Marketing separadamente dos envios diretos.");
+		}
+		if (!orgId || (binding?.orgId && binding.orgId !== orgId)) {
+			throw new Error("A organização do Estúdio mudou. Confira a empresa ativa antes de continuar.");
+		}
+	}
+
 	if (picsartTargets.length > 0 || matonTargets.length > 0) {
 		if (binding.status !== "bound" || !UUID_RE.test(binding.orgId)) {
 			throw new Error(
@@ -1918,8 +1936,7 @@ export async function publishPicsartSocial(
 
 	const needsCloudUpload =
 		picsartTargets.length > 0 ||
-		(!cleanScheduledFor && matonTargets.length > 0) ||
-		crmTargets.length > 0;
+		(!cleanScheduledFor && matonTargets.length > 0);
 
 	let uploaded = null;
 	const resolvedByIndex = new Map();
@@ -1927,6 +1944,7 @@ export async function publishPicsartSocial(
 	let primarySubmittedAt = null;
 	let primaryContentHash = null;
 	let primaryPostId = null;
+	let marketingPostId = null;
 	let lastRawResult = null;
 
 	try {
@@ -2094,29 +2112,18 @@ export async function publishPicsartSocial(
 			}
 		}
 
-		// 3) Motor CRM Social (suporta imediato e agendado nativamente)
+		// 3) Canais CRM. O Marketing decide a aprovação e o agendamento.
 		if (crmTargets.length > 0) {
 			const crmRes = await callCrmEstudioEndpoint("/api/v1/estudio/social", {
 				method: "POST",
 				body: {
 					action: "publish",
 					asset_id: assetId,
-					assetId,
-					...(uploaded?.url
-						? {
-								media_url: uploaded.url,
-								mediaUrl: uploaded.url,
-								mediaItems: [{ type: mediaType, url: uploaded.url }],
-							}
-						: {}),
 					content: cleanCaption,
-					caption: cleanCaption,
 					captionsByPlatform: cleanCaptionsByPlatform,
 					targets: crmTargets.map((t) => ({
 						platform: t.platform,
 						accountId: t.accountId,
-						provider: "crm_social",
-						caption: t.captionUsed,
 						...(t.instagram ? { instagram: t.instagram } : {}),
 						...(t.tiktok ? { tiktok: t.tiktok } : {}),
 						...(t.youtube ? { youtube: t.youtube } : {}),
@@ -2125,39 +2132,45 @@ export async function publishPicsartSocial(
 					...(cleanScheduledFor ? { scheduledFor: cleanScheduledFor } : {}),
 					timezone: effectiveTimezone,
 				},
-				orgId: binding?.orgId || orgId,
+				orgId,
 				timeoutMs: 90_000,
 				fetchImpl: deps.fetchImpl,
 				env,
 			});
-			lastRawResult = crmRes.data;
-
-			const outcome = extractSocialPublishOutcome({
-				rawResult: crmRes.data || { message: crmRes.error },
-				ok: crmRes.ok,
-				scheduledFor: cleanScheduledFor,
-				inputTargets: crmTargets,
-				knownAccounts: socialStatus.accounts,
-			});
-			if (outcome.postId && !primaryPostId) {
-				primaryPostId = outcome.postId;
+			const receipt = crmRes.data;
+			const validId =
+				crmRes.ok && typeof receipt?.postId === "string" &&
+				UUID_RE.test(receipt.postId) && receipt.postId === receipt.post_id &&
+				receipt.queued === false;
+			const review = validId && receipt.ok === true &&
+				receipt.action === "review" && receipt.status === "review";
+			const draft = validId && receipt.ok === false &&
+				receipt.action === "draft" && receipt.status === "draft";
+			const refused = !crmRes.ok && crmRes.status >= 400 && crmRes.status < 500 &&
+				![408, 409, 429].includes(crmRes.status) && Boolean(receipt?.error?.code);
+			const status = review ? "review" : draft ? "draft" : refused ? "failed" : "unconfirmed";
+			const error = review ? null : draft
+				? "Rascunho criado. Confira a solicitação de revisão no Marketing antes de repetir."
+				: refused ? crmRes.error
+					: "Solicitação não confirmada. Confira as postagens no Marketing antes de repetir.";
+			if (error) errors.push(error);
+			if (review || draft) {
+				marketingPostId = receipt.postId;
+				lastRawResult = receipt;
 			}
-			if (!crmRes.ok || !outcome.ok) {
-				errors.push(
-					crmRes.error ||
-						outcome.errorMessage ||
-						"Falha ao publicar pelo CRM Social.",
-				);
-			}
-			outcome.targets.forEach((outTarget, idx) => {
-				resolvedByIndex.set(crmTargets[idx]._index, {
-					...outTarget,
-					error:
-						outTarget.status === "failed"
-							? outTarget.error || crmRes.error || outcome.errorMessage
-							: outTarget.error,
+			for (const item of crmTargets) {
+				resolvedByIndex.set(item._index, {
+					platform: item.platform,
+					accountId: item.accountId,
+					provider: "crm_social",
+					captionUsed: item.captionUsed,
+					...(item.username ? { username: item.username } : {}),
+					postId: null,
+					status,
+					permalink: null,
+					error,
 				});
-			});
+			}
 		}
 
 		// 4) Motor WhatsApp (imediato via CRM; agendado fica no scheduler local)
@@ -2246,6 +2259,7 @@ export async function publishPicsartSocial(
 			? { captionsByPlatform: cleanCaptionsByPlatform }
 			: {}),
 		...(primaryPostId ? { postId: primaryPostId } : {}),
+		...(marketingPostId ? { marketingPostId } : {}),
 		...(uploaded?.url ? { mediaUrl: uploaded.url } : {}),
 		scheduledFor: cleanScheduledFor,
 		timezone: effectiveTimezone,
@@ -2254,7 +2268,7 @@ export async function publishPicsartSocial(
 		submittedAt: primarySubmittedAt,
 		contentHash: primaryContentHash,
 		targets: finalTargets,
-		error: overallStatus === "failed" ? combinedError : null,
+		error: ["failed", "draft", "unconfirmed"].includes(overallStatus) ? combinedError : null,
 	};
 
 	changeWorkspaceImpl((state) => {
@@ -2266,14 +2280,14 @@ export async function publishPicsartSocial(
 		);
 	});
 
-	if (overallStatus === "failed") {
+	if (overallStatus === "failed" && crmTargets.length === 0) {
 		throw new Error(
 			record.error || "A publicação social foi recusada pelas plataformas.",
 		);
 	}
 
 	return {
-		ok: true,
+		ok: crmTargets.length === 0 || overallStatus === "review",
 		publication: record,
 		result: lastRawResult,
 	};
@@ -2282,6 +2296,9 @@ export async function publishPicsartSocial(
 function deriveOverallPublicationStatus(targets, fallbackStatus) {
 	if (!Array.isArray(targets) || targets.length === 0) return fallbackStatus;
 	const statuses = targets.map((t) => normalizeSocialStatusToken(t.status));
+	if (statuses.includes("unconfirmed")) return "unconfirmed";
+	if (statuses.includes("draft")) return "draft";
+	if (statuses.includes("review")) return "review";
 	const isPublished = (s) =>
 		[
 			"published",
@@ -2329,6 +2346,11 @@ export async function refreshPicsartSocialPostStatus(
 	const existing = currentList.find((item) => item.id === cleanId);
 	if (!existing) {
 		throw new Error("Publicação social não encontrada nesta organização.");
+	}
+
+	if (["review", "draft", "unconfirmed"].includes(existing.status)) {
+		// O identificador interno do Marketing nunca é um ID de publicação do provedor.
+		return { ok: existing.status === "review", publication: existing };
 	}
 
 	const hasAnyRefreshableHandle = Boolean(
@@ -2855,6 +2877,7 @@ export async function pollPendingSocialPublications(deps = {}) {
 
 	for (const record of publications) {
 		if (!record?.id) continue;
+		if (["review", "draft", "unconfirmed"].includes(record.status)) continue;
 		const lockKey = `${orgId || "__default__"}::${record.id}`;
 		if (socialPollInflight.has(lockKey)) continue;
 		socialPollInflight.add(lockKey);

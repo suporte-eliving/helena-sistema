@@ -159,6 +159,42 @@ it("⛔ aguardando CONTINUA trancado — repetir ali empilharia pedido a caminho
     view.unmount();
   }
 });
+it.each(["google_meet", "in_person"])("sem recibo (%s) aguarda atualização e nunca propõe envio", (local) => {
+  show({
+    ...initial, location_kind: local, state: "ready", delivery_state: "unconfirmed",
+    delivery_error: "opt_out",
+  });
+  expect(screen.getByText(/Não foi possível confirmar o envio/)).toBeInTheDocument();
+  const controle = screen.getByRole("button", { name: "Envio não confirmado" });
+  expect(controle).toBeDisabled();
+  fireEvent.click(controle);
+  expect(api.post).not.toHaveBeenCalled();
+});
+it("a releitura fecha a confirmação antiga e só libera a ação após recuperar o estado", () => {
+  const anterior = {
+    ...initial, state: "ready", delivery_state: "sent",
+    delivery_conversation_id: "conversation", delivery_authorization_current: true,
+  };
+  const detalhe = (meeting: MeetingDetail) => (
+    <QueryClientProvider client={client}>
+      <IdiomaProvider locale="pt-BR">
+        <MeetDoCompromisso id="appointment" revision="1" meeting={meeting} onSaved={vi.fn()} />
+      </IdiomaProvider>
+    </QueryClientProvider>
+  );
+  const view = render(detalhe(anterior));
+  fireEvent.click(screen.getByRole("button", { name: "Enviar de novo" }));
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  view.rerender(detalhe({ ...anterior, delivery_state: "unconfirmed" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Envio não confirmado" })).toBeDisabled();
+  view.rerender(detalhe({ ...anterior, delivery_state: "queued" }));
+  expect(screen.getByRole("button", { name: "Envio já autorizado" })).toBeDisabled();
+  view.rerender(detalhe({ ...anterior }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Enviar de novo" })).toBeEnabled();
+  expect(api.post).not.toHaveBeenCalled();
+});
 it("⛔ compromisso PRESENCIAL oferece mandar os dados, sem falar em link", () => {
   // A seção inteira só existia para `google_meet`: num compromisso presencial
   // não havia botão NENHUM, e a rota devolvia o bloco como `null`. E prometer

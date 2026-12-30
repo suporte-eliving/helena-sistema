@@ -5745,6 +5745,110 @@ export type Database = {
         };
         Relationships: [];
       };
+      commission_rules: {
+        Row: {
+          attendant_user_id: string | null;
+          created_at: string;
+          event_type_id: string | null;
+          id: string;
+          is_active: boolean;
+          name: string;
+          organization_id: string;
+          percent: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          attendant_user_id?: string | null;
+          created_at?: string;
+          event_type_id?: string | null;
+          id?: string;
+          is_active?: boolean;
+          name?: string;
+          organization_id: string;
+          percent: number;
+        };
+        Update: {
+          attendant_user_id?: string | null;
+          created_at?: string;
+          event_type_id?: string | null;
+          id?: string;
+          is_active?: boolean;
+          name?: string;
+          organization_id?: string;
+          percent?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "commission_rules_event_type_id_fkey";
+            columns: ["event_type_id"];
+            isOneToOne: false;
+            referencedRelation: "calendar_event_types";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "commission_rules_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      commissions: {
+        Row: {
+          amount_cents: number;
+          attendant_user_id: string;
+          created_at: string;
+          id: string;
+          organization_id: string;
+          paid_at: string | null;
+          percent: number;
+          reversed_at: string | null;
+          sale_item_id: string;
+          status: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_cents: number;
+          attendant_user_id: string;
+          created_at?: string;
+          id?: string;
+          organization_id: string;
+          paid_at?: string | null;
+          percent: number;
+          reversed_at?: string | null;
+          sale_item_id: string;
+          status?: string;
+        };
+        Update: {
+          amount_cents?: number;
+          attendant_user_id?: string;
+          created_at?: string;
+          id?: string;
+          organization_id?: string;
+          paid_at?: string | null;
+          percent?: number;
+          reversed_at?: string | null;
+          sale_item_id?: string;
+          status?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "commissions_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "commissions_sale_item_id_fkey";
+            columns: ["sale_item_id"];
+            isOneToOne: false;
+            referencedRelation: "sale_items";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       companies: {
         Row: {
           brasilapi_raw: Json | null;
@@ -9585,6 +9689,13 @@ export type Database = {
             referencedColumns: ["id"];
           },
           {
+            foreignKeyName: "financeiro_sale_id_fkey";
+            columns: ["sale_id"];
+            isOneToOne: false;
+            referencedRelation: "sales";
+            referencedColumns: ["id"];
+          },
+          {
             foreignKeyName: "financial_entries_account_id_fkey";
             columns: ["account_id"];
             isOneToOne: false;
@@ -10347,6 +10458,123 @@ export type Database = {
           updated_at?: string;
         };
         Relationships: [];
+      };
+      honorarios_contratos: {
+        Row: {
+          created_at: string;
+          id: string;
+          lead_id: string | null;
+          modelo: string;
+          organization_id: string;
+          percentual_exito: number | null;
+          repasse_advogado_pct: number | null;
+          updated_at: string;
+          valor_fixo_cents: number | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          id?: string;
+          lead_id?: string | null;
+          modelo: string;
+          organization_id: string;
+          percentual_exito?: number | null;
+          repasse_advogado_pct?: number | null;
+          updated_at?: string;
+          valor_fixo_cents?: number | null;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          lead_id?: string | null;
+          modelo?: string;
+          organization_id?: string;
+          percentual_exito?: number | null;
+          repasse_advogado_pct?: number | null;
+          updated_at?: string;
+          valor_fixo_cents?: number | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "honorarios_contratos_lead_id_fkey";
+            columns: ["lead_id"];
+            isOneToOne: false;
+            referencedRelation: "crm_leads";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "honorarios_contratos_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      honorarios_parcelas: {
+        Row: {
+          contrato_id: string;
+          created_at: string;
+          currency: string;
+          financial_entry_id: string | null;
+          id: string;
+          numero: number;
+          organization_id: string;
+          status: string;
+          updated_at: string;
+          valor_cents: number;
+          vencimento: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          contrato_id: string;
+          created_at?: string;
+          currency?: string;
+          financial_entry_id?: string | null;
+          id?: string;
+          numero: number;
+          organization_id: string;
+          status?: string;
+          updated_at?: string;
+          valor_cents: number;
+          vencimento: string;
+        };
+        Update: {
+          contrato_id?: string;
+          created_at?: string;
+          currency?: string;
+          financial_entry_id?: string | null;
+          id?: string;
+          numero?: number;
+          organization_id?: string;
+          status?: string;
+          updated_at?: string;
+          valor_cents?: number;
+          vencimento?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "honorarios_parcelas_contrato_id_fkey";
+            columns: ["contrato_id"];
+            isOneToOne: false;
+            referencedRelation: "honorarios_contratos";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "honorarios_parcelas_financial_entry_id_fkey";
+            columns: ["financial_entry_id"];
+            isOneToOne: false;
+            referencedRelation: "financial_entries";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "honorarios_parcelas_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       idempotency_keys: {
         Row: {
@@ -11616,6 +11844,75 @@ export type Database = {
           },
         ];
       };
+      loyalty_ledger: {
+        Row: {
+          contact_id: string;
+          created_at: string;
+          created_by_user_id: string | null;
+          id: string;
+          idempotency_key: string | null;
+          organization_id: string;
+          points: number;
+          reason: string;
+          sale_id: string | null;
+          sale_item_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          contact_id: string;
+          created_at?: string;
+          created_by_user_id?: string | null;
+          id?: string;
+          idempotency_key?: string | null;
+          organization_id: string;
+          points: number;
+          reason: string;
+          sale_id?: string | null;
+          sale_item_id?: string | null;
+        };
+        Update: {
+          contact_id?: string;
+          created_at?: string;
+          created_by_user_id?: string | null;
+          id?: string;
+          idempotency_key?: string | null;
+          organization_id?: string;
+          points?: number;
+          reason?: string;
+          sale_id?: string | null;
+          sale_item_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "loyalty_ledger_contact_id_fkey";
+            columns: ["contact_id"];
+            isOneToOne: false;
+            referencedRelation: "contacts";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "loyalty_ledger_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "loyalty_ledger_sale_id_fkey";
+            columns: ["sale_id"];
+            isOneToOne: false;
+            referencedRelation: "sales";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "loyalty_ledger_sale_item_id_fkey";
+            columns: ["sale_item_id"];
+            isOneToOne: false;
+            referencedRelation: "sale_items";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       maestro_mission_steps: {
         Row: {
           agent_id: string | null;
@@ -11982,6 +12279,1814 @@ export type Database = {
             referencedColumns: ["id"];
           },
         ];
+      };
+      marketing_approval_links: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          decided_at: string | null;
+          decision: string | null;
+          decision_ip: string | null;
+          decision_note: string | null;
+          expires_at: string;
+          id: string;
+          organization_id: string;
+          post_id: string;
+          reviewer_label: string;
+          revision: number;
+          revoked_at: string | null;
+          token_hash: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          decided_at?: string | null;
+          decision?: string | null;
+          decision_ip?: string | null;
+          decision_note?: string | null;
+          expires_at: string;
+          id?: string;
+          organization_id: string;
+          post_id: string;
+          reviewer_label?: string;
+          revision: number;
+          revoked_at?: string | null;
+          token_hash: string;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          decided_at?: string | null;
+          decision?: string | null;
+          decision_ip?: string | null;
+          decision_note?: string | null;
+          expires_at?: string;
+          id?: string;
+          organization_id?: string;
+          post_id?: string;
+          reviewer_label?: string;
+          revision?: number;
+          revoked_at?: string | null;
+          token_hash?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "marketing_approval_links_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "marketing_approval_links_organization_id_post_id_revision_fkey";
+            columns: ["organization_id", "post_id", "revision"];
+            isOneToOne: false;
+            referencedRelation: "marketing_versions";
+            referencedColumns: ["organization_id", "post_id", "revision"];
+          },
+        ];
+      };
+      marketing_brands: {
+        Row: {
+          accent_color: string | null;
+          approval_roles: NonNullable<Json>;
+          created_at: string;
+          created_by: string | null;
+          default_ctas: NonNullable<Json>;
+          default_links: NonNullable<Json>;
+          description: string;
+          editorial_pillars: NonNullable<Json>;
+          forbidden_terms: NonNullable<Json>;
+          id: string;
+          is_default: boolean;
+          logo_url: string | null;
+          name: string;
+          organization_id: string;
+          primary_color: string | null;
+          require_approval: boolean;
+          slug: string;
+          tone_of_voice: string;
+          updated_at: string;
+          utm_defaults: NonNullable<Json>;
+        };
+        ComputedFields: never;
+        Insert: {
+          accent_color?: string | null;
+          approval_roles?: NonNullable<Json>;
+          created_at?: string;
+          created_by?: string | null;
+          default_ctas?: NonNullable<Json>;
+          default_links?: NonNullable<Json>;
+          description?: string;
+          editorial_pillars?: NonNullable<Json>;
+          forbidden_terms?: NonNullable<Json>;
+          id?: string;
+          is_default?: boolean;
+          logo_url?: string | null;
+          name: string;
+          organization_id: string;
+          primary_color?: string | null;
+          require_approval?: boolean;
+          slug: string;
+          tone_of_voice?: string;
+          updated_at?: string;
+          utm_defaults?: NonNullable<Json>;
+        };
+        Update: {
+          accent_color?: string | null;
+          approval_roles?: NonNullable<Json>;
+          created_at?: string;
+          created_by?: string | null;
+          default_ctas?: NonNullable<Json>;
+          default_links?: NonNullable<Json>;
+          description?: string;
+          editorial_pillars?: NonNullable<Json>;
+          forbidden_terms?: NonNullable<Json>;
+          id?: string;
+          is_default?: boolean;
+          logo_url?: string | null;
+          name?: string;
+          organization_id?: string;
+          primary_color?: string | null;
+          require_approval?: boolean;
+          slug?: string;
+          tone_of_voice?: string;
+          updated_at?: string;
+          utm_defaults?: NonNullable<Json>;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "marketing_brands_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      marketing_calendar_events: {
+        Row: {
+          brand_id: string | null;
+          campaign_id: string | null;
+          color: string;
+          created_at: string;
+          created_by: string | null;
+          description: string;
+          ends_on: string | null;
+          event_kind: string;
+          external_uid: string | null;
+          id: string;
+          organization_id: string;
+          recurrence_rule: string | null;
+          starts_on: string;
+          tags: string[];
+          title: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          brand_id?: string | null;
+          campaign_id?: string | null;
+          color?: string;
+          created_at?: string;
+          created_by?: string | null;
+          description?: string;
+          ends_on?: string | null;
+          event_kind?: string;
+          external_uid?: string | null;
+          id?: string;
+          organization_id: string;
+          recurrence_rule?: string | null;
+          starts_on: string;
+          tags?: string[];
+          title: string;
+          updated_at?: string;
+        };
+        Update: {
+          brand_id?: string | null;
+          campaign_id?: string | null;
+          color?: string;
+          created_at?: string;
+          created_by?: string | null;
+          description?: string;
+          ends_on?: string | null;
+          event_kind?: string;
+          external_uid?: string | null;
+          id?: string;
+          organization_id?: string;
+          recurrence_rule?: string | null;
+          starts_on?: string;
+          tags?: string[];
+          title?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "marketing_calendar_events_organization_id_brand_id_fkey";
+            columns: ["organization_id", "brand_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_brands";
+            referencedColumns: ["organization_id", "id"];
+          },
+          {
+            foreignKeyName: "marketing_calendar_events_organization_id_campaign_id_fkey";
+            columns: ["organization_id", "campaign_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_campaigns";
+            referencedColumns: ["organization_id", "id"];
+          },
+          {
+            foreignKeyName: "marketing_calendar_events_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      marketing_campaigns: {
+        Row: {
+          brand_id: string | null;
+          briefing: string;
+          budget_cents: number;
+          channels: string[];
+          created_at: string;
+          created_by: string | null;
+          currency: string;
+          ends_at: string | null;
+          id: string;
+          is_template: boolean;
+          meta_ad_campaign_id: string | null;
+          name: string;
+          objective: string;
+          organization_id: string;
+          owner_user_id: string | null;
+          slug: string;
+          starts_at: string | null;
+          status: string;
+          tags: string[];
+          target_audience: string;
+          updated_at: string;
+          utm_campaign: string | null;
+          utm_content: string | null;
+          utm_medium: string | null;
+          utm_source: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          brand_id?: string | null;
+          briefing?: string;
+          budget_cents?: number;
+          channels?: string[];
+          created_at?: string;
+          created_by?: string | null;
+          currency?: string;
+          ends_at?: string | null;
+          id?: string;
+          is_template?: boolean;
+          meta_ad_campaign_id?: string | null;
+          name: string;
+          objective?: string;
+          organization_id: string;
+          owner_user_id?: string | null;
+          slug: string;
+          starts_at?: string | null;
+          status?: string;
+          tags?: string[];
+          target_audience?: string;
+          updated_at?: string;
+          utm_campaign?: string | null;
+          utm_content?: string | null;
+          utm_medium?: string | null;
+          utm_source?: string | null;
+        };
+        Update: {
+          brand_id?: string | null;
+          briefing?: string;
+          budget_cents?: number;
+          channels?: string[];
+          created_at?: string;
+          created_by?: string | null;
+          currency?: string;
+          ends_at?: string | null;
+          id?: string;
+          is_template?: boolean;
+          meta_ad_campaign_id?: string | null;
+          name?: string;
+          objective?: string;
+          organization_id?: string;
+          owner_user_id?: string | null;
+          slug?: string;
+          starts_at?: string | null;
+          status?: string;
+          tags?: string[];
+          target_audience?: string;
+          updated_at?: string;
+          utm_campaign?: string | null;
+          utm_content?: string | null;
+          utm_medium?: string | null;
+          utm_source?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "marketing_campaigns_organization_id_brand_id_fkey";
+            columns: ["organization_id", "brand_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_brands";
+            referencedColumns: ["organization_id", "id"];
+          },
+          {
+            foreignKeyName: "marketing_campaigns_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      marketing_deliveries: {
+        Row: {
+          attempt_count: number;
+          canonical_identity_key: string | null;
+          confirmed_at: string | null;
+          connection_id: string;
+          created_at: string;
+          destination_id: string;
+          error: string | null;
+          error_code: string | null;
+          id: string;
+          last_checked_at: string | null;
+          logical_dispatch_key: string | null;
+          metrics: Json | null;
+          metrics_at: string | null;
+          metrics_sync_attempted_at: string | null;
+          metrics_sync_error: string | null;
+          next_attempt_at: string;
+          organization_id: string;
+          permalink: string | null;
+          platform: string;
+          poll_count: number;
+          post_id: string;
+          provider: string;
+          provider_payload: NonNullable<Json>;
+          remote_id: string | null;
+          revision: number;
+          scheduled_by: string | null;
+          scheduled_for: string | null;
+          started_at: string | null;
+          status: string;
+          submitted_at: string | null;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          attempt_count?: number;
+          canonical_identity_key?: string | null;
+          confirmed_at?: string | null;
+          connection_id: string;
+          created_at?: string;
+          destination_id: string;
+          error?: string | null;
+          error_code?: string | null;
+          id?: string;
+          last_checked_at?: string | null;
+          logical_dispatch_key?: string | null;
+          metrics?: Json | null;
+          metrics_at?: string | null;
+          metrics_sync_attempted_at?: string | null;
+          metrics_sync_error?: string | null;
+          next_attempt_at?: string;
+          organization_id: string;
+          permalink?: string | null;
+          platform: string;
+          poll_count?: number;
+          post_id: string;
+          provider: string;
+          provider_payload?: NonNullable<Json>;
+          remote_id?: string | null;
+          revision: number;
+          scheduled_by?: string | null;
+          scheduled_for?: string | null;
+          started_at?: string | null;
+          status?: string;
+          submitted_at?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          attempt_count?: number;
+          canonical_identity_key?: string | null;
+          confirmed_at?: string | null;
+          connection_id?: string;
+          created_at?: string;
+          destination_id?: string;
+          error?: string | null;
+          error_code?: string | null;
+          id?: string;
+          last_checked_at?: string | null;
+          logical_dispatch_key?: string | null;
+          metrics?: Json | null;
+          metrics_at?: string | null;
+          metrics_sync_attempted_at?: string | null;
+          metrics_sync_error?: string | null;
+          next_attempt_at?: string;
+          organization_id?: string;
+          permalink?: string | null;
+          platform?: string;
+          poll_count?: number;
+          post_id?: string;
+          provider?: string;
+          provider_payload?: NonNullable<Json>;
+          remote_id?: string | null;
+          revision?: number;
+          scheduled_by?: string | null;
+          scheduled_for?: string | null;
+          started_at?: string | null;
+          status?: string;
+          submitted_at?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "marketing_deliveries_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "marketing_deliveries_organization_id_post_id_revision_fkey";
+            columns: ["organization_id", "post_id", "revision"];
+            isOneToOne: false;
+            referencedRelation: "marketing_versions";
+            referencedColumns: ["organization_id", "post_id", "revision"];
+          },
+        ];
+      };
+      marketing_delivery_attempts: {
+        Row: {
+          attempt_no: number;
+          created_at: string;
+          delivery_id: string;
+          duration_ms: number | null;
+          error_code: string | null;
+          error_message: string | null;
+          http_status: number | null;
+          id: string;
+          organization_id: string;
+          outcome: string;
+          phase: string;
+          remote_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          attempt_no?: number;
+          created_at?: string;
+          delivery_id: string;
+          duration_ms?: number | null;
+          error_code?: string | null;
+          error_message?: string | null;
+          http_status?: number | null;
+          id?: string;
+          organization_id: string;
+          outcome: string;
+          phase: string;
+          remote_id?: string | null;
+        };
+        Update: {
+          attempt_no?: number;
+          created_at?: string;
+          delivery_id?: string;
+          duration_ms?: number | null;
+          error_code?: string | null;
+          error_message?: string | null;
+          http_status?: number | null;
+          id?: string;
+          organization_id?: string;
+          outcome?: string;
+          phase?: string;
+          remote_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "marketing_delivery_attempts_delivery_id_fkey";
+            columns: ["delivery_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_deliveries";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "marketing_delivery_attempts_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      marketing_destination_grants: {
+        Row: {
+          allowed_user_ids: string[] | null;
+          brand_id: string | null;
+          connection_id: string;
+          created_at: string;
+          destination_uuid: string;
+          enabled: boolean;
+          granted_by: string | null;
+          id: string;
+          is_preferred_provider: boolean;
+          metrics_sync_attempted_at: string | null;
+          metrics_sync_error: string | null;
+          min_role: string;
+          native_target_override: string | null;
+          organization_id: string;
+          remote_destination_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          allowed_user_ids?: string[] | null;
+          brand_id?: string | null;
+          connection_id: string;
+          created_at?: string;
+          destination_uuid: string;
+          enabled?: boolean;
+          granted_by?: string | null;
+          id?: string;
+          is_preferred_provider?: boolean;
+          metrics_sync_attempted_at?: string | null;
+          metrics_sync_error?: string | null;
+          min_role?: string;
+          native_target_override?: string | null;
+          organization_id: string;
+          remote_destination_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          allowed_user_ids?: string[] | null;
+          brand_id?: string | null;
+          connection_id?: string;
+          created_at?: string;
+          destination_uuid?: string;
+          enabled?: boolean;
+          granted_by?: string | null;
+          id?: string;
+          is_preferred_provider?: boolean;
+          metrics_sync_attempted_at?: string | null;
+          metrics_sync_error?: string | null;
+          min_role?: string;
+          native_target_override?: string | null;
+          organization_id?: string;
+          remote_destination_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "marketing_destination_grants_connection_id_fkey";
+            columns: ["connection_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_provider_connections";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "marketing_destination_grants_destination_uuid_fkey";
+            columns: ["destination_uuid"];
+            isOneToOne: false;
+            referencedRelation: "marketing_remote_destinations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "marketing_destination_grants_organization_id_brand_id_fkey";
+            columns: ["organization_id", "brand_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_brands";
+            referencedColumns: ["organization_id", "id"];
+          },
+          {
+            foreignKeyName: "marketing_destination_grants_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      marketing_drive_scan_folders: {
+        Row: {
+          done: boolean;
+          folder_id: string;
+          next_page_token: string | null;
+          organization_id: string;
+          scan_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          done?: boolean;
+          folder_id: string;
+          next_page_token?: string | null;
+          organization_id: string;
+          scan_id: string;
+        };
+        Update: {
+          done?: boolean;
+          folder_id?: string;
+          next_page_token?: string | null;
+          organization_id?: string;
+          scan_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "marketing_drive_scan_folders_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_drive_sources";
+            referencedColumns: ["organization_id"];
+          },
+        ];
+      };
+      marketing_drive_sources: {
+        Row: {
+          connection_id: string;
+          folder_id: string;
+          folder_name: string;
+          last_completed_at: string | null;
+          last_error: string | null;
+          lease_id: string | null;
+          lease_until: string | null;
+          next_sync_at: string;
+          organization_id: string;
+          remote_connection_id: string;
+          revision: string;
+          scan_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          connection_id: string;
+          folder_id: string;
+          folder_name: string;
+          last_completed_at?: string | null;
+          last_error?: string | null;
+          lease_id?: string | null;
+          lease_until?: string | null;
+          next_sync_at?: string;
+          organization_id: string;
+          remote_connection_id: string;
+          revision?: string;
+          scan_id?: string | null;
+        };
+        Update: {
+          connection_id?: string;
+          folder_id?: string;
+          folder_name?: string;
+          last_completed_at?: string | null;
+          last_error?: string | null;
+          lease_id?: string | null;
+          lease_until?: string | null;
+          next_sync_at?: string;
+          organization_id?: string;
+          remote_connection_id?: string;
+          revision?: string;
+          scan_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "marketing_drive_sources_connection_id_fkey";
+            columns: ["connection_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_provider_connections";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "marketing_drive_sources_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: true;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      marketing_media_assets: {
+        Row: {
+          alt_text: string;
+          archived_at: string | null;
+          aspect_ratio: string | null;
+          brand_id: string | null;
+          created_at: string;
+          created_by: string | null;
+          drive_file_id: string | null;
+          drive_modified_at: string | null;
+          drive_review_note: string | null;
+          drive_review_status: string | null;
+          drive_reviewed_at: string | null;
+          drive_reviewed_by: string | null;
+          drive_scan_id: string | null;
+          drive_source_revision: string | null;
+          drive_version: string | null;
+          duration_seconds: number | null;
+          estudio_export_ref: string | null;
+          estudio_project_id: string | null;
+          external_url: string | null;
+          height: number | null;
+          id: string;
+          media_type: string;
+          metadata: NonNullable<Json>;
+          mime_type: string;
+          organization_id: string;
+          parent_asset_id: string | null;
+          sha256_hash: string | null;
+          size_bytes: number;
+          source_kind: string;
+          storage_bucket: string | null;
+          storage_path: string | null;
+          tags: string[];
+          target_network_variant: string | null;
+          thumbnail_storage_path: string | null;
+          thumbnail_url: string | null;
+          title: string;
+          updated_at: string;
+          width: number | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          alt_text?: string;
+          archived_at?: string | null;
+          aspect_ratio?: string | null;
+          brand_id?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          drive_file_id?: string | null;
+          drive_modified_at?: string | null;
+          drive_review_note?: string | null;
+          drive_review_status?: string | null;
+          drive_reviewed_at?: string | null;
+          drive_reviewed_by?: string | null;
+          drive_scan_id?: string | null;
+          drive_source_revision?: string | null;
+          drive_version?: string | null;
+          duration_seconds?: number | null;
+          estudio_export_ref?: string | null;
+          estudio_project_id?: string | null;
+          external_url?: string | null;
+          height?: number | null;
+          id?: string;
+          media_type: string;
+          metadata?: NonNullable<Json>;
+          mime_type: string;
+          organization_id: string;
+          parent_asset_id?: string | null;
+          sha256_hash?: string | null;
+          size_bytes?: number;
+          source_kind?: string;
+          storage_bucket?: string | null;
+          storage_path?: string | null;
+          tags?: string[];
+          target_network_variant?: string | null;
+          thumbnail_storage_path?: string | null;
+          thumbnail_url?: string | null;
+          title: string;
+          updated_at?: string;
+          width?: number | null;
+        };
+        Update: {
+          alt_text?: string;
+          archived_at?: string | null;
+          aspect_ratio?: string | null;
+          brand_id?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          drive_file_id?: string | null;
+          drive_modified_at?: string | null;
+          drive_review_note?: string | null;
+          drive_review_status?: string | null;
+          drive_reviewed_at?: string | null;
+          drive_reviewed_by?: string | null;
+          drive_scan_id?: string | null;
+          drive_source_revision?: string | null;
+          drive_version?: string | null;
+          duration_seconds?: number | null;
+          estudio_export_ref?: string | null;
+          estudio_project_id?: string | null;
+          external_url?: string | null;
+          height?: number | null;
+          id?: string;
+          media_type?: string;
+          metadata?: NonNullable<Json>;
+          mime_type?: string;
+          organization_id?: string;
+          parent_asset_id?: string | null;
+          sha256_hash?: string | null;
+          size_bytes?: number;
+          source_kind?: string;
+          storage_bucket?: string | null;
+          storage_path?: string | null;
+          tags?: string[];
+          target_network_variant?: string | null;
+          thumbnail_storage_path?: string | null;
+          thumbnail_url?: string | null;
+          title?: string;
+          updated_at?: string;
+          width?: number | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "marketing_media_assets_organization_id_brand_id_fkey";
+            columns: ["organization_id", "brand_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_brands";
+            referencedColumns: ["organization_id", "id"];
+          },
+          {
+            foreignKeyName: "marketing_media_assets_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "marketing_media_assets_organization_id_parent_asset_id_fkey";
+            columns: ["organization_id", "parent_asset_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_media_assets";
+            referencedColumns: ["organization_id", "id"];
+          },
+        ];
+      };
+      marketing_metric_snapshots: {
+        Row: {
+          brand_id: string | null;
+          campaign_id: string | null;
+          clicks: number | null;
+          collected_at: string;
+          comments: number | null;
+          delivery_id: string | null;
+          destination_grant_id: string | null;
+          engagement_rate: number | null;
+          extra_metrics: NonNullable<Json>;
+          followers: number | null;
+          followers_delta: number | null;
+          id: string;
+          impressions: number | null;
+          likes: number | null;
+          metric_definitions: NonNullable<Json>;
+          network: string;
+          organization_id: string;
+          period_end: string;
+          period_start: string;
+          provider: string;
+          reach: number | null;
+          saves: number | null;
+          scope_kind: string;
+          shares: number | null;
+          snapshot_date: string;
+          views: number | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          brand_id?: string | null;
+          campaign_id?: string | null;
+          clicks?: number | null;
+          collected_at?: string;
+          comments?: number | null;
+          delivery_id?: string | null;
+          destination_grant_id?: string | null;
+          engagement_rate?: number | null;
+          extra_metrics?: NonNullable<Json>;
+          followers?: number | null;
+          followers_delta?: number | null;
+          id?: string;
+          impressions?: number | null;
+          likes?: number | null;
+          metric_definitions?: NonNullable<Json>;
+          network: string;
+          organization_id: string;
+          period_end: string;
+          period_start: string;
+          provider: string;
+          reach?: number | null;
+          saves?: number | null;
+          scope_kind: string;
+          shares?: number | null;
+          snapshot_date: string;
+          views?: number | null;
+        };
+        Update: {
+          brand_id?: string | null;
+          campaign_id?: string | null;
+          clicks?: number | null;
+          collected_at?: string;
+          comments?: number | null;
+          delivery_id?: string | null;
+          destination_grant_id?: string | null;
+          engagement_rate?: number | null;
+          extra_metrics?: NonNullable<Json>;
+          followers?: number | null;
+          followers_delta?: number | null;
+          id?: string;
+          impressions?: number | null;
+          likes?: number | null;
+          metric_definitions?: NonNullable<Json>;
+          network?: string;
+          organization_id?: string;
+          period_end?: string;
+          period_start?: string;
+          provider?: string;
+          reach?: number | null;
+          saves?: number | null;
+          scope_kind?: string;
+          shares?: number | null;
+          snapshot_date?: string;
+          views?: number | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "marketing_metric_snapshots_delivery_id_fkey";
+            columns: ["delivery_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_deliveries";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "marketing_metric_snapshots_destination_grant_id_fkey";
+            columns: ["destination_grant_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_destination_grants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "marketing_metric_snapshots_organization_id_brand_id_fkey";
+            columns: ["organization_id", "brand_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_brands";
+            referencedColumns: ["organization_id", "id"];
+          },
+          {
+            foreignKeyName: "marketing_metric_snapshots_organization_id_campaign_id_fkey";
+            columns: ["organization_id", "campaign_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_campaigns";
+            referencedColumns: ["organization_id", "id"];
+          },
+          {
+            foreignKeyName: "marketing_metric_snapshots_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      marketing_operation_costs: {
+        Row: {
+          cost_category: string;
+          currency: string;
+          delivery_id: string | null;
+          estimated_cost_cents: number;
+          id: string;
+          metadata: NonNullable<Json>;
+          occurred_at: string;
+          operation: string;
+          organization_id: string;
+          post_id: string | null;
+          provider: string | null;
+          unit_label: string;
+          units: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          cost_category: string;
+          currency?: string;
+          delivery_id?: string | null;
+          estimated_cost_cents?: number;
+          id?: string;
+          metadata?: NonNullable<Json>;
+          occurred_at?: string;
+          operation: string;
+          organization_id: string;
+          post_id?: string | null;
+          provider?: string | null;
+          unit_label?: string;
+          units?: number;
+        };
+        Update: {
+          cost_category?: string;
+          currency?: string;
+          delivery_id?: string | null;
+          estimated_cost_cents?: number;
+          id?: string;
+          metadata?: NonNullable<Json>;
+          occurred_at?: string;
+          operation?: string;
+          organization_id?: string;
+          post_id?: string | null;
+          provider?: string | null;
+          unit_label?: string;
+          units?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "marketing_operation_costs_delivery_id_fkey";
+            columns: ["delivery_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_deliveries";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "marketing_operation_costs_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      marketing_post_comments: {
+        Row: {
+          author_user_id: string | null;
+          body: string;
+          created_at: string;
+          external_author_email: string | null;
+          external_author_name: string | null;
+          id: string;
+          kind: string;
+          organization_id: string;
+          post_id: string;
+          revision: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          author_user_id?: string | null;
+          body: string;
+          created_at?: string;
+          external_author_email?: string | null;
+          external_author_name?: string | null;
+          id?: string;
+          kind?: string;
+          organization_id: string;
+          post_id: string;
+          revision: number;
+        };
+        Update: {
+          author_user_id?: string | null;
+          body?: string;
+          created_at?: string;
+          external_author_email?: string | null;
+          external_author_name?: string | null;
+          id?: string;
+          kind?: string;
+          organization_id?: string;
+          post_id?: string;
+          revision?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "marketing_post_comments_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "marketing_post_comments_organization_id_post_id_fkey";
+            columns: ["organization_id", "post_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_posts";
+            referencedColumns: ["organization_id", "id"];
+          },
+        ];
+      };
+      marketing_posts: {
+        Row: {
+          approval_required: boolean;
+          approved_at: string | null;
+          approved_by: string | null;
+          approved_revision: number | null;
+          assignee_user_id: string | null;
+          brand_id: string | null;
+          campaign_id: string | null;
+          cloned_from_post_id: string | null;
+          content: string;
+          created_at: string;
+          created_by: string | null;
+          crosspost_policy: string;
+          due_at: string | null;
+          entry_kind: string;
+          id: string;
+          media_items: NonNullable<Json>;
+          organization_id: string;
+          rejection_reason: string | null;
+          revision: number;
+          scheduled_for: string | null;
+          scheduled_local_at: string | null;
+          scheduled_timezone: string;
+          status: string;
+          tags: string[];
+          target_overrides: NonNullable<Json>;
+          targets: NonNullable<Json>;
+          title: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          approval_required?: boolean;
+          approved_at?: string | null;
+          approved_by?: string | null;
+          approved_revision?: number | null;
+          assignee_user_id?: string | null;
+          brand_id?: string | null;
+          campaign_id?: string | null;
+          cloned_from_post_id?: string | null;
+          content?: string;
+          created_at?: string;
+          created_by?: string | null;
+          crosspost_policy?: string;
+          due_at?: string | null;
+          entry_kind?: string;
+          id?: string;
+          media_items?: NonNullable<Json>;
+          organization_id: string;
+          rejection_reason?: string | null;
+          revision?: number;
+          scheduled_for?: string | null;
+          scheduled_local_at?: string | null;
+          scheduled_timezone?: string;
+          status?: string;
+          tags?: string[];
+          target_overrides?: NonNullable<Json>;
+          targets?: NonNullable<Json>;
+          title: string;
+          updated_at?: string;
+        };
+        Update: {
+          approval_required?: boolean;
+          approved_at?: string | null;
+          approved_by?: string | null;
+          approved_revision?: number | null;
+          assignee_user_id?: string | null;
+          brand_id?: string | null;
+          campaign_id?: string | null;
+          cloned_from_post_id?: string | null;
+          content?: string;
+          created_at?: string;
+          created_by?: string | null;
+          crosspost_policy?: string;
+          due_at?: string | null;
+          entry_kind?: string;
+          id?: string;
+          media_items?: NonNullable<Json>;
+          organization_id?: string;
+          rejection_reason?: string | null;
+          revision?: number;
+          scheduled_for?: string | null;
+          scheduled_local_at?: string | null;
+          scheduled_timezone?: string;
+          status?: string;
+          tags?: string[];
+          target_overrides?: NonNullable<Json>;
+          targets?: NonNullable<Json>;
+          title?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "marketing_posts_brand_org_fkey";
+            columns: ["organization_id", "brand_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_brands";
+            referencedColumns: ["organization_id", "id"];
+          },
+          {
+            foreignKeyName: "marketing_posts_campaign_org_fkey";
+            columns: ["organization_id", "campaign_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_campaigns";
+            referencedColumns: ["organization_id", "id"];
+          },
+          {
+            foreignKeyName: "marketing_posts_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      marketing_provider_connections: {
+        Row: {
+          allowed_organization_ids: string[];
+          connection_state: string;
+          created_at: string;
+          created_by: string | null;
+          credential_encrypted: string;
+          credential_fingerprint: string;
+          enabled: boolean;
+          id: string;
+          key_last4: string;
+          label: string;
+          last_error: string | null;
+          last_synced_at: string | null;
+          last_validated_at: string | null;
+          provider: string;
+          remote_team_or_account: NonNullable<Json>;
+          scope_mode: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          allowed_organization_ids?: string[];
+          connection_state?: string;
+          created_at?: string;
+          created_by?: string | null;
+          credential_encrypted: string;
+          credential_fingerprint: string;
+          enabled?: boolean;
+          id?: string;
+          key_last4?: string;
+          label: string;
+          last_error?: string | null;
+          last_synced_at?: string | null;
+          last_validated_at?: string | null;
+          provider: string;
+          remote_team_or_account?: NonNullable<Json>;
+          scope_mode?: string;
+          updated_at?: string;
+        };
+        Update: {
+          allowed_organization_ids?: string[];
+          connection_state?: string;
+          created_at?: string;
+          created_by?: string | null;
+          credential_encrypted?: string;
+          credential_fingerprint?: string;
+          enabled?: boolean;
+          id?: string;
+          key_last4?: string;
+          label?: string;
+          last_error?: string | null;
+          last_synced_at?: string | null;
+          last_validated_at?: string | null;
+          provider?: string;
+          remote_team_or_account?: NonNullable<Json>;
+          scope_mode?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      marketing_remote_destinations: {
+        Row: {
+          account_type: string;
+          canonical_identity_key: string | null;
+          capabilities: NonNullable<Json>;
+          connection_id: string;
+          display_name: string;
+          granted_scopes: string[];
+          handle: string | null;
+          health_status: string;
+          id: string;
+          metadata: NonNullable<Json>;
+          missing_scopes: string[];
+          native_platform_id: string | null;
+          network: string;
+          provider: string;
+          publish_verified_at: string | null;
+          remote_connection_ref: string | null;
+          remote_destination_id: string;
+          remote_status: string;
+          synced_at: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          account_type?: string;
+          canonical_identity_key?: string | null;
+          capabilities?: NonNullable<Json>;
+          connection_id: string;
+          display_name: string;
+          granted_scopes?: string[];
+          handle?: string | null;
+          health_status?: string;
+          id?: string;
+          metadata?: NonNullable<Json>;
+          missing_scopes?: string[];
+          native_platform_id?: string | null;
+          network: string;
+          provider: string;
+          publish_verified_at?: string | null;
+          remote_connection_ref?: string | null;
+          remote_destination_id: string;
+          remote_status?: string;
+          synced_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          account_type?: string;
+          canonical_identity_key?: string | null;
+          capabilities?: NonNullable<Json>;
+          connection_id?: string;
+          display_name?: string;
+          granted_scopes?: string[];
+          handle?: string | null;
+          health_status?: string;
+          id?: string;
+          metadata?: NonNullable<Json>;
+          missing_scopes?: string[];
+          native_platform_id?: string | null;
+          network?: string;
+          provider?: string;
+          publish_verified_at?: string | null;
+          remote_connection_ref?: string | null;
+          remote_destination_id?: string;
+          remote_status?: string;
+          synced_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "marketing_remote_destinations_connection_id_fkey";
+            columns: ["connection_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_provider_connections";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      marketing_report_schedules: {
+        Row: {
+          brand_id: string | null;
+          cadence: string;
+          created_at: string;
+          created_by: string | null;
+          day_of_month: number;
+          day_of_week: number;
+          enabled: boolean;
+          id: string;
+          last_email_receipt: Json | null;
+          last_error: string | null;
+          last_report_id: string | null;
+          last_run_at: string | null;
+          next_run_at: string;
+          organization_id: string;
+          processing_started_at: string | null;
+          recipients: string[];
+          timezone: string;
+          title: string;
+          updated_at: string;
+          window_days: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          brand_id?: string | null;
+          cadence: string;
+          created_at?: string;
+          created_by?: string | null;
+          day_of_month?: number;
+          day_of_week?: number;
+          enabled?: boolean;
+          id?: string;
+          last_email_receipt?: Json | null;
+          last_error?: string | null;
+          last_report_id?: string | null;
+          last_run_at?: string | null;
+          next_run_at: string;
+          organization_id: string;
+          processing_started_at?: string | null;
+          recipients?: string[];
+          timezone?: string;
+          title: string;
+          updated_at?: string;
+          window_days?: number;
+        };
+        Update: {
+          brand_id?: string | null;
+          cadence?: string;
+          created_at?: string;
+          created_by?: string | null;
+          day_of_month?: number;
+          day_of_week?: number;
+          enabled?: boolean;
+          id?: string;
+          last_email_receipt?: Json | null;
+          last_error?: string | null;
+          last_report_id?: string | null;
+          last_run_at?: string | null;
+          next_run_at?: string;
+          organization_id?: string;
+          processing_started_at?: string | null;
+          recipients?: string[];
+          timezone?: string;
+          title?: string;
+          updated_at?: string;
+          window_days?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "marketing_report_schedules_organization_id_brand_id_fkey";
+            columns: ["organization_id", "brand_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_brands";
+            referencedColumns: ["organization_id", "id"];
+          },
+          {
+            foreignKeyName: "marketing_report_schedules_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      marketing_reports: {
+        Row: {
+          brand_id: string | null;
+          campaign_id: string | null;
+          compare_previous: boolean;
+          created_at: string;
+          created_by: string | null;
+          id: string;
+          networks: string[];
+          organization_id: string;
+          period_end: string;
+          period_start: string;
+          share_expires_at: string | null;
+          share_revoked_at: string | null;
+          share_token_hash: string | null;
+          summary_json: NonNullable<Json>;
+          title: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          brand_id?: string | null;
+          campaign_id?: string | null;
+          compare_previous?: boolean;
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          networks?: string[];
+          organization_id: string;
+          period_end: string;
+          period_start: string;
+          share_expires_at?: string | null;
+          share_revoked_at?: string | null;
+          share_token_hash?: string | null;
+          summary_json?: NonNullable<Json>;
+          title: string;
+        };
+        Update: {
+          brand_id?: string | null;
+          campaign_id?: string | null;
+          compare_previous?: boolean;
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          networks?: string[];
+          organization_id?: string;
+          period_end?: string;
+          period_start?: string;
+          share_expires_at?: string | null;
+          share_revoked_at?: string | null;
+          share_token_hash?: string | null;
+          summary_json?: NonNullable<Json>;
+          title?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "marketing_reports_organization_id_brand_id_fkey";
+            columns: ["organization_id", "brand_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_brands";
+            referencedColumns: ["organization_id", "id"];
+          },
+          {
+            foreignKeyName: "marketing_reports_organization_id_campaign_id_fkey";
+            columns: ["organization_id", "campaign_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_campaigns";
+            referencedColumns: ["organization_id", "id"];
+          },
+          {
+            foreignKeyName: "marketing_reports_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      marketing_saved_replies: {
+        Row: {
+          body: string;
+          created_at: string;
+          created_by: string | null;
+          id: string;
+          networks: string[];
+          organization_id: string;
+          tags: string[];
+          title: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          body: string;
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          networks?: string[];
+          organization_id: string;
+          tags?: string[];
+          title: string;
+          updated_at?: string;
+        };
+        Update: {
+          body?: string;
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          networks?: string[];
+          organization_id?: string;
+          tags?: string[];
+          title?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "marketing_saved_replies_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      marketing_social_interactions: {
+        Row: {
+          assignee_user_id: string | null;
+          author_external_id: string | null;
+          author_handle: string | null;
+          author_name: string;
+          body: string;
+          contact_id: string | null;
+          conversation_id: string | null;
+          created_at: string;
+          delivery_id: string | null;
+          destination_grant_id: string | null;
+          external_interaction_id: string;
+          id: string;
+          interaction_kind: string;
+          internal_notes: NonNullable<Json>;
+          last_replied_at: string | null;
+          last_reply_text: string | null;
+          network: string;
+          occurred_at: string;
+          organization_id: string;
+          post_id: string | null;
+          provider: string;
+          rating: number | null;
+          reply_context: NonNullable<Json>;
+          reply_dispatch_key: string | null;
+          reply_dispatch_status: string | null;
+          reply_receipt: Json | null;
+          reply_window_expires_at: string | null;
+          resolution_status: string;
+          tags: string[];
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          assignee_user_id?: string | null;
+          author_external_id?: string | null;
+          author_handle?: string | null;
+          author_name: string;
+          body?: string;
+          contact_id?: string | null;
+          conversation_id?: string | null;
+          created_at?: string;
+          delivery_id?: string | null;
+          destination_grant_id?: string | null;
+          external_interaction_id: string;
+          id?: string;
+          interaction_kind: string;
+          internal_notes?: NonNullable<Json>;
+          last_replied_at?: string | null;
+          last_reply_text?: string | null;
+          network: string;
+          occurred_at?: string;
+          organization_id: string;
+          post_id?: string | null;
+          provider: string;
+          rating?: number | null;
+          reply_context?: NonNullable<Json>;
+          reply_dispatch_key?: string | null;
+          reply_dispatch_status?: string | null;
+          reply_receipt?: Json | null;
+          reply_window_expires_at?: string | null;
+          resolution_status?: string;
+          tags?: string[];
+          updated_at?: string;
+        };
+        Update: {
+          assignee_user_id?: string | null;
+          author_external_id?: string | null;
+          author_handle?: string | null;
+          author_name?: string;
+          body?: string;
+          contact_id?: string | null;
+          conversation_id?: string | null;
+          created_at?: string;
+          delivery_id?: string | null;
+          destination_grant_id?: string | null;
+          external_interaction_id?: string;
+          id?: string;
+          interaction_kind?: string;
+          internal_notes?: NonNullable<Json>;
+          last_replied_at?: string | null;
+          last_reply_text?: string | null;
+          network?: string;
+          occurred_at?: string;
+          organization_id?: string;
+          post_id?: string | null;
+          provider?: string;
+          rating?: number | null;
+          reply_context?: NonNullable<Json>;
+          reply_dispatch_key?: string | null;
+          reply_dispatch_status?: string | null;
+          reply_receipt?: Json | null;
+          reply_window_expires_at?: string | null;
+          resolution_status?: string;
+          tags?: string[];
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "marketing_social_interactions_contact_id_fkey";
+            columns: ["contact_id"];
+            isOneToOne: false;
+            referencedRelation: "contacts";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "marketing_social_interactions_conversation_id_fkey";
+            columns: ["conversation_id"];
+            isOneToOne: false;
+            referencedRelation: "conversations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "marketing_social_interactions_delivery_id_fkey";
+            columns: ["delivery_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_deliveries";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "marketing_social_interactions_destination_grant_id_fkey";
+            columns: ["destination_grant_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_destination_grants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "marketing_social_interactions_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "marketing_social_interactions_organization_id_post_id_fkey";
+            columns: ["organization_id", "post_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_posts";
+            referencedColumns: ["organization_id", "id"];
+          },
+        ];
+      };
+      marketing_versions: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          organization_id: string;
+          payload: NonNullable<Json>;
+          post_id: string;
+          revision: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          organization_id: string;
+          payload: NonNullable<Json>;
+          post_id: string;
+          revision: number;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          organization_id?: string;
+          payload?: NonNullable<Json>;
+          post_id?: string;
+          revision?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "marketing_versions_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "marketing_versions_organization_id_post_id_fkey";
+            columns: ["organization_id", "post_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_posts";
+            referencedColumns: ["organization_id", "id"];
+          },
+        ];
+      };
+      marketing_webhook_events: {
+        Row: {
+          delivery_id: string | null;
+          event_id: string;
+          event_type: string;
+          id: string;
+          payload_summary: NonNullable<Json>;
+          processed_status: string;
+          provider: string;
+          received_at: string;
+          resolved_org_id: string | null;
+          signature_valid: boolean;
+        };
+        ComputedFields: never;
+        Insert: {
+          delivery_id?: string | null;
+          event_id: string;
+          event_type: string;
+          id?: string;
+          payload_summary?: NonNullable<Json>;
+          processed_status?: string;
+          provider: string;
+          received_at?: string;
+          resolved_org_id?: string | null;
+          signature_valid?: boolean;
+        };
+        Update: {
+          delivery_id?: string | null;
+          event_id?: string;
+          event_type?: string;
+          id?: string;
+          payload_summary?: NonNullable<Json>;
+          processed_status?: string;
+          provider?: string;
+          received_at?: string;
+          resolved_org_id?: string | null;
+          signature_valid?: boolean;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "marketing_webhook_events_delivery_id_fkey";
+            columns: ["delivery_id"];
+            isOneToOne: false;
+            referencedRelation: "marketing_deliveries";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "marketing_webhook_events_resolved_org_id_fkey";
+            columns: ["resolved_org_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      marketing_worker_heartbeats: {
+        Row: {
+          details: NonNullable<Json>;
+          failed_count: number;
+          last_completed_at: string | null;
+          last_started_at: string;
+          last_status: string;
+          processed_count: number;
+          worker_name: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          details?: NonNullable<Json>;
+          failed_count?: number;
+          last_completed_at?: string | null;
+          last_started_at?: string;
+          last_status?: string;
+          processed_count?: number;
+          worker_name: string;
+        };
+        Update: {
+          details?: NonNullable<Json>;
+          failed_count?: number;
+          last_completed_at?: string | null;
+          last_started_at?: string;
+          last_status?: string;
+          processed_count?: number;
+          worker_name?: string;
+        };
+        Relationships: [];
       };
       mcp_oauth_pedidos: {
         Row: {
@@ -13720,6 +15825,8 @@ export type Database = {
           gateway_provider: string;
           id: string;
           lead_id: string | null;
+          lead_won_event_id: string | null;
+          lead_won_pending: boolean;
           organization_id: string;
           processed_at: string;
           welcome_sent: boolean;
@@ -13735,6 +15842,8 @@ export type Database = {
           gateway_provider: string;
           id?: string;
           lead_id?: string | null;
+          lead_won_event_id?: string | null;
+          lead_won_pending?: boolean;
           organization_id: string;
           processed_at?: string;
           welcome_sent?: boolean;
@@ -13749,6 +15858,8 @@ export type Database = {
           gateway_provider?: string;
           id?: string;
           lead_id?: string | null;
+          lead_won_event_id?: string | null;
+          lead_won_pending?: boolean;
           organization_id?: string;
           processed_at?: string;
           welcome_sent?: boolean;
@@ -14935,6 +17046,203 @@ export type Database = {
           user_id?: string;
         };
         Relationships: [];
+      };
+      sale_items: {
+        Row: {
+          attendant_user_id: string | null;
+          commission_percent: number;
+          created_at: string;
+          description: string;
+          discount_cents: number;
+          event_type_id: string | null;
+          id: string;
+          organization_id: string;
+          product_controls_stock: boolean;
+          product_id: string | null;
+          quantity: number;
+          sale_id: string;
+          total_cents: number;
+          unit_price_cents: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          attendant_user_id?: string | null;
+          commission_percent?: number;
+          created_at?: string;
+          description: string;
+          discount_cents?: number;
+          event_type_id?: string | null;
+          id?: string;
+          organization_id: string;
+          product_controls_stock?: boolean;
+          product_id?: string | null;
+          quantity?: number;
+          sale_id: string;
+          total_cents: number;
+          unit_price_cents: number;
+        };
+        Update: {
+          attendant_user_id?: string | null;
+          commission_percent?: number;
+          created_at?: string;
+          description?: string;
+          discount_cents?: number;
+          event_type_id?: string | null;
+          id?: string;
+          organization_id?: string;
+          product_controls_stock?: boolean;
+          product_id?: string | null;
+          quantity?: number;
+          sale_id?: string;
+          total_cents?: number;
+          unit_price_cents?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "sale_items_event_type_id_fkey";
+            columns: ["event_type_id"];
+            isOneToOne: false;
+            referencedRelation: "calendar_event_types";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sale_items_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sale_items_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "catalog_products";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sale_items_sale_id_fkey";
+            columns: ["sale_id"];
+            isOneToOne: false;
+            referencedRelation: "sales";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      sales: {
+        Row: {
+          appointment_id: string | null;
+          attendant_user_id: string | null;
+          cancel_reason: string | null;
+          cancelled_at: string | null;
+          contact_id: string | null;
+          created_at: string;
+          created_by_user_id: string | null;
+          currency: string;
+          discount_cents: number;
+          finalized_at: string | null;
+          id: string;
+          notes: string | null;
+          number: number;
+          organization_id: string;
+          payment_method_id: string | null;
+          reverse_reason: string | null;
+          reversed_at: string | null;
+          status: string;
+          stock_returned: boolean;
+          total_cents: number;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          appointment_id?: string | null;
+          attendant_user_id?: string | null;
+          cancel_reason?: string | null;
+          cancelled_at?: string | null;
+          contact_id?: string | null;
+          created_at?: string;
+          created_by_user_id?: string | null;
+          currency?: string;
+          discount_cents?: number;
+          finalized_at?: string | null;
+          id?: string;
+          notes?: string | null;
+          number: number;
+          organization_id: string;
+          payment_method_id?: string | null;
+          reverse_reason?: string | null;
+          reversed_at?: string | null;
+          status?: string;
+          stock_returned?: boolean;
+          total_cents?: number;
+          updated_at?: string;
+        };
+        Update: {
+          appointment_id?: string | null;
+          attendant_user_id?: string | null;
+          cancel_reason?: string | null;
+          cancelled_at?: string | null;
+          contact_id?: string | null;
+          created_at?: string;
+          created_by_user_id?: string | null;
+          currency?: string;
+          discount_cents?: number;
+          finalized_at?: string | null;
+          id?: string;
+          notes?: string | null;
+          number?: number;
+          organization_id?: string;
+          payment_method_id?: string | null;
+          reverse_reason?: string | null;
+          reversed_at?: string | null;
+          status?: string;
+          stock_returned?: boolean;
+          total_cents?: number;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "sales_appointment_id_fkey";
+            columns: ["appointment_id"];
+            isOneToOne: false;
+            referencedRelation: "calendar_appointments";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sales_appointment_id_fkey";
+            columns: ["appointment_id"];
+            isOneToOne: false;
+            referencedRelation: "calendar_google_reconcilable_appointments";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sales_appointment_id_fkey";
+            columns: ["appointment_id"];
+            isOneToOne: false;
+            referencedRelation: "calendar_service_google_candidates";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sales_contact_id_fkey";
+            columns: ["contact_id"];
+            isOneToOne: false;
+            referencedRelation: "contacts";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sales_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sales_payment_method_id_fkey";
+            columns: ["payment_method_id"];
+            isOneToOne: false;
+            referencedRelation: "payment_methods";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       send_ledger: {
         Row: {
@@ -17470,6 +19778,7 @@ export type Database = {
         Returns: Json;
       };
       fn_colegas_podem_mexer_na_agenda: { Args: { p_org: string }; Returns: boolean };
+      fn_comanda_gestor_de_produtos: { Args: { p_org: string }; Returns: boolean };
       fn_comando_da_conversa: {
         Args: {
           p_agora: string;
@@ -17586,6 +19895,24 @@ export type Database = {
       fn_corpos_de_lembrete_validos: { Args: { p_corpos: Json }; Returns: boolean };
       fn_create_tenant_with_owner: {
         Args: { p_actor: string; p_hash: string; p_key: string; p_request: Json };
+        Returns: Json;
+      };
+      fn_crm_ganho_por_recebimento: {
+        Args: {
+          p_amount: number;
+          p_contact: string;
+          p_currency: string;
+          p_endpoint: string;
+          p_entry: string;
+          p_lead: string;
+          p_org: string;
+          p_pipeline: string;
+          p_position: number;
+          p_receipt: string;
+          p_settings: Json;
+          p_stage: string;
+          p_version: string;
+        };
         Returns: Json;
       };
       fn_decrypt_oauth: { Args: { ciphertext: string }; Returns: string };
@@ -17731,6 +20058,10 @@ export type Database = {
         Returns: undefined;
       };
       fn_estornar_comanda: {
+        Args: { p_motivo: string; p_org: string; p_sale: string };
+        Returns: Json;
+      };
+      fn_estornar_comanda_com_reposicao: {
         Args: { p_motivo: string; p_org: string; p_sale: string };
         Returns: Json;
       };
@@ -18053,6 +20384,45 @@ export type Database = {
       fn_mark_conversation_message: {
         Args: { p_at: string; p_conv: string; p_direction: string; p_preview: string };
         Returns: undefined;
+      };
+      fn_marketing_agendamento_condicional: {
+        Args: {
+          p_actor: string;
+          p_command: string;
+          p_expected_status: string;
+          p_id: string;
+          p_org: string;
+          p_payload: Json;
+          p_revision: number;
+          p_scheduled_for: string;
+          p_updated_at: string;
+        };
+        Returns: Json;
+      };
+      fn_marketing_claim: { Args: { p_limit?: number }; Returns: Json[] };
+      fn_marketing_command: {
+        Args: {
+          p_actor: string;
+          p_command: string;
+          p_id: string;
+          p_org: string;
+          p_payload?: Json;
+          p_revision: number;
+        };
+        Returns: Json;
+      };
+      fn_marketing_drive_apply_page: {
+        Args: {
+          p_children: string[];
+          p_files: Json;
+          p_folder: string;
+          p_lease: string;
+          p_org: string;
+          p_page_token: string;
+          p_revision: string;
+          p_scan: string;
+        };
+        Returns: boolean;
       };
       fn_meet_action: {
         Args: {

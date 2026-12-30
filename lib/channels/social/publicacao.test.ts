@@ -31,7 +31,7 @@ import {
   responderComentarioPostSocialCrm,
   validarContasPublicacaoDaOrg,
 } from "./publicacao";
-import { SocialError } from "./client";
+import { RecusaDeContaAntesDoEnvio, SocialError } from "./client";
 
 const ORG_A = "11111111-1111-4111-8111-111111111111";
 const ORG_B = "22222222-2222-4222-8222-222222222222";
@@ -205,6 +205,143 @@ describe("publicacao.ts — isolamento multi-tenant Zernio, alinhamento de IDs e
     expect(filtrosDestinos).toHaveLength(1);
     expect(filtrosDestinos[0]?.organization_id).toBe(ORG_B);
   });
+
+  it.each([
+    [0, true],
+    [200, true],
+    [202, true],
+    [408, true],
+    [409, true],
+    [502, true],
+    [503, true],
+    [429, false],
+    [422, false],
+    [403, false],
+  ] as const)("classifica o recibo de envio sem confundir recusa e incerteza (%s)", async (http, incerto) => {
+    mocks.readSocialIntegration.mockResolvedValue({ key: "ficticio", profileId: "prof_a" });
+    const postagem = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/v1/accounts?profileId=prof_a")) {
+        return Response.json({ accounts: [
+          { _id: "ig_1", platform: "instagram", profileId: "prof_a", isActive: true },
+        ] });
+      }
+      if (url.endsWith("/v1/posts") && init?.method === "POST") {
+        postagem();
+        if (!http) throw new Error("Conexão interrompida.");
+        return Response.json({}, { status: http });
+      }
+      throw new Error("Solicitação inesperada.");
+    }));
+    const res = await publicarMidiaCanaisSociaisCrm({} as never, ORG_A, {
+      content: "Apenas QA",
+      mediaItems: [{ type: "video", url: "https://media.example.test/qa.mp4" }],
+      targets: [{ platform: "instagram", accountId: "ig_1", contentType: "reel" }],
+    });
+    expect(postagem).toHaveBeenCalledOnce();
+    expect(res.ok).toBe(false);
+    expect(res.results).toHaveLength(1);
+    expect(res.results[0]?.status).toBe("failed");
+    expect(Boolean(res.results[0]?.resultadoIncerto)).toBe(incerto);
+  });
+
+  it.each([
+    ["só identificador", 200, {}, "failed", true],
+    ["só estado geral", 200, { status: "published" }, "failed", true],
+    ["lista vazia", 200, { status: "published", platforms: [] }, "failed", true],
+    ["sem estado da conta", 200, { status: "published", platforms: [
+      { accountId: "ig_1", platform: "instagram" },
+    ] }, "submitted", false],
+    ["HTTP 202 ainda em processamento", 202, { status: "published", platforms: [
+      { accountId: "ig_1", platform: "instagram", status: "published" },
+    ] }, "failed", true],
+    ["uma confirmação da conta", 200, { platforms: [
+      { accountId: { _id: "ig_1" }, platform: "instagram", status: "published" },
+    ] }, "published", false],
+    ["uma recusa sem mensagem", 200, { platforms: [
+      { accountId: "ig_1", platform: "instagram", status: "rejected" },
+    ] }, "rejected", false],
+  ] as const)("não usa o estado global como confirmação por destino (%s)", async (_, codigo, corpo, status, incerto) => {
+    mocks.readSocialIntegration.mockResolvedValue({ key: "ficticio", profileId: "prof_a" });
+    const postagem = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("/v1/accounts?profileId=prof_a")) {
+        return Response.json({ accounts: [{ _id: "ig_1", platform: "instagram", profileId: "prof_a", isActive: true }] });
+      }
+      if (String(input).endsWith("/v1/posts") && init?.method === "POST") {
+        postagem();
+        return Response.json({ post: { _id: "lote-1", ...corpo } }, { status: codigo });
+      }
+      throw new Error("Solicitação inesperada.");
+    }));
+    const res = await publicarMidiaCanaisSociaisCrm({} as never, ORG_A, {
+      content: "Apenas QA",
+      mediaItems: [{ type: "video", url: "https://media.example.test/qa.mp4" }],
+      targets: [{ platform: "instagram", accountId: "ig_1", contentType: "reel" }],
+    });
+    expect(postagem).toHaveBeenCalledOnce();
+    expect(res.results).toHaveLength(1);
+    expect(res.results[0]).toMatchObject({ status, postId: "lote-1", accountId: "ig_1" });
+    expect(Boolean(res.results[0]?.resultadoIncerto)).toBe(incerto);
+    expect(res.ok).toBe(status === "published" || status === "submitted");
+  });
+
+  it("na consulta, não herda o estado geral quando o recibo omite o estado da conta", async () => {
+    mocks.readSocialIntegration.mockResolvedValue({ key: "ficticio", profileId: "prof_a" });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      post: {
+        _id: "lote-1", profileId: "prof_a", status: "published",
+        platforms: [{ accountId: "ig_1", platform: "instagram" }],
+      },
+    })));
+    const consulta = await consultarStatusPostCrm({} as never, ORG_A, "lote-1");
+    expect(consulta.status).toBe("published");
+    expect(consulta.results).toMatchObject([{ accountId: "ig_1", status: "submitted" }]);
+  });
+
+  it.each(["ausente", "formato", "duplicado"])(
+    "não atribui o comprovante de outra conta ou formato a um destino sem confirmação (%s)",
+    async (motivo) => {
+      mocks.readSocialIntegration.mockResolvedValue({ key: "ficticio", profileId: "prof_a" });
+      const contas = ["ig_1", "ig_2"].map((_id) => ({
+        _id, platform: "instagram", profileId: "prof_a", isActive: true,
+      }));
+      const recibo = {
+        platform: "instagram", accountId: "ig_1", contentType: "reel",
+        status: "published", platformPostId: "confirmado-1", permalink: "https://example.test/p/1",
+      };
+      const parcial = { ...recibo, accountId: "ig_2", platformPostId: "post-2" };
+      const outros = motivo === "ausente" ? [] :
+        motivo === "formato" ? [{ ...parcial, contentType: "story" }] :
+          [parcial, { ...parcial, platformPostId: "post-3" }];
+      const postagem = vi.fn();
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes("/v1/accounts?profileId=prof_a")) return Response.json({ accounts: contas });
+        if (String(input).endsWith("/v1/posts") && init?.method === "POST") {
+          postagem();
+          return Response.json({ post: { _id: "recibo-lote", status: "published", platforms: [recibo, ...outros] } });
+        }
+        throw new Error("Solicitação inesperada.");
+      }));
+      const res = await publicarMidiaCanaisSociaisCrm({} as never, ORG_A, {
+        content: "Mesmo vídeo, contas diferentes",
+        mediaItems: [{ type: "video", url: "https://media.example.test/qa.mp4" }],
+        targets: [
+          { platform: "instagram", accountId: "ig_1", contentType: "reel" },
+          { platform: "instagram", accountId: "ig_2", contentType: "reel" },
+        ],
+      });
+      expect(postagem).toHaveBeenCalledOnce();
+      expect(res.ok).toBe(false);
+      expect(res.results).toHaveLength(2);
+      expect(res.results[0]).toMatchObject(recibo);
+      expect(res.results[1]).toMatchObject({
+        platform: "instagram", accountId: "ig_2", postId: "recibo-lote",
+        resultadoIncerto: true, status: "failed", platformPostId: null, permalink: null,
+      });
+    },
+  );
 
   it("alinha postId raiz do Zernio vs platformPostId em publicação e métricas multi-formato", async () => {
     mocks.readSocialIntegration.mockResolvedValue({
@@ -393,6 +530,87 @@ describe("publicacao.ts — isolamento multi-tenant Zernio, alinhamento de IDs e
     expect(comentarios.find((c) => c.commentId === "c4")?.isOwnReply).toBe(false);
     expect(comentarios.find((c) => c.commentId === "c5")?.isOwnReply).toBe(false);
   });
+
+  it.each(["seleção", "publicação mista", "resposta", "mensagem privada", "histórico"] as const)(
+    "reconfere a conta desconectada antes da ação de %s", async (acao) => {
+      mocks.readSocialIntegration.mockResolvedValue({ key: "ficticio", profileId: "perfil-qa" });
+      const conta = { platform: "instagram" as const, accountId: "conta-qa" };
+      let ativa = true;
+      const escritas: string[] = [];
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input));
+        if (init?.method && init.method !== "GET") {
+          escritas.push(init.method);
+          return Response.json({ error: "fora da prova" }, { status: 400 });
+        }
+        if (url.pathname.endsWith("/accounts")) return Response.json({ accounts: [
+          { _id: conta.accountId, platform: conta.platform, isActive: ativa, profileId: "perfil-qa" },
+          { _id: "outra", platform: "instagram", isActive: true, profileId: "perfil-qa" },
+        ] });
+        if (url.pathname.endsWith("/posts/passado")) return Response.json({
+          post: { _id: "passado", status: "published", platforms: [{ ...conta, status: "published" }] },
+        });
+        if (url.pathname.endsWith("/inbox/comments/passado")) return Response.json({ comments: [] });
+        throw new Error("Requisição inesperada");
+      }));
+      const db = {} as never;
+      await expect(validarContasPublicacaoDaOrg(db, ORG_A, [conta])).resolves.toBeUndefined();
+      ativa = false;
+      const lista = await listarContasPublicacaoCrm(db, ORG_A);
+      expect(lista.accounts.map((item) => item.accountId)).toEqual(["outra"]);
+      const referencia = { accountId: conta.accountId, postId: "passado", commentId: "ref", message: "ensaio" };
+      if (acao === "histórico") {
+        await expect(consultarStatusPostCrm(db, ORG_A, "passado")).resolves.toMatchObject({
+          postId: "passado", status: "published",
+        });
+        await expect(listarComentariosPostSocialCrm(db, ORG_A, referencia)).resolves.toEqual([]);
+      } else {
+        const resultado = acao === "seleção" ? validarContasPublicacaoDaOrg(db, ORG_A, [conta])
+          : acao === "resposta" ? responderComentarioPostSocialCrm(db, ORG_A, referencia)
+          : acao === "mensagem privada" ? enviarDmPrivadaDeComentarioCrm(db, ORG_A, referencia)
+          : publicarMidiaCanaisSociaisCrm(db, ORG_A, {
+            content: "ensaio", mediaItems: [{ type: "video", url: "https://cdn.example.com/ensaio.mp4" }],
+            targets: [{ ...conta, accountId: "outra" }, conta],
+          });
+        await expect(resultado).rejects.toMatchObject({ status: 403, message: expect.stringContaining("inativa") });
+        if (acao === "publicação mista") {
+          await expect(resultado).rejects.toBeInstanceOf(RecusaDeContaAntesDoEnvio);
+        } else {
+          await expect(resultado).rejects.not.toBeInstanceOf(RecusaDeContaAntesDoEnvio);
+        }
+      }
+      expect(escritas).toEqual([]);
+    },
+  );
+
+  it.each(["ausente", "outra rede", "GET 403", "GET indisponível"] as const)(
+    "só marca como recusa local a validação conclusiva do destino (%s)", async (caso) => {
+      mocks.readSocialIntegration.mockResolvedValue({ key: "ficticio", profileId: "perfil-qa" });
+      const requisicoes: string[] = [];
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input));
+        requisicoes.push((init?.method ?? "GET") + " " + url.pathname.split("/").pop());
+        if (caso === "GET 403") return Response.json({}, { status: 403 });
+        if (caso === "GET indisponível") throw new Error("Sem conexão");
+        return Response.json({ accounts: [{
+          _id: "ig-1", platform: caso === "outra rede" ? "facebook" : "instagram", isActive: true,
+          profileId: caso === "ausente" ? "perfil-b" : "perfil-qa",
+        }] });
+      }));
+      const operacao = publicarMidiaCanaisSociaisCrm({} as never, ORG_A, {
+        content: "Ensaio",
+        mediaItems: [{ type: "video", url: "https://cdn.example.test/video.mp4" }],
+        targets: [{ accountId: "ig-1", platform: "instagram", contentType: "reel" }],
+      });
+      if (caso === "ausente" || caso === "outra rede") {
+        await expect(operacao).rejects.toBeInstanceOf(RecusaDeContaAntesDoEnvio);
+        await expect(operacao).rejects.toMatchObject({ status: caso === "ausente" ? 403 : 422 });
+      } else {
+        await expect(operacao).rejects.not.toBeInstanceOf(RecusaDeContaAntesDoEnvio);
+      }
+      expect(requisicoes).toEqual(["GET accounts"]);
+    },
+  );
 
   it("bloqueia IDOR cross-tenant (403) em accountId fora do profileId da org na publicação, comentários e DM", async () => {
     mocks.readSocialIntegration.mockResolvedValue({

@@ -98,6 +98,10 @@ if [ "${ARM_SEM_IMAGEM:-0}" = 1 ]; then
   esac
 fi
 case " $* " in
+  # O backup preventivo precisa de uma impressão de permissões e de um
+  # trecho de dump. Reserve a resposta de saúde para a sonda do aplicativo.
+  *" HELENA_ACL_V1=1 "*) printf '%s\n' 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' ;;
+  *" pg_dump "*) printf '%s\n' 'COPY public.contacts (id) FROM stdin;' '11111111-1111-1111-1111-111111111111' '\.' ;;
   *" exec "*) printf 'healthy\n{"data":{"status":"healthy","version":"0.9.0","checks":{"supabase":{"status":"ok","latency_ms":12}}}}\n' ;;
 esac
 exit 0

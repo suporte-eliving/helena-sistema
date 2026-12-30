@@ -49,15 +49,59 @@ O segredo configurado para o endpoint é armazenado cifrado em `payment_webhook_
 | `asaas` | `asaas-access-token` com comparação exata em tempo constante |
 | `pagseguro`, `mercadopago`, `generic` | Token direto (`X-Webhook-Token` ou `Authorization: Bearer <secret>`) **ou** HMAC-SHA256 em `X-Hub-Signature-256`, `X-PagBank-Signature` ou `X-Webhook-Signature` (prefixo `sha256=` opcional) |
 
-## 5. Idempotência de recibos (`payment_webhook_receipts`)
+## 5. Antes de ativar ou atualizar
 
-- Antes de executar qualquer efeito colateral, o handler reserva a chave única `(organization_id, gateway_provider, external_charge_id)` em `payment_webhook_receipts`.
-- Reenvios ou corridas concorrentes que esbarrem na constraint única (`23505`) respondem HTTP 200 com `{ duplicate: true }` sem duplicar lançamento, lead ou mensagem.
-- Se a gravação em `financial_entries` falhar, o recibo reservado é removido (rollback) para permitir retentativa limpa pelo provedor de pagamento.
+1. Confira a empresa, a conta ativa, a moeda e o plano de entrada, se houver. Em **Faturamento › Gateways de pagamento**, confirme também as opções de boas-vindas. A edição por POST com identificador preserva as opções omitidas. Para limpar uma referência opcional, envie o campo com `null`. Texto vazio é aceito para desativar o conteúdo de boas-vindas.
+2. No Asaas, habilite a notificação de recebimento. No fluxo assíncrono da Stripe, envie a confirmação final do checkout ou o sucesso do PaymentIntent. Confira quais famílias de eventos foram usadas anteriormente na mesma empresa.
+3. Em instalações que já recebiam vários tipos da Stripe, confira no extrato os pagamentos históricos cadastrados por sessão, fatura ou cobrança antes de ativar. Uma notificação que informe apenas o PaymentIntent não permite reconstruir uma relação antiga ausente. Evite reprocessar esse histórico sem conferência. A atualização não reescreve recibos.
+4. No checkout genérico, envie um identificador de cobrança estável, o valor, a confirmação explícita e de preferência a moeda. Confira a assinatura com dados fictícios em homologação antes de aceitar notificações reais.
 
-## 6. Orquestração automática após pagamento confirmado
+Exemplo genérico para conferência do formato, sem dados de acesso.
+
+```json
+{"id":"exemplo-local-01","status":"paid","amount_cents":9900,"currency":"BRL"}
+```
+
+### Critério de baixa por provedor
+
+| Provedor | Quando o Helena registra a entrada |
+|---|---|
+| PagBank / PagSeguro | Aceita `PAID` e os estados legados de pagamento e disponibilidade, inclusive 3 e 4. `AUTHORIZED` sozinho não comprova captura. Usa BRL e considera o montante pago quando o resumo o informa. [Estados de webhook](https://developer.pagbank.com.br/reference/webhooks), [objeto Charge](https://developer.pagbank.com.br/reference/objeto-charge) e [tabela de estados anterior](https://developer.pagbank.com.br/v1.0/reference/pagamento-recorrente-tabelas-de-status-e-erros). |
+| Asaas | `PAYMENT_CONFIRMED` identifica pagamento do cliente ainda sem crédito. Aguarda `PAYMENT_RECEIVED` ou estado `RECEIVED` coerente. Não registra a confirmação manual em dinheiro como crédito no saldo do provedor. Usa BRL. [Eventos de cobrança](https://docs.asaas.com/docs/webhook-para-cobrancas), [recebimento em dinheiro](https://docs.asaas.com/reference/confirmar-recebimento-em-dinheiro) e [moeda aceita](https://central.ajuda.asaas.com/hc/pt-br/articles/31974412639131-Quais-moedas-s%C3%A3o-aceitas-no-recebimento-de-cobran%C3%A7as). |
+| Stripe | No checkout concluído, exige `payment_status=paid`. Um método assíncrono pode confirmar depois por `checkout.session.async_payment_succeeded`. Também reconhece `payment_intent.succeeded` e `invoice.paid`, sujeito à confirmação de vínculo e valor abaixo. Informe `currency`. [Checkout Session](https://docs.stripe.com/api/checkout/sessions/object), [tipos de eventos](https://docs.stripe.com/api/events/types) e [unidades monetárias](https://docs.stripe.com/currencies). |
+| Mercado Pago | Para um pagamento aprovado ou creditado, envie o objeto de pagamento com seu identificador, valor e `currency_id`. Um aviso contendo apenas o ID não comprova o valor pago. O Helena não consulta a conta externa para completar o documento. [Objeto de pagamento](https://www.mercadopago.com.br/developers/pt/reference/online-payments/checkout-api-payments/get-payment/get). |
+| Genérico | Aceita `status` ou `event` com `paid`, `approved`, `confirmed`, `succeeded`, `pago` ou `payment.paid`. Sem estado explícito o documento é recusado. Se faltar `currency` ou `currency_id`, vale a moeda da conta indicada pelo gestor. |
+
+Não há conversão cambial. O registro exige moeda suportada pela aplicação e compatível com a conta. O valor da entrada representa o recebimento informado conforme o contrato do provedor. O processamento não equivale à conferência de taxas, repasses bancários, estornos ou chargebacks.
+
+### Como identificar o mesmo pagamento da Stripe
+
+Para uma cobrança nova, a chave técnica é o identificador explícito do PaymentIntent. O Helena reconhece esse campo também em uma sessão ou fatura, inclusive pelo [formato anterior da fatura](https://docs.stripe.com/api/invoices/object?api-version=2024-06-20). O [modelo de pagamentos múltiplos](https://docs.stripe.com/changelog/basil/2025-03-31/add-support-for-multiple-partial-payments-on-invoices) admite que mais de uma fatura compartilhe uma intenção. Para creditar por essa lista exige-se uma única quitação integral, lista completa e referência expandida que confirme o mesmo total e moeda. [Campos do InvoicePayment](https://docs.stripe.com/api/invoice-payment/object) e [campos do PaymentIntent](https://docs.stripe.com/api/payment_intents/object).
+
+Se a resposta incluir apenas o ID sem a expansão necessária, a baixa pode ser feita pela notificação definitiva do próprio PaymentIntent. O histórico só é reconhecido pelos identificadores explícitos recebidos. Divergência entre dois recibos, falta de vínculo inequívoco ou fatura paga fora da Stripe exigem conferência. Não use coincidência de nome, valor, data ou pessoa para unir pagamentos.
+
+## 6. Recibo e conferência no caixa
+
+- A reserva é única por empresa, provedor e identificador da cobrança. Um evento que ainda aguarda crédito não cria reserva. Um retorno de evento ignorado não é confirmação de caixa.
+- Reenvio confirmado retorna HTTP 200 com `duplicate: true` e os dados do resultado anterior apenas quando o lançamento da empresa comprova entrada paga na conta, no valor e na moeda correspondentes. Não há novo lançamento nem repetição de boas-vindas. Uma conta posteriormente inativada não apaga esse histórico.
+- Se a solicitação atual divergir do registro ou faltar vínculo inequívoco, o retorno pode ser 409. Se houver uma reserva sem comprovação da entrada ou uma resposta incerta, pode ser 503. O painel exibe **Aguardando conferência no caixa** para uma reserva sem vínculo.
+- Confira o extrato do provedor e os lançamentos existentes da mesma empresa. Evite cobrar novamente ou criar uma baixa manual enquanto o resultado estiver incerto. A reserva permanece protegida mesmo em caso de perda da resposta. Uma pessoa autorizada precisa revisar as divergências. Não apague recibos para forçar outra tentativa.
+- A reserva só é retirada automaticamente se o próprio banco rejeitar o INSERT de forma comprovada e ela continuar sem vínculo na mesma empresa, endpoint e identificador de reserva. Uma violação de unicidade, resposta genérica ou falha de transporte não autoriza a retirada. [Transações do PostgREST](https://docs.postgrest.org/en/stable/references/transactions.html), [códigos HTTP do PostgREST](https://docs.postgrest.org/en/stable/references/errors.html) e [SQLSTATE do PostgreSQL](https://www.postgresql.org/docs/17/errcodes-appendix.html).
+- Reserva, lançamento, atualização de CRM, comunicação opcional e vinculação são operações separadas. Se houver interrupção após a entrada, o caixa pode já ter sido afetado mesmo com a reserva sem vínculo. Os eventos `financeiro.payment_webhook_pending` e `financeiro.payment_webhook_settled` ajudam a investigar, sem guardar valores de assinatura, identificadores livres da cobrança, descrição ou conteúdo da mensagem no registro de auditoria. A ausência de evento de auditoria não comprova que a operação deixou de ocorrer.
+
+## 7. Orquestração automática após pagamento confirmado
 
 1. **Lançamento financeiro:** cria entrada paga (`direction: "in"`) em `financial_entries` vinculada à conta (`account_id`) e ao plano de contas (`account_plan_id`) configurados no endpoint.
-2. **Contato e fechamento de lead:** localiza o contato/negócio por `leadIdHint` (UUID na referência), variantes de telefone ou e-mail — criando o registro se necessário —, preenche `value_cents` quando vazio/zero e encerra o negócio como `"won"` via `encerraDemanda` (com fallback para `won_stage_id` caso um campo obrigatório impeça o fechamento padrão).
-3. **Boas-vindas no WhatsApp (opcional):** quando `welcome_template` (com suporte a `{{nome}}`) e sessão WhatsApp estão configurados, o disparo respeita integralmente o gate `pre_go_live` / allowlist do canal para nunca enviar mensagem a números não autorizados em ambiente de pré-go-live.
+2. **Contato e fechamento do negócio.** O sistema busca o negócio da empresa pela referência explícita (`leadIdHint`) ou procura uma oportunidade aberta para o contato identificado por telefone ou e-mail. Na ausência de uma oportunidade, pode criar o negócio em uma etapa aberta quando o funil e a etapa de ganho estiverem configurados. A confirmação exige compatibilidade de empresa, contato, funil, etapa, valor e moeda. A rotina `encerraDemanda` verifica os campos obrigatórios. A configuração de `won_stage_id` não permite ignorar essas exigências.
+
+   Se a identificação for ambígua, os dados divergirem, faltar um campo obrigatório ou o funil abrir uma comanda no ganho, confira o negócio no CRM. Faça a mesma conferência se já existir uma comanda vinculada ao ganho. A entrada paga permanece no caixa. Não cobre novamente nem registre outra entrada para corrigir o vínculo.
+
+   A partir da migração 9246, quando a baixa gera um ganho automático, o banco vincula o recibo ao evento de ganho na mesma transação. Ao processar esse evento, a fila não abre outra comanda, mesmo se a opção do funil tiver sido ativada depois. Confira as baixas anteriores à migração que ainda aguardam processamento. Se o negócio for reaberto, um novo ganho manual continua seguindo a regra atual do funil.
+3. **Boas-vindas no WhatsApp (opcional)**. Antes de abrir a conversa, o Helena confere o contato da empresa, o telefone informado e a disponibilidade do canal. A abertura deve ser explícita. Em pré-lançamento, exige o número na lista de teste válida. Sem confirmação desses critérios, a mensagem é bloqueada e o registro de pagamento é preservado.
 4. **Auditoria sem PII:** registra o evento `financeiro.payment_webhook_settled` contendo apenas IDs e valores monetários.
+
+### Como interpretar as boas-vindas
+
+**Enviada** representa a confirmação registrada pelo canal. A informação não comprova que o destinatário leu a mensagem. **Envio não confirmado** também pode aparecer quando o envio não foi solicitado, foi bloqueado ou continua na fila. Confira a conversa antes de decidir qualquer ação. A repetição de um aviso de pagamento não dispara novas boas-vindas.
+
+Na auditoria dos novos avisos, o campo `welcome_status` diferencia a ausência de solicitação, o bloqueio preventivo, a fila, o processamento, o envio confirmado, a entrega, a leitura e a falha ou dúvida no retorno. Registros anteriores preservam o indicador original. O recibo financeiro pode estar confirmado mesmo quando não houve envio.

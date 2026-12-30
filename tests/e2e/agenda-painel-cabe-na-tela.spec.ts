@@ -123,17 +123,25 @@ async function abrirPainelComDiaEscolhido(page: Page, nomeDoTipo: string): Promi
   const coluna = page.getByTestId("coluna-de-horarios");
   await expect(coluna).toHaveAttribute("data-aberta", "true", { timeout: 15_000 });
 
-  // ⚠️ ESPERAR A LARGURA ESTABILIZAR, e isto não é paciência: a coluna abre com
-  // uma transição de `width`, e medir no meio dela dá números que não são de
-  // estado nenhum. Foi assim que a primeira versão desta spec ficou vermelha
-  // pelo motivo errado — e teria ficado verde, com o produto igualmente
-  // quebrado, no dia em que a máquina rodasse um pouco mais devagar.
+  // A borda sozinha media 1px em dois quadros seguidos sob carga. Exigir a
+  // largura aberta e o término do movimento antes das réguas de geometria.
+  await expect(coluna.locator('[data-testid^="horario-"]').first()).toBeVisible();
+  await expect(coluna.getByTestId("abrir-encaixe")).toBeVisible();
   await expect(async () => {
-    const a = (await coluna.boundingBox())?.width ?? 0;
-    await page.waitForTimeout(120);
-    const b = (await coluna.boundingBox())?.width ?? 0;
+    const { a, b, movendo, larguraMinima } = await coluna.evaluate(async (el) => {
+      const a = el.getBoundingClientRect().width;
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const b = el.getBoundingClientRect().width;
+      return {
+        a,
+        b,
+        movendo: el.getAnimations().some((animacao) => animacao.pending || animacao.playState === "running"),
+        larguraMinima: window.matchMedia("(min-width: 1024px)").matches ? 280 : 240,
+      };
+    });
+    expect(movendo, "a coluna ainda está entrando").toBe(false);
     expect(a, "a largura da coluna ainda está mudando").toBe(b);
-    expect(b, "a coluna não chegou a abrir").toBeGreaterThan(0);
+    expect(b, "a coluna não chegou a abrir").toBeGreaterThanOrEqual(larguraMinima);
   }).toPass({ timeout: 10_000 });
 }
 
@@ -197,6 +205,17 @@ for (const viewport of [
       `a coluna cabe mas ficou com ${Math.round(h.width)}px — espremida a ponto de não ` +
         "dar para ler nem clicar num horário",
     ).toBeGreaterThan(100);
+
+    // A coluna pode caber e ainda recortar seus botões com overflow-hidden.
+    // Meça também cada horário e o comando “Outro horário” dentro dela.
+    const recortados = await horarios.evaluate((el) => {
+      const coluna = el.getBoundingClientRect();
+      return Array.from(el.querySelectorAll("button")).filter((botao) => {
+        const caixa = botao.getBoundingClientRect();
+        return caixa.left < coluna.left - 1 || caixa.right > coluna.right + 1 || caixa.width < 100;
+      }).map((botao) => botao.dataset.testid);
+    });
+    expect(recortados, "há comandos recortados na coluna de horários").toEqual([]);
   });
 }
 

@@ -20,6 +20,7 @@ import {
   type EmpresaConsolidadaItem,
 } from "@/lib/holding/consolidado";
 import { moduloLigado } from "@/lib/instalacao/modulos";
+import { lerConjunto } from "@/lib/operacoes/paginas";
 import type { McpContext, McpToolDefinition } from "@/lib/mcp/types";
 import {
   ENTIDADES_OPERACOES,
@@ -1314,6 +1315,7 @@ export const crmGetHoldingSummary: McpToolDefinition<typeof getHoldingSummarySha
         .from("user_organizations")
         .select("organization_id, role")
         .eq("user_id", userId)
+        .not("accepted_at", "is", null)
         .is("revoked_at", null);
 
       for (const v of vinculosUsuario ?? []) {
@@ -1380,83 +1382,83 @@ export const crmGetHoldingSummary: McpToolDefinition<typeof getHoldingSummarySha
     );
 
     const itensConsolidados: EmpresaConsolidadaItem[] = [];
+    let pessoais = 0;
     const financeiroAtivo = await moduloLigado(ctx.supabase, "financeiro");
 
     for (const link of linksVisiveis) {
       const orgId = link.organization_id;
-      const { data: orgLinha } = await ctx.supabase
+      const { data: orgLinha, error: erroOrg } = await ctx.supabase
         .from("organizations")
-        .select("id, display_name, legal_name, currency")
+        .select("id, display_name, legal_name, currency, pessoal:settings->>is_personal_context")
         .eq("id", orgId)
         .maybeSingle();
 
-      const moedaOrg = (orgLinha?.currency || "BRL").toUpperCase();
+      if (erroOrg || !orgLinha) return { error: "Não foi possível confirmar a unidade da holding." };
+      if (link.is_personal_context || orgLinha.pessoal === "true") {
+        pessoais++;
+        continue;
+      }
+      // Uma linha por empresa, na moeda da unidade, como em fn_holding_consolidado.
+      // Não somar saldos ou vendas de outra moeda como se houvesse câmbio.
+      const moedaOrg = String(orgLinha.currency ?? "").trim().toUpperCase();
+      if (!/^[A-Z]{3}$/.test(moedaOrg)) return { error: "Moeda da unidade não confirmada." };
       let saldoContas = 0;
       let entradasPeriodo = 0;
       let saidasPeriodo = 0;
       let faturadoComandas = 0;
+      const fimExclusivo = new Date(Date.parse(ate + "T00:00:00Z") + 86_400_000).toISOString();
 
-      if (financeiroAtivo && !link.is_personal_context) {
+      if (financeiroAtivo) {
         const [contasRes, lancRes, comandasRes] = await Promise.all([
-          ctx.supabase
+          lerConjunto((inicio, fim) => ctx.supabase
             .from("financial_accounts")
-            .select("opening_balance_cents")
+            .select("id, opening_balance_cents", { count: "exact" })
             .eq("organization_id", orgId)
-            .eq("is_active", true),
-          ctx.supabase
+            .ilike("currency", moedaOrg)
+            .eq("is_active", true)
+            .order("id").range(inicio, fim)),
+          lerConjunto((inicio, fim) => ctx.supabase
             .from("financial_entries")
-            .select("direction, amount_cents, status, paid_at, entry_date")
+            .select("id, direction, amount_cents, entry_date", { count: "exact" })
             .eq("organization_id", orgId)
+            .ilike("currency", moedaOrg)
             .eq("status", "paid")
-            .limit(5000),
-          ctx.supabase
+            .order("id").range(inicio, fim)),
+          lerConjunto((inicio, fim) => ctx.supabase
             .from("sales")
-            .select("total_cents, finalized_at")
+            .select("id, total_cents", { count: "exact" })
             .eq("organization_id", orgId)
+            .ilike("currency", moedaOrg)
             .eq("status", "finalized")
-            .gte("finalized_at", `${de}T00:00:00.000Z`)
-            .lte("finalized_at", `${ate}T23:59:59.999Z`),
+            .gte("finalized_at", de + "T00:00:00.000Z")
+            .lt("finalized_at", fimExclusivo)
+            .order("id").range(inicio, fim)),
         ]);
-
-        const abertura = (contasRes.data ?? []).reduce(
-          (acc, c) => acc + Number(c.opening_balance_cents ?? 0),
-          0,
-        );
-        let movLiquidaTotal = 0;
-        for (const l of lancRes.data ?? []) {
-          const val = Number(l.amount_cents ?? 0);
-          if (l.direction === "in") movLiquidaTotal += val;
-          else movLiquidaTotal -= val;
-
-          const dtPago = l.paid_at ? String(l.paid_at).slice(0, 10) : l.entry_date;
-          if (dtPago >= de && dtPago <= ate) {
+        if (contasRes.error || lancRes.error || comandasRes.error) {
+          return { error: "Não foi possível confirmar todos os movimentos da holding." };
+        }
+        saldoContas = contasRes.data.reduce((acc, c) => acc + Number(c.opening_balance_cents), 0);
+        for (const l of lancRes.data) {
+          const val = Number(l.amount_cents);
+          saldoContas += l.direction === "in" ? val : -val;
+          if (l.entry_date >= de && l.entry_date <= ate) {
             if (l.direction === "in") entradasPeriodo += val;
             else saidasPeriodo += val;
           }
         }
-        saldoContas = abertura + movLiquidaTotal;
-        faturadoComandas = (comandasRes.data ?? []).reduce(
-          (acc, s) => acc + Number(s.total_cents ?? 0),
-          0,
-        );
+        faturadoComandas = comandasRes.data.reduce((acc, s) => acc + Number(s.total_cents), 0);
       }
 
-      const { data: usoIa, error: erroUsoIa } = await ctx.supabase
+      const uso = await lerConjunto((inicio, fim) => ctx.supabase
         .from("llm_calls")
-        .select("cost_cents")
+        .select("id, cost_cents", { count: "exact" })
         .eq("organization_id", orgId)
-        .gte("created_at", `${de}T00:00:00.000Z`)
-        .lte("created_at", `${ate}T23:59:59.999Z`);
-
-      if (erroUsoIa) {
-        throw new ApiError(500, "internal_error", undefined, ctx.requestId, erroUsoIa.message);
-      }
-
+        .gte("created_at", de + "T00:00:00.000Z")
+        .lt("created_at", fimExclusivo)
+        .order("id").range(inicio, fim));
+      if (uso.error) return { error: "Não foi possível confirmar o custo de IA da holding." };
       const iaCostUsdCents = Math.round(
-        (usoIa ?? []).reduce(
-          (acc, u) => acc + Number((u as { cost_cents?: number | null }).cost_cents ?? 0),
-          0,
-        ),
+        uso.data.reduce((acc, u) => acc + Number(u.cost_cents ?? 0), 0),
       );
 
       itensConsolidados.push({
@@ -1482,7 +1484,7 @@ export const crmGetHoldingSummary: McpToolDefinition<typeof getHoldingSummarySha
       groups,
       active_holding_id: activeHoldingId,
       links: linksVisiveis,
-      consolidado: consolidarEmpresasHolding(itensConsolidados),
+      consolidado: { ...consolidarEmpresasHolding(itensConsolidados), excluidas_pessoais: pessoais },
     };
   },
 };

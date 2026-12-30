@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ import {
   type BotaoDaDefinicao,
 } from "@/lib/channels/template-conteudo";
 import { cn } from "@/lib/utils";
+import { CODIGO_ORG_DIVERGENTE, HEADER_ORG_DA_ABA, orgDaAba } from "@/lib/auth/org-da-aba";
 import {
   LIMITES_DO_MODELO,
   problemasDoModelo,
@@ -101,6 +102,15 @@ export function FormularioDaDefinicao({
   const [midiaUrl, setMidiaUrl] = useState(inicial?.midiaUrl ?? "");
   const [botoes, setBotoes] = useState<BotaoDaDefinicao[]>(inicial?.botoes ?? []);
   const [subindo, setSubindo] = useState(false);
+  const [orgDivergente, setOrgDivergente] = useState(false);
+  const enviandoArquivo = useRef(false);
+  // O seletor do sistema pode ficar aberto durante uma troca. A empresa é
+  // a do formulário montado, não a que aparecer quando a seleção terminar.
+  const orgDoFormulario = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    orgDoFormulario.current = orgDaAba()?.orgId ?? null;
+    return () => { orgDoFormulario.current = null; };
+  }, []);
 
   // Quantas amostras a revisão vai exigir. Recalculado enquanto se digita: o
   // operador vê o campo aparecer no instante em que escreve `{{1}}`, e não
@@ -248,7 +258,7 @@ export function FormularioDaDefinicao({
               }}
               placeholder={t("Cabeçalho de texto (opcional)")}
               aria-label={t("Cabeçalho de texto")}
-              disabled={!!midiaUrl}
+              disabled={!!midiaUrl || subindo}
               className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm disabled:opacity-50"
             />
             {/* SUBIR, e não colar URL. Colar exigia que o operador já tivesse a
@@ -271,34 +281,76 @@ export function FormularioDaDefinicao({
                 accept="image/jpeg,image/png"
                 className="hidden"
                 aria-label={t("Imagem do cabeçalho")}
+                disabled={subindo || salvando || orgDivergente || !!cabecalho}
                 onChange={async (e) => {
-                  const f = e.target.files?.[0];
-                  if (!f) return;
+                  const input = e.currentTarget;
+                  const f = input.files?.[0];
+                  if (!f || enviandoArquivo.current || orgDivergente) return;
+                  input.value = "";
+                  const orgId = orgDoFormulario.current;
+                  if (!orgId) {
+                    toast.error(t("Sem organização ativa."));
+                    return;
+                  }
+                  if (orgDaAba()?.orgId !== orgId) {
+                    setOrgDivergente(true);
+                    return;
+                  }
+                  if (
+                    rotaDeMidia !== "/api/v1/channels/partner/templates/media" &&
+                    rotaDeMidia !== "/api/v1/channels/templates/media"
+                  ) {
+                    toast.error(t("Não consegui subir a imagem."));
+                    return;
+                  }
+                  enviandoArquivo.current = true;
                   setSubindo(true);
                   try {
                     const fd = new FormData();
                     fd.append("file", f);
                     const r = await fetch(rotaDeMidia, {
                       method: "POST",
+                      headers: { [HEADER_ORG_DA_ABA]: orgId },
+                      credentials: "same-origin",
+                      redirect: "manual",
                       body: fd,
                     });
-                    const j = (await r.json()) as { data?: { url?: string }; error?: { message?: string } };
-                    if (!r.ok || !j.data?.url) {
-                      // A mensagem da rota CHEGA ao operador: é ela que
-                      // distingue "formato" de "tamanho" de "erro nosso".
-                      toast.error(t(j.error?.message ?? "Não consegui subir a imagem."));
+                    const j = (await r.json()) as {
+                      data?: { url?: string; path?: string };
+                      error?: { code?: string; message?: string };
+                    };
+                    if (!orgDoFormulario.current) return;
+                    if (orgDaAba()?.orgId !== orgId || j?.error?.code === CODIGO_ORG_DIVERGENTE) {
+                      setOrgDivergente(true);
+                      return;
+                    }
+                    if (!r.ok || !j?.data?.url || !j.data.path?.startsWith(orgId + "/templates/")) {
+                      // Preserve a mensagem de formato ou tamanho retornada pela rota.
+                      toast.error(t(j?.error?.message ?? "Não consegui subir a imagem."));
                       return;
                     }
                     setMidiaUrl(j.data.url);
                     setCabecalho("");
+                  } catch {
+                    if (orgDoFormulario.current) toast.error(t("Não consegui subir a imagem."));
                   } finally {
+                    enviandoArquivo.current = false;
                     setSubindo(false);
-                    e.target.value = "";
                   }
                 }}
               />
             </label>
           </div>
+          {orgDivergente && (
+            <div className="flex flex-wrap items-center gap-2">
+              <p role="alert" className="text-sm text-destructive">
+                {t("Esta aba está numa organização diferente da sessão. Recarregar?")}
+              </p>
+              <Button type="button" size="sm" variant="outline" onClick={() => window.location.reload()}>
+                {t("Recarregar a página")}
+              </Button>
+            </div>
+          )}
           {contadorDoCabecalho}
           {erroDoCabecalho}
         </div>
@@ -510,8 +562,13 @@ export function FormularioDaDefinicao({
           <Button
             type="button"
             size="sm"
-            disabled={!nome.trim() || !corpo.trim() || salvando || temProblema}
+            disabled={!nome.trim() || !corpo.trim() || salvando || subindo || orgDivergente || temProblema}
             onClick={() => {
+              if (enviandoArquivo.current) return;
+              if (orgDoFormulario.current && orgDaAba()?.orgId !== orgDoFormulario.current) {
+                setOrgDivergente(true);
+                return;
+              }
               const components = montarComponents({
                 body: corpo,
                 footer: rodape,

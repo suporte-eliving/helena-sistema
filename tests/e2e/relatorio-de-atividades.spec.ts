@@ -182,17 +182,26 @@ async function semearAtividades(a: AtividadeSeed): Promise<void> {
 }
 
 async function limparFixtures(): Promise<void> {
-  const { data } = await admin
-    .from("crm_pipelines")
-    .select("id")
+  if (!pipelineId) return;
+  // A atividade pertence ao negócio por lead_id e sai em cascata com ele.
+  // Use apenas o funil desta execução, inclusive quando duas suítes rodam juntas.
+  const { error: erroNegocios } = await admin
+    .from("crm_leads")
+    .delete()
     .eq("organization_id", creds.org_id)
-    .like("name", "Relatorio E2E %");
-  const ids = ((data ?? []) as { id: string }[]).map((p) => p.id);
-  if (ids.length === 0) return;
-  await admin.from("crm_lead_activities").delete().in("pipeline_id", ids);
-  await admin.from("crm_leads").delete().in("pipeline_id", ids);
-  await admin.from("crm_stages").delete().in("pipeline_id", ids);
-  await admin.from("crm_pipelines").delete().in("id", ids);
+    .eq("pipeline_id", pipelineId);
+  if (erroNegocios) throw new Error(`limpeza dos negócios: ${erroNegocios.message}`);
+  // As etapas deste funil também têm remoção em cascata.
+  const { error: erroFunil } = await admin
+    .from("crm_pipelines")
+    .delete()
+    .eq("organization_id", creds.org_id)
+    .eq("id", pipelineId)
+    .eq("slug", `relatorio-e2e-${SUFIXO}`)
+    .select("id")
+    .single();
+  if (erroFunil) throw new Error(`limpeza do funil: ${erroFunil.message}`);
+  pipelineId = "";
 }
 
 test.describe("Relatório de atividades — o período, pela tela", () => {
@@ -206,7 +215,6 @@ test.describe("Relatório de atividades — o período, pela tela", () => {
       execFileSync("npx", ["tsx", "scripts/seed-e2e-credentials.ts"], { stdio: "inherit" });
     }
     creds = JSON.parse(fs.readFileSync(CREDS_PATH, "utf8")) as Creds;
-    await limparFixtures();
 
     const { data: funil, error: erroFunil } = await admin
       .from("crm_pipelines")

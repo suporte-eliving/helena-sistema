@@ -43,6 +43,7 @@ import {
   useRemarcarAgendamento,
 } from "@/hooks/agenda/useRemarcarAgendamento";
 import { usePessoasDaAgenda } from "@/hooks/agenda/usePessoasDaAgenda";
+import { ApiError } from "@/lib/api/types";
 import { CalendarPlus, CaretLeft, CaretRight } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
 
@@ -255,6 +256,7 @@ export function AgendaClient({
     () => busca.get("tipo") ?? tiposIniciais[0]?.id ?? null,
   );
   const tipo = tiposIniciais.find((t) => t.id === tipoId) ?? tiposIniciais[0] ?? null;
+  const [duracaoEscolhida, setDuracaoEscolhida] = React.useState<number | null>(null);
   /**
    * ESCOLHER O TIPO GRAVA NA URL — a outra metade do `useState` acima.
    *
@@ -267,6 +269,12 @@ export function AgendaClient({
    */
   const escolherTipo = React.useCallback(
     (id: string) => {
+      // A primeira consulta do novo tipo já deve usar a duração dele. Um
+      // horário escolhido na grade anterior também não vale para o novo dono.
+      if (id !== tipo?.id) {
+        setHorarioEscolhido(null);
+        setDuracaoEscolhida(null);
+      }
       setTipoId(id);
       const parametros = new URLSearchParams(busca.toString());
       if (id) parametros.set("tipo", id);
@@ -274,7 +282,7 @@ export function AgendaClient({
       const query = parametros.toString();
       window.history.replaceState(null, "", query ? `${caminho}?${query}` : caminho);
     },
-    [busca, caminho],
+    [busca, caminho, tipo?.id],
   );
   const endereco = enderecoEditado ?? tipo?.localDetalhes ?? "";
   const [visao, setVisao] = React.useState<VisaoDaAgenda>("semana");
@@ -343,20 +351,6 @@ export function AgendaClient({
   // A estabilidade continua: a chave do React Query só muda quando o mês, o
   // tipo ou a abertura mudam — nunca a cada render. `new Date()` aqui corre
   // uma vez por essas mudanças, não no corpo.
-  /**
-   * A DURAÇÃO ESCOLHIDA NA MARCAÇÃO (issue #3709) — `null` = a do serviço.
-   *
-   * Vive AQUI, e não no painel, porque é ela que entra na chave da consulta de
-   * horários: quem oferece os slots é a rota. O painel é quem a escolhe e a
-   * anuncia (`onDuracaoMudar`), inclusive ao abrir — é assim que os dois lados
-   * nunca discordam sobre "para quanto tempo" a lista foi calculada.
-   */
-  const [duracaoEscolhida, setDuracaoEscolhida] = React.useState<number | null>(null);
-  // Trocar o serviço volta ao padrão DELE: a duração escolhida era do outro, e
-  // não deve nem por um render viajar na consulta do serviço novo.
-  React.useEffect(() => {
-    setDuracaoEscolhida(null);
-  }, [tipoId]);
   // Mesmo relógio da grade: o mini-calendário abre no mês da ORGANIZAÇÃO.
   const [mesDoPainel, setMesDoPainel] = React.useState(() =>
     startOfMonth(ancoraLocalDoDia(hojeNaOrganizacao)),
@@ -424,8 +418,10 @@ export function AgendaClient({
     recorteDaGrade.de === recorteDoServidor.de && recorteDaGrade.ate === recorteDoServidor.ate;
 
   const { data: agendamentosVivos } = useAgendamentos(recorteDaGrade);
-  const todos: Agendamento[] =
-    agendamentosVivos ?? (naJanelaDoServidor ? agendamentosIniciais : []);
+  const todos = React.useMemo<Agendamento[]>(
+    () => agendamentosVivos ?? (naJanelaDoServidor ? agendamentosIniciais : []),
+    [agendamentosVivos, naJanelaDoServidor, agendamentosIniciais],
+  );
 
   const agendamentos = React.useMemo(
     () => (isolada === null ? todos : todos.filter((a) => a.responsavelId === isolada)),
@@ -459,7 +455,7 @@ export function AgendaClient({
   // "a consulta falhou" em "publicou, só não tem vaga" — dias travados e aviso
   // nenhum, que é exatamente o que uma instalação fresca produz (a rota devolve
   // 422 porque ninguém está em `attendant_availability`).
-  const { data: horarios, isError: horariosFalharam } = useHorariosLivres(
+  const { data: horarios, isError: horariosFalharam, error: erroDosHorarios } = useHorariosLivres(
     marcando && tipo
       ? {
           event_type_id: tipo.id,
@@ -1030,6 +1026,11 @@ export function AgendaClient({
                 horariosPorDia={horariosPorDia}
                 publicouHorarios={horarios?.publicou_horarios ?? true}
                 erroAoCarregar={horariosFalharam}
+                motivoDaConsulta={
+                  erroDosHorarios instanceof ApiError && erroDosHorarios.status === 422
+                    ? erroDosHorarios.message
+                    : undefined
+                }
                 fusoSuposto={horarios?.fuso_suposto ?? false}
                 fontesDefasadas={horarios?.fontes_defasadas}
                 googleCoberturaParcial={horarios?.google_cobertura_parcial}

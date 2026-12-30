@@ -28,6 +28,9 @@ const state = vi.hoisted(() => ({
   leuRelacionados: false,
 }));
 
+vi.mock("@/lib/auth/require-role", () => ({
+  requireRole: async () => ({ ok: true, user: { idioma: "pt-BR" }, org: { orgId: "org-a" } }),
+}));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: { id: "user-a" } }, error: null }) },

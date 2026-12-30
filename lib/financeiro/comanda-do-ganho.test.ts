@@ -64,13 +64,17 @@ function bancoFalso(opcoes: {
   /** Erro do `update` que cancela a comanda vazia de quem perdeu a corrida. */
   falhaCancelamento?: { message: string } | null;
   falhaRpc?: boolean;
+  falhaMoeda?: boolean;
+  erroItem?: { code: string; message: string };
+  itemVencedor?: Registro | null;
+  reciboDoItem?: string;
   numero?: number;
   /** Regras de comissão em vigor; sem elas o item entra com 0%. */
   regras?: Registro[];
 } = {}) {
   const escritas: { tabela: string; dados: Registro }[] = [];
   const rpcs: { fn: string; args: Registro }[] = [];
-  const selecoes: { tabela: string; filtros: Registro }[] = [];
+  const selecoes: { tabela: string; filtros: Registro; colunas: string }[] = [];
   const atualizacoes: { tabela: string; dados: Registro; filtros: Registro }[] = [];
 
   const cadeia = (tabela: string) => {
@@ -88,6 +92,10 @@ function bancoFalso(opcoes: {
         if (tabela === "sales") {
           return resposta({ id: COMANDA, number: opcoes.numero ?? 7, status: "open" });
         }
+        if (tabela === "sale_items") {
+          if (opcoes.erroItem) return resposta(null, opcoes.erroItem);
+          return resposta({ id: opcoes.reciboDoItem ?? estado.inserido.id });
+        }
         return resposta({ id: `${tabela}-novo` });
       }
       if (tabela === "crm_lead_links") {
@@ -99,19 +107,25 @@ function bancoFalso(opcoes: {
         return resposta(opcoes.vinculos?.[0] ?? null);
       }
       // Leitura do item: `itens: []` é a comanda vazia que o retry tem que completar.
-      if (tabela === "sale_items") return resposta(opcoes.itens?.[0] ?? null);
+      if (tabela === "sale_items") {
+        if (estado.filtros.id) return resposta(opcoes.itemVencedor ?? null);
+        return resposta(opcoes.itens?.[0] ?? null);
+      }
       if (tabela === "sales") {
         return resposta(opcoes.comandaExistente ?? { id: COMANDA, number: opcoes.numero ?? 7 });
       }
-      if (tabela === "organizations") return resposta({ currency: "BRL" });
+      if (tabela === "organizations") {
+        if (opcoes.falhaMoeda) return resposta(null, { message: "moeda indisponível" });
+        return resposta({ currency: "BRL" });
+      }
       if (tabela === "commission_rules") return resposta(opcoes.regras ?? []);
       throw new Error(`consulta inesperada no teste: ${tabela}`);
     };
     const c: Record<string, unknown> = {};
     Object.assign(c, {
-      select: () => {
+      select: (colunas = "*") => {
         // Mesmo objeto que `eq` vai preencher: a leitura grava a referência.
-        selecoes.push({ tabela, filtros: estado.filtros });
+        selecoes.push({ tabela, filtros: estado.filtros, colunas });
         return c;
       },
       eq: (coluna: string, valor: unknown) => {
@@ -154,12 +168,71 @@ const entrada = (sobrescrita: Partial<Parameters<typeof comandaDoGanho>[1]> = {}
   leadId: LEAD,
   contactId: CONTATO,
   valorCents: 150_000,
+  moedaDoNegocio: "BRL",
   descricao: DESCRICAO,
   userId: USER,
   ...sobrescrita,
 });
 
 describe("comandaDoGanho", () => {
+  describe("duas chamadas tentam completar o mesmo item do ganho", () => {
+    const venda = { id: COMANDA, number: 12, status: "open", currency: "BRL" };
+    const disputa = {
+      vinculos: [{ id: "vinculo", target_id: COMANDA }],
+      itens: [],
+      comandaExistente: venda,
+      erroItem: { code: "23505", message: "conflito sintético" },
+    };
+    const vencedor = {
+      id: COMANDA, organization_id: ORG, sale_id: COMANDA,
+      description: DESCRICAO, quantity: 1, unit_price_cents: "150000", total_cents: "150000",
+      discount_cents: "0", product_id: null, event_type_id: null,
+      attendant_user_id: USER, commission_percent: "0.00",
+    };
+
+    it.each([true, false])("reconhece a vencedora apenas após reler o item, retomada %s", async (retomada) => {
+      const falso = bancoFalso({
+        ...(retomada ? disputa : { erroItem: disputa.erroItem }),
+        itemVencedor: vencedor,
+      });
+      const r = await comandaDoGanho(falso.supabase, entrada());
+      expect(r).toEqual({ estado: "ja_existia", comandaId: COMANDA });
+      expect(falso.escritas.filter((e) => e.tabela === "sale_items")).toEqual([
+        { tabela: "sale_items", dados: expect.objectContaining({ id: COMANDA, sale_id: COMANDA, organization_id: ORG }) },
+      ]);
+      expect(falso.selecoes.at(-1)?.filtros).toEqual({ id: COMANDA, sale_id: COMANDA, organization_id: ORG });
+      expect(falso.atualizacoes).toHaveLength(0);
+      expect(falso.rpcs).toHaveLength(retomada ? 0 : 1);
+    });
+
+    it.each([
+      null, { organization_id: USER }, { sale_id: CONTATO }, { id: LEAD }, { product_id: LEAD },
+      { unit_price_cents: "149999" }, { total_cents: "300000" }, { quantity: 2 },
+      { discount_cents: "1" }, { event_type_id: LEAD }, { attendant_user_id: null },
+      { description: "Outra linha" }, { commission_percent: "3.00" },
+    ])("não converte conflito sem item idêntico em sucesso, %j", async (patch) => {
+      const falso = bancoFalso({ ...disputa, itemVencedor: patch ? { ...vencedor, ...patch } : null });
+      const r = await comandaDoGanho(falso.supabase, entrada());
+      expect(r).toMatchObject({ estado: "falhou", erro: expect.stringContaining("conflito sem confirmação") });
+      expect(falso.rpcs).toHaveLength(0);
+      expect(falso.atualizacoes).toHaveLength(0);
+    });
+
+    it("preserva um erro de escrita diferente da colisão", async () => {
+      const falso = bancoFalso({ ...disputa, erroItem: { code: "22023", message: "comanda_fechada" } });
+      const r = await comandaDoGanho(falso.supabase, entrada());
+      expect(r).toEqual({ estado: "falhou", erro: "item (retry): comanda_fechada" });
+      expect(falso.selecoes.some((s) => s.filtros.id === COMANDA && s.tabela === "sale_items")).toBe(false);
+    });
+
+    it("não confirma abertura sem recibo compatível", async () => {
+      const falso = bancoFalso({ reciboDoItem: CONTATO });
+      expect(await comandaDoGanho(falso.supabase, entrada())).toMatchObject({
+        estado: "falhou", erro: "item: recibo divergente",
+      });
+    });
+  });
+
   it("o item do ganho leva o percentual da regra do atendente, e 0 sem regra", async () => {
     const com = bancoFalso({
       regras: [{ attendant_user_id: USER, event_type_id: null, percent: 12.5 }],
@@ -202,6 +275,7 @@ describe("comandaDoGanho", () => {
     // R$ do negócio e o operador vê zero na tela que existe para cobrar.
     const item = falso.escritas.find((e) => e.tabela === "sale_items");
     expect(item?.dados).toMatchObject({
+      id: COMANDA,
       organization_id: ORG,
       sale_id: COMANDA,
       description: DESCRICAO,
@@ -261,6 +335,40 @@ describe("comandaDoGanho", () => {
     }
   });
 
+  it.each([Number.MAX_SAFE_INTEGER + 1, "9007199254740993"])(
+    "recusa centavos sem precisão inteira segura (%s) antes de reservar número",
+    async (valorCents) => {
+      const falso = bancoFalso();
+      const r = await comandaDoGanho(falso.supabase, entrada({ valorCents }));
+      expect(r).toEqual({ estado: "ignorado", motivo: "sem_valor_valido" });
+      expect(falso.selecoes).toHaveLength(0);
+      expect(falso.rpcs).toHaveLength(0);
+      expect(falso.escritas).toHaveLength(0);
+      expect(falso.atualizacoes).toHaveLength(0);
+    },
+  );
+
+  it("a leitura de moeda falha e nem um negócio BRL pode usar o padrão como prova", async () => {
+    const falso = bancoFalso({ falhaMoeda: true });
+    const r = await comandaDoGanho(falso.supabase, entrada());
+    expect(r).toEqual({ estado: "falhou", erro: "moeda_da_organizacao_nao_confirmada" });
+    expect(falso.selecoes.filter((s) => s.tabela === "organizations")).toEqual([
+      { tabela: "organizations", filtros: { id: ORG }, colunas: "currency" },
+    ]);
+    expect(falso.rpcs).toHaveLength(0);
+    expect(falso.escritas).toHaveLength(0);
+    expect(falso.atualizacoes).toHaveLength(0);
+  });
+
+  it("recusa moeda divergente antes da numeração", async () => {
+    const falso = bancoFalso();
+    const r = await comandaDoGanho(falso.supabase, entrada({ moedaDoNegocio: "EUR" }));
+    expect(r).toEqual({ estado: "ignorado", motivo: "moeda_divergente:EUR!=BRL" });
+    expect(falso.rpcs).toHaveLength(0);
+    expect(falso.escritas).toHaveLength(0);
+    expect(falso.atualizacoes).toHaveLength(0);
+  });
+
   it("falha na numeração devolve `falhou` e não escreve nada — a rota do move nunca é derrubada", async () => {
     const falso = bancoFalso({ falhaRpc: true });
 
@@ -279,7 +387,7 @@ describe("comandaDoGanho", () => {
     const falso = bancoFalso({
       vinculos: [{ id: "link", target_id: COMANDA }],
       itens: [], // comanda sem item = a falha de antes
-      comandaExistente: { id: COMANDA, number: 12, status: "open" },
+      comandaExistente: { id: COMANDA, number: 12, status: "open", currency: "BRL" },
     });
 
     const desfecho = await comandaDoGanho(falso.supabase, entrada());
@@ -292,6 +400,7 @@ describe("comandaDoGanho", () => {
     });
     const item = falso.escritas.find((e) => e.tabela === "sale_items");
     expect(item?.dados).toMatchObject({
+      id: COMANDA,
       sale_id: COMANDA,
       description: DESCRICAO,
       unit_price_cents: 150_000,
@@ -302,6 +411,26 @@ describe("comandaDoGanho", () => {
     expect(falso.escritas.find((e) => e.tabela === "sales")).toBeUndefined();
     expect(falso.rpcs).toHaveLength(0);
   });
+
+  it.each(["EUR", null])(
+    "retomada em BRL mantém a comanda vinculada vazia se a moeda dela for %s",
+    async (currency) => {
+      const falso = bancoFalso({
+        vinculos: [{ id: "link", target_id: COMANDA }],
+        itens: [],
+        comandaExistente: { id: COMANDA, number: 12, status: "open", currency },
+      });
+
+      const r = await comandaDoGanho(falso.supabase, entrada());
+      expect(r).toEqual({ estado: "ignorado", motivo: "moeda_da_comanda_divergente" });
+      const leitura = falso.selecoes.find((s) => s.tabela === "sales");
+      expect(leitura?.filtros).toMatchObject({ organization_id: ORG, id: COMANDA });
+      expect(leitura?.colunas.split(/,\s*/)).toContain("currency");
+      expect(falso.rpcs).toHaveLength(0);
+      expect(falso.escritas).toHaveLength(0);
+      expect(falso.atualizacoes).toHaveLength(0);
+    },
+  );
 
   it("comanda vazia que o operador já FINALIZOU: a repetição não põe item nela", async () => {
     // O gatilho do retry é "vinculada e sem item" — e isso inclui a comanda que

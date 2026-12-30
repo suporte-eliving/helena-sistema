@@ -141,6 +141,8 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
 
   const criado = data as { id: string };
   await audit({
+    organizationId: authz.org.orgId,
+    actorUserId: authz.user.id,
     action: config.auditSaved,
     resourceType: config.tabela,
     resourceId: criado.id,

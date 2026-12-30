@@ -16,6 +16,7 @@ import type { NextRequest } from "next/server";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { recusaDoProduto } from "@/lib/financeiro/produto-da-comanda";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -72,6 +73,8 @@ export async function DELETE(_req: NextRequest, ctx: Ctx): Promise<Response> {
     .select("id")
     .maybeSingle();
 
+  const recusa = error && recusaDoProduto(error.message);
+  if (recusa) return fail(recusa.code, recusa.texto, recusa.status, { requestId });
   if (error?.message === "comanda_fechada") {
     return fail("conflict", "A comanda já foi fechada e não aceita alterações nos itens.", 409, { requestId });
   }
@@ -79,6 +82,8 @@ export async function DELETE(_req: NextRequest, ctx: Ctx): Promise<Response> {
   if (!data) return fail("not_found", "Item não encontrado nesta comanda.", 404, { requestId });
 
   await audit({
+    organizationId: authz.org.orgId,
+    actorUserId: authz.user.id,
     action: "comanda.item_removido",
     resourceType: "sale",
     resourceId: id,

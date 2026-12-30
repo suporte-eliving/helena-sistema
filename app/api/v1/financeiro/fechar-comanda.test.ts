@@ -159,6 +159,9 @@ describe("fechamento pela sessão", () => {
     h.rpc.mockResolvedValue(sucesso({ sale_id: id, ja_finalizada: true }));
     expect((await fechar(corpo(pagamento), rota)).status).toBe(200);
     expect(h.audit).toHaveBeenCalledTimes(1);
+    expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({
+      organizationId: h.org, actorUserId: h.usuario, action: "comanda.finalizada", resourceId: id,
+    }));
   });
   it("mantém a falha desconhecida fora do corpo público", async () => {
     h.rpc.mockResolvedValue(falha("texto privado de infraestrutura"));
@@ -194,6 +197,9 @@ describe("fechamento pela sessão", () => {
     for (const c of consultas) expect(c.filtros).toMatchObject({ organization_id: h.org });
     expect(consultas.at(-1)?.filtros).toMatchObject({ id: itemId, sale_id: id });
     expect(JSON.stringify(h.audit.mock.calls)).not.toContain("texto particular");
+    expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({
+      organizationId: h.org, actorUserId: h.usuario, action: "comanda.item_removido", resourceId: id,
+    }));
   });
   it("distingue ausência e falha de consulta", async () => {
     estado.erroNaLeitura = true;
@@ -276,6 +282,9 @@ describe("faturamento em lote", () => {
     expect((await r.json()).data).toEqual({ faturados: 1, numeros: [8], pulados: { indisponivel: 1 } });
     expect(consultas[0]?.filtros).toMatchObject({ organization_id: h.org, id: [agenda, expect.any(String)] });
     expect(h.audit).toHaveBeenCalledTimes(1);
+    expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({
+      organizationId: h.org, actorUserId: h.usuario, action: "comanda.faturada_em_lote",
+    }));
   });
   it.each(["semNumero", "semVenda"] as const)("não anuncia venda com %s", async (propriedade) => {
     estado[propriedade] = true;

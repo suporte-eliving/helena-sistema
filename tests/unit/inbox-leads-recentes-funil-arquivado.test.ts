@@ -23,6 +23,9 @@ import { createClient } from "@/lib/supabase/server";
  * `app/api/v1/ai/evolution/route.test.ts`, que assere sobre os pares de `.eq`.
  */
 
+vi.mock("@/lib/auth/require-role", () => ({
+  requireRole: async () => ({ ok: true, user: { idioma: "pt-BR" }, org: { orgId: ORG } }),
+}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/users/nome-do-atendente", () => ({ nomesDosAtendentes: async () => new Map() }));
 

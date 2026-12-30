@@ -65,8 +65,23 @@ export async function GET(_req: Request, context: { params: Promise<{ id: string
   const deliveryJob = delivery.success && delivery.data.state === "queued" && data.meeting_delivery_job_id
     ? await db.from("job_queue").select("status").eq("organization_id",org).eq("id",data.meeting_delivery_job_id).maybeSingle()
     : {data:null,error:null};
-  if (deliveryJob.error) return fail("internal_error","Não foi possível conferir o envio do link.",500,{requestId});
-  const deliveryState = delivery.success ? delivery.data.state === "queued" && !["pending","running"].includes(deliveryJob.data?.status ?? "") ? "failed" : delivery.data.state : "none";
+  if (deliveryJob.error) {
+    const denied = deliveryJob.error.code === "42501";
+    return fail(
+      denied ? "forbidden" : "internal_error",
+      traduzir("Não foi possível consultar o envio deste compromisso.", auth.user.idioma),
+      denied ? 403 : 500,
+      { requestId },
+    );
+  }
+  let deliveryState: string = delivery.success ? delivery.data.state : "none";
+  if (deliveryState === "queued") {
+    // A sessão pode não enxergar o job. A conclusão do trabalho (done), por
+    // si só, tampouco confirma a entrega. Só o recibo do compromisso diz sent.
+    const status = deliveryJob.data?.status;
+    if (status === "dead" || status === "failed") deliveryState = "failed";
+    else if (status !== "pending" && status !== "running") deliveryState = "unconfirmed";
+  }
   const destinations = data.contact_id && data.owner_user_id === auth.user.id ? await db.from("conversations").select("id,created_at,channel_session_id,contacts(name,phone_number)").eq("organization_id",org).eq("contact_id",data.contact_id).eq("is_group",false).not("status","in","(closed,resolved,archived)").order("created_at",{ascending:false}).limit(20) : {data:[],error:null};
   if (destinations.error) return fail("internal_error","Não foi possível carregar as conversas de destino.",500,{requestId});
   const originalBoundary = delivery.success ? delivery.data.service_boundary ?? null : null;

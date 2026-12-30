@@ -14,7 +14,8 @@ vi.mock("@/lib/branding/instalacao", async (original) => ({
   marcaDaInstalacao: vi.fn().mockResolvedValue({ app_name: "Central", favicon_path: "platform/x.png" }),
 }));
 
-import { generateMetadata } from "@/app/layout";
+// O alias pode resolver app/app/layout quando o projeto está montado em /app.
+import { generateMetadata } from "../../app/layout";
 
 describe("metadata do app no iPhone", () => {
   it("declara o ícone de 180 com o mesmo sufixo do manifest e o nome curto da instalação", async () => {

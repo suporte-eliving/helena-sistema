@@ -66,6 +66,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { audit } from "@/lib/audit";
+import { invalidarOrg } from "@/lib/auth/cache-curto";
 import { estaSuspensa } from "@/lib/organizacao/operante";
 import {
   desligarCanaisInventariados,
@@ -386,6 +387,9 @@ export async function excluirOrganizacao(
     });
   } catch (err) {
     throw new ExclusaoInterrompida(`exclusao_banco_sem_resposta: ${mensagemDe(err)}`);
+  } finally {
+    // A cascata apaga vínculos mesmo se a resposta do banco se perder.
+    invalidarOrg(entrada.orgId);
   }
   const rpcErr = rpc.error;
   if (rpcErr) {

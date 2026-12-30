@@ -248,6 +248,74 @@ async function checkSupabase(): Promise<Check> {
   }
 }
 
+// Uma tela de login pode devolver 200. A sonda precisa provar o PING ou a
+// leitura da lista de sessões sem reproduzir o corpo nem em modo verboso.
+// O teto é da sonda, em bytes recebidos, inclusive sem Content-Length.
+async function lerResposta(res: Response, limite: number): Promise<string | null> {
+  const leitor = res.body?.getReader();
+  if (!leitor) return null;
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let total = 0;
+  let texto = "";
+  try {
+    while (true) {
+      const { value, done } = await leitor.read();
+      if (done) return texto + decoder.decode();
+      total += value.byteLength;
+      if (total > limite) return null;
+      texto += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    void leitor.cancel().catch(() => undefined);
+    leitor.releaseLock();
+  }
+}
+
+async function motivoDaResposta(res: Response, servico: "redis" | "waha"): Promise<MotivoDeFalha | null> {
+  if (res.status !== 200 || res.redirected) {
+    void res.body?.cancel().catch(() => undefined);
+    return motivoDoStatusHttp(res.status);
+  }
+  let corpo: string | null;
+  try {
+    corpo = await withTimeout(lerResposta(res, servico === "redis" ? 4096 : 2 * 1024 * 1024));
+  } catch (e) {
+    const motivo = classificarFalhaDeAlcance(e);
+    return motivo === "indeterminada" ? "resposta_inesperada" : motivo;
+  }
+  if (!corpo) return "resposta_inesperada";
+  let valor: unknown;
+  try {
+    valor = JSON.parse(corpo);
+  } catch {
+    return "resposta_inesperada";
+  }
+  if (servico === "redis") {
+    const pong =
+      valor !== null &&
+      typeof valor === "object" &&
+      "result" in valor &&
+      valor.result === "PONG" &&
+      (!("error" in valor) || valor.error === null);
+    return pong ? null : "resposta_inesperada";
+  }
+  // Consultar sessões e ter um telefone pronto para enviar são sinais distintos.
+  const lista =
+    Array.isArray(valor) &&
+    valor.every(
+      (sessao: unknown) =>
+        sessao !== null &&
+        typeof sessao === "object" &&
+        "name" in sessao &&
+        typeof sessao.name === "string" &&
+        sessao.name.trim().length > 0 &&
+        "status" in sessao &&
+        typeof sessao.status === "string" &&
+        sessao.status.trim().length > 0,
+    );
+  return lista ? null : "resposta_inesperada";
+}
+
 async function checkRedis(): Promise<Check> {
   const t0 = Date.now();
   const url = env.UPSTASH_REDIS_REST_URL;
@@ -292,14 +360,17 @@ async function checkRedis(): Promise<Check> {
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify(["PING"]),
         cache: "no-store",
+        redirect: "manual",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
       }),
     );
-    if (!res.ok) {
+    const reason = await motivoDaResposta(res, "redis");
+    if (reason) {
       return {
         status: "down",
         latency_ms: Date.now() - t0,
-        error: `http_${res.status}`,
-        reason: motivoDoStatusHttp(res.status),
+        error: res.ok ? reason : `http_${res.status}`,
+        reason,
         target: alvoDe(url),
       };
     }
@@ -328,14 +399,17 @@ async function checkWaha(): Promise<Check> {
       fetch(`${base.replace(/\/$/, "")}/api/sessions`, {
         headers: env.WAHA_API_KEY ? { "X-Api-Key": env.WAHA_API_KEY } : {},
         cache: "no-store",
+        redirect: "manual",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
       }),
     );
-    if (!res.ok) {
+    const reason = await motivoDaResposta(res, "waha");
+    if (reason) {
       return {
         status: "down",
         latency_ms: Date.now() - t0,
-        error: `http_${res.status}`,
-        reason: motivoDoStatusHttp(res.status),
+        error: res.ok ? reason : `http_${res.status}`,
+        reason,
         target: alvoDe(base),
       };
     }

@@ -48,6 +48,8 @@ export default async function Page() {
       <Comandas
         podeLancar={ROLE_RANK[org.role] >= ROLE_RANK.agent}
         podeEstornar={ROLE_RANK[org.role] >= ROLE_RANK.manager}
+        orgIdDaAba={org.orgId}
+        podeVenderProduto={!user.support && ROLE_RANK[org.role] >= ROLE_RANK.manager}
         moedaDaOrg={moedaDaOrg}
       />
     </div>

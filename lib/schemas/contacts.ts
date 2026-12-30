@@ -309,7 +309,10 @@ export type ContactOrderBy = (typeof CONTACT_ORDER_BY)[number];
 
 export const lgpdAnonymizeSchema = z.object({
   contact_id: z.string().uuid(),
-  justification: z.string().min(10).max(1000),
+  // A ficha envia o contexto que a pessoa confirmou. Nunca concede acesso.
+  expected_organization_id: z.string().uuid().optional(),
+  expected_anonymized: z.boolean().optional(),
+  justification: z.string().max(1000).trim().min(10),
 });
 export type LgpdAnonymizeInput = z.infer<typeof lgpdAnonymizeSchema>;
 

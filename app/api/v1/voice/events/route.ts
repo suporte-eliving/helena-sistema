@@ -28,6 +28,11 @@
 import { randomUUID } from "node:crypto";
 
 import QRCode from "qrcode";
+import { z } from "zod";
+
+import { fail } from "@/lib/api/wrappers";
+import { CODIGO_ORG_DIVERGENTE } from "@/lib/auth/org-da-aba";
+import { traduzir } from "@/lib/i18n/dicionario";
 
 import { requireRole } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
@@ -42,7 +47,7 @@ function sseLine(data: unknown): string {
   return `data: ${JSON.stringify(data)}\n\n`;
 }
 
-export async function GET(): Promise<Response> {
+export async function GET(req?: Request): Promise<Response> {
   const requestId = randomUUID();
 
   const authz = await requireRole("admin", {
@@ -52,6 +57,25 @@ export async function GET(): Promise<Response> {
   });
   if (!authz.ok) return authz.response;
   const { org: activeOrg } = authz;
+
+  // O EventSource nativo não aceita X-Org-Da-Aba. A aba nova envia somente o
+  // UUID técnico na URL. Serve para RECUSAR, jamais para escolher a empresa.
+  // Clientes anteriores sem parâmetro continuam subordinados à mesma sessão.
+  const ids = req ? new URL(req.url).searchParams.getAll("org_da_aba") : [];
+  if (ids.length) {
+    const id = z.string().uuid().safeParse(ids[0]);
+    if (ids.length !== 1 || !id.success) {
+      return fail("invalid_request", traduzir("Parâmetros inválidos.", authz.user.idioma), 400, { requestId });
+    }
+    if (id.data.toLowerCase() !== activeOrg.orgId.toLowerCase()) {
+      return fail(
+        CODIGO_ORG_DIVERGENTE,
+        traduzir("Esta aba está numa organização diferente da sessão. Recarregar?", authz.user.idioma),
+        409,
+        { requestId },
+      );
+    }
+  }
 
   if (!getWacallsClient()) {
     return new Response(null, { status: 503 });

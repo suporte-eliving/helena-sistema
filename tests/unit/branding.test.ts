@@ -850,6 +850,18 @@ type CategoriaDeHost =
 type EntradaDeHost = { categoria: CategoriaDeHost; motivo: string };
 
 const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
+  "api.maton.ai": {
+    categoria: "FORNECEDOR",
+    motivo: "Conector de Marketing da empresa. O publicador o usa para enviar e consultar entregas e métricas apenas nos canais configurados.",
+  },
+  "drive.google.com": {
+    categoria: "CONSOLE",
+    motivo: "O operador abre a pasta configurada ou o arquivo da biblioteca diretamente no painel do Google Drive.",
+  },
+  "www.instagram.com": {
+    categoria: "PLATAFORMA",
+    motivo: "Validação do endereço de uma publicação devolvido pelo provedor antes de disponibilizar o link do Instagram ao operador.",
+  },
   "chatgpt.com": {
     categoria: "CONSOLE",
     motivo:
@@ -1171,7 +1183,7 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
   "instagram.com": {
     categoria: "RECONHECIMENTO",
     motivo:
-      "marca agregador e conta como link social no raio-X. Nunca chamada, nunca exibida (a tela mostra o rótulo traduzido).",
+      "Identifica a rede no raio-X e também valida endereços devolvidos pelo provedor do Marketing.",
   },
   "linkbio.co": {
     categoria: "RECONHECIMENTO",
@@ -1389,6 +1401,8 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // CONSOLE — o link "Onde pegar a chave" da tela de Credenciais.
       "console.typesafe.ai",
       "deskcomm.app",
+      // Pasta e arquivo da biblioteca. Link explícito aberto pelo operador.
+      "drive.google.com",
       // Decisão escrita: painel de chaves do ElevenLabs, o mesmo caso dos outros
       // CONSOLE — o link "Onde pegar a chave" da tela de Credenciais.
       "elevenlabs.io",
@@ -1461,6 +1475,8 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // AUTORIDADE, porque não é painel, amostra nem plataforma: é o endereço
       // a que a lei manda o titular ir. País novo com lei revisada traz a sua.
       "www.cnpd.pt",
+      // O publicador aceita links de postagens nos dois domínios do Instagram.
+      "www.instagram.com",
     ]);
   });
 

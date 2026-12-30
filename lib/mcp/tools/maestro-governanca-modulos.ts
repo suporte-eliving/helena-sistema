@@ -21,6 +21,7 @@ import { pontosConfiguraveis } from "@/lib/ai/pontos/registro";
 import { PONTOS_DO_AGENTE_PUBLICADO } from "@/lib/ai/pontos/resolver";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
+import { invalidarUsuario } from "@/lib/auth/cache-curto";
 import { issueInvite } from "@/lib/auth/issue-invite";
 import { roleAtLeast, type Role } from "@/lib/auth/types";
 import {
@@ -1105,13 +1106,21 @@ export const crmManageTeamAndInvites: McpToolDefinition<typeof manageTeamAndInvi
         );
       }
 
-      const { data: atualizado, error: uErr } = await ctx.supabase
-        .from("user_organizations")
-        .update({ role: input.role, updated_at: agoraIso })
-        .eq("organization_id", ctx.organizationId)
-        .eq("user_id", input.user_id)
-        .select("user_id, role, revoked_at, updated_at")
-        .single();
+      // O papel em cache pertence ao alvo, inclusive quando o ator é um token.
+      let gravacao;
+      invalidarUsuario(input.user_id);
+      try {
+        gravacao = await ctx.supabase
+          .from("user_organizations")
+          .update({ role: input.role, updated_at: agoraIso })
+          .eq("organization_id", ctx.organizationId)
+          .eq("user_id", input.user_id)
+          .select("user_id, role, revoked_at, updated_at")
+          .single();
+      } finally {
+        invalidarUsuario(input.user_id);
+      }
+      const { data: atualizado, error: uErr } = gravacao;
 
       if (uErr || !atualizado) {
         throw new ApiError(
@@ -1139,13 +1148,21 @@ export const crmManageTeamAndInvites: McpToolDefinition<typeof manageTeamAndInvi
 
     if (input.operacao === "revogar_membro" || input.operacao === "reativar_membro") {
       const revogar = input.operacao === "revogar_membro";
-      const { data: atualizado, error: uErr } = await ctx.supabase
-        .from("user_organizations")
-        .update({ revoked_at: revogar ? agoraIso : null, updated_at: agoraIso })
-        .eq("organization_id", ctx.organizationId)
-        .eq("user_id", input.user_id)
-        .select("user_id, role, revoked_at, updated_at")
-        .single();
+      // Encerra também a leitura iniciada enquanto se gravava o acesso.
+      let gravacao;
+      invalidarUsuario(input.user_id);
+      try {
+        gravacao = await ctx.supabase
+          .from("user_organizations")
+          .update({ revoked_at: revogar ? agoraIso : null, updated_at: agoraIso })
+          .eq("organization_id", ctx.organizationId)
+          .eq("user_id", input.user_id)
+          .select("user_id, role, revoked_at, updated_at")
+          .single();
+      } finally {
+        invalidarUsuario(input.user_id);
+      }
+      const { data: atualizado, error: uErr } = gravacao;
 
       if (uErr || !atualizado) {
         throw new ApiError(

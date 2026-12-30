@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { randomId } from "@/lib/random-id";
 import { useQuery } from "@tanstack/react-query";
@@ -11,6 +11,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
+import { CODIGO_ORG_DIVERGENTE, HEADER_ORG_DA_ABA, orgDaAba } from "@/lib/auth/org-da-aba";
 import { useT } from "@/hooks/i18n/useT";
 import { rodapeDeSaida } from "@/lib/prospecting/rodape-de-saida";
 import {
@@ -244,7 +245,11 @@ function PreviaNaLinha({
   return null;
 }
 
-export function ProspectingClient() {
+function empresaDivergente(erro: unknown) {
+  return erro instanceof ApiError && erro.code === CODIGO_ORG_DIVERGENTE;
+}
+
+export function ProspectingClient({ orgIdDaPagina }: { orgIdDaPagina?: string }) {
   const t = useT();
   // A régua da leitura (contador, score, veredito da linha) usa o MESMO relógio
   // desta renderização: o veredito efetivo é puro, não faz sentido calcular com
@@ -252,21 +257,42 @@ export function ProspectingClient() {
   const agora = new Date().toISOString();
   // Ordenação da fila: recentes (padrão) ou score (spec 24). Antes da query:
   // o `queryKey` lê o valor no render.
+  // O cookie é compartilhado. No formulário multipart e no polling a referência
+  // continua sendo a organização com que esta aba abriu a tela.
+  // Na página real a empresa já vem do servidor. Mesmo que o registro local
+  // da aba ainda não tenha sido montado, o primeiro GET sai com esse escopo.
+  const empresaDaTela = useRef<string | null>(orgIdDaPagina ?? null);
+  const [outraEmpresa, setOutraEmpresa] = useState(false);
+  useLayoutEffect(() => {
+    empresaDaTela.current = orgIdDaPagina ?? orgDaAba()?.orgId ?? null;
+    return () => { empresaDaTela.current = null; };
+  }, [orgIdDaPagina]);
   const [ordenar, setOrdenar] = useState<"" | "score">("");
   const query = useQuery({
-    queryKey: ["prospecting", ordenar],
-    queryFn: async () =>
-      (
-        await apiClient.get<{ data: State }>(
-          `/api/v1/prospecting${ordenar === "score" ? "?ordenar=score" : ""}`,
-        )
-      ).data,
+    queryKey: ["prospecting", ordenar, orgIdDaPagina],
+    enabled: !outraEmpresa,
+    queryFn: async ({ signal }) => {
+      const orgId = orgIdDaPagina ?? empresaDaTela.current;
+      if (orgId && orgDaAba() && orgId !== orgDaAba()?.orgId) {
+        throw new ApiError(409, CODIGO_ORG_DIVERGENTE, undefined, randomId());
+      }
+      const rota = "/api/v1/prospecting" + (ordenar === "score" ? "?ordenar=score" : "");
+      const resposta = await apiClient.get<{ data: State }>(rota, {
+        signal,
+        ...(orgId ? { headers: { [HEADER_ORG_DA_ABA]: orgId } } : {}),
+      });
+      if (orgId && orgDaAba() && orgId !== orgDaAba()?.orgId) {
+        throw new ApiError(409, CODIGO_ORG_DIVERGENTE, undefined, randomId());
+      }
+      return resposta.data;
+    },
     // A fila se completa sozinha enquanto o preparo automático tiver o que fazer
     // (site por verificar OU prévia por gerar); com os dois zerados, o polling
     // para — recarregar a cada 10s para sempre seria tráfego sem leitor.
     // Busca ou envio em andamento também recarrega: a busca nova começa com a
     // lista VAZIA, e sem isto a tela ficava em "0 empresas" até o F5.
     refetchInterval: (consulta) => {
+      if (empresaDivergente(consulta.state.error)) return false;
       const estado = consulta.state.data as State | undefined;
       if (!estado) return false;
       return estado.campaigns.some(campanhaEmAndamento) ||
@@ -275,7 +301,8 @@ export function ProspectingClient() {
         : false;
     },
   });
-  const data = query.data;
+  const bloqueada = outraEmpresa || empresaDivergente(query.error);
+  const data = bloqueada ? undefined : query.data;
   const searchAttempt = useRef<{ fingerprint: string; id: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -297,7 +324,8 @@ export function ProspectingClient() {
   // Segunda porta de entrada: a lista própria do operador (planilha .csv/.xlsx).
   const [aba, setAba] = useState<"maps" | "csv">("maps");
   const importAttempt = useRef<{ fingerprint: string; id: string } | null>(null);
-  const [arquivo, setArquivo] = useState<File | null>(null);
+  const [arquivo, setArquivo] = useState<{ file: File; orgId: string } | null>(null);
+  const enviandoPlanilha = useRef(false);
   const [arquivoKey, setArquivoKey] = useState(0);
   const [nomeDaLista, setNomeDaLista] = useState("");
   const [nichoDaLista, setNichoDaLista] = useState("");
@@ -467,16 +495,23 @@ export function ProspectingClient() {
   // Um formulário, dois destinos: `previa=true` só confere e devolve os motivos de cada linha
   // recusada; sem ela, importa de verdade. Reaproveitar o mesmo corpo é o que garante que a
   // prévia fala do MESMO arquivo e dos MESMOS campos que o botão de importar vai mandar.
-  function formularioDaLista(somentePrevia: boolean): FormData | null {
+  function formularioDaLista(somentePrevia: boolean) {
+    if (bloqueada || enviandoPlanilha.current) return null;
     if (!arquivo) {
       setError(t("Escolha o arquivo da planilha."));
+      return null;
+    }
+    const { file, orgId } = arquivo;
+    if (orgId !== empresaDaTela.current || orgId !== orgDaAba()?.orgId) {
+      setOutraEmpresa(true);
       return null;
     }
     // O mesmo arquivo com os mesmos campos reaproveita o `request_id`: reenviar depois de uma
     // falha de rede não cria uma segunda campanha.
     const fingerprint = JSON.stringify([
-      arquivo.name,
-      arquivo.size,
+      orgId,
+      file.name,
+      file.size,
       nomeDaLista,
       nichoDaLista,
       origemDaLista,
@@ -493,23 +528,38 @@ export function ProspectingClient() {
     form.set("avaliar_site", String(avaliarSiteLista));
     form.set("gerar_previa", String(avaliarSiteLista && gerarPreviaLista));
     form.set("previa", String(somentePrevia));
-    form.set("file", arquivo);
-    return form;
+    form.set("file", file);
+    return { form, orgId };
+  }
+  function enviarLista({ form, orgId }: { form: FormData; orgId: string }) {
+    // fetch direto para preservar o boundary gerado pelo navegador. Não
+    // encaminhar a planilha por redirect nem repetir uma gravação incerta.
+    return fetch("/api/v1/prospecting/importar", {
+      method: "POST",
+      headers: { [HEADER_ORG_DA_ABA]: orgId },
+      body: form,
+      credentials: "same-origin",
+      redirect: "manual",
+    });
+  }
+  function respostaDeOutraEmpresa(orgId: string, codigo?: string) {
+    if (codigo !== CODIGO_ORG_DIVERGENTE && empresaDaTela.current === orgId && orgDaAba()?.orgId === orgId) {
+      return false;
+    }
+    setOutraEmpresa(true);
+    return true;
   }
   async function conferirLista() {
-    const form = formularioDaLista(true);
-    if (!form) return;
+    const pedido = formularioDaLista(true);
+    if (!pedido) return;
+    enviandoPlanilha.current = true;
     setBusy(true);
     setError(null);
     setNotice(null);
     setPreviaDaLista(null);
     setRecusadasDaImportacao([]);
     try {
-      const res = await fetch("/api/v1/prospecting/importar", {
-        method: "POST",
-        body: form,
-        credentials: "same-origin",
-      });
+      const res = await enviarLista(pedido);
       const corpo = (await res.json().catch(() => null)) as {
         data?: {
           previa?: true;
@@ -518,8 +568,9 @@ export function ProspectingClient() {
           total_recusadas: number;
           total_linhas: number;
         };
-        error?: { message?: string; details?: { recusadas?: RecusadaDaLinha[] } };
+        error?: { code?: string; message?: string; details?: { recusadas?: RecusadaDaLinha[] } };
       } | null;
+      if (respostaDeOutraEmpresa(pedido.orgId, corpo?.error?.code)) return;
       if (!res.ok || !corpo?.data?.previa) {
         setError(corpo?.error?.message ?? t("Não foi possível conferir a planilha."));
         setRecusadasDaImportacao(corpo?.error?.details?.recusadas ?? []);
@@ -534,12 +585,14 @@ export function ProspectingClient() {
     } catch {
       setError(t("Não foi possível conferir a planilha."));
     } finally {
+      enviandoPlanilha.current = false;
       setBusy(false);
     }
   }
   async function importarPlanilha() {
-    const form = formularioDaLista(false);
-    if (!form) return;
+    const pedido = formularioDaLista(false);
+    if (!pedido) return;
+    enviandoPlanilha.current = true;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -547,11 +600,7 @@ export function ProspectingClient() {
     setPreviaDaLista(null);
     setRecusadasDaImportacao([]);
     try {
-      const res = await fetch("/api/v1/prospecting/importar", {
-        method: "POST",
-        body: form,
-        credentials: "same-origin",
-      });
+      const res = await enviarLista(pedido);
       const corpo = (await res.json().catch(() => null)) as {
         data?: {
           campaign_id: string;
@@ -561,10 +610,12 @@ export function ProspectingClient() {
           total_recusadas: number;
         };
         error?: {
+          code?: string;
           message?: string;
           details?: { recusadas?: { linha: number; motivo: string }[] };
         };
       } | null;
+      if (respostaDeOutraEmpresa(pedido.orgId, corpo?.error?.code)) return;
       if (!res.ok || !corpo?.data) {
         setError(corpo?.error?.message ?? t("Não foi possível importar a planilha."));
         setRecusadasDaImportacao(corpo?.error?.details?.recusadas ?? []);
@@ -586,6 +637,7 @@ export function ProspectingClient() {
     } catch {
       setError(t("Não foi possível importar a planilha."));
     } finally {
+      enviandoPlanilha.current = false;
       setBusy(false);
     }
   }
@@ -719,6 +771,16 @@ export function ProspectingClient() {
       t("Empresas desmarcadas excluídas."),
     );
     if (excluiu) setConfirmandoExclusao(false);
+  }
+  if (bloqueada) {
+    return (
+      <div className="flex flex-col items-start gap-3">
+        <p role="alert">{t("Esta aba está numa organização diferente da sessão. Recarregar?")}</p>
+        <Button variant="outline" onClick={() => window.location.reload()}>
+          {t("Recarregar a página")}
+        </Button>
+      </div>
+    );
   }
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
@@ -1059,7 +1121,19 @@ export function ProspectingClient() {
                   id="prospecting-arquivo"
                   type="file"
                   accept=".csv,.xlsx"
-                  onChange={(e) => setArquivo(e.target.files?.[0] ?? null)}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    const orgId = orgDaAba()?.orgId;
+                    if (file && (!orgId || orgId !== empresaDaTela.current)) {
+                      setOutraEmpresa(true);
+                      return;
+                    }
+                    setArquivo(file && orgId ? { file, orgId } : null);
+                    setPreviaDaLista(null);
+                    setResumoDaImportacao(null);
+                    setRecusadasDaImportacao([]);
+                  }}
                   required
                   className="mt-1 block w-full text-sm"
                 />

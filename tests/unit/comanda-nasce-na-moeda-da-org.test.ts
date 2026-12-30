@@ -112,7 +112,7 @@ function montarMundo(opts: MundoOpts = {}) {
 
     cadeia.insert = (linha: Record<string, unknown>) => {
       (insercoes[tabela] ??= []).push(linha);
-      const inserido = { id: "99999999-9999-4999-8999-999999999999", number: NUMERO, status: "open" };
+      const inserido = { ...linha, id: "99999999-9999-4999-8999-999999999999", number: NUMERO, status: "open" };
       const elo: Record<string, unknown> = {
         select: () => elo,
         single: async () => ({ data: inserido, error: null }),
@@ -128,7 +128,9 @@ function montarMundo(opts: MundoOpts = {}) {
       tabela === "organizations"
         ? // D11 — `moedaDaOrganizacao` lê `currency` com `maybeSingle`.
           { data: { currency: moedaDaOrg }, error: null }
-        : { data: null, error: null };
+        : tabela === "contacts"
+          ? { data: { id: CONTACT }, error: null }
+          : { data: null, error: null };
     cadeia.single = async () => ({ data: null, error: null });
     cadeia.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
       Promise.resolve({ data: tabela === "calendar_appointments" ? AGENDAMENTOS : [], error: null }).then(

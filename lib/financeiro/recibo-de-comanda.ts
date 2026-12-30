@@ -5,6 +5,7 @@ import { z } from "zod";
 const fechamento = z.object({
   sale_id: z.string().uuid(),
   ja_finalizada: z.boolean().optional(),
+  stock_debited: z.number().int().nonnegative().optional(),
   number: z.number().int().positive().optional(),
   currency: z.string().length(3).optional(),
   total_cents: z.number().int().positive().optional(),
@@ -14,6 +15,8 @@ const fechamento = z.object({
 const reversao = z.object({
   sale_id: z.string().uuid(),
   ja_estornada: z.boolean().optional(),
+  stock_returned: z.literal(true).optional(),
+  stock_units_returned: z.number().int().positive().optional(),
   estornada: z.boolean().optional(),
 });
 
@@ -28,6 +31,8 @@ export function reciboDeEstorno(valor: unknown, venda: string) {
   const r = reversao.safeParse(valor);
   if (!r.success || r.data.sale_id !== venda) return null;
   if (Boolean(r.data.ja_estornada) === Boolean(r.data.estornada)) return null;
+  if (r.data.stock_returned && !r.data.ja_estornada && !r.data.stock_units_returned) return null;
+  if (r.data.stock_units_returned && !r.data.stock_returned) return null;
   return r.data;
 }
 

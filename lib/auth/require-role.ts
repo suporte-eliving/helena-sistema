@@ -93,7 +93,30 @@ export async function orgAtivaDaApi(user: AuthUser | null, requestId?: string): 
   if (user && org && !ehOperante(org.org_status)) {
     return { ok: false, response: orgSuspensa(user, requestId) };
   }
+  if (user && org) {
+    const recusa = recusarOutraOrg(user, org, await orgDaAbaNoHeader(), requestId);
+    if (recusa) return { ok: false, response: recusa };
+  }
   return { ok: true, org };
+}
+
+/** Somente uma recusa. A autorização continua sendo a da sessão. */
+function recusarOutraOrg(
+  user: AuthUser,
+  org: ActiveOrg,
+  aba: string | null,
+  requestId?: string,
+): NextResponse<ApiError> | null {
+  if (!aba || org.orgId === aba) return null;
+  return fail(
+    CODIGO_ORG_DIVERGENTE,
+    traduzir("Esta aba está numa organização diferente da sessão. Recarregar?", user.idioma),
+    409,
+    {
+      requestId,
+      details: { organization_id: org.orgId, organization_name: org.name },
+    },
+  );
 }
 
 /**
@@ -169,43 +192,15 @@ export async function requireRole(min: Role, opts: RequireRoleOpts = {}): Promis
     };
   }
 
-  // #2335, metade 2 — A ESCRITA NÃO PODE IR PARA UMA ORGANIZAÇÃO DIFERENTE DA
-  // QUE A ABA MOSTRA. O cookie `active_org` é um por sessão do NAVEGADOR: com
-  // duas abas abertas, alguém troca de organização na primeira e a segunda
-  // continua com as props antigas enquanto o servidor já responde pela nova —
-  // e a escrita dela cai na organização errada. A aba declara qual é a dela no
-  // header `X-Org-Da-Aba` (carimbado pelo `apiClient` SÓ em mutante); divergiu
-  // do cookie → recusa com código próprio, que a tela traduz no mesmo aviso da
-  // metade 1 (leitura).
-  //
-  // Sem header nada muda: leitura não carrega, chamada que não passa pelo
-  // `apiClient` não carrega, e server action segue o parâmetro explícito do
-  // precedente #2068. Este bloco é a porta de ESCRITA, e o `requireRole` é o
-  // gate único que toda rota /api/v1 já atravessa.
+  // #2335. A aba declara a própria organização nas escritas e leituras de
+  // conexões. Com um override (por exemplo, LGPD na org do contato), compare
+  // com o cookie, nunca com a organização do recurso.
   const aba = await orgDaAbaNoHeader();
   if (aba) {
-    // Com `organizationId` (override para a org do RECURSO — ex.: LGPD, que
-    // escreve na org do CONTATO) a comparação é com o COOKIE, nunca com o
-    // recurso: a aba declara a própria organização, não a de quem recebe a
-    // escrita. `orgAtivaSemPortao` é `cache()` por requisição, não é leitura
-    // nova.
     const orgDoCookie = organizationId ? await orgAtivaSemPortao(user) : org;
-    if (orgDoCookie && orgDoCookie.orgId !== aba) {
-      return {
-        ok: false,
-        response: fail(
-          CODIGO_ORG_DIVERGENTE,
-          t("Esta aba está numa organização diferente da sessão. Recarregar?"),
-          409,
-          {
-            requestId,
-            details: {
-              organization_id: orgDoCookie.orgId,
-              organization_name: orgDoCookie.name,
-            },
-          },
-        ),
-      };
+    if (orgDoCookie) {
+      const recusa = recusarOutraOrg(user, orgDoCookie, aba, requestId);
+      if (recusa) return { ok: false, response: recusa };
     }
   }
 

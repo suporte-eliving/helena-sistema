@@ -12,6 +12,7 @@ import { useHorariosLivres } from "@/hooks/agenda/useHorariosLivres";
 import { useRemarcarAgendamento } from "@/hooks/agenda/useRemarcarAgendamento";
 import type { FechamentoDaGrade } from "@/lib/agenda/fechamentos-na-grade";
 import type { MotivoDaGradeTravada } from "@/lib/agenda/grade-interativa";
+import { ApiError } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 
 import { GradeDaAgenda } from "./GradeDaAgenda";
@@ -113,7 +114,7 @@ export function AgendaInterativa({
 }) {
   const localeDaData = useLocaleDeData();
   const t = useT();
-  const { data: horarios, isError: horariosFalharam } = useHorariosLivres(
+  const { data: horarios, isError: horariosFalharam, error: erroDosHorarios } = useHorariosLivres(
     tipo ? { event_type_id: tipo.id, de: recorte.de, ate: recorte.ate } : null,
   );
 
@@ -178,13 +179,14 @@ export function AgendaInterativa({
    * quadro, até o `useAgendamentos` refazer a busca que a invalidação disparou.
    * Um piscar para trás depois de "remarcado" é indistinguível de falha.
    */
-  React.useEffect(() => {
-    if (!otimista) return;
-    const real = agendamentos.find((a) => a.id === otimista.id);
-    if (real && new Date(real.comeca).getTime() === new Date(otimista.comeca).getTime()) {
-      setOtimista(null);
-    }
-  }, [agendamentos, otimista]);
+  const ultimoPedido = React.useRef<typeof otimista>(null);
+  const confirmado = otimista && agendamentos.some((a) =>
+    a.id === otimista.id && new Date(a.comeca).getTime() === new Date(otimista.comeca).getTime(),
+  );
+  if (confirmado) {
+    // No mesmo render em que a versão recebida já pode assumir o cartão.
+    setOtimista(null);
+  }
 
   const desenhados = React.useMemo(
     () =>
@@ -203,18 +205,22 @@ export function AgendaInterativa({
     const duracao = Math.max(differenceInMinutes(new Date(alvo.termina), new Date(alvo.comeca)), 15);
     const comeca = new Date(pendente.instante);
     const antes = { comeca: alvo.comeca, termina: alvo.termina };
-    setOtimista({
+    const pedido = {
       id: alvo.id,
       comeca: comeca.toISOString(),
       termina: new Date(comeca.getTime() + duracao * 60_000).toISOString(),
       antes,
-    });
+    };
+    ultimoPedido.current = pedido;
+    setOtimista(pedido);
     setPendente(null);
     void remarcar.mutateAsync({ id: alvo.id, starts_at: pendente.instante }).catch(() => {
       // O toast do `showApiError` já diz o que o servidor respondeu; o que ele
       // NÃO diz é que o card voltou. Sem esta linha o aviso some junto com o
       // toast e a tela fica sem registro de que a remarcação não valeu.
-      setOtimista(null);
+      // Um retorno atrasado não pode desfazer um gesto confirmado depois.
+      if (ultimoPedido.current !== pedido) return;
+      setOtimista((atual) => atual === pedido ? null : atual);
       setRecusa(
         t("A remarcação não foi aceita — o compromisso voltou para {data}.").replace(
           "{data}",
@@ -286,7 +292,10 @@ export function AgendaInterativa({
             </>
           ) : motivo === "erro" ? (
             <>
-              <span className="font-semibold text-text">{t("Não consegui carregar os horários.")}</span> {t("Os blocos ficam bloqueados até eu conseguir — é mais seguro que oferecer um horário que talvez não exista.")}
+              <span className="font-semibold text-text">{t("Não consegui carregar os horários.")}</span>{" "}
+              {erroDosHorarios instanceof ApiError && erroDosHorarios.status === 422
+                ? t(erroDosHorarios.message)
+                : t("Os blocos ficam bloqueados até eu conseguir — é mais seguro que oferecer um horário que talvez não exista.")}
             </>
           ) : (
             <>

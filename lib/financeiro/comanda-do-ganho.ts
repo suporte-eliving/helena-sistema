@@ -47,7 +47,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { moedaConfirmadaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 
 import { percentualDoItem } from "./comissao-do-item";
 
@@ -70,6 +70,8 @@ export interface EntradaDaComandaDoGanho {
   contactId: string | null;
   /** `crm_leads.value_cents` — bigint, que o PostgREST pode devolver como texto. */
   valorCents?: number | string | null;
+  /** Moeda persistida na mesma leitura de crm_leads.value_cents. */
+  moedaDoNegocio: string | null;
   /**
    * A descrição do item, congelada na inclusão. NUNCA dado de pessoa: o
    * `crm_leads.title` costuma ser o nome ou o telefone do contato (a automação
@@ -90,7 +92,14 @@ export interface EntradaDaComandaDoGanho {
 }
 
 export type DesfechoDaComandaDoGanho =
-  | { estado: "ignorado"; motivo: "sem_valor_valido" }
+  | {
+      estado: "ignorado";
+      motivo:
+        | "sem_valor_valido"
+        | "moeda_do_negocio_nao_confirmada"
+        | `moeda_divergente:${string}!=${string}`
+        | "moeda_da_comanda_divergente";
+    }
   | { estado: "ja_existia"; comandaId: string }
   | { estado: "criado"; comandaId: string; numero: number; valorCents: number }
   | { estado: "falhou"; erro: string };
@@ -98,16 +107,15 @@ export type DesfechoDaComandaDoGanho =
 /**
  * `value_cents` é bigint. Aceito número inteiro positivo OU texto só com
  * dígitos (a forma que o PostgREST devolve bigint em algumas configurações);
- * qualquer outra coisa — `null`, zero, negativo, casa decimal — não é dinheiro
- * lançável e vira `ignorado`.
+ * inteiros fora da faixa segura já podem ter perdido centavos na leitura.
  */
 function valorLancavel(bruto: unknown): number | null {
   if (typeof bruto === "number") {
-    return Number.isInteger(bruto) && bruto > 0 ? bruto : null;
+    return Number.isSafeInteger(bruto) && bruto > 0 ? bruto : null;
   }
   if (typeof bruto === "string" && /^\d+$/.test(bruto)) {
     const n = Number(bruto);
-    return n > 0 ? n : null;
+    return Number.isSafeInteger(n) && n > 0 ? n : null;
   }
   return null;
 }
@@ -122,6 +130,21 @@ export async function comandaDoGanho(
 ): Promise<DesfechoDaComandaDoGanho> {
   const valor = valorLancavel(entrada.valorCents);
   if (valor === null) return { estado: "ignorado", motivo: "sem_valor_valido" };
+
+  // Mesmo BRL pode ter sido escolhido explicitamente. Sem a moeda do negócio
+  // não há como atribuir uma unidade ao valor, inclusive em linhas antigas.
+  const declarada = entrada.moedaDoNegocio;
+  if (!declarada || !/^[A-Z]{3}$/.test(declarada)) {
+    return { estado: "ignorado", motivo: "moeda_do_negocio_nao_confirmada" };
+  }
+
+  // A mesma leitura autoriza e denomina a comanda. Uma falha de leitura pode
+  // ser transitória e deve chegar ao dreno antes de reservar número ou escrever.
+  const moeda = await moedaConfirmadaDaOrganizacao(supabase, entrada.organizationId);
+  if (!moeda) return { estado: "falhou", erro: "moeda_da_organizacao_nao_confirmada" };
+  if (declarada !== moeda) {
+    return { estado: "ignorado", motivo: `moeda_divergente:${declarada}!=${moeda}` };
+  }
 
   // A trava ANTES de qualquer escrita: fechar de novo devolve o que já existe.
   const { data: vinculo, error: erroLeitura } = await supabase
@@ -160,7 +183,7 @@ export async function comandaDoGanho(
     // valor, e a numeração sai da própria comanda — nada aqui é chute.
     const { data: linhaDaComanda, error: erroComandaLeitura } = await supabase
       .from("sales")
-      .select("number, status")
+      .select("number, status, currency")
       .eq("organization_id", entrada.organizationId)
       .eq("id", comandaVinculada)
       .maybeSingle();
@@ -173,36 +196,19 @@ export async function comandaDoGanho(
     // Só uma comanda ABERTA recebe o item. Se o operador já finalizou ou
     // cancelou aquela comanda vazia, foi decisão dele: pôr dinheiro numa comanda
     // fechada mudaria um registro que já saiu da mão de quem cobra.
-    const { number: numeroDaLinha, status } = linhaDaComanda as { number: number; status: string };
+    const { number: numeroDaLinha, status, currency } = linhaDaComanda as {
+      number: number;
+      status: string;
+      currency: string | null;
+    };
     if (status !== "open") return { estado: "ja_existia", comandaId: comandaVinculada };
+    // A moeda da loja pode ter mudado desde a criação desta comanda vazia.
+    if (currency !== moeda) {
+      return { estado: "ignorado", motivo: "moeda_da_comanda_divergente" };
+    }
     const numeroRecuperado = Number(numeroDaLinha);
 
-    const { error: erroItemRetentado } = await supabase
-      .from("sale_items")
-      .insert({
-        organization_id: entrada.organizationId,
-        sale_id: comandaVinculada,
-        description: entrada.descricao,
-        quantity: 1,
-        unit_price_cents: valor,
-        total_cents: valor,
-        attendant_user_id: entrada.userId,
-        commission_percent: await percentualDoItem(supabase, entrada.organizationId, {
-          attendantUserId: entrada.userId,
-          eventTypeId: null,
-        }),
-      })
-      .select("id")
-      .single();
-    if (erroItemRetentado) {
-      return { estado: "falhou", erro: `item (retry): ${erroItemRetentado.message}` };
-    }
-    return {
-      estado: "criado",
-      comandaId: comandaVinculada,
-      numero: numeroRecuperado,
-      valorCents: valor,
-    };
+    return gravarItemDoGanho(supabase, entrada, comandaVinculada, numeroRecuperado, valor, "item (retry)");
   }
 
   const { data: numero, error: erroNumero } = await supabase.rpc("fn_proximo_numero_de_comanda", {
@@ -211,10 +217,6 @@ export async function comandaDoGanho(
   if (erroNumero || numero === null || numero === undefined) {
     return { estado: "falhou", erro: `numeração: ${erroNumero?.message ?? "sem número"}` };
   }
-
-  // A MOEDA VEM DA ORGANIZAÇÃO, nunca do corpo (#2160) — mesma fonte da rota de
-  // comanda: ler de outro lugar é como uma tela passa a mostrar R$ ao lado de €.
-  const moeda = await moedaDaOrganizacao(supabase, entrada.organizationId);
 
   const { data: comanda, error: erroComanda } = await supabase
     .from("sales")
@@ -317,9 +319,30 @@ export async function comandaDoGanho(
   // Se este insert falhar, o vínculo JÁ existe: é a comanda vazia que o bloco
   // acima descreve, e a próxima tentativa a completa (item 3, acima) — não abre
   // uma segunda.
-  const { error: erroItem } = await supabase
+  return gravarItemDoGanho(supabase, entrada, comandaId, numeroDaComanda, valor, "item");
+}
+
+/**
+ * Há só um item automático do ganho por comanda. A primeira escrita e a
+ * retomada usam a mesma chave no espaço de IDs de sale_items. O PK já existe.
+ * Um 23505 isolado não comprova a entrega, pois pode ser outro índice ou item.
+ */
+async function gravarItemDoGanho(
+  supabase: SupabaseClient,
+  entrada: EntradaDaComandaDoGanho,
+  comandaId: string,
+  numero: number,
+  valor: number,
+  etapa: "item" | "item (retry)",
+): Promise<DesfechoDaComandaDoGanho> {
+  const percentual = await percentualDoItem(supabase, entrada.organizationId, {
+    attendantUserId: entrada.userId,
+    eventTypeId: null,
+  });
+  const { data, error } = await supabase
     .from("sale_items")
     .insert({
+      id: comandaId,
       organization_id: entrada.organizationId,
       sale_id: comandaId,
       description: entrada.descricao,
@@ -327,16 +350,32 @@ export async function comandaDoGanho(
       unit_price_cents: valor,
       total_cents: valor,
       attendant_user_id: entrada.userId,
-      commission_percent: await percentualDoItem(supabase, entrada.organizationId, {
-        attendantUserId: entrada.userId,
-        eventTypeId: null,
-      }),
+      commission_percent: percentual,
     })
     .select("id")
     .single();
-  if (erroItem) {
-    return { estado: "falhou", erro: `item: ${erroItem.message}` };
+  if (!error) {
+    if (data?.id !== comandaId) return { estado: "falhou", erro: `${etapa}: recibo divergente` };
+    return { estado: "criado", comandaId, numero, valorCents: valor };
   }
+  if (error.code !== "23505") return { estado: "falhou", erro: `${etapa}: ${error.message}` };
 
-  return { estado: "criado", comandaId, numero: numeroDaComanda, valorCents: valor };
+  const { data: outro, error: falha } = await supabase
+    .from("sale_items")
+    .select("id, organization_id, sale_id, description, quantity, unit_price_cents, total_cents, discount_cents, product_id, event_type_id, attendant_user_id, commission_percent")
+    .eq("organization_id", entrada.organizationId)
+    .eq("sale_id", comandaId)
+    .eq("id", comandaId)
+    .maybeSingle();
+  if (falha || !outro ||
+      outro.id !== comandaId || outro.organization_id !== entrada.organizationId ||
+      outro.sale_id !== comandaId || outro.description !== entrada.descricao ||
+      outro.product_id !== null || outro.event_type_id !== null ||
+      outro.attendant_user_id !== (entrada.userId ?? null) ||
+      outro.quantity !== 1 || String(outro.discount_cents) !== "0" ||
+      String(outro.unit_price_cents) !== String(valor) || String(outro.total_cents) !== String(valor) ||
+      outro.commission_percent == null || Number(outro.commission_percent) !== percentual) {
+    return { estado: "falhou", erro: `${etapa}: conflito sem confirmação do item do ganho` };
+  }
+  return { estado: "ja_existia", comandaId };
 }

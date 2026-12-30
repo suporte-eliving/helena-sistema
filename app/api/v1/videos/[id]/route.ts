@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { fail, ok } from "@/lib/api/wrappers";
+import { alterarVideoDaFila } from "@/lib/video-approval/edicao";
 import { requireRole } from "@/lib/auth/require-role";
 import { SocialError } from "@/lib/channels/social/client";
 import { validarContasPublicacaoDaOrg } from "@/lib/channels/social/publicacao";
@@ -180,29 +181,9 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     }
   }
 
-  const { data: updated, error } = await admin
-    .from("social_video_queue")
-    .update(updates)
-    .eq("id", id)
-    .eq("organization_id", authz.org.orgId)
-    .select("*")
-    .maybeSingle();
-
-  if (error) {
-    logger.error("video_approval.item.patch: erro ao atualizar video", {
-      requestId,
-      organizationId: authz.org.orgId,
-      videoId: id,
-      error: error.message,
-    });
-    return fail("internal_error", "Não foi possível atualizar o vídeo.", 500, { requestId });
-  }
-
-  if (!updated) {
-    return fail("not_found", "Vídeo não encontrado nesta organização.", 404, { requestId });
-  }
-
-  return ok({ item: updated as SocialVideoQueueRecord }, { requestId });
+  const r = await alterarVideoDaFila(admin, authz.org.orgId, id, updates, data.expectedUpdatedAt);
+  if (!r.ok) return fail(r.code, r.message, r.status, { requestId });
+  return ok({ item: r.item }, { requestId });
 }
 
 export async function DELETE(req: NextRequest, context: RouteContext) {
@@ -222,28 +203,11 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
     return fail("validation_failed", "Identificador de vídeo inválido.", 400, { requestId });
   }
 
-  const admin = createAdminClient();
-  const { data: deleted, error } = await admin
-    .from("social_video_queue")
-    .delete()
-    .eq("id", id)
-    .eq("organization_id", authz.org.orgId)
-    .select("id")
-    .maybeSingle();
-
-  if (error) {
-    logger.error("video_approval.item.delete: erro ao remover video", {
-      requestId,
-      organizationId: authz.org.orgId,
-      videoId: id,
-      error: error.message,
-    });
-    return fail("internal_error", "Não foi possível remover o vídeo da fila.", 500, { requestId });
+  const versao = req.nextUrl.searchParams.get("expectedUpdatedAt");
+  if (versao !== null && !z.string().datetime({ offset: true }).safeParse(versao).success) {
+    return fail("validation_failed", "Versão do vídeo inválida.", 422, { requestId });
   }
-
-  if (!deleted) {
-    return fail("not_found", "Vídeo não encontrado nesta organização.", 404, { requestId });
-  }
-
+  const r = await alterarVideoDaFila(createAdminClient(), authz.org.orgId, id, null, versao ?? undefined);
+  if (!r.ok) return fail(r.code, r.message, r.status, { requestId });
   return ok({ deleted: true, id }, { requestId });
 }

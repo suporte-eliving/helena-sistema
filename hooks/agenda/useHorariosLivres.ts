@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { apiClient } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/types";
 
 /**
  * O que `/api/v1/agenda/horarios-livres` devolve — e três dos cinco campos
@@ -58,7 +59,7 @@ export function useHorariosLivres(filtro: HorariosLivresFiltro | null) {
   return useQuery({
     queryKey: ["agenda", "horarios-livres", filtro],
     enabled: filtro !== null,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const qs = new URLSearchParams({
         event_type_id: filtro!.event_type_id,
         de: filtro!.de,
@@ -69,12 +70,18 @@ export function useHorariosLivres(filtro: HorariosLivresFiltro | null) {
       try {
         const r = await apiClient.get<{ data: HorariosLivresResposta }>(
           `/api/v1/agenda/horarios-livres?${qs.toString()}`,
+          { signal },
         );
         // `ok()` embrulha em `data` — desembrulhar aqui evita que cada tela
         // repita o caminho e erre em uma delas.
         return (r as unknown as { data: HorariosLivresResposta }).data ?? (r as unknown as HorariosLivresResposta);
       } catch (err) {
-        showApiError(err);
+        // Grade e painel consultam períodos distintos. As duas leituras podem
+        // receber a mesma recusa da jornada. Ela pertence à seleção atual e é
+        // explicada em cada área, sem avisos globais sobrevivendo à troca.
+        if (!signal.aborted && !(err instanceof ApiError && err.status === 422)) {
+          showApiError(err);
+        }
         throw err;
       }
     },

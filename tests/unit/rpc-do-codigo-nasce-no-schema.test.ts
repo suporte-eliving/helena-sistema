@@ -400,6 +400,39 @@ type Declaracoes = {
 // que NÃO é `public` fica de fora: o `.rpc()` resolve no schema exposto.
 const RE_DECLARACAO = /create\s+(?:or\s+replace\s+)?function\s+([A-Za-z0-9_".]+)\s*\(/gi;
 
+// O PostgreSQL executa o corpo de DO ao instalar o schema. A projeção
+// externa o mascara como qualquer outro literal entre dólares. Só reabrimos o
+// argumento de DO em PL/pgSQL, com ou sem nome na etiqueta. Cada nível passa
+// novamente pelo scanner para manter comentários, literais e corpos de
+// funções fora da busca por DDL. SQL construído em tempo de execução fica fora.
+function* declaracoesSql(fonte: string): Generator<string> {
+  const { codigo, comentario } = projetar(fonte, "sql");
+  for (const m of codigo.matchAll(RE_DECLARACAO)) {
+    if (m[1]) yield m[1];
+  }
+
+  // A projeção também deixa as strings em branco. Só pule espaços e
+  // comentários reais para distinguir LANGUAGE antes e depois do corpo.
+  const proximo = (i: number) => {
+    while (i < fonte.length && (/\s/.test(fonte.charAt(i)) || comentario.charAt(i) !== " ")) i++;
+    return i;
+  };
+  for (const m of codigo.matchAll(/\bdo\b/gi)) {
+    let i = proximo(m.index + m[0].length);
+    const linguagem = /^language\s+(?:plpgsql\b|"plpgsql")/i.exec(codigo.slice(i));
+    if (linguagem) i = proximo(i + linguagem[0].length);
+    if (fonte.charAt(i) !== "$") continue;
+    const tag = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(fonte.slice(i))?.[0];
+    if (!tag) continue;
+    const inicio = i + tag.length;
+    const fim = fonte.indexOf(tag, inicio);
+    if (fim < 0) continue;
+    // LANGUAGE também pode aparecer depois do corpo.
+    if (!/^\s*(?:language\s+(?:plpgsql\b|"plpgsql")\s*)?(?:;|$)/i.test(codigo.slice(fim + tag.length))) continue;
+    yield* declaracoesSql(fonte.slice(inicio, fim));
+  }
+}
+
 function varrerSchema(): Declaracoes {
   const arquivos = [BASELINE, ...listar(`${SUPABASE}/migrations`, /\.sql$/)];
   const d: Declaracoes = {
@@ -411,9 +444,7 @@ function varrerSchema(): Declaracoes {
   };
 
   for (const arquivo of arquivos) {
-    const { codigo } = projetar(ler(arquivo), "sql");
-    for (const m of codigo.matchAll(RE_DECLARACAO)) {
-      const bruto = m[1] ?? "";
+    for (const bruto of declaracoesSql(ler(arquivo))) {
       const partes = bruto.split(".").map((p) => p.replace(/"/g, ""));
       const nome = partes[partes.length - 1] ?? "";
       if (!nome) continue;
@@ -439,6 +470,41 @@ const { chamadas, dinamicas } = varrerCodigo();
 const schema = varrerSchema();
 
 describe("todo `.rpc(\"nome\")` do código nasce no schema versionado", () => {
+  it("reconhece DDL em DO com etiquetas arbitrárias, linguagem opcional e blocos aninhados", () => {
+    const sql = `
+      do /* migração */ $instalar_42$
+      begin
+        CREATE OR REPLACE FUNCTION "public"."fn_do_a"() returns int language sql as $$ select 1 $$;
+        DO $interno$ begin
+          create function public.fn_do_b() returns int language sql as 'select 2';
+        end $interno$ language plpgsql;
+      end $instalar_42$;
+      DO LANGUAGE plpgsql -- padrão sem nome
+      $$ begin create function fn_do_c() returns int language sql as 'select 3'; end $$;
+    `;
+    expect([...declaracoesSql(sql)]).toEqual(['"public"."fn_do_a"', "public.fn_do_b", "fn_do_c"]);
+  });
+
+  it("não transforma comentários, strings, código adiado ou outras linguagens em funções instaladas", () => {
+    const sql = `
+      -- do $$ begin create function public.fn_comentada(); end $$;
+      SELECT $literal$ CREATE FUNCTION public.fn_texto() $literal$;
+      SELECT 'DO $f$ begin create function public.fn_do_citado(); end $f$';
+      CREATE FUNCTION public.fn_real() returns void language plpgsql as $fn$
+      begin
+        DO $$ begin create function public.fn_adiada(); end $$;
+      end $fn$;
+      DO $bloco$ begin
+        /* create function public.fn_exemplo() */
+        -- create function public.fn_linha()
+        raise notice 'comentário ''create function public.fn_mensagem()''';
+        execute $ddl$ create function public.fn_dinamica() returns int as 'select 1' language sql $ddl$;
+      end $bloco$;
+      DO $outro$ print("create function public.fn_outra()") $outro$ LANGUAGE plpython3u;
+    `;
+    expect([...declaracoesSql(sql)]).toEqual(["public.fn_real"]);
+  });
+
   it("controle positivo: a varredura do código acha as chamadas que existem", () => {
     expect(chamadas.length).toBeGreaterThan(100);
 

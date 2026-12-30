@@ -9,5 +9,5 @@ export default async function ProspectingPage() {
   const user = await requireAuth();
   const org = await resolveActiveOrg(user);
   if (org?.role !== "admin") redirect("/app/inbox");
-  return <ProspectingClient />;
+  return <ProspectingClient key={org.orgId} orgIdDaPagina={org.orgId} />;
 }

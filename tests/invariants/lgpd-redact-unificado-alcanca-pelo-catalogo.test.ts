@@ -157,6 +157,11 @@ const DECISOES: Record<string, Decisao> = {
     caminho: "cascata",
     razao: "Passo 2: metadata, last_message_preview e last_handoff_reason; a linha FICA porque a conversa é a linha do tempo do atendimento.",
   },
+  marketing_social_interactions: {
+    decidida: "redigir",
+    caminho: "cascata",
+    razao: "9241 — autoria, identificadores, conteúdo, notas e metadados de resposta identificam a pessoa. A linha fica arquivada e sem vínculo com o contato ou sua conversa.",
+  },
   messages: {
     decidida: "redigir",
     caminho: "cascata",
@@ -358,6 +363,10 @@ const DECISOES: Record<string, Decisao> = {
   meta_ads_click_refs: {
     decidida: "manter",
     razao: "token/utm/query de aterrissagem da Meta, mesmo motivo do gclid: identificador de campanha que só serve enquanto existir — apagar desfaz a atribuição sem proteger texto de ninguém.",
+  },
+  payment_webhook_receipts: {
+    decidida: "manter",
+    razao: "Recibo financeiro de cobrança. A referência do provedor evita uma segunda baixa e recupera o lançamento, o negócio e a confirmação de boas-vindas nas repetições. O contato e o negócio vinculados passam pela cascata. A referência pode conter texto livre e requer revisão específica do contrato com o provedor.",
   },
   send_ledger: {
     decidida: "manter",

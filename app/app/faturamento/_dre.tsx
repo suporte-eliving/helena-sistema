@@ -1,5 +1,6 @@
 "use client";
 
+import type { PendenciasDre } from "@/lib/financeiro/gerencial";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -25,7 +26,7 @@ import {
 } from "@/components/charts";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
-import { apiClient } from "@/lib/api/client";
+import { apiDoFaturamento } from "./_api";
 import { blocosPorMoedaGenerico, type GrupoDre } from "@/lib/financeiro/gerencial";
 import { formatCents } from "@/lib/money";
 import { CaretDown, CaretRight } from "@/lib/ui/icons";
@@ -98,19 +99,32 @@ export function AbaDreGerencial({
   de,
   ate,
   moedaDaOrg,
+  orgId,
+  podeClassificar = true,
+  regimeInicial = "competencia",
+  onMudarRegime,
   onIrParaClassificacao,
 }: {
   de: string;
   ate: string;
   moedaDaOrg: string;
-  onIrParaClassificacao: () => void;
+  orgId?: string;
+  podeClassificar?: boolean;
+  regimeInicial?: PendenciasDre["regime"];
+  onMudarRegime?: (regime: PendenciasDre["regime"]) => void;
+  onIrParaClassificacao: (filtro: PendenciasDre) => void;
 }) {
   const t = useT();
-  const [regime, setRegime] = useState<"competencia" | "caixa">("competencia");
+  const apiClient = apiDoFaturamento(orgId);
+  const [regime, aplicarRegime] = useState(regimeInicial);
+  function setRegime(novo: PendenciasDre["regime"]) {
+    aplicarRegime(novo);
+    onMudarRegime?.(novo);
+  }
   const [grupoAberto, setGrupoAberto] = useState<string | null>(null);
 
   const consulta = useQuery({
-    queryKey: ["relatorio", "dre", de, ate, regime],
+    queryKey: ["relatorio", "dre", orgId, de, ate, regime],
     queryFn: async () =>
       (
         await apiClient.get<{ data: RespostaDre }>(
@@ -334,8 +348,8 @@ export function AbaDreGerencial({
                     {t("lançamento(s) manual(is) sem plano de contas neste período")} (
                     {formatCents(dre.sem_plano_cents, moeda)}).
                   </span>
-                  <Button variant="outline" size="sm" onClick={onIrParaClassificacao}>
-                    {t("Classificar lançamentos")}
+                  <Button variant="outline" size="sm" onClick={() => onIrParaClassificacao({ regime, moeda })}>
+                    {podeClassificar ? t("Classificar lançamentos") : t("Ver lançamentos sem plano")}
                   </Button>
                 </div>
               ) : null}

@@ -22,7 +22,9 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { conferirContaDoLancamento } from "@/lib/financeiro/conta-do-lancamento";
+import { conferirPlanoDoLancamento } from "@/lib/financeiro/plano-do-lancamento";
 import { AVISO_OBRIGACAO, lancamentosComObrigacao } from "@/lib/financeiro/vinculos-operacoes";
+import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createClient } from "@/lib/supabase/server";
 
@@ -100,6 +102,15 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     if (vinculos.has(id)) return fail("conflict", AVISO_OBRIGACAO, 409, { requestId });
   }
 
+  // Esta rota classifica ou dá baixa. A direção vem do lançamento persistido.
+  const t = (texto: string) => traduzir(texto, authz.user.idioma);
+  if ("direction" in corpoObj && corpoObj.direction !== atual.direction) {
+    return fail("validation_failed", t("Não é possível trocar a direção de um lançamento."), 422, { requestId });
+  }
+  if ("pay" in corpoObj && "account_plan_id" in corpoObj) {
+    return fail("validation_failed", t("Classifique o lançamento e confirme a baixa em etapas separadas."), 422, { requestId });
+  }
+
   if ("pay" in corpoObj) {
     const lidoPay = pagarSchema.safeParse(corpoObj);
     if (!lidoPay.success) {
@@ -164,6 +175,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     }
 
     await audit({
+      organizationId: authz.org.orgId,
+      actorUserId: authz.user.id,
       action: "financeiro.lancamento_pago",
       resourceType: "financial_entry",
       resourceId: id,
@@ -202,6 +215,13 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     });
   }
 
+  const plano = await conferirPlanoDoLancamento(
+    supabase, authz.org.orgId, lidoClassificacao.data.account_plan_id, atual.direction,
+  );
+  if (plano) {
+    return fail(plano.codigo, t(plano.mensagem), plano.codigo === "internal_error" ? 500 : 422, { requestId });
+  }
+
   if (typeof mudancas.supplier_id === "string") {
     const { data: fornecedor, error: erroFornecedor } = await supabase
       .from("erp_suppliers")
@@ -220,6 +240,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     .from("financial_entries")
     .update({ ...mudancas, updated_at: new Date().toISOString() })
     .eq("id", id)
+    .eq("direction", atual.direction)
     .eq("organization_id", authz.org.orgId)
     .eq("origin", atual.origin)
     .eq("status", atual.status)
@@ -237,6 +258,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (!classificado) return conflitoDeVersao(requestId);
 
   await audit({
+    organizationId: authz.org.orgId,
+    actorUserId: authz.user.id,
     action: "financeiro.lancamento_classificado",
     resourceType: "financial_entry",
     resourceId: id,
@@ -326,6 +349,8 @@ export async function DELETE(_req: NextRequest, ctx: Ctx): Promise<Response> {
   if (!removido) return conflitoDeVersao(requestId);
 
   await audit({
+    organizationId: authz.org.orgId,
+    actorUserId: authz.user.id,
     action: "financeiro.lancamento_removido",
     resourceType: "financial_entry",
     resourceId: id,

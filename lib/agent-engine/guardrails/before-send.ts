@@ -1700,6 +1700,10 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
     await client.query('begin');
     // Serialização por número: dois workers no MESMO channel_session esperam a vez.
     await client.query('select pg_advisory_xact_lock(hashtext($1))', [args.channelSessionId]);
+    // #2426. A trava do número pertence à transação externa. Este trecho
+    // contém apenas leituras, sem reservas, escrita ou trava de linha. Qualquer
+    // efeito que precise durar até o commit deve ficar fora do savepoint.
+    await client.query('savepoint before_send_leituras');
 
     // Estado confiável carregado SOB o lock (os contadores de cap/janela de copies
     // são racy — precisam ver o que o worker anterior já efetivou).
@@ -1849,12 +1853,6 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
     // encerrou, porque uma das bordas mora no Node e o Postgres não a detecta. Autônomas no
     // pool, sobrevivem ao rollback por natureza — gravá-las DEPOIS do commit/rollback as tira
     // da janela sem mudar o desfecho.
-    //
-    // O envio (`args.send`) continua DENTRO da tx, sob o advisory lock do número: tirá-lo
-    // derrubaria a serialização anti-ban (a vez por número e a gravação do pacing no mesmo
-    // commit). Fechar essa outra aresta (o `send_ledger` e a `messages`, gravados noutra
-    // conexão/Supabase dentro do handler) exige o advisory lock de SESSÃO proposto no #2426 —
-    // redesign que precisa de prova com 2 conexões (job `invariants`), fora desta fatia.
 
     if (veto !== null) {
       // Nada foi escrito na tx: rollback fecha a transação e solta o lock. O envio NÃO acontece.
@@ -1903,6 +1901,14 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
       }
       return { status: 'vetoed', trace, ...veto };
     }
+
+    // O envio grava send_ledger e messages em outra conexão. Se um DDL
+    // aguarda contacts, essas FKs esperariam o DDL, que esperaria nosso
+    // ACCESS SHARE. Desfazer só as leituras libera as relações, preservando
+    // o veredito em memória e o advisory xact lock adquirido ANTES delas.
+    // O próximo envio do número ainda espera o commit de pacing e cópia.
+    await client.query('rollback to savepoint before_send_leituras');
+    await client.query('release savepoint before_send_leituras');
 
     // Throttle: espera o gap restante (bounded pelos knobs) antes do envio.
     if (throttleWaitMs > 0) await (args.sleep ?? realSleep)(throttleWaitMs);

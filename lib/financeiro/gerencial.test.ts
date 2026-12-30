@@ -15,6 +15,7 @@ import {
   blocosPorMoedaGenerico,
   copiarOrcamentoSchema,
   dreQuerySchema,
+  erroDoPeriodo,
   fluxoProjetadoQuerySchema,
   grupoDrePadrao,
   normalizarMesOrcamento,
@@ -131,6 +132,29 @@ describe("orçamento mensal (financial_budgets)", () => {
     ).toBe(true);
   });
 
+  it.each([
+    ["in", 69_99, "abaixo_da_meta"],
+    ["in", 70_00, "em_andamento"],
+    ["in", 99_99, "em_andamento"],
+    ["in", 100_00, "meta_batida"],
+    ["out", 84_99, "saudavel"],
+    ["out", 85_00, "atencao"],
+    ["out", 100_00, "atencao"],
+    ["out", 100_01, "estouro"],
+  ] as const)("decide a faixa por centavos em %s com %i", (sentido, valor, faixa) => {
+    expect(statusExecucaoOrcamento(sentido, 100_00, valor)).toMatchObject({
+      faixa, percentual: valor / 100,
+    });
+  });
+
+  it("não usa o percentual arredondado para decidir nem com valores grandes ou teto zero", () => {
+    expect(statusExecucaoOrcamento("in", 1_000_000, 999_999).faixa).toBe("em_andamento");
+    expect(statusExecucaoOrcamento("out", 1_000_000, 1_000_001).faixa).toBe("estouro");
+    expect(statusExecucaoOrcamento("out", 0, 1).faixa).toBe("estouro");
+    expect(statusExecucaoOrcamento("out", 0, 0).faixa).toBe("saudavel");
+    expect(statusExecucaoOrcamento("in", 0, 0).faixa).toBe("abaixo_da_meta");
+  });
+
   it("classifica execução de despesa (teto) vs receita (meta) sem inverter semântica", () => {
     // Despesa: gastar 50% é saudável; 90% é atenção; 110% é estouro
     expect(statusExecucaoOrcamento("out", 100_00, 50_00)).toEqual({
@@ -156,7 +180,33 @@ describe("orçamento mensal (financial_budgets)", () => {
   });
 });
 
+describe("validação do período do relatório", () => {
+  it("mantém a mensagem do servidor e aceita a tradução da interface", () => {
+    expect(erroDoPeriodo("2026-02-29", "2026-03-01")).toBe("Data inicial inválida.");
+    expect(erroDoPeriodo("2026-02-29", "2026-03-01", (texto) =>
+      texto === "Data inicial inválida." ? "Fecha inicial no válida." : texto,
+    )).toBe("Fecha inicial no válida.");
+    expect(erroDoPeriodo("2026-02-28", "2026-03-01", () => "erro")).toBeNull();
+  });
+});
+
 describe("queries de DRE, Orçado × Realizado e Fluxo Projetado", () => {
+  it.each([
+    ["", "2026-11-10"],
+    ["0000-01-01", "0000-01-15"],
+    ["2026-02-29", "2026-03-01"],
+    ["2026-11-01", "2026-11-31"],
+    ["2026-11-01T00:00:00Z", "2026-11-30"],
+  ])("recusa período com datas inválidas (%s a %s)", (de, ate) => {
+    expect(dreQuerySchema.safeParse({ de, ate }).success).toBe(false);
+  });
+
+  it("aceita 29 de fevereiro em ano bissexto e o limite do período", () => {
+    expect(dreQuerySchema.safeParse({ de: "2024-02-29", ate: "2024-02-29" }).success).toBe(true);
+    expect(dreQuerySchema.safeParse({ de: "2026-01-01", ate: "2027-02-05" }).success).toBe(true);
+    expect(dreQuerySchema.safeParse({ de: "2026-01-01", ate: "2027-02-06" }).success).toBe(false);
+  });
+
   it("valida janela e regime do DRE Gerencial", () => {
     expect(
       dreQuerySchema.parse({ de: "2026-11-01", ate: "2026-11-30", regime: "competencia" }),
@@ -186,4 +236,3 @@ describe("queries de DRE, Orçado × Realizado e Fluxo Projetado", () => {
     expect(blocos.map(([m]) => m)).toEqual(["BRL", "EUR", "USD"]);
   });
 });
-

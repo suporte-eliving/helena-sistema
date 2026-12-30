@@ -37,6 +37,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { HandlerCtx } from "@/lib/api/handlers/types";
+import type * as Suporte from "@/lib/impersonate/support";
+import type * as Modulos from "@/lib/instalacao/modulos";
 import { dispatchEvent, registerHandler, type EventRow } from "@/lib/event-log/dispatcher";
 
 /**
@@ -53,7 +55,7 @@ vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 // O módulo `financeiro` (#1907): instalado por padrão aqui, que é o caso de todo
 // teste deste arquivo menos o (g); o banco falso não conhece `modulos_instalados`.
 vi.mock("@/lib/instalacao/modulos", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/instalacao/modulos")>()),
+  ...(await importOriginal<typeof Modulos>()),
   moduloLigado: vi.fn(async (_db: unknown, modulo: string) =>
     modulo === "financeiro" ? estado.financeiroInstalado : false,
   ),
@@ -66,7 +68,7 @@ vi.mock("@/lib/leads/activity-write-failure", () => ({
   registraFalhaDeAtividade: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/impersonate/support", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/impersonate/support")>()),
+  ...(await importOriginal<typeof Suporte>()),
   requireSupportWrite: vi.fn(async () => null),
   authenticatedSessionId: vi.fn(async () => "f2200000-0000-4000-8000-000000000099"),
 }));
@@ -109,7 +111,7 @@ function comparar(a: unknown, b: unknown): number {
  * o `event_log` não guarda quem fez. É a ponte que permite testar caminho,
  * port e retry com a função real dos dois botões.
  */
-function montarBanco(cenario: { funil: Row; lead?: Row; moedaOrg?: string }) {
+function montarBanco(cenario: { funil: Row; lead?: Row; moedaOrg?: string; erroDeRecibo?: boolean }) {
   const tabelas: Record<string, Row[]> = {
     crm_leads: [
       {
@@ -120,6 +122,7 @@ function montarBanco(cenario: { funil: Row; lead?: Row; moedaOrg?: string }) {
         contact_id: CONTATO,
         title: TITULO,
         value_cents: 150_000,
+        currency: "BRL",
         owner_user_id: USER,
         status: "open",
         position_in_stage: 1000,
@@ -161,6 +164,7 @@ function montarBanco(cenario: { funil: Row; lead?: Row; moedaOrg?: string }) {
         settings: cenario.funil,
       },
     ],
+    payment_webhook_receipts: [],
     crm_lead_links: [],
     sales: [],
     sale_items: [],
@@ -169,6 +173,9 @@ function montarBanco(cenario: { funil: Row; lead?: Row; moedaOrg?: string }) {
   };
 
   const eventos: EventRow[] = [];
+  const consultasDeNegocio: string[] = [];
+  let leiturasDaMoeda = 0;
+  let numeracoes = 0;
   const escritas: Array<{ tabela: string; dados: Row }> = [];
   let proximoNumero = 7;
   let proximoId = 1;
@@ -205,6 +212,9 @@ function montarBanco(cenario: { funil: Row; lead?: Row; moedaOrg?: string }) {
     };
 
     const resolver = (): Resposta => {
+      if (tabela === "payment_webhook_receipts" && cenario.erroDeRecibo) {
+        return { data: null, error: { message: "Leitura indisponível" } };
+      }
       const alvos = linhas.filter((l) => st.filtros.every(([c, v]) => l[c] === v));
       if (st.modo === "select") {
         let achados = alvos;
@@ -234,6 +244,10 @@ function montarBanco(cenario: { funil: Row; lead?: Row; moedaOrg?: string }) {
         return { data: st.single ? (alvos[0] ?? null) : alvos, error: null };
       }
       const nova: Row = { ...(st.novo ?? {}) };
+      if (tabela === "crm_leads") {
+        nova.id ??= LEAD;
+        nova.updated_at ??= CARREGADO;
+      }
       if (nova.id === undefined) {
         nova.id = `00000000-0000-4000-8000-${String(proximoId++).padStart(12, "0")}`;
       }
@@ -245,7 +259,9 @@ function montarBanco(cenario: { funil: Row; lead?: Row; moedaOrg?: string }) {
     };
 
     const q: Record<string, unknown> = {
-      select: () => {
+      select: (colunas?: string) => {
+        if (tabela === "crm_leads") consultasDeNegocio.push(colunas ?? "*");
+        if (tabela === "organizations" && colunas === "currency") leiturasDaMoeda++;
         st.comRetorno = true;
         return q;
       },
@@ -290,7 +306,10 @@ function montarBanco(cenario: { funil: Row; lead?: Row; moedaOrg?: string }) {
   const banco = {
     from: (tabela: string) => consulta(tabela),
     rpc: async (fn: string) => {
-      if (fn === "fn_proximo_numero_de_comanda") return { data: proximoNumero++, error: null };
+      if (fn === "fn_proximo_numero_de_comanda") {
+        numeracoes++;
+        return { data: proximoNumero++, error: null };
+      }
       return { data: null, error: null };
     },
   };
@@ -298,7 +317,10 @@ function montarBanco(cenario: { funil: Row; lead?: Row; moedaOrg?: string }) {
   return {
     banco,
     eventos,
+    leiturasDaMoeda: () => leiturasDaMoeda,
+    numeracoes: () => numeracoes,
     escritas,
+    consultasDeNegocio,
     linhas: (tabela: string) => tabelas[tabela] ?? [],
     escritasDe: (tabela: string) => escritas.filter((e) => e.tabela === tabela),
     /** Só o que o FINANCEIRO recebe: a rota escreve no lead de qualquer jeito. */
@@ -313,6 +335,32 @@ function eventoDoGanho(banco: BancoFalso): EventRow {
   const ev = banco.eventos[0];
   if (!ev) throw new Error("o gatilho não emitiu lead.won — o caminho não chegou ao banco");
   return ev;
+}
+
+/** A moeda vem da criação real do CRM. O dublê só fornece id e data ao inserir. */
+async function criarNegocioNaLojaEUR(currency?: string): Promise<BancoFalso> {
+  const banco = montarBanco({ funil: { comanda_no_ganho: true }, moedaOrg: "EUR" });
+  banco.linhas("crm_leads").length = 0;
+  estado.banco = banco.banco;
+  const { createLeadSchema } = await import("@/lib/schemas/leads");
+  const { createLeadHandler } = await import("@/app/api/v1/leads/_handler");
+  const input = createLeadSchema.parse({
+    pipeline_id: PIPELINE,
+    stage_id: ETAPA_ABERTA,
+    title: TITULO,
+    value_cents: 12_345,
+    ...(currency === undefined ? {} : { currency }),
+  });
+  expect(input.currency).toBe(currency);
+  await createLeadHandler(banco.banco as unknown as Parameters<typeof createLeadHandler>[0], ctx, input);
+  expect(banco.linhas("crm_leads")).toHaveLength(1);
+  expect(banco.linhas("crm_leads")[0]).toMatchObject({
+    id: LEAD,
+    organization_id: ORG,
+    currency: currency ?? "EUR",
+    value_cents: 12_345,
+  });
+  return banco;
 }
 
 /** O caminho UM: arrastar o card para a coluna de ganho. */
@@ -470,6 +518,118 @@ describe("(c) idempotência sob retry do dreno", () => {
     expect(banco.escritasDe("sale_items")).toHaveLength(1);
   });
 
+  it.each([true, false])("ignora o evento exato inclusive no reprocessamento, confirmação pendente=%s", async (pendente) => {
+    const banco = montarBanco({ funil: { comanda_no_ganho: true } });
+    await fecharPeloBotaoGanhar(banco);
+    const ev = eventoDoGanho(banco);
+    banco.linhas("payment_webhook_receipts").push({
+      id: "recibo", organization_id: ORG, lead_id: LEAD, lead_won_event_id: ev.id,
+      lead_won_pending: pendente,
+    });
+    for (let i = 0; i < 2; i++) {
+      expect(await comandaDoGanhoHandler.handle(ev)).toMatchObject({
+        status: "skipped", detail: "ganho_por_recebimento",
+      });
+    }
+    expect(banco.numeracoes()).toBe(0);
+    expect(banco.escritasFinanceiras()).toEqual([]);
+    Object.assign(banco.linhas("crm_leads")[0] as Row, { stage_id: ETAPA_ABERTA, status: "open" });
+    await fecharPeloBotaoGanhar(banco);
+    const manual = banco.eventos[1] as EventRow;
+    expect(manual.id).not.toBe(ev.id);
+    expect((await comandaDoGanhoHandler.handle(ev)).status).toBe("skipped");
+    expect((await comandaDoGanhoHandler.handle(manual)).status).toBe("ok");
+    expect(banco.escritasDe("sales")).toHaveLength(1);
+  });
+
+  it("descarta o ganho manual ainda na fila após reabrir e confirmar um recebimento", async () => {
+    const banco = montarBanco({ funil: { comanda_no_ganho: false } });
+    await fecharPeloBotaoGanhar(banco);
+    const manual = eventoDoGanho(banco);
+    manual.created_at = "2027-02-01T10:00:00.123455Z";
+
+    const negocio = banco.linhas("crm_leads")[0] as Row;
+    Object.assign(negocio, { stage_id: ETAPA_ABERTA, status: "open", closed_at: null });
+    await fecharPeloBotaoGanhar(banco);
+    const pago = banco.eventos[1] as EventRow;
+    pago.created_at = "2027-02-01T10:00:00.123456+00:00";
+    negocio.closed_at = "2027-02-01T07:00:00.123456-03:00";
+    banco.linhas("payment_webhook_receipts").push({
+      id: "baixa", organization_id: ORG, lead_id: LEAD, lead_won_event_id: pago.id,
+    });
+    (banco.linhas("crm_pipelines")[0] as Row).settings = { comanda_no_ganho: true };
+
+    // Os dois horários são indistinguíveis se comparados só em milissegundos.
+    for (const evento of [manual, pago, manual]) {
+      expect(await comandaDoGanhoHandler.handle(evento)).toMatchObject({
+        status: "skipped",
+        detail: evento === manual ? "ganho_anterior_ao_fechamento" : "ganho_por_recebimento",
+      });
+    }
+    expect(banco.consultasDeNegocio.slice(-3)).toEqual(Array(3).fill(expect.stringContaining("closed_at")));
+    expect(banco.numeracoes()).toBe(0);
+    expect(banco.escritasFinanceiras()).toEqual([]);
+  });
+
+  it("a reabertura com novo ganho manual preserva a nova venda e seu valor", async () => {
+    const banco = montarBanco({ funil: { comanda_no_ganho: true } });
+    await fecharPeloBotaoGanhar(banco);
+    const anterior = eventoDoGanho(banco);
+    anterior.created_at = "2027-02-01T09:59:59.999999Z";
+    const negocio = banco.linhas("crm_leads")[0] as Row;
+    Object.assign(negocio, { stage_id: ETAPA_ABERTA, status: "open", closed_at: null, value_cents: 1225 });
+    await fecharPeloBotaoGanhar(banco);
+    const atual = banco.eventos[1] as EventRow;
+    atual.created_at = "2027-02-01T10:00:00.1+00:00";
+    negocio.closed_at = "2027-02-01T07:00:00.100000-03:00";
+    expect(await comandaDoGanhoHandler.handle(anterior)).toMatchObject({
+      status: "skipped", detail: "ganho_anterior_ao_fechamento",
+    });
+    expect(banco.numeracoes()).toBe(0);
+    expect((await comandaDoGanhoHandler.handle(atual)).status).toBe("ok");
+    expect(banco.escritasDe("sales")).toHaveLength(1);
+    expect(banco.escritasDe("sale_items")[0]?.dados.total_cents).toBe(1225);
+  });
+
+  it.each([
+    [undefined, "2027-02-01T10:00:00Z"],
+    ["2027-02-01T10:00:00Z", null],
+    ["sem data", "2027-02-01T10:00:00Z"],
+    ["2027-02-01T10:00:00.000001Z", "2027-02-01T10:00:00Z"],
+  ] as const)("não descarta ganho sem prova de anterioridade (%s, %s)", async (emissao, fechamento) => {
+    const banco = montarBanco({ funil: { comanda_no_ganho: true } });
+    await fecharPeloBotaoGanhar(banco);
+    const ev = eventoDoGanho(banco);
+    if (emissao === undefined) delete ev.created_at;
+    else ev.created_at = emissao;
+    (banco.linhas("crm_leads")[0] as Row).closed_at = fechamento;
+    expect((await comandaDoGanhoHandler.handle(ev)).status).toBe("ok");
+    expect(banco.escritasDe("sales")).toHaveLength(1);
+  });
+
+  it("não confunde outro evento, outra empresa ou um pagamento anterior com o ganho manual", async () => {
+    const banco = montarBanco({ funil: { comanda_no_ganho: true } });
+    await fecharPeloBotaoGanhar(banco);
+    const ev = eventoDoGanho(banco);
+    banco.linhas("payment_webhook_receipts").push(
+      { id: "antigo", organization_id: ORG, lead_id: LEAD, lead_won_event_id: null },
+      { id: "outro", organization_id: ORG, lead_id: LEAD, lead_won_event_id: "anterior" },
+      { id: "externo", organization_id: "outra", lead_id: LEAD, lead_won_event_id: ev.id },
+    );
+    expect((await comandaDoGanhoHandler.handle(ev)).status).toBe("ok");
+    expect(banco.escritasDe("sales")).toHaveLength(1);
+  });
+
+  it("indisponibilidade do recibo não é ausência e não permite reservar número", async () => {
+    const banco = montarBanco({ funil: { comanda_no_ganho: true }, erroDeRecibo: true });
+    await fecharPeloBotaoGanhar(banco);
+    expect(await comandaDoGanhoHandler.handle(eventoDoGanho(banco))).toMatchObject({
+      status: "error", detail: "origem_do_ganho_indisponivel",
+    });
+    expect(banco.numeracoes()).toBe(0);
+    expect(banco.escritasFinanceiras()).toEqual([]);
+  });
+
   it("fechar, reabrir e fechar de novo: dois eventos `lead.won`, UMA comanda", async () => {
     const banco = montarBanco({ funil: { comanda_no_ganho: true } });
 
@@ -622,24 +782,117 @@ describe("(f) moeda do negócio x moeda da organização + audit da comanda", ()
     expect(banco.escritasFinanceiras()).toHaveLength(0);
   });
 
+  // O teste anterior chamava de "recém-nascido" um negócio já gravado em BRL.
+  // A omissão legítima passa pela criação do CRM. A linha legada fica no caso abaixo.
   it("a armadilha do DEFAULT 'BRL': organização em EUR com lead recém-nascido não é pulada", async () => {
-    // `crm_leads.currency` tem DEFAULT 'BRL'. Uma organização em EUR cujo lead
-    // nasceu sem moeda escolhida carrega 'BRL' por conta do banco — e uma
-    // guarda ingênua (`lead.currency !== org.currency`) pularia COMPLETO o
-    // financeiro dessa organização. O 'BRL' aqui é o default, não uma escolha.
-    const banco = montarBanco({
-      funil: { comanda_no_ganho: true },
-      lead: { currency: "BRL" },
-      moedaOrg: "EUR",
-    });
-
+    const banco = await criarNegocioNaLojaEUR();
     await fecharPeloArrasto(banco);
+    const antes = banco.leiturasDaMoeda();
     const r = await dispatchEvent(eventoDoGanho(banco), { orgParada: false });
 
     expect(r).toContainEqual(
       expect.objectContaining({ consumer_key: COMANDA_DO_GANHO_KEY, status: "ok" }),
     );
     expect(banco.escritasDe("sales"), "a comanda abre mesmo assim").toHaveLength(1);
+    expect(banco.escritasDe("sales")[0]?.dados.currency).toBe("EUR");
+    expect(banco.escritasDe("sale_items")).toHaveLength(1);
+    expect(banco.escritasDe("sale_items")[0]?.dados).toMatchObject({
+      quantity: 1,
+      unit_price_cents: 12_345,
+      total_cents: 12_345,
+    });
+    expect(banco.leiturasDaMoeda() - antes).toBe(1);
+  });
+
+  it.each([
+    { origem: "BRL explícito no CRM", criar: true, centavos: 12_345 },
+    { origem: "BRL legado sem proveniência", criar: false, centavos: 150_000 },
+  ])(
+    "$origem em loja EUR conserva o ganho e impede a comanda",
+    async ({ criar, centavos }) => {
+      const banco = criar
+        ? await criarNegocioNaLojaEUR("BRL")
+        : montarBanco({
+            funil: { comanda_no_ganho: true },
+            lead: { currency: "BRL" },
+            moedaOrg: "EUR",
+          });
+      await fecharPeloArrasto(banco);
+      const r = await dispatchEvent(eventoDoGanho(banco), { orgParada: false });
+
+      expect(r).toContainEqual(expect.objectContaining({
+        consumer_key: COMANDA_DO_GANHO_KEY,
+        status: "skipped",
+        detail: "moeda_divergente:BRL!=EUR",
+      }));
+      expect(banco.linhas("crm_leads")[0]).toMatchObject({
+        status: "won",
+        currency: "BRL",
+        value_cents: centavos,
+      });
+      expect(banco.numeracoes()).toBe(0);
+      expect(banco.escritasFinanceiras()).toHaveLength(0);
+      expect(vi.mocked(audit).mock.calls.some(([e]) => e.action === "comanda.aberta")).toBe(false);
+    },
+  );
+
+  it.each(["EUR", "BRL"])("moeda compatível %s usa uma confirmação e preserva centavos", async (currency) => {
+    const banco = montarBanco({
+      funil: { comanda_no_ganho: true },
+      lead: { currency, value_cents: "12345" },
+      moedaOrg: currency,
+    });
+    await fecharPeloArrasto(banco);
+    const antes = banco.leiturasDaMoeda();
+    const r = await dispatchEvent(eventoDoGanho(banco), { orgParada: false });
+
+    expect(r).toContainEqual(
+      expect.objectContaining({ consumer_key: COMANDA_DO_GANHO_KEY, status: "ok" }),
+    );
+    expect(banco.leiturasDaMoeda() - antes).toBe(1);
+    expect(banco.numeracoes()).toBe(1);
+    expect(banco.escritasDe("sales")).toHaveLength(1);
+    expect(banco.escritasDe("sales")[0]?.dados).toMatchObject({ organization_id: ORG, currency });
+    expect(banco.escritasDe("sale_items")).toHaveLength(1);
+    expect(banco.escritasDe("sale_items")[0]?.dados).toMatchObject({
+      quantity: 1,
+      unit_price_cents: 12_345,
+      total_cents: 12_345,
+    });
+    expect(banco.escritasDe("crm_lead_links")[0]?.dados.metadata).toMatchObject({
+      currency,
+      value_cents: 12_345,
+    });
+  });
+
+  it("negócio legado sem moeda não fornece a unidade dos centavos", async () => {
+    const banco = montarBanco({ funil: { comanda_no_ganho: true }, lead: { currency: null } });
+    await fecharPeloArrasto(banco);
+    const r = await dispatchEvent(eventoDoGanho(banco), { orgParada: false });
+
+    expect(r).toContainEqual(expect.objectContaining({
+      consumer_key: COMANDA_DO_GANHO_KEY,
+      status: "skipped",
+      detail: "moeda_do_negocio_nao_confirmada",
+    }));
+    expect(banco.numeracoes()).toBe(0);
+    expect(banco.escritasFinanceiras()).toHaveLength(0);
+  });
+
+  it("sem confirmação da organização, o dreno recebe erro e não há comanda por padrão", async () => {
+    const banco = montarBanco({ funil: { comanda_no_ganho: true } });
+    await fecharPeloArrasto(banco);
+    banco.linhas("organizations").length = 0;
+    const r = await dispatchEvent(eventoDoGanho(banco), { orgParada: false });
+
+    expect(r).toContainEqual(expect.objectContaining({
+      consumer_key: COMANDA_DO_GANHO_KEY,
+      status: "error",
+      detail: "moeda_da_organizacao_nao_confirmada",
+    }));
+    expect(banco.numeracoes()).toBe(0);
+    expect(banco.escritasFinanceiras()).toHaveLength(0);
+    expect(vi.mocked(audit).mock.calls.some(([e]) => e.action === "comanda.aberta")).toBe(false);
   });
 
   it("a comanda aberta deixa rastro no audit com a origem `ganho_no_kanban`", async () => {

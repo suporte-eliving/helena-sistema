@@ -9,13 +9,23 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
 import { ApiError } from "@/lib/api/types";
+import { alterarVideoDaFila } from "@/lib/video-approval/edicao";
+import { CONFERIR_ENVIO } from "@/lib/video-approval/confirmacao";
+import { videosAConferir } from "@/lib/video-approval/conferir-reenvio";
+import { confereAprovacao } from "@/lib/video-approval/recibo-da-grade";
+import { ABRIR_REVISAO, requerRevisaoIndividual } from "@/lib/video-approval/versao-do-drive";
+import { motivoDaPausaDeVideos } from "@/lib/video-approval/fila-de-videos";
+import { inspectMediaBuffer } from "@/lib/channels/marketing/media-inspector";
+import { findExistingEstudioMarketingAsset, registerEstudioMarketingAsset, estudioMarketingAssetIdentity } from "@/lib/channels/marketing/service";
+import { DRIVE_ONLY_MESSAGE, isMarketingDriveMode } from "@/lib/marketing/drive-mode";
+import { MAX_MEDIA_BYTES } from "@/lib/messaging/media/types";
+import { TOOLS_HANDLER_MARKETING_HERMES, governarPublicacaoSocialDoEstudio } from "./marketing-hermes";
 import { audit } from "@/lib/audit";
 import { roleAtLeast } from "@/lib/auth/types";
 import { marcaDaSaida } from "@/lib/branding/saida";
 import {
   consultarStatusPostCrm,
   listarContasPublicacaoCrm,
-  publicarMidiaCanaisSociaisCrm,
 } from "@/lib/channels/social/publicacao";
 import {
   cabecalhosAssinadosDoEstudio,
@@ -1759,7 +1769,7 @@ const estudioMediaShape = z.object({
 const estudioCreateOrPublishShape = {
   action: z
     .enum(["generate_copy", "synthesize_voiceover", "publish_media", "post_status"])
-    .describe("Ação no Estúdio: 'generate_copy' (legendas), 'synthesize_voiceover' (locução), 'publish_media' (publicar/agendar nas redes) ou 'post_status'."),
+    .describe("Ação no Estúdio: 'generate_copy' (legendas), 'synthesize_voiceover' (locução), 'publish_media' (enviar para revisão no Marketing) ou 'post_status'."),
   title: z
     .string()
     .trim()
@@ -1811,7 +1821,7 @@ const estudioCreateOrPublishShape = {
     .trim()
     .max(64)
     .optional()
-    .describe("Data/hora ISO-8601 opcional para agendar a publicação."),
+    .describe("Data e hora ISO-8601 sugeridas para a revisão. O agendamento exige aprovação."),
   post_id: z
     .string()
     .trim()
@@ -1825,13 +1835,13 @@ export const crmEstudioCreateOrPublishContent: McpToolDefinition<
 > = {
   name: "crm_estudio_create_or_publish_content",
   description:
-    "Opera o Estúdio de Conteúdo: gera legendas multi-rede, sintetiza locução em áudio, publica/agenda vídeos nas redes sociais ou consulta status de post.",
+    "Gera legendas por rede e locução, pede revisão humana ao Marketing ou consulta a situação da postagem.",
   inputSchema: estudioCreateOrPublishShape,
   category: "write",
   requiresRole: "manager",
   requiresScope: "mcp:write",
   handler: async (input, ctx) => {
-    const { actorUserId, actorApiTokenId } = atorDoContexto(ctx);
+    const { actorUserId } = atorDoContexto(ctx);
 
     if (input.action === "generate_copy") {
       const titulo = input.title?.trim() || input.brief?.trim();
@@ -1879,6 +1889,20 @@ export const crmEstudioCreateOrPublishContent: McpToolDefinition<
       if (!input.post_id?.trim()) {
         return { error: "Informe post_id para consultar o status da publicação." };
       }
+      const postId = input.post_id.trim();
+      if (z.string().uuid().safeParse(postId).success) {
+        const { data: post, error } = await ctx.supabase.from("marketing_posts")
+          .select("id,status,revision,approved_revision,approval_required,scheduled_for,updated_at")
+          .eq("organization_id", ctx.organizationId).eq("id", postId).maybeSingle();
+        if (error) return { ok: false, error: "Não foi possível confirmar o estado no Marketing." };
+        if (post) {
+          const { data: deliveries, error: falha } = await ctx.supabase.from("marketing_deliveries")
+            .select("id,platform,destination_id,status,permalink,confirmed_at")
+            .eq("organization_id", ctx.organizationId).eq("post_id", postId);
+          if (falha) return { ok: false, error: "A situação das entregas ainda precisa de conferência." };
+          return { action: "post_status", status: { ...post, deliveries: deliveries ?? [] } };
+        }
+      }
       const status = await consultarStatusPostCrm(
         ctx.supabase,
         ctx.organizationId,
@@ -1887,130 +1911,99 @@ export const crmEstudioCreateOrPublishContent: McpToolDefinition<
       return { action: "post_status", status };
     }
 
-    // publish_media
+    // O Estúdio encaminha a revisão sem disparar o conteúdo pelo conector.
+    if (!input.targets?.length || (!input.asset_id?.trim() && !input.media_items?.length)) {
+      return { ok: false, error: "Selecione uma mídia e ao menos um destino antes de pedir a aprovação." };
+    }
+    if (await isMarketingDriveMode(ctx.supabase, ctx.organizationId)) {
+      return { ok: false, code: "DRIVE_ONLY", error: DRIVE_ONLY_MESSAGE };
+    }
     const mediaItemsFinais: Array<{ type: "video" | "image"; url: string }> = [
       ...(input.media_items ?? []),
     ];
-
-    if (input.asset_id?.trim()) {
-      const servico = await garantirEstudioRodando();
-      if (!servico.online) {
-        return { error: "O serviço do Estúdio de Conteúdo não está online no momento." };
-      }
-      const marca = await marcaDaSaida(ctx.organizationId);
-      const cabecalhos = cabecalhosAssinadosDoEstudio({
-        orgId: ctx.organizationId,
-        userId: actorUserId ?? "00000000-0000-0000-0000-000000000000",
-        role: ctx.role,
-        orgName: marca.nome,
-        accentHex: marca.accent,
-        logoUrl: marca.logoUrl ?? undefined,
-      });
-
-      const respAsset = await fetch(
-        `${urlInternaDoEstudio()}/api/v1/estudio/ui/api/workspace/assets?id=${encodeURIComponent(input.asset_id.trim())}`,
-        {
-          method: "GET",
-          cache: "no-store",
-          signal: AbortSignal.timeout(25_000),
-          headers: cabecalhos,
-        },
-      ).catch(() => null);
-
-      if (!respAsset || !respAsset.ok) {
-        return { error: "Ativo de mídia não encontrado no Estúdio desta empresa." };
-      }
-
-      const bytes = Buffer.from(await respAsset.arrayBuffer());
-      const rawContentType = (respAsset.headers.get("content-type") ?? "video/mp4")
-        .split(";")[0]!
-        .trim()
-        .toLowerCase();
-      const ehImagem = rawContentType.startsWith("image/");
-      const mimeMap: Record<string, { ext: string; mime: string }> = {
-        "image/png": { ext: "png", mime: "image/png" },
-        "image/jpeg": { ext: "jpg", mime: "image/jpeg" },
-        "image/webp": { ext: "webp", mime: "image/webp" },
-        "video/webm": { ext: "webm", mime: "video/webm" },
-        "video/quicktime": { ext: "mov", mime: "video/quicktime" },
-        "video/mp4": { ext: "mp4", mime: "video/mp4" },
-      };
-      const resolved = mimeMap[rawContentType] ?? (ehImagem
-        ? { ext: "png", mime: "image/png" }
-        : { ext: "mp4", mime: "video/mp4" });
-      if (bytes.byteLength > MAX_SOCIAL_VIDEO_BYTES) {
-        return { error: "O arquivo do Estúdio excede o tamanho máximo suportado (150 MB)." };
-      }
-      const bucketAlvo = await garantirBucketMidiaSocial(ctx.supabase);
-      const storagePath = `${ctx.organizationId}/social-posts/${randomUUID()}.${resolved.ext}`;
-
-      const { error: upErr } = await ctx.supabase.storage
-        .from(bucketAlvo)
-        .upload(storagePath, bytes, {
-          contentType: resolved.mime,
-          upsert: false,
+    const assetId = input.asset_id?.trim();
+    let registeredAssetId: string | undefined;
+    if (assetId) {
+      let existing = await findExistingEstudioMarketingAsset(ctx.supabase, ctx.organizationId, assetId);
+      if (!existing) {
+        const servico = await garantirEstudioRodando();
+        if (!servico.online) {
+          return { error: "O serviço do Estúdio de Conteúdo não está online no momento." };
+        }
+        const marca = await marcaDaSaida(ctx.organizationId);
+        const cabecalhos = cabecalhosAssinadosDoEstudio({
+          orgId: ctx.organizationId,
+          userId: actorUserId ?? "00000000-0000-0000-0000-000000000000",
+          role: ctx.role,
+          orgName: marca.nome,
+          accentHex: marca.accent,
+          logoUrl: marca.logoUrl ?? undefined,
         });
 
-      if (upErr) {
-        return { error: `Falha ao preparar mídia do Estúdio para publicação: ${upErr.message}` };
-      }
+        const respAsset = await fetch(
+          `${urlInternaDoEstudio()}/api/v1/estudio/ui/api/workspace/assets?id=${encodeURIComponent(assetId)}`,
+          {
+            method: "GET",
+            cache: "no-store",
+            signal: AbortSignal.timeout(25_000),
+            headers: cabecalhos,
+          },
+        ).catch(() => null);
 
-      const { data: signedData, error: signErr } = await ctx.supabase.storage
-        .from(bucketAlvo)
-        .createSignedUrl(storagePath, 7200);
+        if (!respAsset || !respAsset.ok) {
+          return { error: "Ativo de mídia não encontrado no Estúdio desta empresa." };
+        }
 
-      if (signErr || !signedData?.signedUrl) {
-        return { error: "Não foi possível gerar URL assinada da mídia do Estúdio." };
-      }
-
-      mediaItemsFinais.unshift({
-        type: ehImagem ? "image" : "video",
-        url: signedData.signedUrl,
-      });
-    }
-
-    if (!mediaItemsFinais.length || !input.targets?.length) {
-      return {
-        error:
-          "Para publicar ou agendar mídia (publish_media), informe asset_id ou media_items (com URL) e targets (platform + account_id).",
-      };
-    }
-
-    const publicado = await publicarMidiaCanaisSociaisCrm(ctx.supabase, ctx.organizationId, {
-      content: input.content ?? "",
-      mediaItems: mediaItemsFinais,
-      targets: input.targets.map((t) => {
-        const tipoIg = t.instagram_content_type?.trim().toLowerCase();
-        return {
-          platform: t.platform,
-          accountId: t.account_id,
-          youtubeTitle: t.youtube_title,
-          instagramContentType: tipoIg === "reels" ? "reel" : t.instagram_content_type,
+        const size = Number(respAsset.headers.get("content-length"));
+        if (size > MAX_SOCIAL_VIDEO_BYTES) {
+          return { ok: false, error: "O vídeo supera o limite de 150 MB do Estúdio." };
+        }
+        const bytes = Buffer.from(await respAsset.arrayBuffer());
+        if (bytes.length === 0 || bytes.length > MAX_SOCIAL_VIDEO_BYTES) {
+          return { ok: false, error: "O arquivo do Estúdio está vazio ou ultrapassa 150 MB." };
+        }
+        const meta = inspectMediaBuffer(bytes, { declaredMimeType: respAsset.headers.get("content-type") });
+        const extensions: Record<string, string> = {
+          "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp",
+          "video/webm": "webm", "video/quicktime": "mov", "video/mp4": "mp4",
         };
-      }),
-      scheduledFor: input.scheduled_for ?? null,
-    });
+        const extension = extensions[meta.mimeType];
+        if (!extension || (meta.mediaType !== "image" && meta.mediaType !== "video")) {
+          return { ok: false, error: "Selecione uma imagem ou vídeo compatível." };
+        }
+        const storageBucket = await garantirBucketMidiaSocial(ctx.supabase);
+        if (storageBucket !== "social-media" && (storageBucket !== "whatsapp-media" || bytes.length > MAX_MEDIA_BYTES)) {
+          return { ok: false, error: "Esta instalação precisa do armazenamento para vídeos acima de 50 MB." };
+        }
+        const key = estudioMarketingAssetIdentity(ctx.organizationId, assetId).objectKey;
+        const storagePath = `${ctx.organizationId}/marketing/estudio/${key}.${extension}`;
+        const { error: uploadError } = await ctx.supabase.storage.from(storageBucket)
+          .upload(storagePath, bytes, { contentType: meta.mimeType, upsert: false });
+        if (!uploadError) {
+          await registerEstudioMarketingAsset(ctx.supabase, {
+            organizationId: ctx.organizationId, assetId, storageBucket, storagePath,
+            mediaKind: meta.mediaType, mimeType: meta.mimeType, sizeBytes: bytes.length, actorUserId,
+          });
+        } else if (String(uploadError.statusCode) !== "409" && !/already exists|duplicate/i.test(uploadError.message)) {
+          return { ok: false, error: "Não foi possível preparar o arquivo na biblioteca de Marketing." };
+        }
+        existing = await findExistingEstudioMarketingAsset(ctx.supabase, ctx.organizationId, assetId);
+        if (!existing || existing.storagePath !== storagePath || existing.storageBucket !== storageBucket ||
+            existing.mediaKind !== meta.mediaType) {
+          return { ok: false, error: "Confira o arquivo no Marketing. Não foi possível confirmar a importação." };
+        }
+      }
+      registeredAssetId = existing.id;
+      // A referência persistente da biblioteca substitui o endereço temporário.
+      mediaItemsFinais.unshift({ type: existing.mediaKind, url: "" });
+    }
 
-    void audit({
-      action: "channel.social_configured",
-      actorUserId,
-      actorApiTokenId,
-      organizationId: ctx.organizationId,
-      resourceType: "estudio_social_post",
-      resourceId: publicado.postId ?? ctx.organizationId,
-      requestId: ctx.requestId,
-      bypassedRls: true,
-      metadata: {
-        operation: "estudio_publish",
-        targets_count: input.targets.length,
-        scheduled_for: input.scheduled_for ?? null,
-      },
+    const governed = await governarPublicacaoSocialDoEstudio({
+      ctx, title: input.title, content: input.content, estudioAssetId: assetId,
+      registeredAssetId, mediaItems: mediaItemsFinais, targets: input.targets,
+      scheduledFor: input.scheduled_for,
     });
-
-    return {
-      action: "published",
-      result: publicado,
-    };
+    return governed.response;
   },
 };
 
@@ -2272,6 +2265,8 @@ export const crmManageVideoApprovalQueue: McpToolDefinition<typeof manageVideoAp
     }
 
     if (input.action === "run_comment_automation") {
+      const pausa = motivoDaPausaDeVideos();
+      if (pausa) return { ok: false, code: "state_conflict", error: pausa };
       const { processarAutomacaoComentariosSociais } = await import(
         "@/lib/video-approval/comment-automation"
       );
@@ -2303,42 +2298,22 @@ export const crmManageVideoApprovalQueue: McpToolDefinition<typeof manageVideoAp
       if (input.cover_timestamp_ms !== undefined) patch.cover_timestamp_ms = input.cover_timestamp_ms;
       if (input.tracking_link_id !== undefined) patch.tracking_link_id = input.tracking_link_id;
 
-      const { data: updated, error } = await ctx.supabase
-        .from("social_video_queue")
-        .update(patch)
-        .eq("id", input.video_id)
-        .eq("organization_id", ctx.organizationId)
-        .select("id, title, status, updated_at")
-        .maybeSingle();
-
-      if (error || !updated) {
-        return { error: error?.message ?? "Vídeo não encontrado nesta empresa." };
-      }
-      return { action: "captions_updated", video: updated };
+      const r = await alterarVideoDaFila(ctx.supabase, ctx.organizationId, input.video_id, patch);
+      if (!r.ok) return { ok: false, code: r.code, error: r.message };
+      const { id, title, status, updated_at } = r.item;
+      return { action: "captions_updated", video: { id, title, status, updated_at } };
     }
 
     if (input.action === "reject") {
       if (!input.video_id) {
         return { error: "Informe video_id para reprovar o vídeo." };
       }
-      const { data: rejected, error } = await ctx.supabase
-        .from("social_video_queue")
-        .update({
-          status: "rejected",
-          rejected_reason: input.reason ?? "",
-          scheduled_for: null,
-          next_retry_at: null,
-          updated_at: agoraIso,
-        })
-        .eq("id", input.video_id)
-        .eq("organization_id", ctx.organizationId)
-        .neq("status", "publishing")
-        .select("id, title, status")
-        .maybeSingle();
-
-      if (error || !rejected) {
-        return { error: error?.message ?? "Não foi possível reprovar o vídeo informado." };
-      }
+      const r = await alterarVideoDaFila(ctx.supabase, ctx.organizationId, input.video_id, {
+        status: "rejected", rejected_reason: input.reason ?? "", scheduled_for: null,
+        next_retry_at: null, updated_at: agoraIso,
+      });
+      if (!r.ok) return { ok: false, code: r.code, error: r.message };
+      const { id, title, status } = r.item;
       void audit({
         action: "video_approval.rejected",
         actorUserId,
@@ -2349,8 +2324,11 @@ export const crmManageVideoApprovalQueue: McpToolDefinition<typeof manageVideoAp
         requestId: ctx.requestId,
         metadata: { reason: input.reason ?? "" },
       });
-      return { action: "rejected", video: rejected };
+      return { action: "rejected", video: { id, title, status } };
     }
+
+    const pausa = motivoDaPausaDeVideos();
+    if (pausa) return { ok: false, code: "state_conflict", error: pausa };
 
     const idsAlvo =
       input.action === "bulk_approve"
@@ -2363,10 +2341,10 @@ export const crmManageVideoApprovalQueue: McpToolDefinition<typeof manageVideoAp
       return { error: "Informe video_id (approve) ou video_ids (bulk_approve)." };
     }
 
-    const [{ data: videosRows }, { data: sourceRow }] = await Promise.all([
+    const [{ data: videosRows, error: videosError }, { data: sourceRow, error: sourceError }] = await Promise.all([
       ctx.supabase
         .from("social_video_queue")
-        .select("id, title, character_name, status, target_accounts")
+        .select("id, title, character_name, status, target_accounts, updated_at, last_error, drive_md5")
         .eq("organization_id", ctx.organizationId)
         .in("id", idsAlvo),
       ctx.supabase
@@ -2378,6 +2356,11 @@ export const crmManageVideoApprovalQueue: McpToolDefinition<typeof manageVideoAp
         .maybeSingle(),
     ]);
 
+    if (videosError || sourceError) {
+      return { ok: false, code: "internal_error", error: "Não foi possível carregar os vídeos selecionados." };
+    }
+
+    const solicitados = new Set(idsAlvo).size;
     const parseTargets = (raw: unknown): VideoTargetAccount[] => {
       if (!Array.isArray(raw)) return [];
       return raw
@@ -2399,16 +2382,29 @@ export const crmManageVideoApprovalQueue: McpToolDefinition<typeof manageVideoAp
       if (parsed.length > 0) characterTargets[k] = parsed;
     }
 
-    const elegiveis = ((videosRows ?? []) as Array<{
+    const candidatos = ((videosRows ?? []) as Array<{
       id: string;
       title: string;
       character_name: string;
       status: string;
       target_accounts: unknown;
+      updated_at: string;
+      drive_md5: string | null;
+      last_error: string | null;
     }>).filter((v) => v.status !== "publishing" && v.status !== "published");
 
+    const aConferir = await videosAConferir(ctx.supabase, ctx.organizationId, candidatos);
+    if (!aConferir) {
+      return { ok: false, code: "internal_error", error: "Não foi possível conferir os envios anteriores." };
+    }
+    const elegiveis = candidatos.filter((video) => !aConferir.has(video.id));
     if (elegiveis.length === 0) {
+      if (aConferir.size) return { ok: false, code: "state_conflict", error: CONFERIR_ENVIO };
       return { error: "Nenhum vídeo elegível encontrado para aprovação." };
+    }
+
+    if (elegiveis.some(requerRevisaoIndividual)) {
+      return { ok: false, code: "state_conflict", error: ABRIR_REVISAO };
     }
 
     const interleave =
@@ -2422,6 +2418,9 @@ export const crmManageVideoApprovalQueue: McpToolDefinition<typeof manageVideoAp
       if (!input.scheduled_for) {
         return { error: "Informe scheduled_for (ISO-8601) para agendamento manual." };
       }
+      if (solicitados !== 1) {
+        return { error: "Informe apenas um vídeo para agendamento manual." };
+      }
       const alvo = ordenados[0]!;
       const contas = resolverContasDestino(
         { character_name: alvo.character_name, target_accounts: parseTargets(alvo.target_accounts) },
@@ -2430,7 +2429,7 @@ export const crmManageVideoApprovalQueue: McpToolDefinition<typeof manageVideoAp
       if (contas.length === 0) {
         return { error: "Nenhuma conta social padrão ou do vídeo configurada para publicar." };
       }
-      await ctx.supabase
+      const { data: gravado, error } = await ctx.supabase
         .from("social_video_queue")
         .update({
           status: "scheduled",
@@ -2450,7 +2449,19 @@ export const crmManageVideoApprovalQueue: McpToolDefinition<typeof manageVideoAp
           updated_at: agoraIso,
         })
         .eq("id", alvo.id)
-        .eq("organization_id", ctx.organizationId);
+        .eq("organization_id", ctx.organizationId)
+        .eq("status", alvo.status)
+        .eq("updated_at", alvo.updated_at)
+        .select("id, organization_id, status, publish_mode, scheduled_for")
+        .maybeSingle();
+
+      if (error || !confereAprovacao(gravado, ctx.organizationId, alvo.id, "manual_schedule", input.scheduled_for)) {
+        return {
+          ok: false,
+          code: error ? "internal_error" : "state_conflict",
+          error: "A aprovação não foi confirmada. Confira a fila antes de tentar novamente.",
+        };
+      }
 
       return {
         action: "scheduled_manual",
@@ -2460,7 +2471,8 @@ export const crmManageVideoApprovalQueue: McpToolDefinition<typeof manageVideoAp
     }
 
     if (input.publish_mode === "immediate") {
-      const resultados: Array<{ video_id: string; status: string; ok: boolean; error?: string }> = [];
+      const resultados: Array<{ video_id: string; status: string; ok: boolean; error?: string }> =
+        Array.from(aConferir, (video_id) => ({ video_id, status: "skipped", ok: false, error: CONFERIR_ENVIO }));
       for (const v of ordenados) {
         const contas = resolverContasDestino(
           { character_name: v.character_name, target_accounts: parseTargets(v.target_accounts) },
@@ -2475,7 +2487,7 @@ export const crmManageVideoApprovalQueue: McpToolDefinition<typeof manageVideoAp
           });
           continue;
         }
-        await ctx.supabase
+        const { data: aprovado, error: erro } = await ctx.supabase
           .from("social_video_queue")
           .update({
             status: "approved",
@@ -2497,17 +2509,35 @@ export const crmManageVideoApprovalQueue: McpToolDefinition<typeof manageVideoAp
             updated_at: agoraIso,
           })
           .eq("id", v.id)
-          .eq("organization_id", ctx.organizationId);
+          .eq("organization_id", ctx.organizationId)
+          .eq("status", v.status)
+          .eq("updated_at", v.updated_at)
+          .select("id")
+          .maybeSingle();
+        if (erro || aprovado?.id !== v.id) {
+          resultados.push({
+            video_id: v.id,
+            status: "skipped",
+            ok: false,
+            error: "A aprovação não foi confirmada. Confira a fila antes de tentar novamente.",
+          });
+          continue;
+        }
 
         const pub = await publicarVideoDaFila(ctx.supabase, ctx.organizationId, v.id);
         resultados.push({
           video_id: v.id,
           status: pub.status,
-          ok: pub.ok,
+          ok: pub.ok && pub.videoId === v.id,
           ...(pub.error ? { error: pub.error } : {}),
         });
       }
-      return { action: "published_immediate", results: resultados };
+      const publicados = resultados.length === solicitados && resultados.every((r) => r.ok && r.status === "published");
+      const emAndamento = resultados.some((r) => r.ok && r.status === "publishing");
+      return {
+        action: publicados ? "published_immediate" : emAndamento ? "publishing" : "not_confirmed",
+        results: resultados,
+      };
     }
 
     // auto_grid
@@ -2521,13 +2551,17 @@ export const crmManageVideoApprovalQueue: McpToolDefinition<typeof manageVideoAp
         ? sourceRow.publish_slots.filter((s): s is string => typeof s === "string")
         : [...DEFAULT_PUBLISH_SLOTS];
 
-    const { data: agendadosRows } = await ctx.supabase
+    const { data: agendadosRows, error: erroDaGrade } = await ctx.supabase
       .from("social_video_queue")
       .select("scheduled_for")
       .eq("organization_id", ctx.organizationId)
       .in("status", ["scheduled", "approved", "publishing"])
       .not("scheduled_for", "is", null)
       .gte("scheduled_for", agoraIso);
+
+    if (erroDaGrade) {
+      return { ok: false, code: "internal_error", error: "Não foi possível carregar os horários da grade." };
+    }
 
     const jaAgendadosIso = (agendadosRows ?? [])
       .map((r) => (typeof r.scheduled_for === "string" ? r.scheduled_for : null))
@@ -2543,6 +2577,7 @@ export const crmManageVideoApprovalQueue: McpToolDefinition<typeof manageVideoAp
     });
 
     const agendados: Array<{ video_id: string; title: string; scheduled_for: string }> = [];
+    let erroDeGravacao = false;
     for (const [idx, v] of ordenados.entries()) {
       const slot = slots[idx];
       if (!slot) continue;
@@ -2552,7 +2587,7 @@ export const crmManageVideoApprovalQueue: McpToolDefinition<typeof manageVideoAp
       );
       if (contas.length === 0) continue;
 
-      await ctx.supabase
+      const { data: gravado, error } = await ctx.supabase
         .from("social_video_queue")
         .update({
           status: "scheduled",
@@ -2574,9 +2609,23 @@ export const crmManageVideoApprovalQueue: McpToolDefinition<typeof manageVideoAp
           updated_at: agoraIso,
         })
         .eq("id", v.id)
-        .eq("organization_id", ctx.organizationId);
+        .eq("organization_id", ctx.organizationId)
+        .eq("status", v.status)
+        .eq("updated_at", v.updated_at)
+        .select("id, organization_id, status, publish_mode, scheduled_for")
+        .maybeSingle();
 
+      if (error) erroDeGravacao = true;
+      if (error || !confereAprovacao(gravado, ctx.organizationId, v.id, "auto_grid", slot)) continue;
       agendados.push({ video_id: v.id, title: v.title, scheduled_for: slot });
+    }
+
+    if (agendados.length === 0) {
+      return {
+        ok: false,
+        code: erroDeGravacao ? "internal_error" : "state_conflict",
+        error: "A aprovação não foi confirmada. Confira a fila antes de tentar novamente.",
+      };
     }
 
     void audit({
@@ -2594,7 +2643,8 @@ export const crmManageVideoApprovalQueue: McpToolDefinition<typeof manageVideoAp
     });
 
     return {
-      action: "scheduled_in_grid",
+      action: agendados.length === solicitados ? "scheduled_in_grid" : "partially_scheduled_in_grid",
+      requested_count: solicitados,
       approved_count: agendados.length,
       scheduled: agendados,
     };
@@ -2615,4 +2665,5 @@ export const TOOLS_HANDLER_MAESTRO_CRESCIMENTO_MARKETING = [
   crmEstudioCreateOrPublishContent,
   crmListVideoApprovalQueue,
   crmManageVideoApprovalQueue,
+  ...TOOLS_HANDLER_MARKETING_HERMES,
 ];

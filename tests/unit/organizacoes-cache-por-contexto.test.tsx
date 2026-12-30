@@ -1,3 +1,8 @@
+import { useLayoutEffect } from "react";
+import { apiClient } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/types";
+import { HEADER_ORG_DA_ABA, orgDaAba, CODIGO_ORG_DIVERGENTE } from "@/lib/auth/org-da-aba";
+import { useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useQuery } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
@@ -48,4 +53,72 @@ it("guarda sobrevive refresh RSC da org e pode cancelar na falha", () => {
   expect(screen.getByTestId("organization-transition")).toBeTruthy();
   fireEvent.click(screen.getByText("Falhou"));
   expect(screen.queryByTestId("organization-transition")).toBeNull();
+});
+
+it("o primeiro pedido do filho já vê a empresa, inclusive ao entrar em suporte e sair da sessão", async () => {
+  const carimbos: Array<string | null> = [];
+  vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
+    carimbos.push(new Headers(init?.headers).get(HEADER_ORG_DA_ABA));
+    return Response.json({ data: [] });
+  });
+  function ConsultaImediata() {
+    useLayoutEffect(() => {
+      void apiClient.get("/api/v1/channel-sessions");
+    }, []);
+    return null;
+  }
+  const visualizar = (quem: AuthUser, org: string | null) => (
+    <AuthProvider user={quem} activeOrg={org ? { orgId: org, name: org, role: "admin" } : null}>
+      <ConsultaImediata />
+    </AuthProvider>
+  );
+  const suporte: AuthUser = {
+    ...user,
+    support: {
+      id: "suporte", organization_id: "b", actor_user_id: user.id, auth_session_id: "sessao",
+      previous_organization_id: "a", expires_at: "2099-01-01T00:00:00Z", name: "B",
+      locale: null, access_mode: "support_readonly", status: "active",
+    },
+  };
+  const view = render(visualizar(user, "a"));
+  try {
+    view.rerender(visualizar(suporte, "b"));
+    view.rerender(visualizar(user, "a"));
+    view.rerender(visualizar(user, null));
+    view.rerender(visualizar({ ...user, id: "outro" }, "c"));
+    expect(carimbos).toEqual(["a", "b", "a", null, "c"]);
+  } finally {
+    view.unmount();
+    vi.unstubAllGlobals();
+  }
+  expect(orgDaAba()).toBeNull();
+});
+
+it("uma recusa de organização esconde o cache do seletor e não o entrega pelo refetch", async () => {
+  const get = vi.spyOn(apiClient, "get")
+    .mockResolvedValueOnce({ data: [{ id: "numero-a" }] })
+    .mockRejectedValue(new ApiError(409, CODIGO_ORG_DIVERGENTE, undefined, "teste"));
+  const resultados: Array<string | undefined> = [];
+  function Seletor() {
+    const canais = useChannelSessions();
+    return (
+      <>
+        <p>{canais.orgDivergente ? "Recarregar" : "Mesmo contexto"}</p>
+        <span>{canais.data?.[0]?.id}</span>
+        <button onClick={async () => { resultados.push((await canais.refetch())?.[0]?.id); }}>Consultar</button>
+      </>
+    );
+  }
+  const view = render(<Providers><Seletor /></Providers>);
+  try {
+    await screen.findByText("numero-a");
+    fireEvent.click(screen.getByText("Consultar"));
+    await screen.findByText("Recarregar");
+    expect(screen.queryByText("numero-a")).toBeNull();
+    expect(resultados).toEqual([undefined]);
+    expect(get).toHaveBeenCalledTimes(2);
+  } finally {
+    view.unmount();
+    get.mockRestore();
+  }
 });

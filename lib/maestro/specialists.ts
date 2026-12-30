@@ -232,6 +232,15 @@ const DOMINIO_RECEITA_ERP = [
   "crm_manage_holding_group",
 ] as const;
 
+export const MARKETING_HERMES_TOOL_IDS = [
+  "crm_marketing_contexto_marca_e_contas",
+  "crm_marketing_planejar_campanha",
+  "crm_marketing_criar_ou_adaptar_rascunho",
+  "crm_marketing_solicitar_aprovacao",
+  "crm_marketing_agendar_postagem_aprovada",
+  "crm_marketing_diagnosticar_entregas_e_metricas",
+] as const;
+
 const DOMINIO_CRESCIMENTO = [
   "crm_get_prospecting_site_audit",
   "crm_list_and_get_campaigns",
@@ -247,6 +256,7 @@ const DOMINIO_CRESCIMENTO = [
   "crm_estudio_create_or_publish_content",
   "crm_list_video_approval_queue",
   "crm_manage_video_approval_queue",
+  ...MARKETING_HERMES_TOOL_IDS,
 ] as const;
 
 const DOMINIO_ARQUITETURA_IA = [

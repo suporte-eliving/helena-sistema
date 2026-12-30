@@ -20,6 +20,9 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { apiClient } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/types";
+import { useActiveOrg } from "@/hooks/auth/AuthProvider";
+import { CODIGO_ORG_DIVERGENTE, HEADER_ORG_DA_ABA } from "@/lib/auth/org-da-aba";
 import { canalDesativado } from "@/lib/channels/desativado";
 import { useT } from "@/hooks/i18n/useT";
 import { ChannelAiAccess } from "./ChannelAiAccess";
@@ -78,14 +81,29 @@ type State = {
 };
 export function RedesSociaisClient() {
   const t = useT();
+  const orgId = useActiveOrg()?.orgId;
+  if (!orgId) return <p role="alert">{t("Sem organização ativa.")}</p>;
+  return <RedesDaOrganizacao key={orgId} orgId={orgId} />;
+}
+
+function RedesDaOrganizacao({ orgId }: { orgId: string }) {
+  const t = useT();
   const ponteEstudio = copiaPonteEstudio(t("Estúdio de Conteúdo") === "Estudio de Contenido");
   const params = useSearchParams();
   const query = useQuery({
-    queryKey: ["social-connections"],
-    queryFn: async () => (await apiClient.get<{ data: State }>("/api/v1/channels/social")).data,
+    // A sessão é compartilhada entre abas. Recusar a leitura divergente antes
+    // de consultar o perfil evita mostrar as contas de B sob o cabeçalho de A.
+    queryKey: ["social-connections", orgId],
+    queryFn: async ({ signal }) => {
+      const resposta = await apiClient.get<{ data: State }>("/api/v1/channels/social", {
+        headers: { [HEADER_ORG_DA_ABA]: orgId },
+        signal,
+      });
+      return resposta.data;
+    },
   });
   const state = query.data;
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [key, setKey] = useState("");
   const [profiles, setProfiles] = useState<{ id: string; name: string }[]>([]);
@@ -111,7 +129,7 @@ export function RedesSociaisClient() {
       toast.success(t(desligar ? "Canal pausado." : "Canal reativado."));
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Não foi possível mudar o estado do canal.");
+      setError(e instanceof Error ? e : new Error("Não foi possível mudar o estado do canal."));
     } finally {
       setBusy(null);
     }
@@ -132,7 +150,7 @@ export function RedesSociaisClient() {
       setExcluding(null);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Não foi possível excluir o canal.");
+      setError(e instanceof Error ? e : new Error("Não foi possível excluir o canal."));
     } finally {
       setBusy(null);
     }
@@ -146,7 +164,7 @@ export function RedesSociaisClient() {
       setConfirmandoDesvincular(false);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Não foi possível desvincular o perfil.");
+      setError(e instanceof Error ? e : new Error("Não foi possível desvincular o perfil."));
     } finally {
       setBusy(null);
     }
@@ -194,10 +212,25 @@ export function RedesSociaisClient() {
         await load();
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Não foi possível concluir a conexão.");
+      setError(e instanceof Error ? e : new Error("Não foi possível concluir a conexão."));
     } finally {
       setBusy(null);
     }
+  }
+  // O React Query conserva o último resultado quando uma atualização falha.
+  // Se a organização mudou, retire também os controles e diálogos antigos.
+  const divergente = [error, query.error].some(
+    (falha) => falha instanceof ApiError && falha.code === CODIGO_ORG_DIVERGENTE,
+  );
+  if (divergente) {
+    return (
+      <div className="flex flex-col items-start gap-3">
+        <p role="alert">{t("Esta aba está numa organização diferente da sessão. Recarregar?")}</p>
+        <Button variant="outline" onClick={() => window.location.reload()}>
+          {t("Recarregar a página")}
+        </Button>
+      </div>
+    );
   }
   return (
     <div className="flex flex-col gap-4">
@@ -231,7 +264,7 @@ export function RedesSociaisClient() {
           )}
         </p>
       )}
-      {params.get("connected") && (
+      {params.get("connected") && state?.configured && !query.error && (
         <p role="status" className="rounded-md border p-3 text-sm">
           {t(
             "Autorização concluída. Confira a conta na lista e ative o atendimento, quando disponível.",
@@ -243,10 +276,10 @@ export function RedesSociaisClient() {
           role="alert"
           className="rounded-md border border-destructive p-3 text-sm text-destructive"
         >
-          {t(error ?? query.error?.message ?? "Não foi possível carregar as redes sociais.")}
+          {t(error?.message ?? query.error?.message ?? "Não foi possível carregar as redes sociais.")}
         </p>
       )}
-      {!state && !error && <p role="status">{t("Carregando…")}</p>}
+      {query.isPending && !error && <p role="status">{t("Carregando…")}</p>}
       {(error || query.error) && (
         <Button variant="outline" onClick={() => setEditing(true)}>
           {t("Reconfigurar integração")}

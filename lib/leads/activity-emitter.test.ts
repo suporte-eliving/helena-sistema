@@ -178,17 +178,48 @@ describe("emitLeadActivity", () => {
     spy.mockRestore();
   });
 
-  it("source_id é ponteiro de ORIGEM e não se mistura com evidence", async () => {
+  it.each([
+    "2749d94e-dac6-4088-98bc-81a8a42b0893",
+    "0189A91B-30F4-7123-8421-EE1F502C12BD",
+    "2749d94edac6408898bc81a8a42b0893",
+  ])("source_id mantém um UUID de origem sem misturar com evidence (%s)", async (sourceId) => {
     const { client, inserts } = supabaseFake();
     await emitLeadActivity(client, {
       ...base,
-      sourceId: "lead-1",
+      sourceId,
       actor: { type: "ai_agent", id: "ag-1", agent_id: "ag-1", role: "agent" },
       evidence: { run_ids: ["run-1"] },
     });
-    expect(inserts[0]!.source_id).toBe("lead-1");
-    expect(JSON.stringify(inserts[0]!.evidence)).not.toContain("lead-1");
+    expect(inserts[0]!.source_id).toBe(sourceId);
+    expect(JSON.stringify(inserts[0]!.evidence)).not.toContain(sourceId);
+    expect(inserts[0]!.metadata).toEqual({});
   });
+
+  it.each(["cron-due-stages", "nl-pix-1", "device:0007", "xyz-123", "x".repeat(160)])(
+    "não envia uma referência de origem textual à coluna uuid (%#)",
+    async (sourceId) => {
+      const { client, inserts } = supabaseFake();
+      await emitLeadActivity(client, {
+        ...base, actor: { type: "webhook_source", id: "newlauncher" },
+        sourceId, sourceModule: "newlauncher", payload: { event: "customer.paid" },
+      });
+      expect(inserts).toHaveLength(1);
+      expect(inserts[0]).toMatchObject({
+        source_id: null, source_module: "newlauncher", actor_kind: "system",
+        metadata: { external_source_id: sourceId }, reason: base.reason, evidence: null,
+      });
+      expect(inserts[0]!.payload).toEqual({ event: "customer.paid" });
+    },
+  );
+
+  it.each([null, undefined, "", "  ", "a\u0000b", "x".repeat(161)])(
+    "não inventa ponteiro nem armazena referência vazia ou inválida (%#)",
+    async (sourceId) => {
+      const { client, inserts } = supabaseFake();
+      await emitLeadActivity(client, { ...base, sourceId, actor: { type: "webhook_source", id: "externo" } });
+      expect(inserts[0]).toMatchObject({ source_id: null, metadata: {} });
+    },
+  );
 });
 
 describe("stageChangeReason", () => {

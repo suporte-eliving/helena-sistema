@@ -26,6 +26,7 @@ const h = vi.hoisted(() => ({
   montar: vi.fn(async () => ({ camposFaltando: [], modelo: {}, secoes: [], pendencias: [] })),
   aviso: vi.fn(async () => undefined),
   encryptWebhookSecret: vi.fn(),
+  upsert: vi.fn(),
   writes: [] as Array<{ op: "insert" | "update" | "delete"; payload: Record<string, unknown> }>,
 }));
 
@@ -47,6 +48,7 @@ import {
   crmCreateFinancialEntry,
   crmDecideProposalStatus,
   crmDeleteFinancialEntry,
+  crmGetFinancialExecutiveSummary,
   crmListAndGetProposals,
   crmManageFinancialAccountsAndBudgets,
   crmUpdateOrSettleFinancialEntry,
@@ -56,7 +58,11 @@ function createFakeSupabase({
   moeda = "BRL",
   moedaConta = "BRL",
   moedaMolde = "BRL",
+  moldeComPlano = false,
   ativa = true,
+  webhookDesatualizado = false,
+  planoAtivo = true,
+  direcaoPlano = "in",
   falhaListagem = false,
   falhaMoeda = false,
   extra = false,
@@ -66,7 +72,10 @@ function createFakeSupabase({
   const tables: Record<string, Array<Record<string, unknown>>> = {
     organizations: [{ id: ORG_A, currency: moeda }],
     recurring_entries: [
-      { id: MOLD, organization_id: ORG_A, account_id: ACCOUNT_A, currency: moedaMolde },
+      {
+        id: MOLD, organization_id: ORG_A, account_id: ACCOUNT_A, currency: moedaMolde,
+        account_plan_id: moldeComPlano ? PLAN_A : null, direction: "in", updated_at: "2026-12-29T10:00:00Z",
+      },
     ],
     financial_entries: [],
     financial_budgets: [],
@@ -84,7 +93,10 @@ function createFakeSupabase({
         : []),
     ],
     account_plans: [
-      { id: PLAN_A, organization_id: ORG_A, name: "Receita Vendas" },
+      {
+        id: PLAN_A, organization_id: ORG_A, name: "Receita Vendas", direction: direcaoPlano,
+        is_active: planoAtivo, updated_at: "2026-12-29T10:00:00Z",
+      },
       { id: PLAN_B, organization_id: ORG_B, name: "Plano Outra Org" },
     ],
     crm_pipelines: [
@@ -100,6 +112,7 @@ function createFakeSupabase({
     payment_webhook_endpoints: [
       {
         id: ENDPOINT_A,
+        updated_at: "2026-10-10T12:00:00Z",
         organization_id: ORG_A,
         name: "PagSeguro Principal",
         gateway_provider: "pagseguro",
@@ -122,6 +135,10 @@ function createFakeSupabase({
       const exec = () => {
         if (falhaMoeda && table === "organizations") {
           return { data: null, error: { message: "falha de leitura" } };
+        }
+        if (webhookDesatualizado && table === "payment_webhook_endpoints" && op === "update") {
+          const anterior = tables[table]?.[0];
+          if (anterior) anterior.updated_at = "2026-10-10T12:01:00Z";
         }
         const rows = (tables[table] ?? []).filter((r) =>
           filters.every(([k, v]) => r[k] === v),
@@ -166,7 +183,8 @@ function createFakeSupabase({
           payload = p;
           return builder;
         },
-        upsert: (p: Record<string, unknown>) => {
+        upsert: (p: Record<string, unknown>, opts?: { onConflict?: string }) => {
+          h.upsert(p, opts);
           op = "insert";
           payload = p;
           return builder;
@@ -196,6 +214,7 @@ function makeCtx(supabase: unknown): McpContext {
 
 beforeEach(() => {
   h.writes.length = 0;
+  h.upsert.mockClear();
   h.audit.mockClear();
   h.numerar.mockClear();
   h.montar.mockClear();
@@ -204,6 +223,65 @@ beforeEach(() => {
 });
 
 describe("crm_manage_financial_accounts_and_budgets (entity: 'payment_webhook') — anti-IDOR e fail-closed", () => {
+  it.each([
+    { ativa: false }, { moedaConta: "USD" }, { moedaConta: "XYZ" }, { planoAtivo: false }, { direcaoPlano: "out" },
+  ])("confere a combinação efetiva ao cadastrar ou reativar %j", async (opcoes) => {
+    const ctx = makeCtx(createFakeSupabase(opcoes));
+    const criar = await crmManageFinancialAccountsAndBudgets.handler(
+      { entity: "payment_webhook", account_id: ACCOUNT_A, account_plan_id: PLAN_A, gateway_provider: "asaas" },
+      ctx,
+    );
+    const reativar = await crmManageFinancialAccountsAndBudgets.handler(
+      { entity: "payment_webhook", id: ENDPOINT_A, is_active: true },
+      ctx,
+    );
+    expect(criar).toHaveProperty("error");
+    expect(reativar).toHaveProperty("error");
+    expect(h.writes).toHaveLength(0);
+    expect(h.audit).not.toHaveBeenCalled();
+  });
+
+  it("permite desligar um vínculo legado sem alterar a conta ou a categoria", async () => {
+    const ctx = makeCtx(createFakeSupabase({ ativa: false, planoAtivo: false }));
+    const res = await crmManageFinancialAccountsAndBudgets.handler(
+      { entity: "payment_webhook", id: ENDPOINT_A, is_active: false }, ctx,
+    );
+    expect(res).toHaveProperty("action", "updated");
+    expect(h.writes).toEqual([{ op: "update", payload: { updated_at: expect.any(String), is_active: false } }]);
+    expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({
+      action: "financeiro.payment_webhook_saved", actorUserId: USER_ID, organizationId: ORG_A,
+      resourceId: ENDPOINT_A, metadata: { account_id: ACCOUNT_A, gateway_provider: "pagseguro", is_active: false },
+    }));
+  });
+
+  it("a exceção de pausa não permite trocar a conta por outra incompatível", async () => {
+    const ctx = makeCtx(createFakeSupabase({ moeda: "USD", extra: true }));
+    const res = await crmManageFinancialAccountsAndBudgets.handler(
+      { entity: "payment_webhook", id: ENDPOINT_A, account_id: ACCOUNT_EXTRA, is_active: false }, ctx,
+    );
+    expect(res).toHaveProperty("error");
+    expect(h.writes).toHaveLength(0);
+  });
+
+  it("aceita conta USD com provedor compatível e remoção explícita da categoria", async () => {
+    const ctx = makeCtx(createFakeSupabase({ moedaConta: "USD", planoAtivo: false }));
+    const res = await crmManageFinancialAccountsAndBudgets.handler(
+      { entity: "payment_webhook", id: ENDPOINT_A, gateway_provider: "stripe", account_plan_id: null }, ctx,
+    );
+    expect(res).toHaveProperty("action", "updated");
+    expect(h.writes[0]?.payload).toMatchObject({ gateway_provider: "stripe", account_plan_id: null });
+  });
+
+  it("não sobrescreve mudança concorrente entre a validação e a gravação", async () => {
+    const ctx = makeCtx(createFakeSupabase({ webhookDesatualizado: true }));
+    const res = await crmManageFinancialAccountsAndBudgets.handler(
+      { entity: "payment_webhook", id: ENDPOINT_A, is_active: false }, ctx,
+    );
+    expect(res).toHaveProperty("error", "O gateway mudou. Confira o cadastro atualizado.");
+    expect(h.writes).toHaveLength(0);
+    expect(h.audit).not.toHaveBeenCalled();
+  });
+
   it("create: rejeita account_id de outra organização sem gravar", async () => {
     const ctx = makeCtx(createFakeSupabase());
     const res = (await crmManageFinancialAccountsAndBudgets.handler(
@@ -563,6 +641,10 @@ function caixaDeTeste({
   };
   const tabelas: Record<string, Registro[]> = {
     financial_entries: [linha],
+    account_plans: [
+      { id: PLAN_A, organization_id: ORG_A, direction: "out", is_active: true },
+      { id: PLAN_B, organization_id: ORG_B, direction: "out", is_active: true },
+    ],
     financial_accounts: [
       { id: ACCOUNT_A, organization_id: ORG_A, currency: "BRL", is_active: true, ...conta },
     ],
@@ -644,6 +726,26 @@ function caixaDeTeste({
 }
 
 describe("crm_update_or_settle_financial_entry · conta e concorrência", () => {
+  it.each([
+    { direction: "in", plano: PLAN_A },
+    { direction: "out", plano: PLAN_B },
+  ])("não baixa nem edita se o plano for incompatível com $direction", async ({ direction, plano }) => {
+    const { chamar, linha } = caixaDeTeste({ lancamento: { direction } });
+    const antes = { ...linha };
+    expect((await chamar({ account_plan_id: plano, settle: true })).error).toBeTruthy();
+    expect(linha).toEqual(antes);
+    expect(h.writes).toHaveLength(0);
+    expect(h.audit).not.toHaveBeenCalled();
+  });
+
+  it.each([PLAN_A, null])("permite corrigir uma classificação histórica com %s", async plano => {
+    const { chamar, linha } = caixaDeTeste({ lancamento: { account_plan_id: PLAN_B } });
+    expect((await chamar({ account_plan_id: plano })).error).toBeUndefined();
+    expect(linha.account_plan_id).toBe(plano);
+    expect(linha.status).toBe("pending");
+    expect(h.writes).toHaveLength(1);
+  });
+
   it.each([
     ["moeda divergente", { currency: "USD" }],
     ["conta arquivada", { is_active: false }],
@@ -821,6 +923,203 @@ describe("crm_delete_financial_entry · remoção confirmada", () => {
   });
 });
 
+describe("Maestro · orçamento mensal no resumo executivo", () => {
+  const planoDespesa = "55555555-5555-4555-8555-555555555553";
+  const julho = "2027-07-01";
+  const agosto = "2027-08-01";
+  const meta = (id: string, currency: string, period_month = julho, account_plan_id = PLAN_A) => ({
+    id, organization_id: ORG_A, account_plan_id, period_month, currency, budget_cents: 10000,
+  });
+  const pago = {
+    organization_id: ORG_A, account_plan_id: PLAN_A, currency: "BRL",
+    entry_date: "2027-07-10", direction: "in", status: "paid",
+  };
+  type Linha = Record<string, unknown>;
+  type Opcoes = {
+    contas?: Linha[];
+    planos?: Linha[];
+    metas?: Linha[];
+    movimentos?: Linha[];
+    incompleta?: string;
+    semContagem?: boolean;
+    pagina?: number;
+    regime?: "competencia" | "caixa";
+    de?: string;
+    ate?: string;
+  };
+
+  async function resumo(opcoes: Opcoes = {}) {
+    const tabelas: Record<string, Linha[]> = {
+      financial_accounts: opcoes.contas ?? [],
+      account_plans: opcoes.planos ?? [
+        { organization_id: ORG_A, id: PLAN_A, direction: "in" },
+        { organization_id: ORG_A, id: planoDespesa, direction: "out" },
+      ],
+      financial_entries: opcoes.movimentos ?? [{ ...pago, id: "entrada", amount_cents: 13500 }],
+      financial_budgets: opcoes.metas ?? [meta("julho", "BRL")],
+    };
+    const banco = {
+      rpc: async () => ({ data: null, error: null }),
+      from(tabela: string) {
+        let linhas = tabelas[tabela] ?? [];
+        let exata = false;
+        const ler = (dados: Linha[]) => ({
+          data: dados, error: null,
+          count: !exata || opcoes.semContagem ? null : linhas.length + Number(opcoes.incompleta === tabela),
+        });
+        return {
+          select(_campos: string, opts?: { count?: string }) { exata = opts?.count === "exact"; return this; },
+          eq(k: string, v: string) { linhas = linhas.filter((l) => l[k] === v); return this; },
+          gte(k: string, v: string) { linhas = linhas.filter((l) => String(l[k]) >= v); return this; },
+          lte(k: string, v: string) { linhas = linhas.filter((l) => String(l[k]) <= v); return this; },
+          order(k: string) { expect(k).toBe("id"); return this; },
+          range(inicio: number, fim: number) {
+            return Promise.resolve(ler(linhas.slice(inicio, Math.min(fim + 1, inicio + (opcoes.pagina ?? 500)))));
+          },
+          limit(n: number) { return Promise.resolve(ler(linhas.slice(0, n))); },
+          then(resolve: (valor: unknown) => void) { resolve(ler(linhas)); },
+        };
+      },
+    };
+    return crmGetFinancialExecutiveSummary.handler({
+      from_date: opcoes.de ?? julho, to_date: opcoes.ate ?? "2027-07-31", regime: opcoes.regime ?? "competencia",
+    }, makeCtx(banco));
+  }
+
+  const contaBRL = {
+    id: ACCOUNT_A, organization_id: ORG_A, is_active: true, currency: "BRL", opening_balance_cents: 0,
+  };
+
+  it("mantém a baixa histórica de US$ 10 em dólar sem somá-la ao saldo em reais", async () => {
+    const resultado = await resumo({
+      contas: [contaBRL],
+      movimentos: [{ ...pago, id: "legado", account_id: ACCOUNT_A, currency: "USD", amount_cents: 1000 }],
+      metas: [meta("julho-usd", "USD")],
+    });
+    expect(resultado).toMatchObject({
+      accounts: [{ id: ACCOUNT_A, currency: "BRL", current_balance_cents: 0 }],
+      by_currency: { USD: { receitas_realizadas_cents: 1000, saldo_liquido_realizado_cents: 1000 } },
+      budget_execution: [{ currency: "USD", realized_cents: 1000 }],
+    });
+    expect(h.writes).toHaveLength(0);
+  });
+
+  it("soma ao saldo inicial só as baixas da própria conta e moeda, inclusive anteriores ao período", async () => {
+    const resultado = await resumo({
+      pagina: 1,
+      contas: [
+        { ...contaBRL, opening_balance_cents: 300 },
+        { ...contaBRL, id: ACCOUNT_EXTRA, currency: "USD", opening_balance_cents: 500 },
+        { ...contaBRL, id: ACCOUNT_B, organization_id: ORG_B },
+      ],
+      movimentos: [
+        { ...pago, id: "1", account_id: ACCOUNT_A, entry_date: "2027-06-30", amount_cents: 750 },
+        { ...pago, id: "2", account_id: ACCOUNT_A, direction: "out", amount_cents: 50 },
+        { ...pago, id: "3", account_id: ACCOUNT_EXTRA, currency: "USD", amount_cents: 1200 },
+        { ...pago, id: "4", account_id: ACCOUNT_EXTRA, direction: "out", amount_cents: 700 },
+        { ...pago, id: "5", account_id: ACCOUNT_A, status: "pending", amount_cents: 1500 },
+        { ...pago, id: "6", account_id: ACCOUNT_A, organization_id: ORG_B, amount_cents: 9000 },
+      ],
+    });
+    expect(resultado).toMatchObject({
+      accounts: [
+        { id: ACCOUNT_A, currency: "BRL", current_balance_cents: 1000 },
+        { id: ACCOUNT_EXTRA, currency: "USD", current_balance_cents: 1700 },
+      ],
+      by_currency: {
+        BRL: { despesas_pagas_cents: 750, a_receber_cents: 1500, receitas_realizadas_cents: 0 },
+        USD: { receitas_realizadas_cents: 1200 },
+      },
+    });
+  });
+
+  it("não presume reais quando falta a moeda da conta ou da baixa sem plano", async () => {
+    expect(await resumo({ contas: [{ ...contaBRL, currency: null }] }))
+      .toMatchObject({ error: expect.stringMatching(/moeda/i) });
+    expect(await resumo({
+      contas: [contaBRL],
+      movimentos: [{ ...pago, id: "1", account_id: ACCOUNT_A, amount_cents: 100, currency: null, account_plan_id: null }],
+    })).toMatchObject({ error: expect.stringMatching(/moeda/i) });
+  });
+
+  it("separa moedas, planos e empresas mesmo com páginas de uma linha", async () => {
+    const resultado = await resumo({
+      pagina: 1,
+      movimentos: [
+        { ...pago, id: "1", amount_cents: 8500 },
+        { ...pago, id: "2", amount_cents: 3500 },
+        { ...pago, id: "3", amount_cents: 4100, currency: "USD" },
+        { ...pago, id: "4", amount_cents: 9100, direction: "out", account_plan_id: planoDespesa },
+        { ...pago, id: "5", amount_cents: 1200, organization_id: ORG_B },
+      ],
+      metas: [
+        meta("A", "BRL"), meta("B", "USD"), meta("C", "EUR"),
+        meta("D", "BRL", julho, planoDespesa), { ...meta("E", "BRL"), organization_id: ORG_B },
+      ],
+    });
+    expect(resultado).toMatchObject({
+      budget_execution: [
+        { currency: "BRL", realized_cents: 12000, execucao: { percentual: 120, diferenca_cents: 2000, faixa: "meta_batida" } },
+        { currency: "USD", realized_cents: 4100, execucao: { percentual: 41, diferenca_cents: -5900, faixa: "abaixo_da_meta" } },
+        { currency: "EUR", realized_cents: 0, execucao: { faixa: "abaixo_da_meta" } },
+        { account_plan_id: planoDespesa, realized_cents: 9100, execucao: { faixa: "atencao", diferenca_cents: 900 } },
+      ],
+    });
+    expect(h.writes).toHaveLength(0);
+    expect(h.audit).not.toHaveBeenCalled();
+  });
+
+  it.each(["caixa", "competencia"] as const)("respeita as competências parciais sem mudar o regime %s da DRE", async (regime) => {
+    const resultado = await resumo({
+      de: "2027-07-15", ate: "2027-08-05", regime,
+      metas: [meta("A", "BRL"), meta("B", "BRL", agosto), meta("C", "BRL", "2027-09-01")],
+      movimentos: [
+        { ...pago, id: "1", amount_cents: 3100, competence_date: "2027-07-15", paid_at: "2027-08-12T12:00:00Z" },
+        { ...pago, id: "2", amount_cents: 700, competence_date: "2027-07-31", status: "pending" },
+        { ...pago, id: "3", amount_cents: 1200, entry_date: "2027-08-05" },
+        { ...pago, id: "4", amount_cents: 1000, competence_date: "2027-08-06" },
+        { ...pago, id: "5", amount_cents: 3000, competence_date: "2027-07-14" },
+      ],
+    });
+    expect(resultado).toMatchObject({
+      period: { regime },
+      budget_execution: [
+        { period_month: julho, realized_cents: 3800 },
+        { period_month: agosto, realized_cents: 1200 },
+      ],
+      by_currency: { BRL: { dre_por_grupo: [{ total_cents: regime === "caixa" ? 1200 : 5000 }] } },
+    });
+  });
+
+  it.each([
+    { caso: "plano ausente", planos: [] },
+    { caso: "sem direção", planos: [{ organization_id: ORG_A, id: PLAN_A }] },
+    { caso: "direção desconhecida", planos: [{ organization_id: ORG_A, id: PLAN_A, direction: "desconhecida" }] },
+  ])("não presume despesa diante de $caso", async ({ planos }) => {
+    expect(await resumo({ planos })).toMatchObject({ error: expect.stringMatching(/plano/i) });
+  });
+
+  it("não compara moedas desconhecidas como se fossem reais", async () => {
+    expect(await resumo({ metas: [{ ...meta("A", "USD"), currency: null }] }))
+      .toMatchObject({ error: expect.stringMatching(/moeda/i) });
+    expect(await resumo({ movimentos: [{ ...pago, id: "entrada", amount_cents: 4100, currency: null }] }))
+      .toMatchObject({ error: expect.stringMatching(/moeda/i) });
+  });
+
+  it.each(["financial_entries", "financial_budgets", "financial_accounts", "account_plans"])(
+    "não divulga totais parciais se a consulta de %s está incompleta", async (incompleta) => {
+      expect(await resumo({ incompleta })).toMatchObject({ error: expect.any(String) });
+    },
+  );
+
+  it("recusa contagem ausente, mas permite todos os conjuntos vazios confirmados", async () => {
+    expect(await resumo({ semContagem: true })).toMatchObject({ error: expect.any(String) });
+    expect(await resumo({ movimentos: [], planos: [], metas: [] })).toMatchObject({
+      budget_execution: [], by_currency: {}, accounts: [],
+    });
+  });
+});
+
 describe("Maestro · moeda de recorrências, orçamento e caixa", () => {
   const modelo = {
     entity: "recurring_entry",
@@ -850,6 +1149,46 @@ describe("Maestro · moeda de recorrências, orçamento e caixa", () => {
       { type: "out", amount_cents: 1030, description: "Material", paid, account_id, payment_method_id },
       makeCtx(createFakeSupabase(opcoes)),
     )) as Registro;
+
+  const comPlano = async (opcoes: Opcoes, plano = PLAN_A) =>
+    (await crmCreateFinancialEntry.handler(
+      { type: "out", amount_cents: 1030, description: "Material", paid: false, account_plan_id: plano },
+      makeCtx(createFakeSupabase(opcoes)),
+    )) as Registro;
+
+  it.each([
+    { dados: { direcaoPlano: "in" }, plano: PLAN_A },
+    { dados: { direcaoPlano: "out", planoAtivo: false }, plano: PLAN_A },
+    { dados: { direcaoPlano: "out" }, plano: PLAN_B },
+  ])("plano inválido não cria nem conta automática nem lançamento ou molde", async ({ dados, plano }) => {
+    expect((await comPlano({ ...dados, ativa: false }, plano)).error).toBeTruthy();
+    expect((await catalogo({ ...modelo, account_plan_id: plano }, dados)).error).toBeTruthy();
+    expect(h.writes).toHaveLength(0);
+    expect(h.audit).not.toHaveBeenCalled();
+  });
+
+  it("classifica uma saída com plano de saída da empresa", async () => {
+    expect((await comPlano({ direcaoPlano: "out" })).error).toBeUndefined();
+    expect(h.writes).toHaveLength(1);
+    expect(h.writes[0]?.payload).toMatchObject({ direction: "out", account_plan_id: PLAN_A, amount_cents: 1030 });
+  });
+
+  it("não inverte a direção do molde nem o reativa com plano incompatível", async () => {
+    const dados = { entity: "recurring_entry", id: MOLD } as const;
+    expect((await catalogo({ ...dados, direction: "out" }, { moldeComPlano: true })).error).toBeTruthy();
+    expect((await catalogo({ ...dados, is_active: true }, { moldeComPlano: true, planoAtivo: false })).error).toBeTruthy();
+    expect(h.writes).toHaveLength(0);
+    expect(h.audit).not.toHaveBeenCalled();
+    expect((await catalogo({ ...dados, direction: "out", account_plan_id: null }, { moldeComPlano: true })).action).toBe("updated");
+    expect(h.writes[0]?.payload).toMatchObject({ direction: "out", account_plan_id: null });
+  });
+
+  it("protege a direção do plano já referenciado pelo gateway", async () => {
+    const resposta = await catalogo({ entity: "account_plan", id: PLAN_A, direction: "out" });
+    expect(resposta.error).toMatch(/já está em uso/);
+    expect(h.writes).toHaveLength(0);
+    expect(h.audit).not.toHaveBeenCalled();
+  });
 
   it("grava a moeda e a autoria do molde válido", async () => {
     expect(await catalogo(modelo, { moeda: "USD", moedaConta: "USD" })).toMatchObject({
@@ -906,6 +1245,16 @@ describe("Maestro · moeda de recorrências, orçamento e caixa", () => {
       action: "upserted",
       budget: { currency: "USD", budget_cents: meta.budget_cents },
     });
+    expect(h.upsert).toHaveBeenCalledTimes(1);
+    expect(h.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organization_id: ORG_A,
+        account_plan_id: PLAN_A,
+        period_month: "2026-12-01",
+        currency: "USD",
+      }),
+      { onConflict: "organization_id,account_plan_id,period_month,currency" },
+    );
     expect(h.audit).toHaveBeenCalledWith(
       expect.objectContaining({ action: "financeiro.orcamento_definido" }),
     );

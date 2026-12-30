@@ -50,7 +50,6 @@
  * ficaria girando para sempre em vez de ir ao teto de tentativas e ao aviso.
  */
 import type { EventHandler, EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
-import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { audit } from "@/lib/audit";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -68,11 +67,8 @@ export const COMANDA_DO_GANHO_KEY = "financeiro.comanda-do-ganho.v1";
 export const CHAVE_DA_COMANDA_NO_GANHO = "comanda_no_ganho";
 
 /**
- * O `DEFAULT` da coluna `crm_leads.currency` (`supabase/baseline.sql`).
- *
- * Não é uma moeda escolhida: é o que o banco grava quando ninguém mandou nada,
- * e por isso aqui significa "não declarado". Ver o bloco de guarda de moeda no
- * handler, onde esta constante é a metade da regra.
+ * Valor histórico do DEFAULT da coluna. O CRM também aceita BRL explícito.
+ * Um valor gravado igual ao padrão não indica quem escolheu a moeda.
  */
 export const MOEDA_PADRAO_DO_LEAD = "BRL";
 
@@ -86,6 +82,18 @@ function texto(valor: unknown): string | null {
   return typeof valor === "string" && valor.trim() ? valor : null;
 }
 
+// PostgREST devolve timestamptz com até seis casas. Date.parse sozinho
+// descartaria microssegundos e tornaria dois fechamentos distintos iguais.
+function microssegundos(valor: unknown): bigint | null {
+  if (typeof valor !== "string") return null;
+  const partes = /^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d:\d\d)(?:\.(\d{1,6}))?(Z|[+-]\d\d(?::?\d\d)?)$/i.exec(valor);
+  if (!partes) return null;
+  const zona = partes[4]!.replace(/^([+-]\d\d)$/, "$1:00");
+  const segundo = Date.parse(partes[1] + "T" + partes[2] + zona);
+  if (!Number.isFinite(segundo)) return null;
+  return BigInt(segundo) * 1_000n + BigInt((partes[3] ?? "").padEnd(6, "0"));
+}
+
 async function handle(row: EventRow): Promise<HandlerResult> {
   const leadId = texto(row.payload.lead_id) ?? texto(row.entity_id);
   if (!leadId) return resultado("skipped", "sem_negocio");
@@ -93,7 +101,7 @@ async function handle(row: EventRow): Promise<HandlerResult> {
   const admin = createAdminClient();
   const { data: lead, error: erroLeitura } = await admin
     .from("crm_leads")
-    .select("status, pipeline_id, contact_id, owner_user_id, value_cents, currency")
+    .select("status, closed_at, pipeline_id, contact_id, owner_user_id, value_cents, currency")
     .eq("id", leadId)
     .eq("organization_id", row.organization_id)
     .maybeSingle();
@@ -102,17 +110,27 @@ async function handle(row: EventRow): Promise<HandlerResult> {
 
   const negocio = lead as {
     status: string | null;
+    closed_at?: string | null;
     pipeline_id: string | null;
     contact_id: string | null;
     owner_user_id: string | null;
     value_cents: number | string | null;
     currency: string | null;
   };
-  // O evento é PISTA, não fato: `emit_event` aceita chamador `authenticated`
-  // com papel `viewer` e `lead.won` não está na lista reservada dele, então um
-  // viewer consegue gravar esta linha para um negócio ABERTO. Quem decide é o
-  // banco — mesmo padrão de `lib/conversoes/envio.handler.ts`.
+  // O banco reserva lead.won para a mudança de etapa. Entre a gravação
+  // do evento e o processamento, o negócio pode ter sido reaberto ou perdido.
+  // Confirme o estado atual na mesma empresa antes de criar a comanda.
   if (negocio.status !== "won") return resultado("skipped", "negocio_nao_ganho");
+
+  // O gatilho limpa closed_at ao reabrir e registra o novo fechamento com
+  // o mesmo now() que gera event_log.created_at. Uma entrega atrasada não
+  // deve cobrar o valor da próxima vitória. Sem os dois instantes, não há
+  // prova de anterioridade. A origem financeira continua sendo o UUID.
+  const ocorrido = microssegundos(row.created_at);
+  const fechado = microssegundos(negocio.closed_at);
+  if (ocorrido !== null && fechado !== null && ocorrido < fechado) {
+    return resultado("skipped", "ganho_anterior_ao_fechamento");
+  }
 
   const pipelineId = texto(negocio.pipeline_id);
   if (!pipelineId) return resultado("skipped", "sem_funil");
@@ -140,6 +158,15 @@ async function handle(row: EventRow): Promise<HandlerResult> {
     return resultado("skipped", "modulo_financeiro_nao_instalado");
   }
 
+  // O funil pode ter sido religado desde o ganho automático. Só o próprio UUID
+  // produzido pelo gatilho vincula este evento ao recebimento. Uma reabertura
+  // seguida de ganho manual compartilha o negócio, mas tem um novo evento.
+  if (!row.id) return resultado("error", "evento_sem_identidade");
+  const origem = await admin.from("payment_webhook_receipts").select("id")
+    .eq("organization_id", row.organization_id).eq("lead_won_event_id", row.id).maybeSingle();
+  if (origem.error) return resultado("error", "origem_do_ganho_indisponivel");
+  if (origem.data) return resultado("skipped", "ganho_por_recebimento");
+
   // A descrição do item vem do FUNIL, nunca do título do negócio (que costuma
   // ser nome/telefone do contato e fica fora da cascata de redact se copiado):
   // "Pedido · Vendas" — o vocabulário do negócio e o nome do funil.
@@ -148,39 +175,14 @@ async function handle(row: EventRow): Promise<HandlerResult> {
     .filter(Boolean)
     .join(" · ");
 
-  // ─── Item 1 da #2475: a moeda decide se a comanda nasce ────────────────────
-  // `value_cents` não tem unidade escrita — a coluna é um inteiro e o rótulo é
-  // de fora. Abrir comanda em EUR sobre um número em BRL entrega um total que o
-  // operador acredita e que está errado por fator de conversão, então quando as
-  // duas moedas estão DECLARADAS e diferentes, não se abre (skipped, não error:
-  // o ganho não é falha, é só o financeiro ficando de fora).
-  //
-  // ⚠️ INFERIDO — o brasinho que a issue #2475 põe na guarda: `crm_leads.currency`
-  // tem `DEFAULT 'BRL'` (supabase/baseline.sql, tabela `crm_leads`). Uma comparação
-  // direta `lead.currency !== org.currency` pularia TODO negócio de uma organização
-  // em EUR cujo lead nasceu pelo default, que é justamente o caso comum lá fora.
-  // Por isso `'BRL'` aqui é tratado como "não declarado" — é o default da coluna,
-  // não uma escolha. O que a guarda NÃO alcança: uma organização em EUR com um
-  // negócio genuinamente em BRL (lead declarado como o default) passa direto e a
-  // comanda nasce em EUR — os dois casos são indistinguíveis nesta coluna, e esta
-  // é a direção que não erra para o lado que a issue aponta.
-  const moedaDoNegocio = texto(negocio.currency);
-  const moedaDeclarada = moedaDoNegocio && moedaDoNegocio !== MOEDA_PADRAO_DO_LEAD
-    ? moedaDoNegocio
-    : null;
-  if (moedaDeclarada) {
-    const moedaDaOrg = await moedaDaOrganizacao(admin, row.organization_id);
-    if (moedaDeclarada !== moedaDaOrg) {
-      return resultado("skipped", `moeda_divergente:${moedaDeclarada}!=${moedaDaOrg}`);
-    }
-  }
-
   const desfecho = await comandaDoGanho(admin, {
     organizationId: row.organization_id,
     leadId,
     contactId: texto(negocio.contact_id),
     // O valor SEMPRE do banco, nunca do payload: o payload é forjável (acima).
     valorCents: negocio.value_cents,
+    // O ganho só pode usar os centavos na moeda gravada no negócio.
+    moedaDoNegocio: texto(negocio.currency),
     descricao,
     // O `event_log` não tem ator (CR do mantenedor): o atendente é o dono do
     // negócio, que pode ser nulo — decisão do próprio CR, não aqui.

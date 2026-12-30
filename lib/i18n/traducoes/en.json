@@ -1,4 +1,10 @@
 {
+  "Esta conta precisa de autorização em Contas e integrações.": "Authorize this account in Accounts and integrations.",
+  "Confira a conexão desta conta antes de selecioná-la.": "Check the connection for this account before selecting it.",
+  "Selecione a marca vinculada a esta conta.": "Select the brand linked to this account.",
+  "Seu perfil não tem autorização para usar esta conta.": "Your role does not allow you to use this account.",
+  "Revise as contas selecionadas antes de continuar.": "Review the selected accounts before continuing.",
+  "Retirar da postagem": "Remove from post",
   "Há mais negócios. A busca considera apenas os negócios carregados.": "More deals are available. Search only covers the deals already loaded.",
   "Indicadores e filtros consideram apenas as propostas carregadas.": "Metrics and filters only include the proposals already loaded.",
   "Propostas carregadas": "Loaded proposals",

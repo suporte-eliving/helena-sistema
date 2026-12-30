@@ -6,13 +6,22 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { marcaDaSaida } from "@/lib/branding/saida";
+import { listAuthorizedDestinationsForOrg } from "@/lib/channels/marketing/store";
+import { ehOperante } from "@/lib/organizacao/operante";
+import { inspectMediaBuffer, MediaInspectionError } from "@/lib/channels/marketing/media-inspector";
+import {
+  MarketingServiceError,
+  estudioMarketingAssetIdentity,
+  findExistingEstudioMarketingAsset,
+  queueEstudioMarketingPublication,
+  registerEstudioMarketingAsset,
+} from "@/lib/channels/marketing/service";
 import { SOCIAL_NETWORKS } from "@/lib/channels/social/catalog";
 import { SocialError } from "@/lib/channels/social/client";
 import {
   consultarStatusPostCrm,
   gerarLinkConexaoPublicacaoCrm,
   listarContasPublicacaoCrm,
-  publicarMidiaCanaisSociaisCrm,
 } from "@/lib/channels/social/publicacao";
 import { env } from "@/lib/env";
 import {
@@ -26,17 +35,25 @@ import { seEstudioDesligado } from "@/lib/estudio/modulo";
 import { garantirEstudioRodando } from "@/lib/estudio/supervisor";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
+import { DRIVE_ONLY_MESSAGE, isMarketingDriveMode } from "@/lib/marketing/drive-mode";
 import { MAX_MEDIA_BYTES } from "@/lib/messaging/media/types";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { garantirBucketMidiaSocial } from "@/lib/video-approval/publisher";
+import { BUCKET_MIDIA_SOCIAL, MAX_SOCIAL_VIDEO_BYTES } from "@/lib/video-approval/types";
 
 export const dynamic = "force-dynamic";
 
 const UUID_ZERO = "00000000-0000-0000-0000-000000000000";
 
+const privacyLevelSchema = z.enum([
+  "PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR", "SELF_ONLY",
+]);
+const youtubeVisibilitySchema = z.enum(["public", "unlisted", "private"]);
+
 const tiktokTargetOptionsSchema = z
   .object({
-    privacyLevel: z.string().trim().max(40).optional(),
-    privacy_level: z.string().trim().max(40).optional(),
+    privacyLevel: privacyLevelSchema.optional(),
+    privacy_level: privacyLevelSchema.optional(),
     allowComment: z.boolean().optional(),
     allow_comment: z.boolean().optional(),
     allowDuet: z.boolean().optional(),
@@ -57,6 +74,19 @@ const targetSchema = z
     youtubeTitle: z.string().trim().max(100).optional(),
     instagram_content_type: z.string().trim().max(40).optional(),
     instagramContentType: z.string().trim().max(40).optional(),
+    youtube: z.object({
+      title: z.string().trim().max(100).optional(),
+      privacyStatus: youtubeVisibilitySchema.optional(),
+      madeForKids: z.boolean().optional(),
+    }).optional(),
+    youtubeVisibility: youtubeVisibilitySchema.optional(),
+    youtube_visibility: youtubeVisibilitySchema.optional(),
+    instagram: z.object({ contentType: z.enum(["feed", "reel", "reels", "story"]).optional() }).optional(),
+    telegram: z.object({ chatId: z.string().trim().max(200).optional() }).optional(),
+    chatId: z.string().trim().max(200).optional(),
+    chat_id: z.string().trim().max(200).optional(),
+    privacyLevel: privacyLevelSchema.optional(),
+    privacy_level: privacyLevelSchema.optional(),
     tiktok: tiktokTargetOptionsSchema,
   })
   .refine((v) => Boolean(v.account_id || v.accountId), {
@@ -83,6 +113,8 @@ const postSchema = z.discriminatedUnion("action", [
   }),
   z.object({
     action: z.literal("publish"),
+    media_url: z.never().optional(),
+    mediaUrl: z.never().optional(),
     asset_id: z.string().trim().min(1).max(160).optional(),
     assetId: z.string().trim().min(1).max(160).optional(),
     media_items: z.array(mediaItemInputSchema).max(10).optional(),
@@ -156,43 +188,49 @@ function resolverIdentidadeInternaDoEstudio(headers: Headers): IdentidadeInterna
   return null;
 }
 
-function detectarMidiaDoBuffer(
-  bytes: Buffer,
-  contentTypeHeader: string | null,
-): { kind: "video" | "image"; mime: string; ext: string } {
-  const baseHeader = (contentTypeHeader ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+const extensoesMidia: Record<string, string> = {
+  "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp",
+  "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov",
+};
 
-  if (
-    bytes.length >= 8 &&
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47
-  ) {
-    return { kind: "image", mime: "image/png", ext: "png" };
+async function lerMidiaLimitada(resposta: Response, limite: number): Promise<Buffer | null> {
+  if (!resposta.body) return null;
+  const leitor = resposta.body.getReader();
+  const blocos: Uint8Array[] = [];
+  let tamanho = 0;
+  try {
+    if (Number(resposta.headers.get("content-length")) > limite) {
+      await leitor.cancel();
+      return null;
+    }
+    while (true) {
+      const { done, value } = await leitor.read();
+      if (done) break;
+      tamanho += value.byteLength;
+      if (tamanho > limite) {
+        await leitor.cancel();
+        return null;
+      }
+      blocos.push(value);
+    }
+    return tamanho ? Buffer.concat(blocos, tamanho) : null;
+  } finally {
+    leitor.releaseLock();
   }
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-    return { kind: "image", mime: "image/jpeg", ext: "jpg" };
-  }
-  if (
-    bytes.length >= 12 &&
-    bytes.subarray(0, 4).toString("ascii") === "RIFF" &&
-    bytes.subarray(8, 12).toString("ascii") === "WEBP"
-  ) {
-    return { kind: "image", mime: "image/webp", ext: "webp" };
-  }
+}
 
-  if (baseHeader === "image/png") return { kind: "image", mime: "image/png", ext: "png" };
-  if (baseHeader === "image/jpeg" || baseHeader === "image/jpg") {
-    return { kind: "image", mime: "image/jpeg", ext: "jpg" };
-  }
-  if (baseHeader === "image/webp") return { kind: "image", mime: "image/webp", ext: "webp" };
-  if (baseHeader === "video/webm") return { kind: "video", mime: "video/webm", ext: "webm" };
-  if (baseHeader === "video/quicktime") {
-    return { kind: "video", mime: "video/quicktime", ext: "mov" };
-  }
-
-  return { kind: "video", mime: "video/mp4", ext: "mp4" };
+function opcoesIncompativeis(alvo: z.infer<typeof targetSchema>) {
+  const tt = alvo.tiktok;
+  return Boolean(
+    alvo.youtube?.madeForKids ||
+    alvo.telegram?.chatId || alvo.chat_id || alvo.chatId ||
+    tt?.videoMadeWithAi || tt?.video_made_with_ai ||
+    [tt?.allowComment, tt?.allowDuet, tt?.allowStitch, tt?.allow_comment, tt?.allow_duet, tt?.allow_stitch]
+      .includes(false) ||
+    new Set([alvo.account_id, alvo.accountId].filter(Boolean)).size > 1 ||
+    new Set([alvo.youtube?.privacyStatus, alvo.youtubeVisibility, alvo.youtube_visibility].filter(Boolean)).size > 1 ||
+    new Set([tt?.privacyLevel, tt?.privacy_level, alvo.privacyLevel, alvo.privacy_level].filter(Boolean)).size > 1
+  );
 }
 
 function resolverRedirectSeguro(req: NextRequest, solicitado?: string): string {
@@ -284,6 +322,9 @@ async function obterResumoAtivosEstudio(params: {
 }
 
 function responderErroSocial(erro: unknown, requestId: string): Response {
+  if (erro instanceof MarketingServiceError) {
+    return fail(erro.code, erro.message, erro.httpStatus, { requestId });
+  }
   if (erro instanceof SocialError) {
     const codigo =
       erro.status === 404
@@ -301,6 +342,55 @@ function responderErroSocial(erro: unknown, requestId: string): Response {
     502,
     { requestId },
   );
+}
+
+type AdminEstudio = ReturnType<typeof createAdminClient>;
+type PapelSocial = "agent" | "manager" | "admin";
+
+function papelValido(papel: unknown): papel is PapelSocial {
+  return papel === "agent" || papel === "manager" || papel === "admin";
+}
+
+async function papelAtualDoProxy(admin: AdminEstudio, orgId: string, userId: string) {
+  if (userId === UUID_ZERO || !z.string().uuid().safeParse(userId).success) return null;
+  const [empresa, membro] = await Promise.all([
+    admin.from("organizations").select("status").eq("id", orgId).maybeSingle(),
+    admin.from("user_organizations")
+      .select("role, revoked_at")
+      .eq("organization_id", orgId)
+      .eq("user_id", userId)
+      .is("revoked_at", null)
+      .maybeSingle(),
+  ]);
+  if (empresa.error || membro.error) {
+    throw new SocialError("Não foi possível confirmar o acesso ao Estúdio.", 503);
+  }
+  if (!ehOperante(empresa.data?.status) || !membro.data || membro.data.revoked_at !== null) return null;
+  return papelValido(membro.data.role) ? membro.data.role : null;
+}
+
+function acessoNegado(requestId: string) {
+  return fail("forbidden_role", "Confirme seu acesso ao Estúdio nesta empresa.", 403, { requestId });
+}
+
+type Destino = Awaited<ReturnType<typeof listAuthorizedDestinationsForOrg>>[number];
+
+function destinoUnico(destinos: Destino[], orgId: string, plataforma: string, conta: string): Destino | null {
+  const permitidos = destinos.filter((d) =>
+    d.organizationId === orgId && d.network === plataforma &&
+    [d.remoteDestinationId, d.grantId, d.id].includes(conta),
+  );
+  const alvo = permitidos[0];
+  return permitidos.length === 1 && alvo?.grantEnabled && alvo.connectionEnabled ? alvo : null;
+}
+
+async function contasAutorizadas(admin: AdminEstudio, orgId: string, userId: string, userRole: PapelSocial) {
+  const destinos = await listAuthorizedDestinationsForOrg(orgId, { db: admin, userId, userRole });
+  const contas = await listarContasPublicacaoCrm(admin, orgId);
+  const accounts = contas.accounts.filter((conta) =>
+    destinoUnico(destinos, orgId, conta.platform, conta.accountId)?.remoteDestinationId === conta.accountId,
+  );
+  return { ...contas, accounts };
 }
 
 export async function GET(req: NextRequest): Promise<Response> {
@@ -332,10 +422,13 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   try {
     const admin = createAdminClient();
-    const [contas, studio] = await Promise.all([
-      listarContasPublicacaoCrm(admin, orgId),
-      obterResumoAtivosEstudio({ orgId, userId, role }),
-    ]);
+    const papel = interna ? await papelAtualDoProxy(admin, orgId, userId) : role;
+    if (!papelValido(papel) || userId === UUID_ZERO) return acessoNegado(requestId);
+    const contas = await contasAutorizadas(admin, orgId, userId, papel);
+    // O snapshot do Estúdio pede só a lista. Voltar ao snapshot aqui criaria recursão.
+    const studio = req.nextUrl.searchParams.get("accounts") === "1"
+      ? null
+      : await obterResumoAtivosEstudio({ orgId, userId, role: papel });
 
     return ok(
       {
@@ -344,11 +437,12 @@ export async function GET(req: NextRequest): Promise<Response> {
         profileId: contas.profileId,
         networks: contas.networks,
         accounts: contas.accounts,
-        studio: {
+        canOpenMarketing: papel === "admin" || papel === "manager",
+        ...(studio ? { studio: {
           online: studio.online,
           mode: studio.mode,
           ready_assets_count: studio.readyAssetsCount,
-        },
+        } } : {}),
       },
       { requestId },
     );
@@ -359,9 +453,6 @@ export async function GET(req: NextRequest): Promise<Response> {
 
 export async function POST(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
-
-  const supportDenied = await requireSupportWrite();
-  if (supportDenied) return supportDenied;
 
   const desligado = await seEstudioDesligado(requestId);
   if (desligado) return desligado;
@@ -385,14 +476,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   let temUsuarioReal = false;
 
   if (interna) {
-    if (exigeAdmin && interna.role !== "admin" && interna.role !== "owner") {
-      return fail(
-        "forbidden_role",
-        "Apenas administradores da empresa podem autorizar novas contas sociais.",
-        403,
-        { requestId },
-      );
-    }
+    if (exigeAdmin && interna.role !== "admin") return acessoNegado(requestId);
     orgId = interna.orgId;
     userId = interna.userId;
     role = interna.role;
@@ -405,16 +489,28 @@ export async function POST(req: NextRequest): Promise<Response> {
     });
     if (!authz.ok) return authz.response;
     orgId = authz.org.orgId;
+    if (exigeAdmin && authz.user.support) {
+      return fail("forbidden", "A vinculação de contas sociais não é permitida durante o acompanhamento.", 403, { requestId });
+    }
     userId = authz.user.id;
     role = authz.org.role;
     temUsuarioReal = true;
   }
 
+  const supportDenied = await requireSupportWrite(orgId);
+  if (supportDenied) return supportDenied;
   const admin = createAdminClient();
 
   try {
+    // O agendador legado consulta recibos sem usuário. Jamais recebe contas nem grava.
+    if (payload.action === "post_status" && interna && !temUsuarioReal) {
+      const postId = (payload.post_id ?? payload.postId ?? "").trim();
+      return ok(await consultarStatusPostCrm(admin, orgId, postId), { requestId });
+    }
+    const papel = interna ? await papelAtualDoProxy(admin, orgId, userId) : role;
+    if (!temUsuarioReal || !papelValido(papel) || (exigeAdmin && papel !== "admin")) return acessoNegado(requestId);
     if (payload.action === "accounts") {
-      const contas = await listarContasPublicacaoCrm(admin, orgId);
+      const contas = await contasAutorizadas(admin, orgId, userId, papel);
       return ok(
         {
           configured: contas.configured,
@@ -422,6 +518,7 @@ export async function POST(req: NextRequest): Promise<Response> {
           profileId: contas.profileId,
           networks: contas.networks,
           accounts: contas.accounts,
+          canOpenMarketing: papel === "admin" || papel === "manager",
         },
         { requestId },
       );
@@ -429,12 +526,12 @@ export async function POST(req: NextRequest): Promise<Response> {
 
     if (payload.action === "authorize") {
       const [{ data: orgRow }, marca] = await Promise.all([
-        admin.from("organizations").select("name").eq("id", orgId).maybeSingle(),
+        admin.from("organizations").select("display_name").eq("id", orgId).maybeSingle(),
         marcaDaSaida(orgId),
       ]);
       const nomeOrg =
-        typeof orgRow?.name === "string" && orgRow.name.trim()
-          ? orgRow.name.trim()
+        typeof orgRow?.display_name === "string" && orgRow.display_name.trim()
+          ? orgRow.display_name.trim()
           : marca.nome;
       const redirectUrl = resolverRedirectSeguro(
         req,
@@ -478,168 +575,168 @@ export async function POST(req: NextRequest): Promise<Response> {
     }
 
     const assetId = (payload.asset_id ?? payload.assetId ?? "").trim();
-    const mediaItemsInformados = payload.media_items ?? payload.mediaItems ?? [];
-    const mediaItemsFinais: Array<{ type: "video" | "image"; url: string }> = [
-      ...mediaItemsInformados,
-    ];
-
-    if (assetId) {
-      const servico = await garantirEstudioRodando();
-      if (!servico.online) {
-        return fail(
-          "upstream_unavailable",
-          "O motor do Estúdio não está respondendo no momento.",
-          502,
-          { requestId },
-        );
-      }
-
-      const marca = await marcaDaSaida(orgId);
-      const cabecalhos = cabecalhosAssinadosDoEstudio({
-        orgId,
-        userId,
-        role,
-        orgName: marca.nome,
-        accentHex: marca.accent,
-        logoUrl: marca.logoUrl ?? undefined,
-      });
-
-      const respostaAsset = await fetch(
-        `${urlInternaDoEstudio()}/api/v1/estudio/ui/api/workspace/assets?id=${encodeURIComponent(assetId)}`,
-        {
-          method: "GET",
-          cache: "no-store",
-          signal: AbortSignal.timeout(30_000),
-          headers: cabecalhos,
-        },
-      ).catch(() => null);
-
-      if (!respostaAsset || !respostaAsset.ok) {
-        return fail(
-          "not_found",
-          "Ativo de mídia não encontrado no Estúdio desta empresa.",
-          404,
-          { requestId },
-        );
-      }
-
-      const bytes = Buffer.from(await respostaAsset.arrayBuffer());
-      if (bytes.length === 0 || bytes.length > MAX_MEDIA_BYTES) {
-        return fail(
-          "payload_too_large",
-          "O arquivo de mídia excede o limite de 50 MB permitido para publicação.",
-          413,
-          { requestId },
-        );
-      }
-
-      const midiaDetectada = detectarMidiaDoBuffer(
-        bytes,
-        respostaAsset.headers.get("content-type"),
-      );
-      const storagePath = `${orgId}/social-posts/${randomUUID()}.${midiaDetectada.ext}`;
-
-      const { error: upErr } = await admin.storage
-        .from("whatsapp-media")
-        .upload(storagePath, bytes, {
-          contentType: midiaDetectada.mime,
-          upsert: false,
-        });
-
-      if (upErr) {
-        logger.error("estudio.social: falha ao subir mídia para storage", {
-          requestId,
-          organizationId: orgId,
-          detalhe: upErr.message,
-        });
-        return fail(
-          "internal_error",
-          "Não foi possível preparar a mídia para publicação nas redes.",
-          500,
-          { requestId },
-        );
-      }
-
-      const { data: signedData, error: signErr } = await admin.storage
-        .from("whatsapp-media")
-        .createSignedUrl(storagePath, 7200);
-
-      if (signErr || !signedData?.signedUrl) {
-        logger.error("estudio.social: falha ao assinar URL temporária de mídia", {
-          requestId,
-          organizationId: orgId,
-          detalhe: signErr?.message ?? "url_ausente",
-        });
-        return fail(
-          "internal_error",
-          "Não foi possível gerar o endereço seguro da mídia para publicação.",
-          500,
-          { requestId },
-        );
-      }
-
-      mediaItemsFinais.unshift({
-        type: midiaDetectada.kind,
-        url: signedData.signedUrl,
-      });
+    if (await isMarketingDriveMode(admin, orgId)) {
+      return fail("validation_failed", DRIVE_ONLY_MESSAGE, 422, { requestId });
     }
-
-    if (mediaItemsFinais.length === 0) {
-      return fail(
-        "validation_failed",
-        "Informe asset_id ou media_items para realizar a publicação.",
-        422,
-        { requestId },
-      );
+    if (
+      !assetId || (payload.assetId && payload.assetId !== assetId) ||
+      payload.media_items?.length || payload.mediaItems?.length
+    ) {
+      return fail("validation_failed", "Selecione uma única exportação do Estúdio desta empresa.", 422, { requestId });
     }
-
+    if (payload.targets.some(opcoesIncompativeis)) {
+      return fail("validation_failed",
+        "O Marketing não suporta todas as restrições desse destino. Revise as opções da conta antes de continuar.",
+        422, { requestId });
+    }
     const alvosNormalizados = payload.targets.map((t) => ({
       platform: t.platform,
       accountId: (t.account_id ?? t.accountId ?? "").trim(),
-      youtubeTitle: t.youtube_title ?? t.youtubeTitle,
-      instagramContentType: t.instagram_content_type ?? t.instagramContentType,
-      ...(t.tiktok
-        ? {
-            tiktok: {
-              privacyLevel: t.tiktok.privacyLevel ?? t.tiktok.privacy_level,
-              allowComment: t.tiktok.allowComment ?? t.tiktok.allow_comment,
-              allowDuet: t.tiktok.allowDuet ?? t.tiktok.allow_duet,
-              allowStitch: t.tiktok.allowStitch ?? t.tiktok.allow_stitch,
-              videoMadeWithAi: t.tiktok.videoMadeWithAi ?? t.tiktok.video_made_with_ai,
-            },
-          }
-        : {}),
+      youtubeTitle: t.youtube_title ?? t.youtubeTitle ?? t.youtube?.title,
+      youtubeVisibility: t.youtube_visibility ?? t.youtubeVisibility ?? t.youtube?.privacyStatus,
+      instagramContentType: t.instagram_content_type ?? t.instagramContentType ?? t.instagram?.contentType,
+      privacyLevel: t.tiktok?.privacyLevel ?? t.tiktok?.privacy_level ?? t.privacyLevel ?? t.privacy_level,
     }));
-
     const scheduledFor = payload.scheduled_for ?? payload.scheduledFor ?? null;
     const captionsByPlatform = payload.captions_by_platform ?? payload.captionsByPlatform;
+    // Confirme o ator e todos os destinos antes de buscar ou copiar quaisquer bytes.
+    const destinos = await listAuthorizedDestinationsForOrg(orgId, { db: admin, userId, userRole: papel });
+    const marcas = new Set<string>();
+    const concessoes = new Set<string>();
+    for (const t of alvosNormalizados) {
+      const destino = destinoUnico(destinos, orgId, t.platform, t.accountId);
+      if (!destino || concessoes.has(destino.grantId)) {
+        return fail("marketing_destino_nao_autorizado",
+          "Conecte e autorize um destino único em Marketing → Contas antes de publicar pelo Estúdio.", 403, { requestId });
+      }
+      concessoes.add(destino.grantId);
+      if (destino.brandId) marcas.add(destino.brandId);
+    }
+    if (marcas.size > 1) {
+      return fail("validation_failed", "Separe os destinos de marcas diferentes em solicitações de revisão distintas.", 422, { requestId });
+    }
+    const existente = await findExistingEstudioMarketingAsset(admin, orgId, assetId);
+    let storagePath: string;
+    let storageBucket: typeof BUCKET_MIDIA_SOCIAL | "whatsapp-media";
+    let mediaKind: "image" | "video";
+    let mimeType: string;
+    let sizeBytes: number | null = null;
+    if (existente) {
+      ({ storagePath, storageBucket, mediaKind, mimeType } = existente);
+      if (
+        !storagePath.startsWith(`${orgId}/`) || ![BUCKET_MIDIA_SOCIAL, "whatsapp-media"].includes(storageBucket) ||
+        !mimeType.startsWith(`${mediaKind}/`)
+      ) {
+        return fail("not_found", "Ativo de mídia não encontrado no Estúdio desta empresa.", 404, { requestId });
+      }
+    } else {
+      const servico = await garantirEstudioRodando();
+      if (!servico.online) {
+        return fail("upstream_unavailable", "O motor do Estúdio não está respondendo no momento.", 502, { requestId });
+      }
+      const marca = await marcaDaSaida(orgId);
+      const headers = cabecalhosAssinadosDoEstudio({
+        orgId, userId, role: papel, orgName: marca.nome, accentHex: marca.accent, logoUrl: marca.logoUrl ?? undefined,
+      });
+      const resposta = await fetch(
+        `${urlInternaDoEstudio()}/api/v1/estudio/ui/api/workspace/assets?id=${encodeURIComponent(assetId)}`,
+        { method: "GET", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(30_000), headers },
+      );
+      if (resposta.status !== 200) {
+        if (resposta.status === 404) {
+          return fail("not_found", "Ativo de mídia não encontrado no Estúdio desta empresa.", 404, { requestId });
+        }
+        return fail("upstream_unavailable", "O motor do Estúdio não está respondendo no momento.", 502, { requestId });
+      }
+      const bucketAlvo = await garantirBucketMidiaSocial(admin);
+      if (bucketAlvo !== BUCKET_MIDIA_SOCIAL && bucketAlvo !== "whatsapp-media") {
+        return fail("internal_error", "Não foi possível preparar a mídia para publicação nas redes.", 500, { requestId });
+      }
+      storageBucket = bucketAlvo;
+      const limite = storageBucket === BUCKET_MIDIA_SOCIAL ? MAX_SOCIAL_VIDEO_BYTES : MAX_MEDIA_BYTES;
+      const bytes = await lerMidiaLimitada(resposta, limite);
+      if (!bytes) {
+        return fail("payload_too_large", "O arquivo de mídia está vazio ou excede o limite de armazenamento.", 413, { requestId });
+      }
+      const declaredMimeType = resposta.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+      let midia;
+      try {
+        midia = inspectMediaBuffer(bytes, { declaredMimeType });
+      } catch (error) {
+        if (!(error instanceof MediaInspectionError)) throw error;
+        return fail("validation_failed", "Selecione uma imagem ou vídeo compatível com o Marketing.", 422, { requestId });
+      }
+      const ext = extensoesMidia[midia.mimeType];
+      if (midia.mediaType === "document" || !ext ||
+          (declaredMimeType && declaredMimeType !== "application/octet-stream" &&
+           declaredMimeType.replace(/^image\/jpg$/, "image/jpeg") !== midia.mimeType)) {
+        return fail("validation_failed", "Selecione uma imagem ou vídeo compatível com o Marketing.", 422, { requestId });
+      }
+      mediaKind = midia.mediaType;
+      mimeType = midia.mimeType;
+      sizeBytes = midia.sizeBytes;
+      const identidade = estudioMarketingAssetIdentity(orgId, assetId);
+      storagePath = `${orgId}/marketing/estudio/${identidade.objectKey}.${ext}`;
+      const { error: upErr } = await admin.storage.from(storageBucket).upload(storagePath, bytes, {
+        contentType: mimeType, upsert: false,
+      });
+      if (!upErr) {
+        await registerEstudioMarketingAsset(admin, {
+          organizationId: orgId, actorUserId: temUsuarioReal ? userId : null, assetId,
+          storageBucket, storagePath, mediaKind, mimeType, sizeBytes,
+        });
+      } else if (("statusCode" in upErr && String(upErr.statusCode) === "409") ||
+                 ("status" in upErr && String(upErr.status) === "409")) {
+        // Uma colisão de Storage sozinha não comprova a procedência da exportação.
+        const paralelo = await findExistingEstudioMarketingAsset(admin, orgId, assetId);
+        if (!paralelo || paralelo.id !== identidade.id || paralelo.storageBucket !== storageBucket ||
+            paralelo.storagePath !== storagePath || paralelo.mediaKind !== mediaKind || paralelo.mimeType !== mimeType) {
+          return fail("conflict", "Não foi possível confirmar esta exportação. Confira a biblioteca de Marketing.", 409, { requestId });
+        }
+      } else {
+        logger.error("estudio.social: falha ao subir mídia para storage", { requestId, organizationId: orgId });
+        return fail("internal_error", "Não foi possível preparar a mídia para publicação nas redes.", 500, { requestId });
+      }
+    }
 
-    const resultado = await publicarMidiaCanaisSociaisCrm(admin, orgId, {
-      content: payload.content,
-      captionsByPlatform,
-      mediaItems: mediaItemsFinais,
-      targets: alvosNormalizados,
-      scheduledFor,
-      timezone: payload.timezone,
+    const { data: signedData, error: signErr } = await admin.storage.from(storageBucket).createSignedUrl(storagePath, 7200);
+    if (signErr || !signedData?.signedUrl) {
+      return fail("internal_error", "Não foi possível gerar o endereço seguro da mídia para publicação.", 500, { requestId });
+    }
+    const resultado = await queueEstudioMarketingPublication({
+      organizationId: orgId, actorUserId: temUsuarioReal ? userId : null, actorRole: papel, db: admin, requestId,
+    }, {
+      assetId, storagePath, mimeType, sizeBytes, mediaKind, content: payload.content,
+      captionsByPlatform, mediaItems: [{ type: mediaKind, url: signedData.signedUrl }],
+      targets: alvosNormalizados, scheduledFor, timezone: payload.timezone ?? null,
     });
 
+    const postId = resultado?.postId;
+    if (
+      typeof postId !== "string" || !z.string().uuid().safeParse(postId).success ||
+      resultado.post_id !== postId || resultado.queued !== false ||
+      !((resultado.ok === true && resultado.action === "review" && resultado.status === "review") ||
+        (resultado.ok === false && resultado.action === "draft" && resultado.status === "draft"))
+    ) {
+      return fail("channel_unavailable", "Solicitação não confirmada. Confira as postagens no Marketing antes de repetir.", 502, { requestId });
+    }
     void audit({
       action: "channel.social_configured",
       organizationId: orgId,
       ...(temUsuarioReal ? { actorUserId: userId } : {}),
       resourceType: "estudio_social_post",
-      resourceId: null,
+      resourceId: postId,
       requestId,
       metadata: {
-        operation: "estudio_publish",
-        external_post_id: resultado.postId ?? null,
+        operation: "estudio_review",
+        status: resultado.status,
         ok: resultado.ok,
-        scheduled: Boolean(scheduledFor),
+        scheduled: false,
+        suggested_schedule: Boolean(scheduledFor),
         platforms: alvosNormalizados.map((a) => a.platform),
         targets_count: alvosNormalizados.length,
       },
     });
-
     return ok(resultado, { requestId });
   } catch (erro) {
     return responderErroSocial(erro, requestId);

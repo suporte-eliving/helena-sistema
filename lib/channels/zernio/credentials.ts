@@ -28,6 +28,7 @@
  * `tests/unit/canal-consulta-por-organizacao.test.ts`.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { raizDaApiZernio } from "./raiz-api";
 
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "../archived";
 import { valorDaInstalacao } from "@/lib/instalacao/config";
@@ -75,7 +76,7 @@ export interface ZernioCredsLookup {
  * tem a var ausente, tem ela presente e vazia.
  */
 export function zernioBaseUrl(): string {
-  return process.env.ZERNIO_API_BASE_URL?.trim() || "https://zernio.com/api";
+  return raizDaApiZernio();
 }
 
 /**

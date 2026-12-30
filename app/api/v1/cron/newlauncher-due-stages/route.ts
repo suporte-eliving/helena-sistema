@@ -16,8 +16,8 @@ import type { NextRequest } from "next/server";
 import { fail, ok } from "@/lib/api/wrappers";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 import type { Json } from "@/lib/database.types";
-import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { logger } from "@/lib/logger";
+import { registrarAtividadeNewLauncher } from "@/lib/newlauncher/atividade";
 import { parseStoredNewLauncherConfig } from "@/lib/newlauncher/config";
 import { normalizeDateYmd, stageSlugPorVencimento } from "@/lib/newlauncher/protocol";
 import { ehOperante } from "@/lib/organizacao/operante";
@@ -174,21 +174,22 @@ async function handle(req: NextRequest): Promise<Response> {
 
       leadsMoved += 1;
 
-      await emitLeadActivity(admin, {
+      await registrarAtividadeNewLauncher(admin, {
         organizationId: orgRow.id,
         leadId: lead.id,
         contactId: lead.contact_id,
         type: "stage_changed",
         sourceModule: "newlauncher",
-        sourceId: "cron-due-stages",
+        sourceId: lead.id,
         actor: { type: "webhook_source", id: "cron-newlauncher-due-stages" },
         reason: `Etapa atualizada automaticamente pelo vencimento (${dueYmd}) para ${targetStage.name}`,
         payload: {
+          trigger: "cron-due-stages",
           from_stage_id: lead.stage_id,
           to_stage_id: targetStage.id,
           due_date: dueYmd,
         },
-      });
+      }, "newlauncher.cron");
 
       if (targetSlug === "vencido" || targetSlug === "vence-hoje-3-dias") {
         const { data: openTasks } = await admin

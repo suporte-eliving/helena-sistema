@@ -212,6 +212,7 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
     data: sessions,
     isLoading,
     isError,
+    orgDivergente,
     schemaOutdated,
   } = useChannelSessions({ refetchInterval: 10_000 });
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -385,15 +386,28 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
     invalidate();
   }, [invalidate, t]);
 
+  if (orgDivergente) {
+    return (
+      <div className="flex flex-col items-start gap-3">
+        <p role="alert">{t("Esta aba está numa organização diferente da sessão. Recarregar?")}</p>
+        <Button variant="outline" onClick={() => window.location.reload()}>
+          {t("Recarregar a página")}
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground tabular-nums">
-          {isError
-            ? t("Não foi possível carregar seus números.")
-            : list.length === 0
-              ? t("Nenhum número conectado ainda.")
-              : `${list.length} ${list.length === 1 ? t("número conectado") : t("números conectados")}.`}
+          {isLoading
+            ? t("Carregando conexões…")
+            : isError
+              ? t("Não foi possível carregar seus números.")
+              : list.length === 0
+                ? t("Nenhum número conectado ainda.")
+                : `${list.length} ${list.length === 1 ? t("número conectado") : t("números conectados")}.`}
         </p>
         <div className="flex flex-wrap gap-2">
           {list.length > 0 && (
@@ -532,9 +546,7 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
         </div>
       )}
 
-      {isLoading ? (
-        <p className="text-sm text-muted-foreground">{t("Carregando conexões…")}</p>
-      ) : isError ? (
+      {isLoading ? null : isError ? (
         // Lista vazia por falha de carregamento renderizava a tela de primeira
         // instalação ("conecte seu primeiro número") para quem já tem número no
         // ar — o convite exato para parear de novo um aparelho que já está

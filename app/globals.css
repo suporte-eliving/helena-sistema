@@ -1053,30 +1053,15 @@
   }
 }
 
-/* ---- Agenda · a coluna de horários que desliza para dentro ----------------
-   O painel de marcação tem três tempos (escolher dia → escolher horário →
-   confirmar) e a coluna de horários NÃO existe no primeiro. Quando o dia é
-   escolhido, ela entra pela direita e o painel cresce — é isso que dá a
-   sensação de "abriu" em vez de "trocou de tela", e é o único motivo pelo qual
-   um painel de marcação parece fluido em vez de parecer um formulário de três
-   páginas.
-
-   Por que `width` e `grid-template-columns` não: animar a coluna do grid
-   funciona em Chrome recente e falha calado em Safari, e este produto roda no
-   celular do dono da clínica. `width` + `overflow: hidden` anima em tudo.
-
-   `tailwindcss-animate` NÃO está instalado neste repo (`plugins: []` no
-   tailwind.config.ts) — `animate-in`/`slide-in-from-*` são classes que não
-   existem e falham em silêncio. Os seis Sheets em produção abrem sem transição
-   nenhuma por causa disso. Daí este bloco ser CSS à mão, no modelo do
-   `.card-pulse` acima, que é o precedente local. */
+/* Agenda · o painel reserva a largura dos horários no primeiro quadro aberto.
+   Animar a largura de zero até 280px já expunha botões interativos quando só
+   a borda de 1px cabia. A entrada visual acontece dentro do espaço reservado. */
 .agenda-coluna-horarios {
   width: 0;
   opacity: 0;
   overflow: hidden;
-  transform: translateX(8px);
+  transform: translateX(-8px);
   transition:
-    width var(--duration-base) var(--ease-out),
     opacity var(--duration-base) var(--ease-out),
     transform var(--duration-base) var(--ease-out);
 }
@@ -1405,6 +1390,12 @@
 }
 .ds-painel[data-state="closed"] {
   animation: ds-painel-sai var(--duration-fast) var(--ease-out) both;
+}
+
+/* No seletor de empresa, a camada de saída do Radix interceptava a
+   reabertura rápida após selecionar a própria empresa. A entrada continua animada. */
+.ds-painel[data-menu-empresa][data-state="closed"] {
+  animation: none;
 }
 
 /* ---- Peça que surge da borda (painéis de chamada) ----------------------

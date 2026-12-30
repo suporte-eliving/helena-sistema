@@ -23,8 +23,10 @@ import type { NextRequest } from "next/server";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { reciboDeEstorno } from "@/lib/financeiro/recibo-de-comanda";
+import { HEADER_ORG_DA_ABA } from "@/lib/auth/org-da-aba";
 import { requireRole } from "@/lib/auth/require-role";
 import { estornarSchema } from "@/lib/financeiro/comanda";
+import { recusaDoProduto } from "@/lib/financeiro/produto-da-comanda";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -80,17 +82,25 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     );
   }
 
+  const repor = lido.data.return_stock === true;
+  if (repor && authz.user.support) {
+    return fail("forbidden", "Entre como gestor desta empresa para operar produtos na comanda.", 403, { requestId });
+  }
+  if (repor && req.headers.get(HEADER_ORG_DA_ABA) !== authz.org.orgId) {
+    return fail("org_divergente", "Esta aba está numa organização diferente da sessão. Recarregar?", 409, { requestId });
+  }
+
   const { id } = await ctx.params;
   const supabase = await createClient();
 
-  const { data, error } = await supabase.rpc("fn_estornar_comanda", {
+  const { data, error } = await supabase.rpc(repor ? "fn_estornar_comanda_com_reposicao" : "fn_estornar_comanda", {
     p_org: authz.org.orgId,
     p_sale: id,
     p_motivo: lido.data.reason,
   });
 
   if (error) {
-    const traduzido = traduzirErro(error.message);
+    const traduzido = recusaDoProduto(error.message) ?? traduzirErro(error.message);
     if (traduzido) {
       return fail(traduzido.code, traduzido.texto, traduzido.status, { requestId });
     }
@@ -98,7 +108,7 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   }
 
   const desfecho = reciboDeEstorno(data, id);
-  if (!desfecho) {
+  if (!desfecho || (repor && !desfecho.stock_returned)) {
     return fail("unavailable", "Não foi possível confirmar o estorno. Confira a comanda e o caixa antes de repetir.", 503, { requestId });
   }
 
@@ -115,11 +125,16 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     // grava em `sales.reverse_reason`. O audit só precisa provar que houve
     // motivo — que é o que a obrigatoriedade do campo existe para garantir.
     await audit({
+      organizationId: authz.org.orgId,
+      actorUserId: authz.user.id,
       action: "comanda.estornada",
       resourceType: "sale",
       resourceId: id,
       requestId,
-      metadata: { motivo_informado: true, motivo_chars: lido.data.reason.length },
+      metadata: {
+        motivo_informado: true, motivo_chars: lido.data.reason.length,
+        ...(desfecho.stock_returned ? { stock_units_returned: desfecho.stock_units_returned } : {}),
+      },
     });
   }
 

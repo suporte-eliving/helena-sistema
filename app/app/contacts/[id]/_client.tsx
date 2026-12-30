@@ -45,7 +45,7 @@ import { TimelineView } from "@/components/contacts/TimelineView";
 import { EditContactDialog } from "@/components/contacts/EditContactDialog";
 import { JuntarComOutraFicha } from "@/components/contacts/JuntarComOutraFicha";
 import { CartaoDaCarteira } from "@/components/contacts/CartaoDaCarteira";
-import { AnonymizeDialog } from "@/components/contacts/AnonymizeDialog";
+import { AcaoAnonimizarContato } from "@/components/contacts/AcaoAnonimizarContato";
 import { PropostasDeDado } from "@/components/contacts/PropostasDeDado";
 import { RoteirosDoContato } from "@/components/contacts/RoteirosDoContato";
 import { UltimasComprasDoContato } from "@/components/contacts/UltimasCompras";
@@ -176,7 +176,6 @@ export function ContactDetailClient({ contactId, paineisDeModulo = [], acessosMc
   const vocabularioDeEtiquetas = useContactTagVocabulary(activeOrg?.orgId ?? null);
   const canonicalTags = canonicalTagsDoFunil(pipelineQuery.data?.pipeline.settings ?? null);
   const [editOpen, setEditOpen] = useState(false);
-  const [anonOpen, setAnonOpen] = useState(false);
   // Juntar com outra ficha (spec 31, PR A): gestor, mesmo gate da fusão. Fica
   // antes dos early returns pelo mesmo motivo dos hooks acima.
   const podeJuntar = roleAtLeast(activeOrg?.role, "manager");
@@ -699,18 +698,20 @@ export function ContactDetailClient({ contactId, paineisDeModulo = [], acessosMc
                   )}
                 </p>
               </div>
-              {contact.is_anonymized ? (
+              {contact.is_anonymized && (
                 <p className="text-sm text-muted-foreground">
                   {t("Este contato já foi anonimizado")}
                   {contact.anonymized_at &&
                     ` em ${format(new Date(contact.anonymized_at), "dd/MM/yyyy HH:mm", { locale: localeDaData })}`}
                   .
                 </p>
-              ) : (
-                <Button variant="destructive" onClick={() => setAnonOpen(true)}>
-                  {t("Anonimizar contato")}
-                </Button>
               )}
+              <AcaoAnonimizarContato
+                contactId={contactId}
+                contact={contact}
+                user={user}
+                activeOrg={activeOrg}
+              />
             </Card>
           </TabsContent>
         )}
@@ -727,7 +728,6 @@ export function ContactDetailClient({ contactId, paineisDeModulo = [], acessosMc
         vocabulario={vocabularioDeEtiquetas.data}
         canonicalTags={canonicalTags}
       />
-      <AnonymizeDialog contactId={contactId} open={anonOpen} onOpenChange={setAnonOpen} />
       {podeJuntar && (
         <JuntarComOutraFicha
           contatoAtual={contact}

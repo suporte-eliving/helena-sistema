@@ -6,6 +6,12 @@
  * `organization_id = ctx.organizationId`, respeita módulos/capacidades opcionais e grava
  * trilha de auditoria em toda escrita.
  */
+import {
+  AVISO_CLASSIFICACAO_ALTERADA,
+  conferirPlanoDoCatalogo,
+} from "@/lib/financeiro/plano-do-catalogo";
+import { conferirPlanoDoLancamento } from "@/lib/financeiro/plano-do-lancamento";
+import { validarDestinoDoWebhook } from "@/lib/financeiro/conta-do-webhook";
 import { AVISO_OBRIGACAO, lancamentosComObrigacao } from "@/lib/financeiro/vinculos-operacoes";
 import { z } from "zod";
 
@@ -36,6 +42,7 @@ import {
 } from "@/lib/financeiro/gerencial";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import type { McpContext, McpToolDefinition } from "@/lib/mcp/types";
+import { lerConjunto } from "@/lib/operacoes/paginas";
 import { capacidadesDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { resolverAvisoDeRevisaoSeProntaOuEncerrada } from "@/lib/propostas/aviso-de-revisao";
 import { fusoDaOrganizacao, somarDiasNoFuso } from "@/lib/propostas/data-no-fuso";
@@ -1701,6 +1708,12 @@ export const crmCreateFinancialEntry: McpToolDefinition<typeof createFinancialEn
       }
     }
 
+    // Sem classificação válida nem mesmo a criação automática de conta deve prosseguir.
+    const recusaPlano = await conferirPlanoDoLancamento(
+      ctx.supabase, ctx.organizationId, input.account_plan_id, direction,
+    );
+    if (recusaPlano) return { error: recusaPlano.mensagem };
+
     const moeda = await moedaConfirmadaDaOrganizacao(ctx.supabase, ctx.organizationId);
     if (!moeda) return { error: "Não foi possível confirmar a moeda da organização." };
 
@@ -1779,18 +1792,6 @@ export const crmCreateFinancialEntry: McpToolDefinition<typeof createFinancialEn
 
     const recusa = await conferirContaDoLancamento(ctx.supabase, ctx.organizationId, accountId, moeda);
     if (recusa) return { error: recusa.mensagem };
-
-    if (input.account_plan_id) {
-      const { data: plano } = await ctx.supabase
-        .from("account_plans")
-        .select("id, direction")
-        .eq("organization_id", ctx.organizationId)
-        .eq("id", input.account_plan_id)
-        .maybeSingle();
-      if (!plano) {
-        return { error: "Plano de contas (account_plan_id) não encontrado nesta organização." };
-      }
-    }
 
     let supplierId = input.supplier_id ?? null;
     if (!supplierId && input.contact_id) {
@@ -1966,15 +1967,10 @@ export const crmUpdateOrSettleFinancialEntry: McpToolDefinition<
       };
     }
 
-    if (input.account_plan_id) {
-      const { data: plano } = await ctx.supabase
-        .from("account_plans")
-        .select("id")
-        .eq("organization_id", ctx.organizationId)
-        .eq("id", input.account_plan_id)
-        .maybeSingle();
-      if (!plano) return { error: "Plano de contas inválido para esta organização." };
-    }
+    const recusaPlano = await conferirPlanoDoLancamento(
+      ctx.supabase, ctx.organizationId, input.account_plan_id, atual.direction,
+    );
+    if (recusaPlano) return { error: recusaPlano.mensagem };
 
     if (input.supplier_id) {
       const { data: forn } = await ctx.supabase
@@ -2355,40 +2351,57 @@ export const crmGetFinancialExecutiveSummary: McpToolDefinition<
     }
 
     const [lancamentosRes, contasRes, planosRes, dreRpcRes, orcamentosRes] = await Promise.all([
-      ctx.supabase
-        .from("financial_entries")
-        .select(
-          "account_id, direction, status, amount_cents, currency, entry_date, due_date, competence_date, paid_at, account_plan_id",
-        )
-        .eq("organization_id", ctx.organizationId)
-        .limit(5000),
-      ctx.supabase
-        .from("financial_accounts")
-        .select("id, name, kind, currency, opening_balance_cents, is_active")
-        .eq("organization_id", ctx.organizationId)
-        .eq("is_active", true),
-      ctx.supabase
-        .from("account_plans")
-        .select("id, dre_group, name, direction")
-        .eq("organization_id", ctx.organizationId),
+      lerConjunto((inicio, fim) =>
+        ctx.supabase
+          .from("financial_entries")
+          .select(
+            "id, account_id, direction, status, amount_cents, currency, entry_date, due_date, competence_date, paid_at, account_plan_id",
+            { count: "exact" },
+          )
+          .eq("organization_id", ctx.organizationId)
+          .order("id")
+          .range(inicio, fim),
+      ),
+      lerConjunto((inicio, fim) =>
+        ctx.supabase
+          .from("financial_accounts")
+          .select("id, name, kind, currency, opening_balance_cents, is_active", { count: "exact" })
+          .eq("organization_id", ctx.organizationId)
+          .eq("is_active", true)
+          .order("id")
+          .range(inicio, fim),
+      ),
+      lerConjunto((inicio, fim) =>
+        ctx.supabase
+          .from("account_plans")
+          .select("id, dre_group, name, direction", { count: "exact" })
+          .eq("organization_id", ctx.organizationId)
+          .order("id")
+          .range(inicio, fim),
+      ),
       ctx.supabase.rpc("fn_dre_gerencial", {
         p_org: ctx.organizationId,
         p_de: de,
         p_ate: ate,
         p_regime: input.regime,
       }),
-      ctx.supabase
-        .from("financial_budgets")
-        .select("account_plan_id, budget_cents, currency, period_month")
-        .eq("organization_id", ctx.organizationId)
-        .eq("period_month", `${de.slice(0, 7)}-01`),
+      lerConjunto((inicio, fim) =>
+        ctx.supabase
+          .from("financial_budgets")
+          .select("id, account_plan_id, budget_cents, currency, period_month", { count: "exact" })
+          .eq("organization_id", ctx.organizationId)
+          .gte("period_month", `${de.slice(0, 7)}-01`)
+          .lte("period_month", `${ate.slice(0, 7)}-01`)
+          .order("id")
+          .range(inicio, fim),
+      ),
     ]);
 
-    if (lancamentosRes.error) {
-      if (erroTabelaModuloAusente(lancamentosRes.error)) {
-        return { error: "As tabelas do módulo financeiro não estão instaladas." };
-      }
-      throw new Error(`crm_get_financial_executive_summary: ${lancamentosRes.error.message}`);
+    if (lancamentosRes.error && erroTabelaModuloAusente(lancamentosRes.error)) {
+      return { error: "As tabelas do módulo financeiro não estão instaladas." };
+    }
+    if (lancamentosRes.error || contasRes.error || planosRes.error || orcamentosRes.error) {
+      return { error: "Não foi possível confirmar todos os dados do resumo financeiro." };
     }
 
     const mapaPlanos = new Map((planosRes.data ?? []).map((p) => [p.id, p]));
@@ -2416,9 +2429,17 @@ export const crmGetFinancialExecutiveSummary: McpToolDefinition<
 
     const dreAcumulado = new Map<string, number>();
     const realizadoPorPlano = new Map<string, number>();
+    const chaveMeta = (plano: string, moeda: string, data: string) =>
+      `${plano}|${moeda}|${data.slice(0, 7)}`;
+    const moedaPorConta = new Map<string, string>();
+    for (const conta of contasRes.data) {
+      if (!conta.currency) return { error: "Não foi possível confirmar a moeda da conta." };
+      moedaPorConta.set(conta.id, conta.currency);
+    }
     const movimentoLiquidoPagoPorConta = new Map<string, number>();
 
     for (const linha of lancamentosRes.data ?? []) {
+      if (!linha.currency) return { error: "Não foi possível confirmar a moeda do lançamento." };
       const valor = Number(linha.amount_cents ?? 0);
       const bloco = garantirMoeda(linha.currency);
       const dataPago = linha.paid_at ? String(linha.paid_at).slice(0, 10) : linha.entry_date;
@@ -2426,7 +2447,9 @@ export const crmGetFinancialExecutiveSummary: McpToolDefinition<
       const dataComp = linha.competence_date ?? linha.entry_date;
 
       if (linha.status === "paid") {
-        if (linha.account_id) {
+        // Uma baixa histórica incompatível continua no resultado da sua própria
+        // moeda, mas não vira saldo na moeda atual da conta sem conversão.
+        if (linha.account_id && moedaPorConta.get(linha.account_id) === linha.currency) {
           const deltaConta = linha.direction === "in" ? valor : -valor;
           movimentoLiquidoPagoPorConta.set(
             linha.account_id,
@@ -2457,6 +2480,17 @@ export const crmGetFinancialExecutiveSummary: McpToolDefinition<
         }
       }
 
+      // Como em fn_orcado_vs_realizado, a meta mensal considera a competência
+      // dos pagos e pendentes. O regime escolhido altera somente a DRE.
+      if (
+        linha.account_plan_id &&
+        (linha.status === "paid" || linha.status === "pending") &&
+        dataComp >= de && dataComp <= ate
+      ) {
+        const chave = chaveMeta(linha.account_plan_id, linha.currency, dataComp);
+        realizadoPorPlano.set(chave, (realizadoPorPlano.get(chave) ?? 0) + valor);
+      }
+
       const dataDre = input.regime === "caixa" ? dataPago : dataComp;
       const contaNoDre = input.regime === "caixa" ? linha.status === "paid" : true;
       if (contaNoDre && dataDre >= de && dataDre <= ate) {
@@ -2465,13 +2499,6 @@ export const crmGetFinancialExecutiveSummary: McpToolDefinition<
         const grupo = (planoRel?.dre_group as string | undefined) ?? grupoPadrao;
         const chave = `${(linha.currency || "BRL").toUpperCase()}|${grupo}|${linha.direction}`;
         dreAcumulado.set(chave, (dreAcumulado.get(chave) ?? 0) + valor);
-
-        if (linha.account_plan_id) {
-          realizadoPorPlano.set(
-            linha.account_plan_id,
-            (realizadoPorPlano.get(linha.account_plan_id) ?? 0) + valor,
-          );
-        }
       }
     }
 
@@ -2499,17 +2526,24 @@ export const crmGetFinancialExecutiveSummary: McpToolDefinition<
         (bloco.despesas_pagas_cents + bloco.a_pagar_cents);
     }
 
-    const metasMes = (orcamentosRes.data ?? []).map((b) => {
-      const realizado = realizadoPorPlano.get(b.account_plan_id) ?? 0;
-      return {
+    const metasMes = [];
+    for (const b of orcamentosRes.data) {
+      if (!b.currency) return { error: "Não foi possível confirmar a moeda da meta." };
+      const direcao = mapaPlanos.get(b.account_plan_id)?.direction;
+      if (direcao !== "in" && direcao !== "out") {
+        return { error: "Não foi possível confirmar a direção do plano de contas da meta." };
+      }
+      const chave = chaveMeta(b.account_plan_id, b.currency, b.period_month);
+      const realizado = realizadoPorPlano.get(chave) ?? 0;
+      metasMes.push({
         account_plan_id: b.account_plan_id,
         period_month: b.period_month,
         currency: b.currency,
         budget_cents: b.budget_cents,
         realized_cents: realizado,
-        execucao: statusExecucaoOrcamento("out", b.budget_cents, realizado),
-      };
-    });
+        execucao: statusExecucaoOrcamento(direcao, b.budget_cents, realizado),
+      });
+    }
 
     const contasComSaldo = (contasRes.data ?? []).map((c) => ({
       ...c,
@@ -2544,7 +2578,7 @@ const manageFinancialAccountsAndBudgetsShape = {
     .string()
     .uuid()
     .optional()
-    .describe("ID do item existente para atualizar (em budget, a chave é account_plan_id + period_month)."),
+    .describe("ID do item existente para atualizar (em budget, a chave inclui o plano, o mês e a moeda da organização)."),
   is_active: z
     .boolean()
     .optional()
@@ -2681,7 +2715,7 @@ export const crmManageFinancialAccountsAndBudgets: McpToolDefinition<
 > = {
   name: "crm_manage_financial_accounts_and_budgets",
   description:
-    "Cria ou atualiza conta financeira (financial_accounts), forma de pagamento (payment_methods), plano de contas (account_plans), recorrência (recurring_entries) ou meta mensal de orçamento (financial_budgets).",
+    "Cria ou atualiza conta financeira, forma de pagamento, plano de contas, recorrência ou meta mensal de orçamento.",
   inputSchema: manageFinancialAccountsAndBudgetsShape,
   category: "write",
   requiresRole: "manager",
@@ -2694,28 +2728,42 @@ export const crmManageFinancialAccountsAndBudgets: McpToolDefinition<
         return { error: "Informe account_id (ex.: conta PagSeguro) para criar um payment_webhook." };
       }
 
-      let atualEndpoint: {
+      type Endpoint = {
         id: string;
+        account_id: string;
+        account_plan_id: string | null;
+        gateway_provider: string;
         pipeline_id: string | null;
         won_stage_id: string | null;
-      } | null = null;
-
+        updated_at: string;
+      };
+      let atualEndpoint: Endpoint | null = null;
       if (input.id) {
         const { data: existente, error: errExistente } = await ctx.supabase
           .from("payment_webhook_endpoints")
-          .select("id, pipeline_id, won_stage_id")
+          .select("id, account_id, account_plan_id, gateway_provider, pipeline_id, won_stage_id, updated_at")
           .eq("organization_id", ctx.organizationId)
           .eq("id", input.id)
           .maybeSingle();
-        if (errExistente || !existente) {
-          return { error: errExistente?.message ?? "Endpoint de webhook financeiro não encontrado." };
+        if (errExistente || !existente?.updated_at || existente.id !== input.id) {
+          return { error: "Endpoint de webhook financeiro não encontrado." };
         }
-        atualEndpoint = existente as {
-          id: string;
-          pipeline_id: string | null;
-          won_stage_id: string | null;
-        };
+        atualEndpoint = existente as Endpoint;
       }
+
+      // Uma edição parcial precisa validar a combinação final. Conta é obrigatória,
+      // enquanto null em account_plan_id remove a classificação anterior.
+      const conta = input.account_id ?? atualEndpoint?.account_id;
+      if (!conta) return { error: "Conta financeira inválida para esta organização." };
+      const plano = input.account_plan_id === undefined ? atualEndpoint?.account_plan_id : input.account_plan_id;
+      const provedor = input.gateway_provider ?? atualEndpoint?.gateway_provider ?? "pagseguro";
+      const apenasDesligar = input.is_active === false &&
+        conta === atualEndpoint?.account_id && plano === atualEndpoint?.account_plan_id &&
+        provedor === atualEndpoint?.gateway_provider;
+      const recusa = await validarDestinoDoWebhook(
+        ctx.supabase, ctx.organizationId, conta, plano, provedor, apenasDesligar,
+      );
+      if (recusa) return { error: recusa.message };
 
       const pipelineIdEfetivo =
         input.pipeline_id !== undefined
@@ -2726,23 +2774,7 @@ export const crmManageFinancialAccountsAndBudgets: McpToolDefinition<
           ? input.won_stage_id
           : (atualEndpoint?.won_stage_id ?? null);
 
-      const [contaRes, planoRes, pipelineRes, stageRes] = await Promise.all([
-        typeof input.account_id === "string"
-          ? ctx.supabase
-              .from("financial_accounts")
-              .select("id")
-              .eq("organization_id", ctx.organizationId)
-              .eq("id", input.account_id)
-              .maybeSingle()
-          : Promise.resolve({ data: { id: "skipped" }, error: null }),
-        typeof input.account_plan_id === "string"
-          ? ctx.supabase
-              .from("account_plans")
-              .select("id")
-              .eq("organization_id", ctx.organizationId)
-              .eq("id", input.account_plan_id)
-              .maybeSingle()
-          : Promise.resolve({ data: { id: "skipped" }, error: null }),
+      const [pipelineRes, stageRes] = await Promise.all([
         typeof input.pipeline_id === "string"
           ? ctx.supabase
               .from("crm_pipelines")
@@ -2761,12 +2793,6 @@ export const crmManageFinancialAccountsAndBudgets: McpToolDefinition<
           : Promise.resolve({ data: { id: "skipped", pipeline_id: null }, error: null }),
       ]);
 
-      if (typeof input.account_id === "string" && !contaRes.data) {
-        return { error: "Conta financeira inválida para esta organização." };
-      }
-      if (typeof input.account_plan_id === "string" && !planoRes.data) {
-        return { error: "Plano de contas inválido para esta organização." };
-      }
       if (typeof input.pipeline_id === "string" && !pipelineRes.data) {
         return { error: "Funil inválido para esta organização." };
       }
@@ -2811,7 +2837,7 @@ export const crmManageFinancialAccountsAndBudgets: McpToolDefinition<
         "",
       );
 
-      if (input.id) {
+      if (input.id && atualEndpoint) {
         const patch: Record<string, unknown> = { updated_at: agoraIso };
         if (input.name !== undefined) patch.name = input.name;
         if (input.gateway_provider !== undefined) patch.gateway_provider = input.gateway_provider;
@@ -2833,11 +2859,14 @@ export const crmManageFinancialAccountsAndBudgets: McpToolDefinition<
           .update(patch)
           .eq("organization_id", ctx.organizationId)
           .eq("id", input.id)
+          .eq("updated_at", atualEndpoint.updated_at)
           .select("id, name, gateway_provider, path_token, account_id, is_active")
           .maybeSingle();
 
-        if (errUp || !atualizado) {
-          return { error: errUp?.message ?? "Endpoint de webhook financeiro não encontrado." };
+        if (errUp || !atualizado || atualizado.id !== input.id ||
+            atualizado.account_id !== conta || atualizado.gateway_provider !== provedor ||
+            (input.is_active !== undefined && atualizado.is_active !== input.is_active)) {
+          return { error: "O gateway mudou. Confira o cadastro atualizado." };
         }
         const upId = String((atualizado as { id: string }).id);
         void audit({
@@ -2850,6 +2879,7 @@ export const crmManageFinancialAccountsAndBudgets: McpToolDefinition<
           requestId: ctx.requestId,
           bypassedRls: true,
           metadata: {
+            account_id: conta,
             gateway_provider: (atualizado as { gateway_provider: string }).gateway_provider,
             is_active: (atualizado as { is_active: boolean }).is_active,
           },
@@ -2979,7 +3009,7 @@ export const crmManageFinancialAccountsAndBudgets: McpToolDefinition<
             owner_user_id: actorUserId,
             updated_at: new Date().toISOString(),
           },
-          { onConflict: "organization_id,account_plan_id,period_month" },
+          { onConflict: "organization_id,account_plan_id,period_month,currency" },
         )
         .select("id, account_plan_id, period_month, budget_cents, currency, notes, updated_at")
         .single();
@@ -3034,7 +3064,7 @@ export const crmManageFinancialAccountsAndBudgets: McpToolDefinition<
       if (!contaRef) return { error: "Conta financeira referenciada não pertence a esta organização." };
     }
 
-    if (typeof corpo.account_plan_id === "string") {
+    if (tipoCatalogo !== "recorrencias" && typeof corpo.account_plan_id === "string") {
       const { data: planoRef } = await ctx.supabase
         .from("account_plans")
         .select("id")
@@ -3067,15 +3097,19 @@ export const crmManageFinancialAccountsAndBudgets: McpToolDefinition<
         );
         if (recusa) return { error: recusa.mensagem };
       }
+      const plano = await conferirPlanoDoCatalogo(
+        ctx.supabase, ctx.organizationId, tipoCatalogo, camposPatch, input.id,
+      );
+      if (!plano.ok) return { error: plano.mensagem };
       camposPatch.updated_at = new Date().toISOString();
 
-      const { data: atualizado, error } = await ctx.supabase
+      let editar = ctx.supabase
         .from(tabela)
         .update(camposPatch)
         .eq("organization_id", ctx.organizationId)
-        .eq("id", input.id)
-        .select(colunas)
-        .maybeSingle();
+        .eq("id", input.id);
+      if (plano.versao) editar = editar.eq("updated_at", plano.versao);
+      const { data: atualizado, error } = await editar.select(colunas).maybeSingle();
 
       if (error) {
         if (error.code === "23505") {
@@ -3083,6 +3117,7 @@ export const crmManageFinancialAccountsAndBudgets: McpToolDefinition<
         }
         throw new Error(`crm_manage_financial_accounts_and_budgets (update): ${error.message}`);
       }
+      if (!atualizado && plano.versao) return { error: AVISO_CLASSIFICACAO_ALTERADA };
       if (!atualizado) return { error: "Item do catálogo financeiro não encontrado." };
 
       const inativou = input.is_active === false;
@@ -3114,6 +3149,10 @@ export const crmManageFinancialAccountsAndBudgets: McpToolDefinition<
       ...(input.is_active !== undefined ? { is_active: input.is_active } : {}),
       ...(tipoCatalogo === "recorrencias" ? { created_by_user_id: actorUserId } : {}),
     };
+    const plano = await conferirPlanoDoCatalogo(
+      ctx.supabase, ctx.organizationId, tipoCatalogo, dadosInsercao, undefined,
+    );
+    if (!plano.ok) return { error: plano.mensagem };
     if (temColunaDeMoeda(tipoCatalogo)) {
       const moeda = await moedaConfirmadaDaOrganizacao(ctx.supabase, ctx.organizationId);
       if (!moeda) return { error: "Não foi possível confirmar a moeda da organização." };

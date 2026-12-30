@@ -1,4 +1,4 @@
-import { precoParaCentavos, type Produto } from "@/lib/schemas/produtos";
+import { precoParaCentavos, quantidadeEmEstoque, type Produto } from "@/lib/schemas/produtos";
 
 /**
  * EDITAR O PRODUTO PELA TELA — o texto de quem digita vira o corpo do PATCH.
@@ -118,7 +118,11 @@ export function corpoDaEdicao(
   const descricao = rascunho.descricao.trim();
   const marca = rascunho.marca.trim();
   const categoria = rascunho.categoria.trim();
-  const quantidade = Math.max(0, Math.trunc(Number(rascunho.quantidade.replace(",", ".")) || 0));
+  const textoQuantidade = rascunho.quantidade.trim();
+  const quantidade = Number(textoQuantidade);
+  if (!/^\d+$/.test(textoQuantidade) || !quantidadeEmEstoque.safeParse(quantidade).success) {
+    return { corpo: {}, erro: t("Informe uma quantidade inteira entre 0 e 2147483647.") };
+  }
 
   const corpo: Record<string, unknown> = {};
   if (codigo !== produto.codigo) corpo.codigo = codigo;
@@ -132,6 +136,14 @@ export function corpoDaEdicao(
     corpo.controla_estoque = rascunho.controla_estoque;
   }
   if (quantidade !== produto.quantidade) corpo.quantidade = quantidade;
+  if (corpo.quantidade !== undefined || corpo.controla_estoque !== undefined) {
+    corpo.estoque_esperado = {
+      quantidade: produto.quantidade,
+      controla_estoque: produto.controla_estoque,
+      // Preservar a precisão do PostgreSQL, inclusive os microssegundos.
+      updated_at: produto.updated_at,
+    };
+  }
 
   return { corpo };
 }

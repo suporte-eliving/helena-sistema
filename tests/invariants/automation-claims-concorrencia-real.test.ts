@@ -45,7 +45,7 @@ describe("#3267 — a reserva real serializa dois workers", () => {
       await expect.poll(() => sql("select count(*) from pg_stat_activity where application_name='codex-3267-claim-corrida' and wait_event_type='Lock'"), { timeout: 10_000, interval: 50 }).toBe("1");
       a.stdin.end("commit;\n");
       const [primeira, segunda] = await Promise.all([um.fim, dois.fim]);
-      expect(primeira.split("\n")[0]).toBe("1");
+      expect(primeira.split(/\r?\n/)[0]).toBe("1");
       expect(segunda).toBe("0");
       expect(sql(`select count(*) from automation_rule_contact_claims where rule_id='${REGRAS[0]}' and contact_id='${CONTATOS[0]}'`)).toBe("1");
       expect(sql(reserva(ORGS[0]!, REGRAS[0]!, CONTATOS[1]!))).toBe("1");

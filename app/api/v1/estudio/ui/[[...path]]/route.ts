@@ -59,6 +59,18 @@ async function encaminharParaEstudio(
     return fail("validation_failed", "Caminho inválido.", 422, { requestId });
   }
 
+  // O segundo salto para a API social não conserva o cookie de acompanhamento.
+  // Decida no proxy autenticado, antes de assinar e encaminhar a ação.
+  if (authz.user.support && req.method === "POST" && parsed.data.join("/") === "api/workspace") {
+    const corpo = await req.clone().json().catch(() => null);
+    if (!corpo || typeof corpo.action !== "string") {
+      return fail("validation_failed", "Solicitação inválida do Estúdio.", 422, { requestId });
+    }
+    if (corpo.action === "social_connect_link" || corpo.action === "social_disconnect") {
+      return fail("forbidden", "A vinculação de contas sociais não é permitida durante o acompanhamento.", 403, { requestId });
+    }
+  }
+
   const servico = await garantirEstudioRodando();
   if (!servico.online) {
     return fail(

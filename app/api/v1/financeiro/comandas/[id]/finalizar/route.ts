@@ -23,6 +23,7 @@ import { audit } from "@/lib/audit";
 import { recusaNoFechamento, reciboDeFechamento } from "@/lib/financeiro/recibo-de-comanda";
 import { requireRole } from "@/lib/auth/require-role";
 import { finalizarSchema } from "@/lib/financeiro/comanda";
+import { recusaDoProduto } from "@/lib/financeiro/produto-da-comanda";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -100,7 +101,7 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   });
 
   if (error) {
-    const traduzido = traduzirErro(error.message);
+    const traduzido = recusaDoProduto(error.message) ?? traduzirErro(error.message);
     if (traduzido) {
       return fail(traduzido.code, traduzido.texto, traduzido.status, { requestId });
     }
@@ -116,6 +117,8 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   // quem for ler o audit depois. A função diz qual das duas aconteceu.
   if (!desfecho.ja_finalizada) {
     await audit({
+      organizationId: authz.org.orgId,
+      actorUserId: authz.user.id,
       action: "comanda.finalizada",
       resourceType: "sale",
       resourceId: id,
@@ -123,6 +126,7 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
       metadata: {
         payment_method_id: lido.data.payment_method_id,
         loyalty_points: lido.data.loyalty_points,
+        ...(desfecho.stock_debited !== undefined ? { stock_debited: desfecho.stock_debited } : {}),
       },
     });
   }

@@ -91,13 +91,21 @@ export function totalDoItem(input: {
 }
 
 export const itemSchema = z.object({
+  product_id: z.string().uuid().optional(),
+  product_controls_stock: z.boolean().optional(),
   event_type_id: z.string().uuid().nullish(),
   description: z.string().min(1).max(200),
   attendant_user_id: z.string().uuid().nullish(),
   quantity: z.number().int().min(1).max(999).default(1),
   unit_price_cents: z.number().int().min(0).max(100_000_000),
   discount_cents: z.number().int().min(0).max(100_000_000).default(0),
-});
+}).refine(
+  (v) => v.product_id
+    ? v.product_controls_stock !== undefined && !v.event_type_id && !v.attendant_user_id &&
+      v.discount_cents === 0 && v.unit_price_cents > 0
+    : v.product_controls_stock === undefined,
+  { message: "Escolha um produto ou um serviço por item e confira o preço." },
+);
 
 export const abrirComandaSchema = z.object({
   contact_id: z.string().uuid().nullish(),
@@ -125,5 +133,6 @@ export const finalizarSchema = z.object({
 });
 
 export const estornarSchema = z.object({
+  return_stock: z.boolean().optional(),
   reason: z.string().min(3).max(500),
 });

@@ -104,6 +104,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   }
 
   await audit({
+    organizationId: authz.org.orgId,
+    actorUserId: authz.user.id,
     action: config.auditSaved,
     resourceType: config.tabela,
     resourceId: recordId,
@@ -170,6 +172,8 @@ export async function DELETE(_req: NextRequest, ctx: Ctx): Promise<Response> {
   }
 
   await audit({
+    organizationId: authz.org.orgId,
+    actorUserId: authz.user.id,
     action: config.auditDeleted,
     resourceType: config.tabela,
     resourceId: recordId,

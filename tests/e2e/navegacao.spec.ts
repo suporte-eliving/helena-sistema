@@ -91,20 +91,26 @@ test.describe("navegação agrupada", () => {
     // rolável: seus destinos moram reunidos em Configurações no rodapé fixo —
     // ver os testes de Configurações e de dobra abaixo.
     const titulos = sidebar(page).getByRole("heading");
-    await expect(titulos).toHaveText(["Atendimento", "CRM", "Financeiro", "Análise"]);
+    await expect(titulos).toHaveText(["Atendimento", "CRM", "Marketing", "Financeiro", "Análise"]);
     await expect(sidebar(page).getByRole("heading", { name: "Agente de IA" })).toHaveCount(0);
     await expect(sidebar(page).getByRole("heading", { name: "Canais" })).toHaveCount(0);
 
-    // Atalhos operacionais diários promovidos à barra lateral nos 4 grupos:
+    // Atalhos operacionais diários promovidos à barra lateral nos cinco grupos:
     await expect(sidebar(page).locator('a[href="/app/ai/cases"]')).toHaveText(/Casos/);
     await expect(sidebar(page).locator('a[href="/app/prospecting"]')).toHaveText(/Prospecção/);
     await expect(sidebar(page).locator('a[href="/app/products"]')).toHaveText(/Produtos/);
     await expect(sidebar(page).locator('a[href="/app/estudio"]')).toHaveText(/Estúdio/);
     await expect(sidebar(page).locator('a[href="/app/faturamento"]')).toHaveText(/Faturamento/);
     await expect(sidebar(page).locator('a[href="/app/holding"]')).toHaveText(/Holding/);
-    await expect(sidebar(page).locator('a[href="/app/financeiro"]')).toHaveText(
-      /Ver tudo em Financeiro/,
-    );
+    await expect(sidebar(page).locator('a[href="/app/aprovacao-videos"]')).toHaveText(/Vídeos e imagens/);
+    for (const [destino, grupo] of [
+      ["crm", "CRM"], ["marketing", "Marketing"], ["financeiro", "Financeiro"], ["analise", "Análise"],
+    ]) {
+      const atalho = sidebar(page).getByRole("link", { name: `Ver tudo em ${grupo}`, exact: true });
+      await expect(atalho).toHaveAttribute("href", `/app/${destino}`);
+      await expect(atalho).toHaveText("Ver tudo");
+      await expect(atalho).toBeVisible();
+    }
 
     await page.screenshot({
       path: path.join(EVIDENCE, "nav-sidebar-agrupado.png"),
@@ -264,6 +270,13 @@ test.describe("navegação agrupada", () => {
 
     expect(m.titulosFora, "grupo inteiro invisível é o problema que viemos resolver").toBe(0);
     expect(m.rola, "em 900px o menu inteiro tem de caber sem scroll").toBe(false);
+
+    await page.setViewportSize({ width: 1366, height: 768 });
+    const nav = sidebar(page);
+    await expect.poll(async () => nav.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+    await expect(nav.getByRole("link", { name: "Vídeos e imagens" })).toBeInViewport();
+    await expect(nav.getByRole("link", { name: "Ver tudo em Análise" })).toBeInViewport();
+    await expect(page.getByRole("link", { name: "Configurações", exact: true })).toBeInViewport();
   });
 
   test.describe("mobile", () => {
@@ -299,20 +312,17 @@ test.describe("navegação agrupada", () => {
     await page.setViewportSize({ width: 1280, height: 768 });
     await loginAdmin(page);
 
-    const config = page.getByRole("link", { name: "Configurações" });
+    const config = page.getByRole("link", { name: "Configurações", exact: true });
     await expect(config).toBeVisible();
-
-    const dentroDaNav = await page.evaluate(() => {
-      const nav = document.querySelector('nav[aria-label="Navegação principal"]')!;
-      const link = [...document.querySelectorAll("a")].find(
-        (a) => a.textContent?.trim() === "Configurações",
-      );
-      return nav.contains(link!);
-    });
+    // O estado da conexão é uma descrição acessível. A localização se mede
+    // no próprio link, sem depender da soma de todos os seus textos internos.
+    const dentroDaNav = await config.evaluate((link) =>
+      Boolean(link.closest('nav[aria-label="Navegação principal"]')),
+    );
     expect(dentroDaNav, "Configurações não pode depender de scroll para aparecer").toBe(false);
   });
 
-  test("um agent vê apenas os 4 grupos operacionais e não vê atalhos restritos a manager/admin", async ({
+  test("um agent vê os cinco grupos operacionais e não vê atalhos restritos a manager/admin", async ({
     page,
   }) => {
     await login(page, creds.users.agent!.email);
@@ -320,12 +330,17 @@ test.describe("navegação agrupada", () => {
     await expect(sidebar(page).getByRole("heading")).toHaveText([
       "Atendimento",
       "CRM",
+      "Marketing",
       "Financeiro",
       "Análise",
     ]);
     await expect(sidebar(page).getByRole("heading", { name: "Canais" })).toHaveCount(0);
     await expect(sidebar(page).getByRole("heading", { name: "Agente de IA" })).toHaveCount(0);
     await expect(sidebar(page).getByRole("link", { name: "Prospecção" })).toHaveCount(0);
+    await expect(sidebar(page).getByRole("link", { name: "Vídeos e imagens" })).toBeVisible();
+    await expect(sidebar(page).getByRole("link", { name: "Estúdio" })).toBeVisible();
+    await expect(sidebar(page).getByRole("link", { name: "Campanhas", exact: true })).toHaveCount(0);
+    await expect(sidebar(page).getByRole("link", { name: "Meta Ads" })).toHaveCount(0);
     await expect(sidebar(page).getByRole("link", { name: "Holding" })).toHaveCount(0);
   });
 

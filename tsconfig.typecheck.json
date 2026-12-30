@@ -15,6 +15,12 @@
   // A cobertura de tipos NÃO cai: é este arquivo que o `pnpm typecheck` usa,
   // e ele reinclui o que o outro exclui.
   "extends": "./tsconfig.json",
+  // Há dois testes homônimos. A expansão de **/*.tsx omite o da tela
+  // quando já existe o .ts da regra de negócio. Inclua as duas raízes.
+  "files": [
+    "tests/unit/janela-de-atendimento.test.ts",
+    "tests/unit/janela-de-atendimento.test.tsx"
+  ],
   "include": [
     "next-env.d.ts",
     "**/*.ts",

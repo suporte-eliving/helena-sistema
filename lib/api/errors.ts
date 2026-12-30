@@ -234,6 +234,18 @@ export const ApiErrorCodes = {
 
   // 429
   rate_limited: "rate_limited",
+  marketing_post_nao_encontrado: "marketing_post_nao_encontrado", // 404
+  marketing_revisao_desatualizada: "marketing_revisao_desatualizada", // 409: edição concorrente ou revisão superada
+  marketing_aprovacao_obrigatoria: "marketing_aprovacao_obrigatoria", // 422: tentativa de publicar/agendar sem aprovação da revisão atual
+  marketing_destino_nao_autorizado: "marketing_destino_nao_autorizado", // 403: conta/destino não autorizado para a empresa ou operador
+  marketing_destino_duplicado: "marketing_destino_duplicado", // 409: mesma identidade social selecionada duas vezes no mesmo envio
+  marketing_formato_incompativel: "marketing_formato_incompativel", // 422: formato/mídia incompatível com a capacidade verificada do destino
+  marketing_midia_invalida: "marketing_midia_invalida", // 422: MIME real, tamanho, duração, proporção ou URL pública recusados
+  marketing_link_aprovacao_invalido: "marketing_link_aprovacao_invalido", // 404/410: token inexistente, revogado ou de revisão anterior
+  marketing_link_aprovacao_expirado: "marketing_link_aprovacao_expirado", // 410: prazo do link externo expirou
+  marketing_link_relatorio_invalido: "marketing_link_relatorio_invalido", // 404/410: link de relatório revogado, expirado ou inexistente
+  marketing_conexao_invalida: "marketing_conexao_invalida", // 422/502: credencial recusada pelo conector social
+  marketing_janela_resposta_expirada: "marketing_janela_resposta_expirada", // 422: janela oficial de resposta da rede encerrada
 
   // ─── ANÚNCIOS, eixo de LEITURA (0214) ───
   //

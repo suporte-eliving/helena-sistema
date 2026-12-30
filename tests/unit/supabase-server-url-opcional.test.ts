@@ -216,8 +216,10 @@ describe("urlDoSupabaseNoServidor — PRESENTE aponta o servidor para a URL nova
       }),
     );
     vi.stubGlobal("fetch", (entrada: string | URL | Request) => {
-      alvos.push(String(typeof entrada === "string" ? entrada : (entrada as Request).url ?? entrada));
-      return Promise.resolve(new Response("[]", { status: 200 }));
+      const alvo = String(typeof entrada === "string" ? entrada : (entrada as Request).url ?? entrada);
+      alvos.push(alvo);
+      const corpo = alvo.startsWith("https://redis-de-teste.exemplo") ? JSON.stringify({ result: "PONG" }) : "[]";
+      return Promise.resolve(new Response(corpo, { status: 200 }));
     });
 
     const { GET } = await import("@/app/api/v1/health/route");

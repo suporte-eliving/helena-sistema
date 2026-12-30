@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useT } from "@/hooks/i18n/useT";
 import { useBoard } from "@/hooks/kanban/useBoard";
+import { AvisoDeAtualizacao } from "./AvisoDeAtualizacao";
 import { useDensidadeDoQuadro } from "@/hooks/kanban/useDensidadeDoQuadro";
 
 function formatError(err: unknown, t: (texto: string) => string): string {
@@ -135,7 +136,9 @@ export function PipelinePageClient({
    * Quadro e Calendário continuam exatamente como hoje: as duas olham o mesmo
    * funil, e uma delas (o quadro) é quem alimenta o calendário.
    */
-  const { data, isLoading, error, pulses, realtimeStatus, seguranca } = useBoard(
+  const {
+    data, isLoading, error, pulses, realtimeStatus, seguranca, dataUpdatedAt, isFetching, refetch,
+  } = useBoard(
     pipelineId,
     searchParams.get("lead"),
     // Funil arquivado só tem o quadro (#1298): com `?visao=lista` na URL a lista
@@ -449,6 +452,21 @@ export function PipelinePageClient({
           )}
         </div>
       </header>
+      {visaoEfetiva === "quadro" && !arquivado && !error && data &&
+        data.pipeline.id === pipelineId && data.pipeline.organization_id === funilInicial.organization_id && (
+          <AvisoDeAtualizacao
+            key={JSON.stringify([funilInicial.organization_id, pipelineId])}
+            empresa={funilInicial.organization_id}
+            funil={pipelineId}
+            canal={realtimeStatus.toLowerCase()}
+            visiveis={filteredLeads}
+            pedido={searchParams.get("lead")}
+            atualizadoEm={dataUpdatedAt}
+            lendo={isFetching}
+            divergencia={seguranca.ultimaDivergencia}
+            atualizar={() => void refetch()}
+          />
+        )}
       {arquivado && (
         <p
           className="rounded-lg border border-border bg-surface-elevated/50 px-3.5 py-2.5 text-sm leading-relaxed text-text-muted"

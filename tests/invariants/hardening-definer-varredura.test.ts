@@ -127,6 +127,14 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "interno é fechado por organization_id.",
   },
   {
+    fn: "fn_estornar_comanda_com_reposicao(uuid,uuid,text)",
+    razao:
+      "A rota de estorno usa a sessão e só chama esta RPC com devolução física explícita. " +
+      "Exige vínculo gerencial ativo, MFA e ausência de suporte. O estorno e a reposição " +
+      "são indivisíveis sob trava da venda e dos produtos da empresa. A sessão comum " +
+      "não pode marcar o estoque como devolvido por UPDATE direto em sales.",
+  },
+  {
     fn: "fn_estornar_comanda(uuid,uuid,text)",
     razao:
       "POST app/api/v1/financeiro/comandas/[id]/estornar/route.ts usa createClient da " +

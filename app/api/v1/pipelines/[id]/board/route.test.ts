@@ -25,14 +25,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
-vi.mock("@/lib/auth/server", () => ({
-  loadAuthUser: vi.fn(async () => ({
-    id: "11111111-1111-4111-8111-111111111111",
-    idioma: "pt-BR",
-  })),
-}));
+vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 
-import { PIPE, funilRow, makeDb, negocio } from "@/tests/helpers/stages-db-double";
+import { PIPE, authOk, funilRow, makeDb, negocio } from "@/tests/helpers/stages-db-double";
 
 const STAGE = "e2";
 const DIA = 24 * 60 * 60 * 1000;
@@ -80,6 +75,7 @@ const COM_RECORTE = [
 const SEM_RECORTE = QUADRO.map((l) => l.id).sort();
 
 function dbDoFunil(settings: Record<string, unknown>, leads = QUADRO) {
+  authOk();
   return makeDb({
     pipelines: [funilRow({ id: PIPE, name: "Pedidos", settings })],
     leads,

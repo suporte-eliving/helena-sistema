@@ -130,10 +130,11 @@ export interface PicsartSocialPublishRecord {
 	caption: string;
 	captionsByPlatform?: Record<string, string>;
 	postId?: string | null;
+	marketingPostId?: string;
 	mediaUrl?: string;
 	scheduledFor?: string | null;
 	timezone?: string | null;
-	status: "scheduled" | "publishing" | "published" | "failed";
+	status: "scheduled" | "publishing" | "published" | "failed" | "review" | "draft" | "unconfirmed";
 	createdAt: string;
 	submittedAt?: string | null;
 	contentHash?: string | null;

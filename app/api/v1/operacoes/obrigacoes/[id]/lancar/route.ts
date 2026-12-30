@@ -102,6 +102,8 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   };
 
   await audit({
+    organizationId: authz.org.orgId,
+    actorUserId: authz.user.id,
     action: "operacoes.tax_obligation_settled",
     resourceType: "erp_tax_obligations",
     resourceId: obligationId,

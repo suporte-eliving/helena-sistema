@@ -172,7 +172,7 @@ describe("repetição da mesma intenção depois de recarregar a página", () =>
     ["item", (req: NextRequest) => incluir(req, ctx()), item, 200],
     ["proposta", propor, proposta, 201],
     ["vídeo", enviar, video, 200],
-  ] as const)("%s volta ao mesmo recurso e audita só uma vez", async (_, executar, entrada, status) => {
+  ] as const)("%s volta ao mesmo recurso e audita só uma vez", async (tipo, executar, entrada, status) => {
     const chave = randomUUID();
     const primeira = await executar(pedido(entrada, chave));
     expect(primeira.status).toBe(status);
@@ -182,6 +182,14 @@ describe("repetição da mesma intenção depois de recarregar a página", () =>
     expect(outra.status).toBe(status);
     expect((await outra.json()).data.id).toBe(recibo.id);
     expect(teste.auditoria).toHaveBeenCalledTimes(1);
+    if (tipo === "caixa" || tipo === "comanda" || tipo === "item") {
+      expect(teste.auditoria).toHaveBeenCalledWith(expect.objectContaining({
+        organizationId: teste.org, actorUserId: teste.ator,
+        action: { caixa: "financeiro.lancamento_criado", comanda: "comanda.aberta", item: "comanda.item_incluido" }[tipo],
+      }));
+      expect(JSON.stringify(teste.auditoria.mock.calls)).not.toContain(caixa.description);
+      expect(JSON.stringify(teste.auditoria.mock.calls)).not.toContain(item.description);
+    }
     expect(linhas(chaves)).toHaveLength(1);
     const resposta = linhas(chaves)[0]!.response_body as Linha;
     expect(Object.keys(resposta).sort()).toEqual(["assinatura", "id"]);

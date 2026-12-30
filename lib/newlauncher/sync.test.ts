@@ -43,6 +43,7 @@ interface Row {
 function createFakeAdminDb(
   initial: Record<string, Row[]>,
   falhaAoGravarLead?: "erro" | "sem_linha" | "excecao",
+  interromperAtividade = false,
 ) {
   const tables: Record<string, Row[]> = {};
   for (const [name, rows] of Object.entries(initial)) {
@@ -94,6 +95,9 @@ function createFakeAdminDb(
     const execute = (): { data: unknown; error: null } => {
       const table = getTable();
       if (mode === "insert") {
+        if (interromperAtividade && tableName === "crm_lead_activities") {
+          throw new Error("detalhe externo de teste");
+        }
         const items = Array.isArray(payload) ? payload : [payload];
         const inserted: Row[] = [];
         for (const item of items) {
@@ -216,12 +220,13 @@ function createFakeAdminDb(
     return builder;
   }
 
+  const rpc = vi.fn().mockResolvedValue({ data: null, error: { message: "pgcrypto_not_configured" } });
   const client = {
     from: (tableName: string) => makeBuilder(tableName),
-    rpc: vi.fn().mockResolvedValue({ data: null, error: { message: "pgcrypto_not_configured" } }),
+    rpc,
   } as unknown as SupabaseClient;
 
-  return { client, tables, leituras, pagina, funil };
+  return { client, tables, leituras, pagina, funil, rpc };
 }
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
@@ -434,6 +439,9 @@ describe("newlauncher sync — entrada (NewLauncher → CRM)", () => {
     const cf = lead.custom_fields as Record<string, unknown>;
     expect(cf.newlauncher_launcher_ativo).toBe(true);
     expect(cf.newlauncher_customer_id).toBe("nl-cust-74");
+    expect(db.tables.crm_lead_activities![0]).toMatchObject({
+      type: "stage_changed", source_id: null, metadata: { external_source_id: "nl-cust-74" },
+    });
     expect(cf.newlauncher_quick_code).toBe("Q74");
     expect(cf.newlauncher_devices_count).toBe(2);
     expect(cf.newlauncher_sync_hash).toMatch(/^[0-9a-f]{64}$/);
@@ -510,6 +518,9 @@ describe("newlauncher sync — entrada (NewLauncher → CRM)", () => {
     expect(db.tables.crm_tasks!.find((t) => t.id === "tk-2")!.status).toBe("pending");
     expect(db.tables.crm_lead_activities).toHaveLength(1);
     expect(String(db.tables.crm_lead_activities![0]!.reason)).toContain("PIX");
+    expect(db.tables.crm_lead_activities![0]).toMatchObject({
+      source_id: null, metadata: { external_source_id: "nl-pix-1" },
+    });
   });
 
   it("regra crítica: customer.deleted e customer.unlinked NÃO movem o card para Cancelado — mantêm assinatura de TV intacta", async () => {
@@ -568,9 +579,12 @@ describe("newlauncher sync — entrada (NewLauncher → CRM)", () => {
     expect(db.tables.crm_lead_activities![0]!.reason).toBe(
       "Launcher/VPN desvinculada no NewLauncher — assinatura de TV mantida intacta",
     );
+    expect(db.tables.crm_lead_activities![0]).toMatchObject({
+      source_id: null, metadata: { external_source_id: "nl-rob-1" },
+    });
   });
 
-  it("device.status_changed com sos=true adiciona tag sos-tv e cria tarefa urgente", async () => {
+  it.each([false, true])("device.status_changed com sos=true cria tarefa urgente (interrupção da timeline: %s)", async (falha) => {
     const db = createFakeAdminDb({
       crm_leads: [
         {
@@ -587,11 +601,13 @@ describe("newlauncher sync — entrada (NewLauncher → CRM)", () => {
       ],
       crm_tasks: [],
       crm_lead_activities: [],
-    });
+    }, undefined, falha);
+    db.rpc.mockResolvedValue({ error: null });
 
     const res = await processNewLauncherInboundEvent(db.client, ORG_ID, BASE_CONFIG, {
       event: "device.status_changed",
       customer_id: "nl-sos-1",
+      device_id: "dev-sos-1",
       locked: true,
       sos: true,
       devices_count: 1,
@@ -604,6 +620,20 @@ describe("newlauncher sync — entrada (NewLauncher → CRM)", () => {
     );
     expect(db.tables.crm_tasks).toHaveLength(1);
     expect(db.tables.crm_tasks![0]!.priority).toBe("urgent");
+    if (falha) {
+      expect(db.tables.crm_lead_activities).toHaveLength(0);
+      expect(db.rpc).toHaveBeenCalledWith("emit_event", expect.objectContaining({
+        p_event_type: "crm.activity_write_failed",
+        p_payload: { activity_type: "note", origem: "newlauncher.webhook", erro: "activity_insert_failed" },
+      }));
+      const alertas = JSON.stringify(db.rpc.mock.calls);
+      expect(alertas).not.toContain("dev-sos-1");
+      expect(alertas).not.toContain("detalhe externo");
+      return;
+    }
+    expect(db.tables.crm_lead_activities![0]).toMatchObject({
+      source_id: null, metadata: { external_source_id: "dev-sos-1" },
+    });
   });
 
   it("device.status_changed não duplica tarefa SOS, lê customer.devices_count, audita effectiveLocked/effectiveSos e fecha tarefa + remove sos-tv quando sos=false", async () => {
@@ -662,6 +692,9 @@ describe("newlauncher sync — entrada (NewLauncher → CRM)", () => {
     expect(db.tables.crm_tasks![0]!.status).toBe("done");
     const lastActivity = db.tables.crm_lead_activities![db.tables.crm_lead_activities!.length - 1]!;
     expect(String(lastActivity.reason)).toContain("SOS resolvido");
+    expect(lastActivity).toMatchObject({
+      source_id: null, metadata: { external_source_id: "nl-sos-2" },
+    });
     expect(auditMock).toHaveBeenLastCalledWith(
       expect.objectContaining({
         metadata: expect.objectContaining({ locked: false, sos: false, sos_tasks_resolved: 1 }),
@@ -1554,6 +1587,73 @@ describe("newlauncher sync — saída (CRM → NewLauncher) e anti-loop", () => 
   });
   const responder = (retorno: unknown) =>
     vi.fn(async () => new Response(JSON.stringify(retorno), { status: 200 }));
+
+  it.each([
+    ["lead.paid", "503"],
+    ["lead.paid", "429"],
+    ["lead.paid", "timeout"],
+    ["lead.cancelled", "503"],
+    ["lead.cancelled", "429"],
+    ["lead.cancelled", "timeout"],
+  ] as const)("não repete %s sem recibo após %s", async (event, falha) => {
+    const db = await baseSaida(1);
+    const aplicados: string[] = [];
+    const remoto = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const payload = JSON.parse(String(init?.body)) as { event: string; lead: { crm_lead_id: string } };
+      aplicados.push(`${payload.event}:${payload.lead.crm_lead_id}`);
+      if (aplicados.length > 1) return new Response(JSON.stringify({ data: aceito("ld-1") }));
+      if (falha === "timeout") throw new DOMException("tempo excedido", "AbortError");
+      return new Response("", { status: Number(falha) });
+    });
+    const r = await syncLeadToNewLauncher({
+      organizationId: ORG_ID, leadId: "ld-1", event, admin: db.client, fetchImpl: remoto,
+    });
+    expect(aplicados).toEqual([`${event}:ld-1`]);
+    expect(r).toMatchObject({ sent: false, reason: "delivery_uncertain" });
+    expect(r.error).toContain("antes de reenviar");
+    expect(r.remote_accepted).toBeUndefined();
+    expect((db.tables.crm_leads![0]!.custom_fields as Row).newlauncher_sync_hash).toBeUndefined();
+    expect((db.tables.organizations![0]!.settings as { newlauncher_sync: Row }).newlauncher_sync)
+      .toMatchObject({ last_sync_status: "error", last_sync_error: r.error });
+  });
+
+  it("não atribui a uma nova assinatura um recibo de pagamento sem referência ao lead", async () => {
+    const db = await baseSaida(1);
+    const remoto = responder({ success: true, data: { action: "updated", customer_id: "sem-referencia" } });
+    const r = await syncLeadToNewLauncher({
+      organizationId: ORG_ID, leadId: "ld-1", event: "lead.paid", admin: db.client, fetchImpl: remoto,
+    });
+    expect(remoto).toHaveBeenCalledTimes(1);
+    expect(r).toMatchObject({ sent: false, reason: "delivery_uncertain" });
+    expect((db.tables.crm_leads![0]!.custom_fields as Row).newlauncher_customer_id).toBeUndefined();
+  });
+
+  it("confirma o pagamento com o recibo do próprio lead e preserva a recusa 422", async () => {
+    const db = await baseSaida(1);
+    const recusa = vi.fn(async () => new Response("", { status: 422 }));
+    const recusado = await syncLeadToNewLauncher({
+      organizationId: ORG_ID, leadId: "ld-1", event: "lead.paid", admin: db.client, fetchImpl: recusa,
+    });
+    expect(recusado).toMatchObject({ sent: false, status: 422, error: "HTTP 422" });
+    expect(recusa).toHaveBeenCalledTimes(1);
+    const remoto = responder({ success: true, data: aceito("ld-1") });
+    const recebido = await syncLeadToNewLauncher({
+      organizationId: ORG_ID, leadId: "ld-1", event: "lead.paid", admin: db.client, fetchImpl: remoto,
+    });
+    expect(remoto).toHaveBeenCalledTimes(1);
+    expect(recebido).toMatchObject({ sent: true, customer_id: "cliente-ld-1" });
+  });
+
+  it("mantém a retentativa de atualização de dados protegida pelo hash no destinatário", async () => {
+    const db = await baseSaida(1);
+    const remoto = responder({ data: aceito("ld-1") });
+    remoto.mockResolvedValueOnce(new Response("", { status: 503 }));
+    const r = await syncLeadToNewLauncher({
+      organizationId: ORG_ID, leadId: "ld-1", event: "lead.updated", admin: db.client, fetchImpl: remoto,
+    });
+    expect(remoto).toHaveBeenCalledTimes(2);
+    expect(r).toMatchObject({ sent: true, customer_id: "cliente-ld-1" });
+  });
 
   const ping = {
     event: "sync.ping",

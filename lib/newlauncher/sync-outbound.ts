@@ -264,6 +264,8 @@ async function postSignedToNewLauncher(params: {
         },
         body: rawBody,
         signal: controller.signal,
+        // Um 307/308 também pode repetir o POST sem passar pelo laço de tentativas.
+        ...(maxRetries === 0 ? { redirect: "error" as const } : {}),
       });
 
       lastLatency = Date.now() - started;
@@ -366,6 +368,9 @@ async function registrarAceite(
     return false;
   }
 }
+
+const ENTREGA_INCERTA =
+  "O CRM não conseguiu confirmar a sincronização. Confira o resultado antes de reenviar.";
 
 const FALHA_CONCILIACAO =
   "NewLauncher aceitou, mas o CRM não confirmou a gravação. Confira o vínculo antes de reenviar.";
@@ -488,7 +493,12 @@ async function runSyncLeadToNewLauncher(params: {
     const targetUrl = buildNewLauncherSyncEndpoint(config.base_url, config.tenant_slug);
     validateNewLauncherOutboundUrl(targetUrl);
 
+    // O destinatário deduplica atualizações por hash, mas trata cada
+    // pagamento ou cancelamento como uma instrução nova. Até um 429 de
+    // intermediário pode chegar sem comprovação de recusa pelo parceiro.
+    const semRepeticao = params.event === "lead.paid" || params.event === "lead.cancelled";
     const postResult = await postSignedToNewLauncher({
+      maxRetries: semRepeticao ? 0 : MAX_RETRIES,
       url: targetUrl,
       secret,
       payload: {
@@ -500,19 +510,24 @@ async function runSyncLeadToNewLauncher(params: {
     });
 
     if (!postResult.ok) {
+      const { status } = postResult;
+      const incerto = semRepeticao && (
+        status < 400 || status >= 500 || status === 408 || status === 425 || status === 429
+      );
+      const error = incerto ? ENTREGA_INCERTA : postResult.error ?? `HTTP ${status}`;
       logger.warn("[newlauncher.outbound] falha ao sincronizar lead para NewLauncher", {
         organizationId: params.organizationId,
         leadId: params.leadId,
         event: params.event,
         status: postResult.status,
-        error: postResult.error,
+        error,
       });
       await updateNewLauncherSyncTelemetry(admin, params.organizationId, {
         last_sync_status: "error",
-        last_sync_error: postResult.error ?? `HTTP ${postResult.status}`,
+        last_sync_error: error,
         last_sync_direction: "outbound",
       });
-      return { sent: false, status: postResult.status, error: postResult.error };
+      return { sent: false, status, error, ...(incerto ? { reason: "delivery_uncertain" } : {}) };
     }
 
     const envelope = asObject(postResult.body);
@@ -522,15 +537,23 @@ async function runSyncLeadToNewLauncher(params: {
       rejeitado(envelope) ||
       !aceite ||
       (item.event != null && item.event !== params.event) ||
-      ("crm_lead_id" in item && item.crm_lead_id !== lead.id)
+      ("crm_lead_id" in item && item.crm_lead_id !== lead.id) ||
+      // Compatibilidade com recibos antigos sem crm_lead_id: o vínculo
+      // conhecido é a única referência segura nesse formato.
+      (semRepeticao && !("crm_lead_id" in item) && aceite.customerId !== leadPayload.newlauncher_customer_id)
     ) {
-      const error = "O NewLauncher não confirmou o lead enviado.";
+      const error = semRepeticao ? ENTREGA_INCERTA : "O NewLauncher não confirmou o lead enviado.";
       await updateNewLauncherSyncTelemetry(admin, params.organizationId, {
         last_sync_status: "error",
         last_sync_error: error,
         last_sync_direction: "outbound",
       });
-      return { sent: false, status: postResult.status, error };
+      return {
+        sent: false,
+        status: postResult.status,
+        error,
+        ...(semRepeticao ? { reason: "delivery_uncertain" } : {}),
+      };
     }
 
     const {

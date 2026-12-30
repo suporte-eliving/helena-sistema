@@ -39,6 +39,30 @@ export function VersionFooter({
     ? `${titulo} — ${t("Execução não confirmada")}`
     : titulo;
 
+  // Identificador incorporado à cópia local. Ele não comprova a execução de
+  // uma versão oficial e não interfere na decisão de atualização do servidor.
+  const pacote = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?\/?$/.test(
+    process.env.NEXT_PUBLIC_APP_URL ?? "",
+  ) && /^(R[1-9][0-9]{0,4}[a-z]?)-([0-9a-f]{8})$/.exec(process.env.NEXT_PUBLIC_HELENA_TEST_BUILD ?? "");
+  if (pacote && !label && !alerta && data.identity?.status !== "confirmed") {
+    const [, revisao, identificador] = pacote;
+    const nome = `${t("Homologação local")} · ${revisao}`;
+    const codigo = `${t("Pacote")} ${identificador}`;
+    // O pacote vem da compilação. Só o servidor compara a aplicação e os
+    // demais serviços, e uma divergência não é apenas falta de informação.
+    const estado = data.identity?.status === "divergent"
+      ? t("Este código identifica o pacote usado na compilação. Os serviços informaram versões ou revisões diferentes.")
+      : t("Este código identifica o pacote usado na compilação. Falta confirmar se todos os serviços executam a mesma versão.");
+    const detalhe = `${nome} — ${codigo} — ${estado}`;
+    return (
+      <p className={cn("px-3 py-1 text-[11px] text-text-muted", collapsed && "px-1 text-center")}
+        title={detalhe} role="status" aria-label={detalhe}>
+        <span className="block truncate">{collapsed ? revisao : nome}</span>
+        {!collapsed && <span className="block truncate tabular-nums">{codigo}</span>}
+      </p>
+    );
+  }
+
   const instalada = (
     <p
       className={cn(

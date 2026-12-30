@@ -1,5 +1,6 @@
 "use client";
 
+import { ContentVideoPreview } from "./content-video-preview";
 import { ExportQualitySummary } from "./export-quality-summary";
 import { useMemo, useState } from "react";
 import Link from "next/link";
@@ -191,20 +192,11 @@ function ContentTaskCard({ task }: { task: EditTask }) {
 					previewIsImage ? (
 						<img src={assetUrl(preview.id)} alt={preview.name} />
 					) : (
-						<video
-							preload="metadata"
-							muted
-							playsInline
-							loop
-							src={assetUrl(preview.id) + "#t=0.5"}
-							onMouseEnter={({ currentTarget }) =>
-								void currentTarget.play().catch(() => undefined)
-							}
-							onMouseLeave={({ currentTarget }) => currentTarget.pause()}
-							onLoadedMetadata={({ currentTarget }) => {
-								if (Number.isFinite(currentTarget.duration))
-									setDuration(currentTarget.duration);
-							}}
+						<ContentVideoPreview
+							key={preview.id}
+							src={assetUrl(preview.id)}
+							name={preview.name}
+							onDuration={setDuration}
 						/>
 					)
 				) : (
@@ -408,16 +400,10 @@ function StandaloneAssetCard({ asset }: { asset: ContentAsset }) {
 				{isImg ? (
 					<img src={assetUrl(asset.id)} alt={asset.name} />
 				) : (
-					<video
-						preload="metadata"
-						muted
-						playsInline
-						loop
-						src={assetUrl(asset.id) + "#t=0.5"}
-						onMouseEnter={({ currentTarget }) =>
-							void currentTarget.play().catch(() => undefined)
-						}
-						onMouseLeave={({ currentTarget }) => currentTarget.pause()}
+					<ContentVideoPreview
+						key={asset.id}
+						src={assetUrl(asset.id)}
+						name={asset.name}
 					/>
 				)}
 				<span className={"ops-badge " + (isPublished ? "published" : "review")}>

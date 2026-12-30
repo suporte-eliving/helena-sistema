@@ -1,15 +1,26 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ApiError } from "@/lib/api/types";
+import { CODIGO_ORG_DIVERGENTE, HEADER_ORG_DA_ABA } from "@/lib/auth/org-da-aba";
 import { RedesSociaisClient } from "./RedesSociaisClient";
-const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), remove: vi.fn() }));
+const h = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+  remove: vi.fn(),
+  org: vi.fn(),
+  params: vi.fn(),
+}));
+vi.mock("@/hooks/auth/AuthProvider", () => ({ useActiveOrg: h.org }));
 vi.mock("@/lib/api/client", () => ({ apiClient: { get: h.get, post: h.post, delete: h.remove } }));
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
+vi.mock("next/navigation", () => ({ useSearchParams: h.params }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 vi.mock("./ChannelAiAccess", () => ({ ChannelAiAccess: () => <div>IA pausada</div> }));
 beforeEach(() => {
   cleanup();
   vi.clearAllMocks();
+  h.org.mockReturnValue({ orgId: "org-a" });
+  h.params.mockReturnValue(new URLSearchParams());
 });
 function mount() {
   render(
@@ -197,4 +208,96 @@ it("ressincroniza o webhook do canal social pela origem atual, sem desconectar",
       account_id: "a",
     }),
   );
+});
+
+function perfilDeTeste(username: string) {
+  return {
+    data: {
+      configured: true,
+      label: "Partner",
+      networks: [{ id: "instagram", label: "Instagram" }],
+      accounts: [
+        { id: "a", platform: "instagram", username, active: true, inbox_supported: true, channel: null },
+      ],
+      orphaned_channels: [],
+    },
+  };
+}
+
+function organizacaoAlterada() {
+  return new ApiError(409, CODIGO_ORG_DIVERGENTE, undefined, "teste");
+}
+
+it("não consulta contas sem organização ativa", () => {
+  h.org.mockReturnValue(null);
+  mount();
+  expect(screen.getByRole("alert").textContent).toContain("Sem organização ativa.");
+  expect(h.get).not.toHaveBeenCalled();
+  expect(h.post).not.toHaveBeenCalled();
+});
+
+it("declara a organização da aba em cada leitura e impede usar o resultado antigo após a troca em outra aba", async () => {
+  h.get.mockResolvedValueOnce(perfilDeTeste("Conta A")).mockRejectedValueOnce(organizacaoAlterada());
+  mount();
+  await screen.findByText("Conta A");
+  fireEvent.click(screen.getByRole("button", { name: "Atualizar" }));
+  await screen.findByRole("button", { name: "Recarregar a página" });
+  expect(h.get).toHaveBeenCalledTimes(2);
+  for (const [rota, opcoes] of h.get.mock.calls) {
+    expect(rota).toBe("/api/v1/channels/social");
+    expect(opcoes.headers[HEADER_ORG_DA_ABA]).toBe("org-a");
+  }
+  expect(screen.queryByText("Conta A")).toBeNull();
+  expect(screen.queryByText("Carregando…")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Reconfigurar integração" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Desconectar conta" })).toBeNull();
+  expect(h.post).not.toHaveBeenCalled();
+});
+
+it("uma divergência na escrita também interrompe as ações e não reenvia a operação", async () => {
+  h.get.mockResolvedValue(perfilDeTeste("Conta A"));
+  h.post.mockRejectedValueOnce(organizacaoAlterada());
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Verificar conexão" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("organização diferente");
+  expect(screen.queryByText("Conta A")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Reconfigurar integração" })).toBeNull();
+  expect(h.post).toHaveBeenCalledTimes(1);
+});
+
+it("separa o cache e descarta a confirmação antiga ao mudar a empresa na tela", async () => {
+  const cache = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+  const tela = () => (
+    <QueryClientProvider client={cache}>
+      <RedesSociaisClient />
+    </QueryClientProvider>
+  );
+  h.get.mockResolvedValueOnce(perfilDeTeste("Conta A")).mockResolvedValueOnce(perfilDeTeste("Conta B"));
+  const { rerender } = render(tela());
+  fireEvent.click(await screen.findByRole("button", { name: "Desconectar conta" }));
+  await screen.findByText("Desconectar esta conta?");
+  h.org.mockReturnValue({ orgId: "org-b" });
+  rerender(tela());
+  expect(screen.queryByText("Conta A")).toBeNull();
+  expect(screen.queryByText("Desconectar esta conta?")).toBeNull();
+  expect(await screen.findByText("Conta B")).toBeTruthy();
+  expect(h.get).toHaveBeenLastCalledWith(
+    "/api/v1/channels/social",
+    expect.objectContaining({ headers: { [HEADER_ORG_DA_ABA]: "org-b" } }),
+  );
+  expect(h.post).not.toHaveBeenCalled();
+});
+
+it("não anuncia sucesso pelo retorno da URL se a leitura falhar e permite recuperar o painel", async () => {
+  h.params.mockReturnValue(new URLSearchParams("connected=1"));
+  h.get.mockRejectedValueOnce(new Error("Credencial recusada")).mockResolvedValueOnce(perfilDeTeste("Conta A"));
+  mount();
+  expect((await screen.findByRole("alert")).textContent).toContain("Credencial recusada");
+  expect(screen.queryByText("Carregando…")).toBeNull();
+  expect(screen.queryByText(/Autorização concluída/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Reconfigurar integração" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Atualizar" }));
+  await screen.findByText("Conta A");
+  expect(screen.getByText(/Autorização concluída/)).toBeTruthy();
+  expect(h.post).not.toHaveBeenCalled();
 });

@@ -117,6 +117,7 @@ export const updateDriveConfigSchema = z.object({
 export type UpdateDriveConfigInput = z.infer<typeof updateDriveConfigSchema>;
 
 export const updateVideoItemSchema = z.object({
+  expectedUpdatedAt: z.string().datetime({ offset: true }).optional(),
   title: z.string().trim().min(1).max(200).optional(),
   characterName: z.string().trim().min(1).max(80).optional(),
   captionInstagram: z.string().max(2200).optional(),
@@ -129,6 +130,8 @@ export const updateVideoItemSchema = z.object({
 });
 
 export const approveVideoSchema = z.object({
+  title: updateVideoItemSchema.shape.title,
+  expectedUpdatedAt: z.string().datetime({ offset: true }).optional(),
   mode: z.enum(["auto_grid", "immediate", "manual_schedule"]).default("auto_grid"),
   scheduledFor: z.string().datetime().optional(),
   captionInstagram: z.string().max(2200).optional(),
@@ -140,6 +143,7 @@ export const approveVideoSchema = z.object({
 });
 
 export const bulkApproveVideosSchema = z.object({
+  expectedUpdates: z.record(z.string().uuid(), z.string().datetime({ offset: true })).optional(),
   videoIds: z.array(z.string().uuid()).min(1).max(200),
   mode: z.enum(["auto_grid", "immediate"]).default("auto_grid"),
   targetAccounts: z.array(videoTargetAccountSchema).max(20).optional(),
@@ -148,6 +152,7 @@ export const bulkApproveVideosSchema = z.object({
 });
 
 export const rejectVideoSchema = z.object({
+  expectedUpdatedAt: z.string().datetime({ offset: true }).optional(),
   reason: z.string().trim().max(500).default(""),
 });
 
@@ -228,6 +233,7 @@ export interface SocialVideoQueueRecord {
   id: string;
   organization_id: string;
   drive_file_id: string;
+  drive_md5?: string | null;
   drive_file_name: string;
   drive_web_view_link: string | null;
   drive_thumbnail_link: string | null;

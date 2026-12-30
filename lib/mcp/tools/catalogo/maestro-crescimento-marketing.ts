@@ -122,9 +122,9 @@ export const TOOLS_MAESTRO_CRESCIMENTO_MARKETING = declararTools([
   {
     name: "crm_estudio_create_or_publish_content",
     category: "write",
-    rotulo: "Criar legenda, locução ou publicar mídia do Estúdio",
+    rotulo: "Criar legenda ou locução e pedir revisão da mídia",
     explicacao:
-      "Gera legendas para redes sociais, sintetiza locução em áudio ou publica e agenda vídeos e imagens nas contas conectadas.",
+      "Gera legendas para redes sociais, sintetiza locução em áudio ou envia vídeos e imagens para aprovação no Marketing.",
     oQueToca: "Estúdio de conteúdo",
     risco: "atencao",
     pacotes: [],
@@ -153,6 +153,72 @@ export const TOOLS_MAESTRO_CRESCIMENTO_MARKETING = declararTools([
     risco: "atencao",
     pacotes: [],
     modulo: "estudio_conteudo",
+    apenasHumano: true,
+  },
+  {
+    name: "crm_marketing_contexto_marca_e_contas",
+    category: "read",
+    rotulo: "Consultar marca e contas de redes sociais",
+    explicacao:
+      "Mostra as diretrizes da marca, termos proibidos, regras de aprovação e contas sociais liberadas para a empresa.",
+    oQueToca: "Marketing e redes sociais",
+    risco: "seguro",
+    pacotes: [],
+    apenasHumano: true,
+  },
+  {
+    name: "crm_marketing_planejar_campanha",
+    category: "write",
+    rotulo: "Planejar campanha editorial de marketing",
+    explicacao:
+      "Cria ou atualiza o planejamento de uma campanha editorial com objetivo, período, canais e parâmetros de origem.",
+    oQueToca: "Marketing e redes sociais",
+    risco: "atencao",
+    pacotes: [],
+    apenasHumano: true,
+  },
+  {
+    name: "crm_marketing_criar_ou_adaptar_rascunho",
+    category: "write",
+    rotulo: "Criar ou adaptar rascunho de postagem social",
+    explicacao:
+      "Salva um rascunho de publicação com mídias e variações por rede social respeitando os limites e regras da marca.",
+    oQueToca: "Marketing e redes sociais",
+    risco: "atencao",
+    pacotes: [],
+    apenasHumano: true,
+  },
+  {
+    name: "crm_marketing_solicitar_aprovacao",
+    category: "write",
+    rotulo: "Enviar rascunho de postagem para aprovação",
+    explicacao:
+      "Encaminha a revisão atual do rascunho de publicação para análise e aprovação humana com observação opcional.",
+    oQueToca: "Marketing e redes sociais",
+    risco: "atencao",
+    pacotes: [],
+    apenasHumano: true,
+  },
+  {
+    name: "crm_marketing_agendar_postagem_aprovada",
+    category: "write",
+    rotulo: "Agendar postagem social já aprovada",
+    explicacao:
+      "Programa o envio de uma publicação cuja revisão atual já recebeu aprovação humana no fuso horário informado.",
+    oQueToca: "Marketing e redes sociais",
+    risco: "atencao",
+    pacotes: [],
+    apenasHumano: true,
+  },
+  {
+    name: "crm_marketing_diagnosticar_entregas_e_metricas",
+    category: "read",
+    rotulo: "Diagnosticar entregas e métricas das postagens",
+    explicacao:
+      "Consulta o andamento das entregas nas redes sociais, orienta correções em falhas e resume os indicadores reais.",
+    oQueToca: "Marketing e redes sociais",
+    risco: "seguro",
+    pacotes: [],
     apenasHumano: true,
   },
 ]);

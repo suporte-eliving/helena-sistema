@@ -44,6 +44,7 @@ const listagem: {
   isLoading: boolean;
   isError: boolean;
   schemaOutdated: boolean;
+  orgDivergente?: boolean;
 } = { data: [], isLoading: false, isError: false, schemaOutdated: false };
 
 vi.mock("@/hooks/channels/useChannelSessions", async (original) => {
@@ -118,6 +119,7 @@ beforeEach(() => {
   listagem.isLoading = false;
   listagem.isError = false;
   listagem.schemaOutdated = false;
+  listagem.orgDivergente = false;
 });
 
 afterEach(() => {
@@ -168,4 +170,25 @@ describe("o pareamento não pergunta o status com a aba oculta (refs #2821)", ()
     });
     expect(consultasDeSessao()).toBeGreaterThan(comAbaOculta);
   });
+});
+
+it("durante a leitura não anuncia uma lista vazia nem sugere parear o primeiro canal", () => {
+  listagem.data = undefined;
+  listagem.isLoading = true;
+  render(wrap(<ConnectionsClient wahaConfigured />));
+  expect(screen.getByText("Carregando conexões…")).toBeTruthy();
+  expect(screen.queryByText("Nenhum número conectado ainda.")).toBeNull();
+  expect(screen.queryByText("Conecte seu primeiro número de WhatsApp para começar a atender.")).toBeNull();
+});
+
+it("com a sessão em outra organização oferece apenas recarregar e não consulta o provedor", () => {
+  listagem.data = undefined;
+  listagem.orgDivergente = true;
+  listagem.isError = true;
+  render(wrap(<ConnectionsClient wahaConfigured />));
+  expect(screen.getByRole("alert").textContent).toContain("organização diferente");
+  expect(screen.getByRole("button", { name: "Recarregar a página" })).toBeTruthy();
+  expect(screen.getAllByRole("button")).toHaveLength(1);
+  expect(consultasDeSessao()).toBe(0);
+  expect(postMock).not.toHaveBeenCalled();
 });

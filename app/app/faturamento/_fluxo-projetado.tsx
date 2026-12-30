@@ -24,7 +24,7 @@ import {
   KpiMetricCard,
 } from "@/components/charts";
 import { useT } from "@/hooks/i18n/useT";
-import { apiClient } from "@/lib/api/client";
+import { apiDoFaturamento } from "./_api";
 import { blocosPorMoedaGenerico } from "@/lib/financeiro/gerencial";
 import { formatCents } from "@/lib/money";
 
@@ -103,12 +103,13 @@ function formatarDataLegivel(diaIso: string): string {
   return diaIso;
 }
 
-export function AbaFluxoProjetado({ moedaDaOrg }: { moedaDaOrg: string }) {
+export function AbaFluxoProjetado({ moedaDaOrg, orgId }: { moedaDaOrg: string; orgId?: string }) {
+  const apiClient = apiDoFaturamento(orgId);
   const t = useT();
   const [dias, setDias] = useState<30 | 60 | 90>(30);
 
   const consulta = useQuery({
-    queryKey: ["relatorio", "fluxo-projetado", dias],
+    queryKey: ["relatorio", "fluxo-projetado", orgId, dias],
     queryFn: async () =>
       (
         await apiClient.get<{ data: RespostaFluxoProjetado }>(

@@ -455,6 +455,12 @@ function base64ParaBlob(base64: string, mimeType: string): Blob {
  * automaticamente o contexto da tela aberta (negócio, contato, conversa ou funil).
  */
 const INSCRICAO_VAZIA = () => () => {};
+const SEM_TOPO = () => null;
+const TELA_LARGA = "(min-width: 80rem)";
+
+function destinoNaBarra() {
+  return window.matchMedia?.(TELA_LARGA)?.matches ? document.getElementById("maestro-topbar") : null;
+}
 
 export function MaestroFloatingBubble() {
   const t = useT();
@@ -469,7 +475,26 @@ export function MaestroFloatingBubble() {
   const minimizar = useRef<HTMLButtonElement>(null);
   const abrirTexto = useRef<HTMLButtonElement>(null);
   const abrirVoz = useRef<HTMLButtonElement>(null);
-  const origem = useRef<HTMLElement | "texto" | "voz" | null>(null);
+  const origem = useRef<HTMLElement | "texto" | "voz" | "microfone" | null>(null);
+
+  // Só o acionador fechado muda de lugar. O painel continua no body, fora da
+  // camada de empilhamento e do filtro de fundo da barra fixa.
+  const usarBarra = !aberto && /^\/app\/(?:aprovacao-videos|marketing)(?:\/|$)/.test(pathname ?? "");
+  const observarBarra = useCallback((avisar: () => void) => {
+    const tela = window.matchMedia?.(TELA_LARGA);
+    if (!tela) return () => {};
+    tela.addEventListener?.("change", avisar);
+    window.addEventListener("maestro:topbar", avisar);
+    return () => {
+      tela.removeEventListener?.("change", avisar);
+      window.removeEventListener("maestro:topbar", avisar);
+    };
+  }, []);
+  const topo = useSyncExternalStore(
+    usarBarra ? observarBarra : INSCRICAO_VAZIA,
+    usarBarra ? destinoNaBarra : SEM_TOPO,
+    SEM_TOPO,
+  );
 
   useEffect(() => {
     const anterior = origem.current;
@@ -484,13 +509,13 @@ export function MaestroFloatingBubble() {
     origem.current = null;
     if (document.activeElement !== document.body) return;
     const alvo =
-      anterior === "voz"
+      anterior === "voz" || anterior === "microfone"
         ? abrirVoz.current
         : anterior === "texto" || !anterior.isConnected
           ? abrirTexto.current
           : anterior;
     alvo?.focus({ preventScroll: true });
-  }, [aberto]);
+  }, [aberto, topo]);
   const [carregouInicial, setCarregouInicial] = useState(false);
 
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -990,7 +1015,14 @@ export function MaestroFloatingBubble() {
         if (camada && camada !== entrada.current?.closest('[role="dialog"]')) return;
         e.preventDefault();
         if (!aberto) {
-          origem.current = atual instanceof HTMLElement && atual !== document.body ? atual : "texto";
+          // Alt+M abre texto mesmo partindo do microfone. Guarde o botão lógico,
+          // pois o nó original sai do DOM enquanto o painel está aberto.
+          origem.current =
+            atual && atual === abrirVoz.current
+              ? "microfone"
+              : atual instanceof HTMLElement && atual !== document.body
+                ? atual
+                : "texto";
         }
         setAberto(!aberto);
       }
@@ -1077,18 +1109,43 @@ export function MaestroFloatingBubble() {
       {!aberto ? (
         <div
           data-testid="maestro-floating-trigger-group"
-          className="fixed right-4 bottom-[calc(max(var(--rodape-ocupado,0px),3.5rem)+0.75rem)] z-40 flex items-center rounded-full border border-primary/25 bg-primary text-primary-foreground shadow-lg transition-[transform,box-shadow,background-color] duration-fast ease-out hover:scale-[1.02] hover:shadow-xl active:scale-[0.98] sm:right-20 sm:bottom-[calc(var(--rodape-ocupado,0px)+1.25rem)]"
+          onBlur={(evento) => {
+            // A mudança de portal pode remover o grupo antes do aviso da barra.
+            // Só esqueça o botão quando o foco realmente sair do grupo montado.
+            const grupo = evento.currentTarget;
+            queueMicrotask(() => {
+              if (
+                grupo.isConnected &&
+                !grupo.contains(document.activeElement) &&
+                (origem.current === "texto" || origem.current === "microfone")
+              ) {
+                origem.current = null;
+              }
+            });
+          }}
+          className={cn(
+            "flex items-center rounded-full border border-primary/25 bg-primary text-primary-foreground transition-[transform,box-shadow,background-color] duration-fast ease-out active:scale-[0.98]",
+            topo
+              ? "shadow-xs hover:bg-primary/90"
+              : "fixed right-4 bottom-[calc(max(var(--rodape-ocupado,0px),3.5rem)+0.75rem)] z-40 shadow-lg hover:scale-[1.02] hover:shadow-xl sm:right-20 sm:bottom-[calc(var(--rodape-ocupado,0px)+1.25rem)]",
+          )}
         >
           <button
             type="button"
             data-testid="maestro-floating-open"
             ref={abrirTexto}
+            onFocus={() => {
+              origem.current = "texto";
+            }}
             onClick={() => {
               origem.current = "texto";
               setAberto(true);
             }}
             aria-label={t("Falar com o Maestro")}
-            className="flex items-center gap-2 rounded-l-full py-2.5 pr-3 pl-4 text-sm font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            className={cn(
+              "flex items-center rounded-l-full font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+              topo ? "h-9 gap-1.5 pr-2.5 pl-3 text-[13px]" : "gap-2 py-2.5 pr-3 pl-4 text-sm",
+            )}
           >
             <span className="relative flex h-5 w-5 items-center justify-center">
               <Sparkle size={18} weight="fill" aria-hidden />
@@ -1099,8 +1156,8 @@ export function MaestroFloatingBubble() {
                 />
               ) : null}
             </span>
-            <span className="hidden sm:inline">{t("Falar com o Maestro")}</span>
-            <span className="sm:hidden">{t("Maestro")}</span>
+            {!topo && <span className="hidden sm:inline">{t("Falar com o Maestro")}</span>}
+            <span className={topo ? undefined : "sm:hidden"}>{t("Maestro")}</span>
           </button>
 
           <span className="h-5 w-px bg-primary-foreground/25" aria-hidden />
@@ -1109,12 +1166,18 @@ export function MaestroFloatingBubble() {
             type="button"
             data-testid="maestro-floating-mic"
             ref={abrirVoz}
+            onFocus={() => {
+              origem.current = "microfone";
+            }}
             onClick={() => {
               void abrirDiretoPorVoz();
             }}
             title={t("Falar por voz com o Maestro")}
             aria-label={t("Falar por voz com o Maestro")}
-            className="flex items-center justify-center rounded-r-full py-2.5 pr-3.5 pl-2.5 hover:bg-primary-foreground/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            className={cn(
+              "flex items-center justify-center rounded-r-full hover:bg-primary-foreground/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+              topo ? "size-9" : "py-2.5 pr-3.5 pl-2.5",
+            )}
           >
             <Microphone size={17} weight="fill" aria-hidden />
           </button>
@@ -1590,6 +1653,6 @@ export function MaestroFloatingBubble() {
         </section>
       )}
     </>,
-    document.body,
+    topo ?? document.body,
   );
 }

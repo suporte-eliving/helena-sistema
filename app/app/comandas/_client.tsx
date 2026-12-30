@@ -24,12 +24,16 @@ import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 import { reciboDeEstorno, reciboDeFechamento } from "@/lib/financeiro/recibo-de-comanda";
+import { HEADER_ORG_DA_ABA } from "@/lib/auth/org-da-aba";
 import { formatCents, parseReaisToCents } from "@/lib/money";
 
+import { IncluirProduto } from "./_produto";
 import { AtendimentosSemComanda, type Pendente } from "./_pendentes";
 
 type Item = {
   id: string;
+  product_id?: string | null;
+  product_controls_stock?: boolean;
   description: string;
   quantity: number;
   unit_price_cents: number;
@@ -51,6 +55,7 @@ type Comanda = {
   notes: string | null;
   finalized_at: string | null;
   reversed_at: string | null;
+  stock_returned?: boolean;
   sale_items?: Item[];
 };
 
@@ -118,15 +123,21 @@ const ROTULO_DO_STATUS: Record<Comanda["status"], string> = {
 export function Comandas({
   podeLancar,
   podeEstornar,
+  orgIdDaAba,
+  podeVenderProduto = false,
   moedaDaOrg,
 }: {
   podeLancar: boolean;
   podeEstornar: boolean;
+  orgIdDaAba?: string;
+  podeVenderProduto?: boolean;
   /** A moeda da organização (#1531) — repassada aos pendentes, que não têm outra. */
   moedaDaOrg: string;
 }) {
   const t = useT();
   const qc = useQueryClient();
+  const orgDoCatalogo = podeVenderProduto && podeLancar ? orgIdDaAba : undefined;
+  const cabecalhoDaVenda = orgIdDaAba ? { headers: { [HEADER_ORG_DA_ABA]: orgIdDaAba } } : {};
   const [abertaId, setAbertaId] = useState<string | null>(null);
   const abrindo = useRef(false);
   const fechando = useRef(false);
@@ -202,12 +213,15 @@ export function Comandas({
   const incluirItem = useMutation({
     mutationFn: async ({ corpo, envio }: { corpo: Record<string, unknown>; envio: Envio }) => {
       const r = await apiClient.post<{ data: Partial<Item> }>(
-        `/api/v1/financeiro/comandas/${abertaId}/itens`, corpo, { retryOn503: false, idempotencyKey: envio.id },
+        `/api/v1/financeiro/comandas/${abertaId}/itens`, corpo,
+        { retryOn503: false, idempotencyKey: envio.id, ...cabecalhoDaVenda },
       );
       const item = r?.data;
       if (!item || !z.string().uuid().safeParse(item.id).success ||
           item.description !== corpo.description || item.quantity !== corpo.quantity ||
-          item.unit_price_cents !== corpo.unit_price_cents) {
+          item.unit_price_cents !== corpo.unit_price_cents ||
+          (corpo.product_id && (item.product_id !== corpo.product_id ||
+            item.product_controls_stock !== corpo.product_controls_stock))) {
         throw new Error(t("Não foi possível confirmar a inclusão. Confira os itens da comanda antes de repetir."));
       }
     },
@@ -248,15 +262,16 @@ export function Comandas({
 
   const finalizar = useMutation({
     mutationFn: async ({ venda, corpo }: {
-      venda: Pick<Comanda, "id" | "number" | "total_cents" | "currency">;
+      venda: Pick<Comanda, "id" | "number" | "total_cents" | "currency"> & { baixa?: number };
       corpo: Record<string, unknown>;
     }) => {
       const { id } = venda;
       const r = await apiClient.post<{ data?: unknown }>(
-        `/api/v1/financeiro/comandas/${id}/finalizar`, corpo, { retryOn503: false },
+        `/api/v1/financeiro/comandas/${id}/finalizar`, corpo, { retryOn503: false, ...cabecalhoDaVenda },
       );
       const recibo = reciboDeFechamento(r?.data, id);
-      if (!recibo || (recibo.number !== undefined && recibo.number !== venda.number) ||
+      if (!recibo || (!recibo.ja_finalizada && venda.baixa !== undefined && recibo.stock_debited !== venda.baixa) ||
+          (recibo.number !== undefined && recibo.number !== venda.number) ||
           (recibo.total_cents !== undefined && recibo.total_cents !== venda.total_cents) ||
           (recibo.currency !== undefined && recibo.currency !== venda.currency)) {
         throw new Error(t("Não foi possível confirmar o fechamento. Confira a comanda antes de repetir."));
@@ -277,11 +292,14 @@ export function Comandas({
   });
 
   const estornar = useMutation({
-    mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
+    mutationFn: async ({ id, reason, repor }: { id: string; reason: string; repor: number }) => {
       const r = await apiClient.post<{ data?: unknown }>(
-        `/api/v1/financeiro/comandas/${id}/estornar`, { reason }, { retryOn503: false },
+        `/api/v1/financeiro/comandas/${id}/estornar`, repor > 0 ? { reason, return_stock: true } : { reason },
+        { retryOn503: false, ...cabecalhoDaVenda },
       );
-      if (!reciboDeEstorno(r?.data, id)) {
+      const recibo = reciboDeEstorno(r?.data, id);
+      if (!recibo || Boolean(recibo.stock_returned) !== (repor > 0) ||
+          (repor > 0 && !recibo.ja_estornada && recibo.stock_units_returned !== repor)) {
         throw new Error(t("Não foi possível confirmar o estorno. Confira a comanda e o caixa antes de repetir."));
       }
     },
@@ -335,6 +353,9 @@ export function Comandas({
 
   const comanda = detalhe.data ?? null;
   const moeda = comanda?.currency ?? "BRL";
+  const produtos = (comanda?.sale_items ?? []).filter(i => i.product_id);
+  const unidadesControladas = produtos.reduce((n, i) => n + (i.product_controls_stock ? i.quantity : 0), 0);
+  const podeOperar = produtos.length === 0 || !!orgDoCatalogo;
 
   // O saldo de pontos do cliente, ao lado da comanda dele. Sem isto, quem está
   // no balcão teria de abrir a ficha em outra tela para saber se o prêmio já
@@ -507,6 +528,18 @@ export function Comandas({
               </span>
             </header>
 
+            {!podeOperar && comanda.status === "open" ? (
+              <p role="status" className="text-sm text-text-muted">
+                {t("Entre como gestor desta empresa para operar produtos na comanda.")}
+              </p>
+            ) : null}
+            {comanda.reversed_at && unidadesControladas > 0 ? (
+              <p role="status" className="text-sm text-text-muted">
+                {comanda.stock_returned
+                  ? t("Estorno com reposição integral dos produtos controlados.")
+                  : t("Estorno financeiro sem reposição de estoque.")}
+              </p>
+            ) : null}
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
@@ -530,6 +563,11 @@ export function Comandas({
                     >
                       <td className="py-2.5 pr-4 text-text">
                         <span className="font-medium">{i.description}</span>
+                        {i.product_id ? (
+                          <span className="ml-1 text-xs text-text-muted">
+                            {i.product_controls_stock ? t("Produto com controle de estoque") : t("Produto sem controle de estoque")}
+                          </span>
+                        ) : null}
                         {i.quantity > 1 ? (
                           <span className="ml-1 text-text-muted tabular-nums">×{i.quantity}</span>
                         ) : null}
@@ -543,7 +581,7 @@ export function Comandas({
                         {formatCents(i.total_cents, moeda)}
                       </td>
                       <td className="w-8 py-2.5 text-right">
-                        {comanda.status === "open" && podeLancar ? (
+                        {comanda.status === "open" && podeLancar && podeOperar ? (
                           <button
                             type="button"
                             aria-label={t("Remover item")}
@@ -573,9 +611,10 @@ export function Comandas({
               </table>
             </div>
 
-            {comanda.status === "open" && podeLancar ? (
+            {comanda.status === "open" && podeLancar && podeOperar ? (
               <FormularioDeItem
-                key={comanda.id}
+                orgDoCatalogo={orgDoCatalogo}
+                key={"item:" + comanda.id}
                 tipos={tipos.data ?? []}
                 // A régua do preço digitado é a da COMANDA aberta, que é a mesma
                 // com que a tela escreve o total ao lado (#3367). Comanda nova
@@ -592,9 +631,9 @@ export function Comandas({
               />
             ) : null}
 
-            {comanda.status === "open" && podeLancar ? (
+            {comanda.status === "open" && podeLancar && podeOperar ? (
               <Fechamento
-                key={comanda.id}
+                key={"fechar:" + comanda.id}
                 formas={formas.data ?? []}
                 temValor={Boolean(comanda.sale_items?.length) && Number.isSafeInteger(comanda.total_cents) && comanda.total_cents > 0}
                 indisponivel={formas.isError || formas.isFetching || detalhe.isFetching}
@@ -608,7 +647,8 @@ export function Comandas({
                   if (fechando.current || comanda.id !== abertaId) return;
                   fechando.current = true;
                   const { id, number, total_cents, currency } = comanda;
-                  finalizar.mutate({ venda: { id, number, total_cents, currency }, corpo });
+                  const baixa = produtos.length ? unidadesControladas : undefined;
+                  finalizar.mutate({ venda: { id, number, total_cents, currency, baixa }, corpo });
                 }}
                 onCancelar={() => alterar.mutate({ cancel: true })}
                 pendente={bloquearMudanca || detalhe.isError}
@@ -616,10 +656,11 @@ export function Comandas({
               />
             ) : null}
 
-            {comanda.status === "finalized" && !comanda.reversed_at && podeEstornar ? (
+            {comanda.status === "finalized" && !comanda.reversed_at && podeEstornar && podeOperar ? (
               <Estorno
-                key={comanda.id}
-                onEstornar={(reason) => estornar.mutateAsync({ id: comanda.id, reason })}
+                key={"estornar:" + comanda.id}
+                unidadesControladas={unidadesControladas}
+                onEstornar={(reason, repor) => estornar.mutateAsync({ id: comanda.id, reason, repor })}
                 pendente={ocupada || detalhe.isError || detalhe.isFetching || comanda.id !== abertaId}
                 conferir={conferirEstorno.has(comanda.id)}
                 onConferir={() => setConferirEstorno((atuais) => {
@@ -637,12 +678,14 @@ export function Comandas({
 }
 
 function FormularioDeItem({
+  orgDoCatalogo,
   tipos,
   moeda,
   onIncluir,
   botaoRef,
   pendente,
 }: {
+  orgDoCatalogo?: string;
   tipos: Tipo[];
   /** A moeda em que o preço é digitado (#3367) — a da comanda aberta. */
   moeda: string;
@@ -651,6 +694,7 @@ function FormularioDeItem({
   pendente: boolean;
 }) {
   const t = useT();
+  const [catalogo, setCatalogo] = useState(false);
   const [descricao, setDescricao] = useState("");
   const [preco, setPreco] = useState("");
   const [tipoId, setTipoId] = useState("");
@@ -663,7 +707,24 @@ function FormularioDeItem({
   const cents = parseReaisToCents(preco, moeda);
   const podeIncluir = descricao.trim().length > 0 && cents !== null && !pendente;
 
+  const alternar = orgDoCatalogo ? (
+    <Button type="button" variant="outline" className="self-start"
+      data-testid="alternar-produto" onClick={() => setCatalogo(!catalogo)} disabled={pendente}>
+      {catalogo ? t("Voltar para descrição ou serviço") : t("Escolher produto do catálogo")}
+    </Button>
+  ) : null;
+  if (orgDoCatalogo && catalogo) {
+    return (
+      <>
+        {alternar}
+        <IncluirProduto orgId={orgDoCatalogo} moeda={moeda} pendente={pendente} botaoRef={botaoRef} onIncluir={onIncluir} />
+      </>
+    );
+  }
+
   return (
+    <>
+    {alternar}
     <form
       className="flex flex-wrap items-end gap-2 border-t border-border pt-3"
       onSubmit={async (e) => {
@@ -746,6 +807,7 @@ function FormularioDeItem({
         {t("Incluir")}
       </Button>
     </form>
+    </>
   );
 }
 
@@ -872,18 +934,21 @@ function Fechamento({
 }
 
 function Estorno({
+  unidadesControladas,
   onEstornar,
   pendente,
   conferir,
   onConferir,
 }: {
-  onEstornar: (motivo: string) => Promise<void>;
+  unidadesControladas: number;
+  onEstornar: (motivo: string, repor: number) => Promise<void>;
   conferir: boolean;
   onConferir: () => void;
   pendente: boolean;
 }) {
   const t = useT();
   const [motivo, setMotivo] = useState("");
+  const [repor, setRepor] = useState(false);
   const enviando = useRef(false);
   const podeEstornar = !pendente && !conferir && motivo.trim().length >= 3 && motivo.trim().length <= 500;
 
@@ -895,7 +960,7 @@ function Estorno({
         if (!podeEstornar || enviando.current) return;
         enviando.current = true;
         try {
-          await onEstornar(motivo.trim());
+          await onEstornar(motivo.trim(), repor ? unidadesControladas : 0);
           setMotivo((atual) => atual === motivo ? "" : atual);
         } catch {
           // O onError solicita a conferência ou mostra a recusa. O motivo fica
@@ -905,6 +970,18 @@ function Estorno({
         }
       }}
     >
+      {unidadesControladas > 0 ? (
+        <label className="flex w-full items-start gap-2 rounded-md border border-border p-3 text-sm">
+          <input type="checkbox" data-testid="repor-estoque" checked={repor}
+            className="mt-1" disabled={pendente || conferir} onChange={(e) => setRepor(e.target.checked)} />
+          <span>
+            {t("Recebi todos os produtos de volta e quero repor o estoque.")}
+            <span className="block text-xs text-text-muted">
+              {t("Unidades com controle de estoque")}: {unidadesControladas} · {t("Sem marcar, o estorno será apenas financeiro.")}
+            </span>
+          </span>
+        </label>
+      ) : null}
       <label className="flex flex-1 flex-col gap-1 text-xs font-medium text-text-muted">
         {/*
           O motivo é obrigatório na rota, e o rótulo diz por quê: um estorno sem
@@ -926,7 +1003,7 @@ function Estorno({
         disabled={!podeEstornar}
         data-testid="estornar-comanda"
       >
-        {t("Estornar")}
+        {repor && unidadesControladas ? t("Estornar e repor estoque") : t("Estornar")}
       </Button>
       {conferir ? (
         <div data-testid="aviso-estorno" role="alert" className="flex w-full flex-wrap items-center gap-2 text-sm text-destructive">

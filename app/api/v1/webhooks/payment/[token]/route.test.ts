@@ -104,3 +104,16 @@ describe("POST /api/v1/webhooks/payment/[token] — rate limit, body limit e sta
     expect(h.processPaymentGatewayWebhook).toHaveBeenCalledTimes(1);
   });
 });
+
+it.each([409, 503])("preserva HTTP %i sem sucesso quando falta confirmação financeira", async (status) => {
+  h.processPaymentGatewayWebhook.mockResolvedValueOnce({
+    status, body: { ok: false, reason: "payment_not_confirmed" },
+  });
+  const req = new NextRequest("http://localhost/api/v1/webhooks/payment/" + TOKEN, {
+    method: "POST", body: "{}", headers: { "content-type": "application/json" },
+  });
+  const res = await POST(req, { params: Promise.resolve({ token: TOKEN }) });
+  expect(res.status).toBe(status);
+  expect((await res.json()).error).toBeDefined();
+  expect(h.processPaymentGatewayWebhook).toHaveBeenCalledTimes(1);
+});

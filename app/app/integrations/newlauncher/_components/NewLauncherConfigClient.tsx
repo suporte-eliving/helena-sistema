@@ -19,6 +19,7 @@ import { Switch } from "@/components/ui/switch";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
+import { copyToClipboard } from "@/lib/clipboard";
 import type { NewLauncherSyncConfigPublic } from "@/lib/newlauncher/config";
 import type {
   BatchPushMode,
@@ -133,7 +134,7 @@ export function NewLauncherConfigClient({
 
   async function copyText(text: string, successMessage: string) {
     try {
-      await navigator.clipboard.writeText(text);
+      if (!(await copyToClipboard(text))) throw new Error("copy_failed");
       toast.success(successMessage);
     } catch {
       toast.error(t("Não foi possível copiar automaticamente."));
@@ -230,9 +231,11 @@ export function NewLauncherConfigClient({
     setLastBatchResult(null);
     setBatchError(null);
     try {
-      const res = await apiClient.post<SyncResponse>("/api/v1/integrations/newlauncher/sync", {
-        mode: batchMode,
-      });
+      const res = await apiClient.post<SyncResponse>(
+        "/api/v1/integrations/newlauncher/sync",
+        { mode: batchMode },
+        { retryOn503: false },
+      );
       const result = res.data;
       const complete =
         result.ok &&
@@ -261,7 +264,11 @@ export function NewLauncherConfigClient({
         toast.error(problem);
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : t("Falha na sincronização em lote.");
+      const detalhe = err instanceof Error ? err.message : t("Falha na sincronização em lote.");
+      const status = err instanceof Error && "status" in err ? err.status : null;
+      const message = typeof status === "number" && [400, 401, 403, 404, 409, 422].includes(status)
+        ? detalhe
+        : `${detalhe} ${t("O CRM não conseguiu confirmar a sincronização. Confira o resultado antes de reenviar.")}`;
       setBatchError(message);
       showAttempt(false, message);
       toast.error(message);
@@ -340,7 +347,7 @@ export function NewLauncherConfigClient({
             <div className="flex items-start gap-2 rounded-md border border-border bg-surface-elevated p-3 text-xs text-muted-foreground">
               <Warning size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-text" />
               <span>
-                {t("Último erro registrado:")} {config.last_sync_error}
+                {t("Último erro registrado:")} {t(config.last_sync_error)}
               </span>
             </div>
           </CardContent>

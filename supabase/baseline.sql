@@ -34270,7 +34270,7 @@ grant execute on function public.fn_finalizar_comanda(uuid, uuid, uuid, integer)
 
 -- ─── O ESTORNO: contra-lançamento, nunca exclusão ────────────────────────────
 create or replace function public.fn_estornar_comanda(p_org uuid, p_sale uuid, p_motivo text)
-returns jsonb language plpgsql security definer set search_path = public as $$
+returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   -- ⚠️ `record` e NÃO `%rowtype`, por D7 da ADR-0002 (medido: `%rowtype` contra
   -- tabela do módulo ausente faz a CRIAÇÃO da função falhar).
@@ -34289,11 +34289,17 @@ begin
   select * into v_sale from public.sales
    where id = p_sale and organization_id = p_org for update;
   if not found then raise exception 'comanda_nao_encontrada' using errcode = 'P0002'; end if;
+  if exists (select 1 from public.sale_items where organization_id = p_org
+      and sale_id = p_sale and product_id is not null)
+    and not public.fn_comanda_gestor_de_produtos(p_org) then
+    raise exception 'produto_gestor_obrigatorio' using errcode = '42501';
+  end if;
   if v_sale.status <> 'finalized' then
     raise exception 'comanda_nao_finalizada' using errcode = '22023';
   end if;
   if v_sale.reversed_at is not null then
-    return jsonb_build_object('sale_id', v_sale.id, 'ja_estornada', true);
+    return jsonb_build_object('sale_id', v_sale.id, 'ja_estornada', true)
+      || case when v_sale.stock_returned then jsonb_build_object('stock_returned', true) else '{}'::jsonb end;
   end if;
 
   update public.sales set reversed_at = now(), reverse_reason = p_motivo where id = p_sale;
@@ -34399,13 +34405,14 @@ comment on function public.fn_finalizar_comanda(uuid, uuid, uuid, integer) is
 -- aqui quebraria a instalação de quem não tem o módulo — que é a razão de o
 -- arquivo existir.
 
--- ---- relatório financeiro (migrations 0353 + 0356 + 0444) ----
+-- ---- relatório financeiro (migrations 0353 + 0356 + 0444 + 9243) ----
 -- Agrega NO BANCO: o PostgREST corta em 1000 linhas sem avisar, e somar na
 -- aplicação devolve um número menor com cara de certo (medido nesta base:
 -- R$ 141.436,00 em vez de R$ 641.103,60). Invoker, para a RLS de cada tabela
 -- continuar valendo.
 --
--- O corpo abaixo é o da 0444, que ACRESCENTOU `por_moeda` (os mesmos totais e
+-- A 9243 estende à instalação sem comandas os blocos de caixa já existentes.
+-- A 0444 ACRESCENTOU `por_moeda` (os mesmos totais e
 -- listas, separados por moeda — #1531) sobre o da 0356, que ACRESCENTOU
 -- `por_servico` e `por_cliente`; nenhuma das duas mudou a assinatura nem os
 -- campos que já existiam. O apêndice guarda o estado final, nunca as versões
@@ -34434,22 +34441,23 @@ as $fn$
 declare v jsonb;
 begin
   if to_regclass('public.sales') is null then
-    return jsonb_build_object(
+    -- 9243. Uma leitura do caixa por unidade monetária. O topo permanece
+    -- compatível com a 0444 e não identifica a moeda para apresentação.
+    with caixa as (
+      select l.currency,
+             coalesce(sum(l.amount_cents) filter (where l.direction = 'in'), 0) as entradas,
+             coalesce(sum(l.amount_cents) filter (where l.direction = 'out'), 0) as saidas
+        from public.financial_entries l
+       where l.organization_id = p_org and l.status = 'paid'
+         and l.entry_date between p_de and p_ate
+       group by l.currency
+    )
+    select jsonb_build_object(
       'de', p_de,
       'ate', p_ate,
-      'entradas_cents', coalesce((
-        select sum(amount_cents) from public.financial_entries
-         where organization_id = p_org and status = 'paid' and direction = 'in'
-           and entry_date between p_de and p_ate), 0),
-      'saidas_cents', coalesce((
-        select sum(amount_cents) from public.financial_entries
-         where organization_id = p_org and status = 'paid' and direction = 'out'
-           and entry_date between p_de and p_ate), 0),
-      'saldo_cents', coalesce((
-        select sum(case when direction = 'in' then amount_cents else -amount_cents end)
-          from public.financial_entries
-         where organization_id = p_org and status = 'paid'
-           and entry_date between p_de and p_ate), 0),
+      'entradas_cents', coalesce(sum(entradas), 0),
+      'saidas_cents', coalesce(sum(saidas), 0),
+      'saldo_cents', coalesce(sum(entradas - saidas), 0),
       'comandas_finalizadas', 0,
       'comandas_estornadas', 0,
       'faturado_cents', 0,
@@ -34458,8 +34466,21 @@ begin
       'por_profissional', '[]'::jsonb,
       'por_servico', '[]'::jsonb,
       'por_cliente', '[]'::jsonb,
-      'por_moeda', '{}'::jsonb
-    );
+      'por_moeda', coalesce(jsonb_object_agg(currency, jsonb_build_object(
+        'entradas_cents', entradas,
+        'saidas_cents', saidas,
+        'saldo_cents', entradas - saidas,
+        'comandas_finalizadas', 0,
+        'comandas_estornadas', 0,
+        'faturado_cents', 0,
+        'ticket_medio_cents', 0,
+        'por_forma', '[]'::jsonb,
+        'por_profissional', '[]'::jsonb,
+        'por_servico', '[]'::jsonb,
+        'por_cliente', '[]'::jsonb
+      )), '{}'::jsonb)
+    ) into v from caixa;
+    return v;
   end if;
 
   -- Os parâmetros plpgsql NÃO são visíveis dentro de EXECUTE (SQL dinâmico): sem o
@@ -43673,8 +43694,8 @@ begin
 
   -- A FK do caixa (`financial_entries.sale_id → sales.id`) SAIU do corpo: molde da
   -- onda 10 proíbe corpo de provisionadora alterar tabela do núcleo. Ela passou a
-  -- `fn_financeiro_ligar_caixa_a_comanda()`, definida no fim do bloco desta
-  -- migration (mesmo código da cadeia, gate `apendice-do-baseline-nao-diverge`):
+  -- `fn_financeiro_ligar_caixa_a_comanda()`, consolidada no bloco da
+  -- migration 9235 (mesmo código da cadeia, gate `apendice-do-baseline-nao-diverge`):
   -- a provisionadora chama a rotina, e o topo também — onde a comanda já existe,
   -- a FK nasce na própria passada do kit. A conferência é por EXISTÊNCIA de
   -- qualquer FK da relação, para não criar a segunda onde já há
@@ -43908,7 +43929,7 @@ begin
     perform public.fn_financeiro_declarar_secoes_lgpd();
 
     -- A FK do caixa, que o molde não deixa o corpo criar: sai para a rotina própria
-    -- do fim do bloco, com guarda de `to_regclass` e conferência de qualquer FK.
+    -- da 9235, com guarda de `to_regclass` e conferência de qualquer FK.
     perform public.fn_financeiro_ligar_caixa_a_comanda();
   end
 $f$;
@@ -44092,63 +44113,13 @@ grant execute on function public.fn_financeiro_declarar_secoes_lgpd() to service
 comment on function public.fn_financeiro_declarar_secoes_lgpd() is
   'Declara a seção de LGPD da comanda (`sales`) em modulo_secoes_lgpd (D8, migration 0485). Chamada pela provisionadora (comanda que nasce com o módulo) e pelo topo desta migration (comanda que já existe): uma linha só, e as duas escrevem o mesmo conteúdo.';
 
--- ═══ A FK QUE O CAIXA PERDEU — núcleo alterando núcleo, fora do corpo ═════════
---
--- `financial_entries.sale_id → sales.id` com `on delete set null` (a 0351 a tinha;
--- a main a traz como `financial_entries_sale_id_fkey`). Ela saiu do corpo da
--- provisionadora porque o molde da onda 10 não deixa corpo de módulo alterar
--- tabela do núcleo — `tests/invariants/provisionadora-de-modulo.test.ts` acusava
--- `corpo não escreve fora do módulo: financial_entries`. Continua nascendo no
--- provisionamento: a provisionadora CHAMA esta rotina.
---
--- A conferência deixou de ser por NOME FIXO (`financeiro_sale_id_fkey`) e passou a
--- ser por EXISTÊNCIA: qualquer FK de `financial_entries.sale_id` para `sales.id`,
--- seja qual for o nome, é a mesma relação — conferir um nome só criava a SEGUNDA
--- FK onde a tabela já veio com `financial_entries_sale_id_fkey` (item 5 do #1907).
-create or replace function public.fn_financeiro_ligar_caixa_a_comanda()
-returns void language plpgsql security definer set search_path = public, pg_temp as $f$
-begin
-  if to_regclass('public.financial_entries') is null
-     or to_regclass('public.sales') is null then
-    return;
-  end if;
-  if exists (
-    select 1
-      from pg_constraint c
-      join pg_attribute a
-        on a.attrelid = c.conrelid
-       and a.attnum = any (c.conkey)
-     where c.contype = 'f'
-       and c.conrelid = 'public.financial_entries'::regclass
-       and c.confrelid = 'public.sales'::regclass
-       and a.attname = 'sale_id'
-  ) then
-    return;
-  end if;
-  -- `drop constraint if exists` + `add` é a forma canônica do apêndice
-  -- (`tests/unit/baseline-reaplicavel.test.ts:102`): o Postgres não tem
-  -- `add constraint if not exists`, e sem o drop o update.sh do clone erra
-  -- `already exists` quando o nome já nasceu de uma passada anterior. Aqui o
-  -- drop só executa quando NENHUMA FK da relação existe (a guarda acima), então
-  -- ele não desfaz `financial_entries_sale_id_fkey` da main.
-  alter table public.financial_entries
-    drop constraint if exists financeiro_sale_id_fkey,
-    add constraint financeiro_sale_id_fkey
-    foreign key (sale_id) references public.sales(id) on delete set null;
-end $f$;
-
-revoke execute on function public.fn_financeiro_ligar_caixa_a_comanda() from public, anon, authenticated;
-grant execute on function public.fn_financeiro_ligar_caixa_a_comanda() to service_role;
-
-comment on function public.fn_financeiro_ligar_caixa_a_comanda() is
-  'Restaura a FK do núcleo `financial_entries.sale_id → sales.id` onde a comanda existe, conferindo a EXISTÊNCIA de qualquer FK da relação em vez de um nome (a main já traz financial_entries_sale_id_fkey). Chamada pela provisionadora e pelo topo desta migration; sem as duas tabelas, no-op.';
-
--- Porta A das duas rotinas: banco que JÁ tem comanda recebe registro e FK nesta
--- mesma passada do kit, antes da reaplicação de módulos que fecha o baseline.
+-- A seção de LGPD da comanda é registrada aqui, inclusive no legado.
+-- A versão definitiva da função que vincula a venda ao caixa fica na 9235.
+-- Seu bloco confere a FK pela relação e instala a trava dos itens antes
+-- de o rodapé reaplicar os módulos. A provisionadora usa essa mesma função.
 do $topo$
 begin
   perform public.fn_financeiro_declarar_secoes_lgpd();
-  perform public.fn_financeiro_ligar_caixa_a_comanda();
 end
 $topo$;
 
@@ -72249,6 +72220,23 @@ grant execute on function public.fn_proposta_gravar_rascunho(uuid, uuid, bigint,
 -- manifest: Fecha a comanda e seus itens sob a mesma trava, exige total positivo e conta ativa na moeda da venda e reúne os lançamentos do caixa e do Maestro na mesma transação.
 -- A sessão autenticada e a ferramenta de servidor dividem o fechamento.
 -- O serviço já autorizou a ação. Um token sem pessoa não inventa um usuário.
+-- manifest: Permite ao gestor vender produtos locais em comandas, com baixa atômica e devolução física opcional no estorno integral.
+-- 9242. Itens livres e serviços continuam sem referência a mercadoria. O módulo
+-- opcional recebe as colunas tanto ao instalar quanto ao atualizar. Não converte
+-- descrições antigas em referências e não movimenta produtos de origem externa.
+
+create or replace function public.fn_comanda_gestor_de_produtos(p_org uuid)
+returns boolean language sql stable security invoker set search_path = '' as $f$
+  select case when auth.uid() is null then false else coalesce(
+    public.fn_support_context() is null
+    and public.fn_session_mfa_proven()
+    and public.fn_role_at_least(p_org, 'manager')
+    and exists (select 1 from public.organizations o where o.id = p_org and o.status = 'active'),
+    false) end;
+$f$;
+revoke execute on function public.fn_comanda_gestor_de_produtos(uuid) from public, anon;
+grant execute on function public.fn_comanda_gestor_de_produtos(uuid) to authenticated, service_role;
+
 create or replace function public.fn_finalizar_comanda_servico(
   p_org uuid, p_sale uuid, p_payment_method uuid,
   p_loyalty_points integer, p_actor_user_id uuid
@@ -72263,6 +72251,10 @@ declare
   v_total bigint;
   v_entry uuid;
   v_comissoes integer := 0;
+  v_linha record;
+  v_produto record;
+  v_tem_produto boolean;
+  v_baixa bigint := 0;
 begin
   if to_regclass('public.sales') is null then
     raise exception 'modulo_nao_instalado' using errcode = 'P0001';
@@ -72273,6 +72265,12 @@ begin
    for update;
   if not found then
     raise exception 'comanda_nao_encontrada' using errcode = 'P0002';
+  end if;
+  select exists (select 1 from public.sale_items i where i.organization_id = p_org
+    and i.sale_id = p_sale and i.product_id is not null) into v_tem_produto;
+  if v_tem_produto and (auth.uid() is distinct from p_actor_user_id
+      or not public.fn_comanda_gestor_de_produtos(p_org)) then
+    raise exception 'produto_gestor_obrigatorio' using errcode = '42501';
   end if;
   if v_sale.reversed_at is not null then
     raise exception 'comanda_estornada' using errcode = '22023';
@@ -72322,6 +72320,40 @@ begin
    where organization_id = p_org and sale_id = p_sale;
   if v_total <= 0 then
     raise exception 'comanda_sem_valor' using errcode = '22023';
+  end if;
+
+  -- O pai já está travado e a repetição já retornou. O mesmo produto pode
+  -- ocupar várias linhas. Todas as comandas travam produtos na ordem do UUID.
+  if v_tem_produto then
+    for v_linha in
+      select i.product_id, sum(i.quantity) as unidades from public.sale_items i
+       where i.organization_id = p_org and i.sale_id = p_sale and i.product_id is not null
+       group by i.product_id order by i.product_id
+    loop
+      select p.nome, p.preco_cents, p.moeda, p.quantidade, p.controla_estoque
+        into v_produto from public.catalog_products p
+        where p.organization_id = p_org and p.id = v_linha.product_id and p.ativo
+          and lower(btrim(p.origem)) in ('', 'manual', 'planilha') for update;
+      if not found then raise exception 'produto_invalido' using errcode = '22023'; end if;
+      if v_produto.moeda is distinct from v_sale.currency then
+        raise exception 'produto_moeda_divergente' using errcode = '22023';
+      end if;
+      if exists (select 1 from public.sale_items i where i.organization_id = p_org
+         and i.sale_id = p_sale and i.product_id = v_linha.product_id
+         and (i.event_type_id is not null or i.description is distinct from v_produto.nome
+           or i.product_controls_stock is distinct from v_produto.controla_estoque
+           or i.unit_price_cents is distinct from v_produto.preco_cents
+           or i.unit_price_cents not between 1 and 100000000 or i.quantity not between 1 and 999
+           or i.discount_cents <> 0 or i.total_cents is distinct from i.quantity * i.unit_price_cents)) then
+        raise exception 'produto_desatualizado' using errcode = '22023';
+      end if;
+      if v_produto.controla_estoque then
+        update public.catalog_products set quantidade = quantidade - v_linha.unidades
+         where id = v_linha.product_id and organization_id = p_org and quantidade >= v_linha.unidades;
+        if not found then raise exception 'produto_sem_estoque' using errcode = '22023'; end if;
+        v_baixa := v_baixa + v_linha.unidades;
+      end if;
+    end loop;
   end if;
 
   update public.sales
@@ -72379,7 +72411,7 @@ begin
     'sale_id', v_sale.id, 'number', v_sale.number, 'currency', v_sale.currency,
     'total_cents', v_total, 'entry_id', v_entry,
     'commissions_created', v_comissoes, 'ja_finalizada', false
-  );
+  ) || case when v_tem_produto then jsonb_build_object('stock_debited', v_baixa) else '{}'::jsonb end;
 end $fn$;
 
 revoke execute on function public.fn_finalizar_comanda_servico(uuid,uuid,uuid,integer,uuid) from public, anon, authenticated;
@@ -72473,10 +72505,13 @@ declare
   v_venda uuid;
   v_org uuid;
   v_status text;
+  v_moeda text;
+  v_produto record;
 begin
   -- O administrador do banco pode carregar as linhas de um histórico anterior
   -- já encerrado. Nem a sessão do produto nem service_role usam esse papel.
-  if tg_op = 'INSERT' and current_user = 'postgres' and auth.uid() is null then
+  if tg_op = 'INSERT' and current_user = 'postgres' and auth.uid() is null
+     and new.product_id is null and not new.product_controls_stock then
     return new;
   end if;
   if tg_op = 'UPDATE' then
@@ -72497,7 +72532,7 @@ begin
     v_venda := new.sale_id;
     v_org := new.organization_id;
   end if;
-  select status into v_status from public.sales
+  select status, currency into v_status, v_moeda from public.sales
    where id = v_venda and organization_id = v_org
    for update;
   -- Cascata de exclusão da venda. A linha pai deixou de existir.
@@ -72507,7 +72542,46 @@ begin
   if v_status is distinct from 'open' then
     raise exception 'comanda_fechada' using errcode = '22023';
   end if;
+  if tg_op <> 'INSERT' and old.product_id is not null then
+    if not public.fn_comanda_gestor_de_produtos(v_org) then
+      raise exception 'produto_gestor_obrigatorio' using errcode = '42501';
+    end if;
+    -- Uma troca de SKU é uma nova inclusão, nunca a alteração do recibo anterior.
+    if tg_op = 'UPDATE' then
+      raise exception 'produto_reincluir' using errcode = '22023';
+    end if;
+  end if;
   if tg_op = 'DELETE' then return old; end if;
+  if new.product_id is null then
+    if new.product_controls_stock then
+      raise exception 'produto_invalido' using errcode = '22023';
+    end if;
+    return new;
+  end if;
+  if not public.fn_comanda_gestor_de_produtos(v_org) then
+    raise exception 'produto_gestor_obrigatorio' using errcode = '42501';
+  end if;
+  if tg_op <> 'INSERT' or new.event_type_id is not null or new.quantity not between 1 and 999
+     or new.discount_cents <> 0 or new.unit_price_cents not between 1 and 100000000 then
+    raise exception 'produto_invalido' using errcode = '22023';
+  end if;
+  select p.nome, p.preco_cents, p.moeda, p.quantidade, p.controla_estoque
+    into v_produto from public.catalog_products p
+    where p.id = new.product_id and p.organization_id = v_org and p.ativo
+      and lower(btrim(p.origem)) in ('', 'manual', 'planilha') for share;
+  if not found then raise exception 'produto_invalido' using errcode = '22023'; end if;
+  if v_produto.moeda is distinct from v_moeda then
+    raise exception 'produto_moeda_divergente' using errcode = '22023';
+  end if;
+  if new.unit_price_cents is distinct from v_produto.preco_cents
+     or new.description is distinct from v_produto.nome
+     or new.product_controls_stock is distinct from v_produto.controla_estoque
+     or new.total_cents is distinct from v_produto.preco_cents * new.quantity then
+    raise exception 'produto_desatualizado' using errcode = '22023';
+  end if;
+  if v_produto.controla_estoque and v_produto.quantidade < new.quantity then
+    raise exception 'produto_sem_estoque' using errcode = '22023';
+  end if;
   return new;
 end $fn$;
 
@@ -72515,11 +72589,126 @@ revoke execute on function public.fn_comanda_proteger_item() from public, anon, 
 
 -- ADR-0002. Chamado tanto ao provisionar o módulo quanto em atualização.
 -- Nenhuma tabela opcional é criada pelo apêndice.
+-- A confirmação da devolução integral é outra operação. Quem estornou só o
+-- dinheiro não pode transformar uma repetição em entrada de mercadoria.
+create or replace function public.fn_estornar_comanda_com_reposicao(p_org uuid, p_sale uuid, p_motivo text)
+returns jsonb language plpgsql security definer set search_path = '' as $f$
+declare
+  v_venda record;
+  v_linha record;
+  v_resposta jsonb;
+  v_unidades bigint := 0;
+begin
+  if auth.uid() is null or not public.fn_comanda_gestor_de_produtos(p_org) then
+    raise exception 'produto_gestor_obrigatorio' using errcode = '42501';
+  end if;
+  if p_motivo is null or length(btrim(p_motivo)) not between 3 and 500 then
+    raise exception 'produto_motivo_invalido' using errcode = '22023';
+  end if;
+  if to_regclass('public.sales') is null then
+    raise exception 'modulo_nao_instalado' using errcode = 'P0001';
+  end if;
+  select status, reversed_at, stock_returned into v_venda from public.sales
+   where organization_id = p_org and id = p_sale for update;
+  if not found then raise exception 'comanda_nao_encontrada' using errcode = 'P0002'; end if;
+  if v_venda.status <> 'finalized' then raise exception 'comanda_nao_finalizada' using errcode = '22023'; end if;
+  if v_venda.reversed_at is not null then
+    if not v_venda.stock_returned then raise exception 'produto_estorno_financeiro' using errcode = '22023'; end if;
+    return jsonb_build_object('sale_id', p_sale, 'ja_estornada', true, 'stock_returned', true);
+  end if;
+
+  -- Usa a condição congelada por item. Inativar o produto ou alterar o
+  -- controle depois da venda não apaga a quantidade física que saiu.
+  for v_linha in
+    select i.product_id, sum(i.quantity) as unidades from public.sale_items i
+     where i.organization_id = p_org and i.sale_id = p_sale
+       and i.product_id is not null and i.product_controls_stock
+     group by i.product_id order by i.product_id
+  loop
+    update public.catalog_products set quantidade = quantidade + v_linha.unidades
+     where organization_id = p_org and id = v_linha.product_id
+       and lower(btrim(origem)) in ('', 'manual', 'planilha')
+       and quantidade + v_linha.unidades <= 2147483647;
+    if not found then raise exception 'produto_reposicao_indisponivel' using errcode = '22023'; end if;
+    v_unidades := v_unidades + v_linha.unidades;
+  end loop;
+  if v_unidades < 1 then raise exception 'produto_sem_baixa' using errcode = '22023'; end if;
+
+  v_resposta := public.fn_estornar_comanda(p_org, p_sale, p_motivo);
+  if (v_resposta->>'estornada') is distinct from 'true' then
+    raise exception 'produto_reposicao_indisponivel' using errcode = '22023';
+  end if;
+  update public.sales set stock_returned = true
+   where id = p_sale and organization_id = p_org and reversed_at is not null and not stock_returned;
+  if not found then raise exception 'produto_reposicao_indisponivel' using errcode = '22023'; end if;
+  return v_resposta || jsonb_build_object('stock_returned', true, 'stock_units_returned', v_unidades);
+end $f$;
+revoke execute on function public.fn_estornar_comanda_com_reposicao(uuid,uuid,text) from public, anon, service_role;
+grant execute on function public.fn_estornar_comanda_com_reposicao(uuid,uuid,text) to authenticated;
+
+-- O acesso direto a sales pela sessão não pode simular o fechamento,
+-- inventar uma reposição ou reabrir uma venda que já baixou mercadoria.
+create or replace function public.fn_comanda_preservar_estoque()
+returns trigger language plpgsql security invoker set search_path = '' as $f$
+declare
+  v_dono name;
+begin
+  if tg_op = 'INSERT' then
+    if new.stock_returned then raise exception 'produto_reposicao_indisponivel' using errcode = '22023'; end if;
+    return new;
+  end if;
+  if tg_op = 'DELETE' and pg_trigger_depth() > 1 then return old; end if;
+  if tg_op = 'UPDATE' and new.stock_returned is distinct from old.stock_returned then
+    select pg_get_userbyid(proowner) into v_dono from pg_proc
+     where oid = 'public.fn_estornar_comanda_com_reposicao(uuid,uuid,text)'::regprocedure;
+    if current_user is distinct from v_dono or old.stock_returned or old.reversed_at is null
+       or new.reversed_at is distinct from old.reversed_at then
+      raise exception 'produto_reposicao_indisponivel' using errcode = '22023';
+    end if;
+  end if;
+  if not exists (select 1 from public.sale_items i where i.sale_id = old.id
+                 and i.organization_id = old.organization_id and i.product_id is not null) then
+    if tg_op = 'DELETE' then return old; end if;
+    return new;
+  end if;
+  if tg_op = 'DELETE' or new.organization_id is distinct from old.organization_id
+     or new.id is distinct from old.id or new.currency is distinct from old.currency then
+    raise exception 'produto_venda_protegida' using errcode = '22023';
+  end if;
+  if new.status is distinct from old.status or new.reversed_at is distinct from old.reversed_at
+     or new.finalized_at is distinct from old.finalized_at or new.discount_cents is distinct from old.discount_cents
+     or new.total_cents is distinct from old.total_cents or new.payment_method_id is distinct from old.payment_method_id then
+    if not public.fn_comanda_gestor_de_produtos(old.organization_id) then
+      raise exception 'produto_gestor_obrigatorio' using errcode = '42501';
+    end if;
+    if new.status = 'finalized' or old.status <> 'open' or new.reversed_at is not null or new.finalized_at is not null then
+      select pg_get_userbyid(proowner) into v_dono from pg_proc
+       where oid = case when old.status = 'open' then
+         'public.fn_finalizar_comanda(uuid,uuid,uuid,integer)'::regprocedure
+        else 'public.fn_estornar_comanda(uuid,uuid,text)'::regprocedure end;
+      if current_user is distinct from v_dono then
+        raise exception 'produto_venda_protegida' using errcode = '22023';
+      end if;
+    end if;
+  end if;
+  return new;
+end $f$;
+revoke execute on function public.fn_comanda_preservar_estoque() from public, anon, authenticated, service_role;
+
 create or replace function public.fn_financeiro_ligar_caixa_a_comanda()
 returns void language plpgsql security definer set search_path = '' as $f$
 begin
   if to_regclass('public.sales') is null then return; end if;
   if to_regclass('public.sale_items') is not null then
+    alter table public.sales add column if not exists stock_returned boolean not null default false;
+    alter table public.sale_items
+      add column if not exists product_id uuid references public.catalog_products(id) on delete no action,
+      add column if not exists product_controls_stock boolean not null default false;
+    create index if not exists sale_items_org_produto_idx
+      on public.sale_items (organization_id, product_id) where product_id is not null;
+    create or replace trigger trg_comanda_preservar_estoque
+      before insert or update or delete on public.sales
+      for each row execute function public.fn_comanda_preservar_estoque();
     create or replace trigger trg_comanda_proteger_item
       before insert or update or delete on public.sale_items
       for each row execute function public.fn_comanda_proteger_item();
@@ -72549,6 +72738,9 @@ do $topo$
 begin
   perform public.fn_financeiro_ligar_caixa_a_comanda();
 end $topo$;
+
+comment on function public.fn_financeiro_ligar_caixa_a_comanda() is
+  'Restaura a FK do núcleo `financial_entries.sale_id → sales.id` onde a comanda existe, conferindo a EXISTÊNCIA de qualquer FK da relação em vez de um nome (a main já traz financial_entries_sale_id_fkey). Chamada pela provisionadora e pelo topo desta migration; sem as duas tabelas, no-op.';
 
 -- ---- proposta criada a partir de conversa (migration 9236) ----
 -- manifest: Preserva o contato, a conversa, a autoria e o briefing na mesma transação que cria o rascunho e seus itens.
@@ -72631,6 +72823,2879 @@ end $f$;
 
 revoke execute on function public.fn_proposta_rascunho_da_conversa(uuid,jsonb,jsonb) from public, anon, authenticated;
 grant execute on function public.fn_proposta_rascunho_da_conversa(uuid,jsonb,jsonb) to service_role;
+
+-- ---- marketing operacional e histórico de entrega (migration 9237) ----
+-- manifest: Preserva os 23 objetos de dados e a fila de Marketing já distribuídos antes do fluxo de aprovação de vídeos.
+-- Origem dos seis blocos em 26d6f77ac59322ff0f12265071726300fc0edbc8.
+-- As filas marketing_* e social_* possuem recibos e aprovações independentes.
+-- Nenhum item é transferido, disparado ou associado a uma conta por esta alteração.
+-- Um bloco atômico mantém DDL e permissões juntos mesmo se o kit executar
+-- o baseline sem uma transação ao redor do arquivo completo.
+do $marketing_legado$
+declare
+  tempo_anterior text := current_setting('lock_timeout');
+begin
+  perform set_config('lock_timeout','8s',true);
+
+-- Origem 20261111170000_9227_marketing_operacional.sql
+create table if not exists public.marketing_posts (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  title text not null,
+  content text not null default '',
+  media_items jsonb not null default '[]',
+  targets jsonb not null default '[]',
+  revision integer not null default 1,
+  approved_revision integer,
+  approved_by uuid references auth.users(id),
+  approved_at timestamptz,
+  status text not null default 'draft' check (status in ('draft','review','approved','scheduled','processing','published','partial','failed','cancelled','unknown')),
+  scheduled_for timestamptz,
+  created_by uuid references auth.users(id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (organization_id, id),
+  check (approved_revision is null or approved_revision = revision)
+);
+
+create table if not exists public.marketing_versions (
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  post_id uuid not null,
+  revision integer not null,
+  payload jsonb not null,
+  created_by uuid references auth.users(id),
+  created_at timestamptz not null default now(),
+  primary key (organization_id, post_id, revision),
+  foreign key (organization_id, post_id) references public.marketing_posts(organization_id, id) on delete cascade
+);
+
+create table if not exists public.marketing_deliveries (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  post_id uuid not null,
+  revision integer not null,
+  connection_id uuid not null,
+  destination_id text not null,
+  platform text not null,
+  provider text not null,
+  status text not null default 'queued' check (status in ('queued','sending','submitted','published','failed','cancelled','unknown')),
+  remote_id text,
+  permalink text,
+  error text,
+  started_at timestamptz,
+  next_attempt_at timestamptz not null default now(),
+  metrics jsonb,
+  metrics_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  foreign key (organization_id, post_id, revision) references public.marketing_versions(organization_id, post_id, revision) on delete cascade,
+  unique (post_id, revision, connection_id, destination_id)
+);
+
+create index if not exists marketing_posts_org_date on public.marketing_posts(organization_id, created_at desc);
+
+
+alter table public.marketing_posts enable row level security;
+alter table public.marketing_versions enable row level security;
+alter table public.marketing_deliveries enable row level security;
+
+revoke all on public.marketing_posts, public.marketing_versions, public.marketing_deliveries from public, anon, authenticated;
+grant select on public.marketing_posts, public.marketing_versions, public.marketing_deliveries to authenticated;
+grant all on public.marketing_posts, public.marketing_versions, public.marketing_deliveries to service_role;
+
+-- Origem 20261112090000_9228_marketing_plataforma_completa.sql
+-- ============================================================================
+-- 1. MARCAS / UNIDADES EDITORIAIS DA EMPRESA
+-- ============================================================================
+create table if not exists public.marketing_brands (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  name text not null,
+  slug text not null,
+  description text not null default '',
+  logo_url text,
+  primary_color text,
+  accent_color text,
+  tone_of_voice text not null default '',
+  editorial_pillars jsonb not null default '[]'::jsonb,
+  default_ctas jsonb not null default '[]'::jsonb,
+  default_links jsonb not null default '[]'::jsonb,
+  utm_defaults jsonb not null default '{}'::jsonb,
+  forbidden_terms jsonb not null default '[]'::jsonb,
+  require_approval boolean not null default true,
+  approval_roles jsonb not null default '["manager","admin"]'::jsonb,
+  is_default boolean not null default false,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (organization_id, id),
+  unique (organization_id, slug)
+);
+
+create index if not exists marketing_brands_org_idx
+  on public.marketing_brands(organization_id, is_default desc, name asc);
+
+-- ============================================================================
+-- 2. CONEXÕES CONTRATANTES E DESTINOS REMOTOS (EXCLUSIVOS DO SERVIDOR)
+-- ============================================================================
+create table if not exists public.marketing_provider_connections (
+  id uuid primary key default gen_random_uuid(),
+  provider text not null check (provider in ('zernio', 'maton')),
+  label text not null,
+  credential_encrypted text not null,
+  credential_fingerprint text not null,
+  key_last4 text not null default '',
+  connection_state text not null default 'key_saved'
+    check (connection_state in ('key_saved', 'credential_validated', 'account_connected', 'publish_verified', 'invalid', 'disabled')),
+  scope_mode text not null default 'selected'
+    check (scope_mode in ('all', 'selected')),
+  allowed_organization_ids uuid[] not null default '{}',
+  enabled boolean not null default true,
+  remote_team_or_account jsonb not null default '{}'::jsonb,
+  last_validated_at timestamptz,
+  last_synced_at timestamptz,
+  last_error text,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (provider, credential_fingerprint)
+);
+
+create table if not exists public.marketing_remote_destinations (
+  id uuid primary key default gen_random_uuid(),
+  connection_id uuid not null references public.marketing_provider_connections(id) on delete cascade,
+  provider text not null check (provider in ('zernio', 'maton')),
+  remote_destination_id text not null,
+  remote_connection_ref text,
+  network text not null,
+  account_type text not null default 'page',
+  display_name text not null,
+  handle text,
+  native_platform_id text,
+  canonical_identity_key text,
+  remote_status text not null default 'ACTIVE',
+  health_status text not null default 'healthy'
+    check (health_status in ('healthy', 'warning', 'error', 'unknown')),
+  granted_scopes text[] not null default '{}',
+  missing_scopes text[] not null default '{}',
+  capabilities jsonb not null default '{}'::jsonb,
+  publish_verified_at timestamptz,
+  metadata jsonb not null default '{}'::jsonb,
+  synced_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (connection_id, remote_destination_id)
+);
+
+create index if not exists marketing_remote_destinations_identity_idx
+  on public.marketing_remote_destinations(canonical_identity_key)
+  where canonical_identity_key is not null;
+
+-- ============================================================================
+-- 3. AUTORIZAÇÃO GRANULAR POR DESTINO E POR EMPRESA (TENANT-AWARE)
+-- ============================================================================
+create table if not exists public.marketing_destination_grants (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  connection_id uuid not null references public.marketing_provider_connections(id) on delete cascade,
+  destination_uuid uuid not null references public.marketing_remote_destinations(id) on delete cascade,
+  remote_destination_id text not null,
+  brand_id uuid,
+  enabled boolean not null default true,
+  is_preferred_provider boolean not null default false,
+  min_role text not null default 'manager'
+    check (min_role in ('agent', 'manager', 'admin')),
+  allowed_user_ids uuid[],
+  native_target_override text,
+  granted_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (organization_id, id),
+  unique (organization_id, destination_uuid),
+  foreign key (organization_id, brand_id)
+    references public.marketing_brands(organization_id, id) on delete set null
+);
+
+create index if not exists marketing_destination_grants_org_idx
+  on public.marketing_destination_grants(organization_id, enabled);
+
+-- ============================================================================
+-- 4. CAMPANHAS E PLANEJAMENTO EDITORIAL + DATAS SAZONAIS (.ICS)
+-- ============================================================================
+create table if not exists public.marketing_campaigns (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  brand_id uuid,
+  name text not null,
+  slug text not null,
+  objective text not null default 'awareness'
+    check (objective in ('awareness', 'engagement', 'traffic', 'leads', 'sales', 'retention', 'institutional')),
+  status text not null default 'planning'
+    check (status in ('planning', 'active', 'paused', 'completed', 'archived', 'template')),
+  is_template boolean not null default false,
+  briefing text not null default '',
+  target_audience text not null default '',
+  channels text[] not null default '{}',
+  tags text[] not null default '{}',
+  utm_campaign text,
+  utm_source text,
+  utm_medium text,
+  utm_content text,
+  meta_ad_campaign_id text,
+  budget_cents bigint not null default 0,
+  currency text not null default 'BRL',
+  starts_at date,
+  ends_at date,
+  owner_user_id uuid references auth.users(id) on delete set null,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (organization_id, id),
+  unique (organization_id, slug),
+  foreign key (organization_id, brand_id)
+    references public.marketing_brands(organization_id, id) on delete set null
+);
+
+create index if not exists marketing_campaigns_org_dates_idx
+  on public.marketing_campaigns(organization_id, status, starts_at desc);
+
+create table if not exists public.marketing_calendar_events (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  brand_id uuid,
+  campaign_id uuid,
+  title text not null,
+  description text not null default '',
+  event_kind text not null default 'seasonal'
+    check (event_kind in ('seasonal', 'holiday', 'launch', 'reminder', 'ics_imported')),
+  starts_on date not null,
+  ends_on date,
+  recurrence_rule text,
+  external_uid text,
+  color text not null default '#6366f1',
+  tags text[] not null default '{}',
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (organization_id, id),
+  foreign key (organization_id, brand_id)
+    references public.marketing_brands(organization_id, id) on delete set null,
+  foreign key (organization_id, campaign_id)
+    references public.marketing_campaigns(organization_id, id) on delete set null
+);
+
+create unique index if not exists marketing_calendar_events_org_uid_uniq
+  on public.marketing_calendar_events(organization_id, external_uid)
+  where external_uid is not null;
+
+create index if not exists marketing_calendar_events_org_dates_idx
+  on public.marketing_calendar_events(organization_id, starts_on, ends_on);
+
+-- ============================================================================
+-- 5. BIBLIOTECA ÚNICA DE MÍDIAS E INTEGRAÇÃO POR REFERÊNCIA COM O ESTÚDIO
+-- ============================================================================
+create table if not exists public.marketing_media_assets (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  brand_id uuid,
+  source_kind text not null default 'upload'
+    check (source_kind in ('upload', 'estudio_export', 'external_https', 'derived_variant')),
+  parent_asset_id uuid,
+  estudio_project_id text,
+  estudio_export_ref text,
+  title text not null,
+  alt_text text not null default '',
+  media_type text not null check (media_type in ('image', 'video', 'document')),
+  mime_type text not null,
+  size_bytes bigint not null default 0,
+  width integer,
+  height integer,
+  aspect_ratio text,
+  duration_seconds numeric(10, 2),
+  sha256_hash text,
+  storage_bucket text default 'whatsapp-media',
+  storage_path text,
+  external_url text,
+  thumbnail_storage_path text,
+  thumbnail_url text,
+  target_network_variant text,
+  tags text[] not null default '{}',
+  metadata jsonb not null default '{}'::jsonb,
+  archived_at timestamptz,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (organization_id, id),
+  check (storage_path is null or split_part(storage_path, '/', 1) = organization_id::text),
+  foreign key (organization_id, brand_id)
+    references public.marketing_brands(organization_id, id) on delete set null,
+  foreign key (organization_id, parent_asset_id)
+    references public.marketing_media_assets(organization_id, id) on delete set null
+);
+
+create index if not exists marketing_media_assets_org_created_idx
+  on public.marketing_media_assets(organization_id, created_at desc)
+  where archived_at is null;
+
+create index if not exists marketing_media_assets_org_estudio_idx
+  on public.marketing_media_assets(organization_id, estudio_export_ref)
+  where estudio_export_ref is not null;
+
+-- ============================================================================
+-- 6. EVOLUÇÃO IN-PLACE DE MARKETING_POSTS E APROVAÇÕES INTERNAS/EXTERNAS
+-- ============================================================================
+alter table public.marketing_posts
+  add column if not exists entry_kind text not null default 'post',
+  add column if not exists brand_id uuid,
+  add column if not exists campaign_id uuid,
+  add column if not exists assignee_user_id uuid references auth.users(id) on delete set null,
+  add column if not exists due_at timestamptz,
+  add column if not exists scheduled_timezone text not null default 'America/Sao_Paulo',
+  add column if not exists scheduled_local_at text,
+  add column if not exists target_overrides jsonb not null default '{}'::jsonb,
+  add column if not exists crosspost_policy text not null default 'explicit_only',
+  add column if not exists tags text[] not null default '{}',
+  add column if not exists cloned_from_post_id uuid,
+  add column if not exists approval_required boolean not null default true,
+  add column if not exists rejection_reason text;
+
+do $$
+begin
+  alter table public.marketing_posts drop constraint if exists marketing_posts_status_check;
+  alter table public.marketing_posts
+    add constraint marketing_posts_status_check
+    check (status in ('draft','review','changes_requested','approved','scheduled','processing','published','partial','failed','cancelled','unknown'));
+
+  alter table public.marketing_posts drop constraint if exists marketing_posts_entry_kind_check;
+  alter table public.marketing_posts
+    add constraint marketing_posts_entry_kind_check
+    check (entry_kind in ('post', 'idea', 'demand'));
+
+  alter table public.marketing_posts drop constraint if exists marketing_posts_crosspost_policy_check;
+  alter table public.marketing_posts
+    add constraint marketing_posts_crosspost_policy_check
+    check (crosspost_policy in ('explicit_only', 'meta_native_ig_to_fb'));
+
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'marketing_posts_brand_org_fkey'
+      and conrelid = 'public.marketing_posts'::regclass
+  ) then
+    alter table public.marketing_posts
+      add constraint marketing_posts_brand_org_fkey
+      foreign key (organization_id, brand_id)
+      references public.marketing_brands(organization_id, id) on delete set null;
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'marketing_posts_campaign_org_fkey'
+      and conrelid = 'public.marketing_posts'::regclass
+  ) then
+    alter table public.marketing_posts
+      add constraint marketing_posts_campaign_org_fkey
+      foreign key (organization_id, campaign_id)
+      references public.marketing_campaigns(organization_id, id) on delete set null;
+  end if;
+end $$;
+
+create index if not exists marketing_posts_org_scheduled_idx
+  on public.marketing_posts(organization_id, scheduled_for)
+  where scheduled_for is not null;
+
+create index if not exists marketing_posts_org_status_idx
+  on public.marketing_posts(organization_id, status, updated_at desc);
+
+create index if not exists marketing_posts_org_campaign_idx
+  on public.marketing_posts(organization_id, campaign_id)
+  where campaign_id is not null;
+
+create table if not exists public.marketing_post_comments (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  post_id uuid not null,
+  revision integer not null,
+  kind text not null default 'comment'
+    check (kind in ('comment', 'request_changes', 'approve', 'external_approve', 'external_request_changes')),
+  author_user_id uuid references auth.users(id) on delete set null,
+  external_author_name text,
+  external_author_email text,
+  body text not null,
+  created_at timestamptz not null default now(),
+  foreign key (organization_id, post_id)
+    references public.marketing_posts(organization_id, id) on delete cascade
+);
+
+create index if not exists marketing_post_comments_post_idx
+  on public.marketing_post_comments(organization_id, post_id, created_at asc);
+
+create table if not exists public.marketing_approval_links (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  post_id uuid not null,
+  revision integer not null,
+  token_hash text not null unique,
+  reviewer_label text not null default 'Aprovador externo',
+  expires_at timestamptz not null,
+  revoked_at timestamptz,
+  decided_at timestamptz,
+  decision text check (decision in ('approved', 'changes_requested')),
+  decision_note text,
+  decision_ip text,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  foreign key (organization_id, post_id, revision)
+    references public.marketing_versions(organization_id, post_id, revision) on delete cascade
+);
+
+create index if not exists marketing_approval_links_post_idx
+  on public.marketing_approval_links(organization_id, post_id, revision);
+
+-- ============================================================================
+-- 7. EVOLUÇÃO DE MARKETING_DELIVERIES, TENTATIVAS E WEBHOOKS DEDUPLICADOS
+-- ============================================================================
+alter table public.marketing_deliveries
+  add column if not exists scheduled_for timestamptz,
+  add column if not exists submitted_at timestamptz,
+  add column if not exists confirmed_at timestamptz,
+  add column if not exists last_checked_at timestamptz,
+  add column if not exists canonical_identity_key text,
+  add column if not exists logical_dispatch_key text,
+  add column if not exists attempt_count integer not null default 0,
+  add column if not exists poll_count integer not null default 0,
+  add column if not exists error_code text,
+  add column if not exists provider_payload jsonb not null default '{}'::jsonb;
+
+do $$
+begin
+  alter table public.marketing_deliveries drop constraint if exists marketing_deliveries_status_check;
+  alter table public.marketing_deliveries
+    add constraint marketing_deliveries_status_check
+    check (status in ('queued','preparing','sending','submitted','published','failed','cancelled','awaiting_reconciliation','unknown'));
+end $$;
+
+do $indice_marketing$
+begin
+  if exists (
+    select 1 from pg_index
+     where indexrelid=to_regclass('public.marketing_deliveries_due')
+       and indrelid='public.marketing_deliveries'::regclass
+       and position('awaiting_reconciliation' in coalesce(pg_get_expr(indpred,indrelid),''))=0
+  ) then
+    drop index public.marketing_deliveries_due;
+  end if;
+end
+$indice_marketing$;
+create index if not exists marketing_deliveries_due
+  on public.marketing_deliveries(next_attempt_at)
+  where status in ('queued', 'submitted', 'awaiting_reconciliation');
+
+-- Impede publicar a mesma revisão do post duas vezes no mesmo destino social real (ex.: Zernio + Maton juntos)
+create unique index if not exists marketing_deliveries_canonical_identity_uniq
+  on public.marketing_deliveries(organization_id, post_id, revision, canonical_identity_key)
+  where canonical_identity_key is not null and status <> 'cancelled';
+
+create index if not exists marketing_deliveries_remote_id_idx
+  on public.marketing_deliveries(provider, remote_id)
+  where remote_id is not null;
+
+create table if not exists public.marketing_delivery_attempts (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  delivery_id uuid not null references public.marketing_deliveries(id) on delete cascade,
+  attempt_no integer not null default 1,
+  phase text not null check (phase in ('dispatch', 'poll', 'webhook', 'reconcile')),
+  http_status integer,
+  outcome text not null check (outcome in ('submitted', 'published', 'retryable_error', 'permanent_error', 'ambiguous_timeout', 'pending')),
+  remote_id text,
+  error_code text,
+  error_message text,
+  duration_ms integer,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists marketing_delivery_attempts_delivery_idx
+  on public.marketing_delivery_attempts(organization_id, delivery_id, created_at desc);
+
+create table if not exists public.marketing_webhook_events (
+  id uuid primary key default gen_random_uuid(),
+  provider text not null,
+  event_id text not null,
+  event_type text not null,
+  resolved_org_id uuid references public.organizations(id) on delete set null,
+  delivery_id uuid references public.marketing_deliveries(id) on delete set null,
+  signature_valid boolean not null default false,
+  processed_status text not null default 'processed',
+  payload_summary jsonb not null default '{}'::jsonb,
+  received_at timestamptz not null default now(),
+  unique (provider, event_id)
+);
+
+-- ============================================================================
+-- 8. SÉRIES HISTÓRICAS DE MÉTRICAS, RELATÓRIOS E AGENDAMENTOS RECORRENTES
+-- ============================================================================
+create table if not exists public.marketing_metric_snapshots (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  brand_id uuid,
+  campaign_id uuid,
+  delivery_id uuid references public.marketing_deliveries(id) on delete set null,
+  destination_grant_id uuid references public.marketing_destination_grants(id) on delete set null,
+  provider text not null,
+  network text not null,
+  scope_kind text not null check (scope_kind in ('delivery', 'account_daily')),
+  snapshot_date date not null,
+  period_start timestamptz not null,
+  period_end timestamptz not null,
+  impressions bigint,
+  reach bigint,
+  views bigint,
+  likes bigint,
+  comments bigint,
+  shares bigint,
+  saves bigint,
+  clicks bigint,
+  followers bigint,
+  followers_delta bigint,
+  engagement_rate numeric(8, 4),
+  extra_metrics jsonb not null default '{}'::jsonb,
+  metric_definitions jsonb not null default '{}'::jsonb,
+  collected_at timestamptz not null default now(),
+  foreign key (organization_id, brand_id)
+    references public.marketing_brands(organization_id, id) on delete set null,
+  foreign key (organization_id, campaign_id)
+    references public.marketing_campaigns(organization_id, id) on delete set null
+);
+
+create unique index if not exists marketing_metric_snapshots_scope_uniq
+  on public.marketing_metric_snapshots(
+    organization_id,
+    scope_kind,
+    coalesce(delivery_id, '00000000-0000-0000-0000-000000000000'::uuid),
+    coalesce(destination_grant_id, '00000000-0000-0000-0000-000000000000'::uuid),
+    snapshot_date
+  );
+
+create index if not exists marketing_metric_snapshots_org_date_idx
+  on public.marketing_metric_snapshots(organization_id, snapshot_date desc, network);
+
+create table if not exists public.marketing_reports (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  brand_id uuid,
+  campaign_id uuid,
+  title text not null,
+  period_start date not null,
+  period_end date not null,
+  compare_previous boolean not null default true,
+  networks text[] not null default '{}',
+  summary_json jsonb not null default '{}'::jsonb,
+  share_token_hash text unique,
+  share_expires_at timestamptz,
+  share_revoked_at timestamptz,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  foreign key (organization_id, brand_id)
+    references public.marketing_brands(organization_id, id) on delete set null,
+  foreign key (organization_id, campaign_id)
+    references public.marketing_campaigns(organization_id, id) on delete set null
+);
+
+create index if not exists marketing_reports_org_created_idx
+  on public.marketing_reports(organization_id, created_at desc);
+
+create table if not exists public.marketing_report_schedules (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  brand_id uuid,
+  title text not null,
+  cadence text not null check (cadence in ('weekly', 'monthly')),
+  window_days integer not null default 7 check (window_days between 1 and 90),
+  timezone text not null default 'America/Sao_Paulo',
+  recipients text[] not null default '{}',
+  enabled boolean not null default true,
+  next_run_at timestamptz not null,
+  last_run_at timestamptz,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  foreign key (organization_id, brand_id)
+    references public.marketing_brands(organization_id, id) on delete set null
+);
+
+create index if not exists marketing_report_schedules_due_idx
+  on public.marketing_report_schedules(next_run_at)
+  where enabled = true;
+
+-- ============================================================================
+-- 9. INTERAÇÕES SOCIAIS (INTEGRADAS A CONTACTS E CONVERSATIONS) E RESPOSTAS SALVAS
+-- ============================================================================
+create table if not exists public.marketing_social_interactions (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  destination_grant_id uuid references public.marketing_destination_grants(id) on delete set null,
+  delivery_id uuid references public.marketing_deliveries(id) on delete set null,
+  post_id uuid,
+  contact_id uuid references public.contacts(id) on delete set null,
+  conversation_id uuid references public.conversations(id) on delete set null,
+  provider text not null,
+  network text not null,
+  interaction_kind text not null check (interaction_kind in ('comment', 'mention', 'dm', 'review')),
+  external_interaction_id text not null,
+  author_name text not null,
+  author_handle text,
+  author_external_id text,
+  body text not null default '',
+  rating integer check (rating is null or (rating between 1 and 5)),
+  resolution_status text not null default 'unresolved'
+    check (resolution_status in ('unresolved', 'in_progress', 'resolved', 'archived')),
+  assignee_user_id uuid references auth.users(id) on delete set null,
+  tags text[] not null default '{}',
+  internal_notes jsonb not null default '[]'::jsonb,
+  reply_window_expires_at timestamptz,
+  last_replied_at timestamptz,
+  last_reply_text text,
+  occurred_at timestamptz not null default now(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (organization_id, provider, network, external_interaction_id),
+  foreign key (organization_id, post_id)
+    references public.marketing_posts(organization_id, id) on delete set null
+);
+
+create index if not exists marketing_social_interactions_org_status_idx
+  on public.marketing_social_interactions(organization_id, resolution_status, occurred_at desc);
+
+create table if not exists public.marketing_saved_replies (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  title text not null,
+  body text not null,
+  networks text[] not null default '{}',
+  tags text[] not null default '{}',
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists marketing_saved_replies_org_idx
+  on public.marketing_saved_replies(organization_id, title asc);
+
+-- ============================================================================
+-- 10. CUSTOS OPERACIONAIS (SEPARADOS DE IA E ANÚNCIOS) E HEARTBEAT DO WORKER
+-- ============================================================================
+create table if not exists public.marketing_operation_costs (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  cost_category text not null check (cost_category in ('social_provider', 'media_storage_processing')),
+  provider text,
+  operation text not null,
+  units numeric(12, 4) not null default 1,
+  unit_label text not null default 'request',
+  estimated_cost_cents integer not null default 0,
+  currency text not null default 'BRL',
+  post_id uuid,
+  delivery_id uuid references public.marketing_deliveries(id) on delete set null,
+  metadata jsonb not null default '{}'::jsonb,
+  occurred_at timestamptz not null default now()
+);
+
+create index if not exists marketing_operation_costs_org_date_idx
+  on public.marketing_operation_costs(organization_id, occurred_at desc);
+
+create table if not exists public.marketing_worker_heartbeats (
+  worker_name text primary key,
+  last_started_at timestamptz not null default now(),
+  last_completed_at timestamptz,
+  last_status text not null default 'ok',
+  processed_count integer not null default 0,
+  failed_count integer not null default 0,
+  details jsonb not null default '{}'::jsonb
+);
+
+-- ============================================================================
+-- 11. RLS, GRANTS E ISOLAMENTO ESTRITO MULTI-EMPRESA
+-- ============================================================================
+-- Tabelas exclusivas do servidor (zero policies para authenticated/anon)
+alter table public.marketing_provider_connections enable row level security;
+alter table public.marketing_remote_destinations enable row level security;
+alter table public.marketing_webhook_events enable row level security;
+alter table public.marketing_worker_heartbeats enable row level security;
+
+revoke all on
+  public.marketing_provider_connections,
+  public.marketing_remote_destinations,
+  public.marketing_webhook_events,
+  public.marketing_worker_heartbeats
+from public, anon, authenticated;
+
+grant all on
+  public.marketing_provider_connections,
+  public.marketing_remote_destinations,
+  public.marketing_webhook_events,
+  public.marketing_worker_heartbeats
+to service_role;
+
+-- Tabelas tenant-aware (leitura isolada por organization_id + papel; escrita apenas via servidor)
+alter table public.marketing_brands enable row level security;
+alter table public.marketing_destination_grants enable row level security;
+alter table public.marketing_campaigns enable row level security;
+alter table public.marketing_calendar_events enable row level security;
+alter table public.marketing_media_assets enable row level security;
+alter table public.marketing_post_comments enable row level security;
+alter table public.marketing_approval_links enable row level security;
+alter table public.marketing_delivery_attempts enable row level security;
+alter table public.marketing_metric_snapshots enable row level security;
+alter table public.marketing_reports enable row level security;
+alter table public.marketing_report_schedules enable row level security;
+alter table public.marketing_social_interactions enable row level security;
+alter table public.marketing_saved_replies enable row level security;
+alter table public.marketing_operation_costs enable row level security;
+
+revoke all on
+  public.marketing_brands,
+  public.marketing_destination_grants,
+  public.marketing_campaigns,
+  public.marketing_calendar_events,
+  public.marketing_media_assets,
+  public.marketing_post_comments,
+  public.marketing_approval_links,
+  public.marketing_delivery_attempts,
+  public.marketing_metric_snapshots,
+  public.marketing_reports,
+  public.marketing_report_schedules,
+  public.marketing_social_interactions,
+  public.marketing_saved_replies,
+  public.marketing_operation_costs
+from public, anon, authenticated;
+
+grant select on
+  public.marketing_brands,
+  public.marketing_destination_grants,
+  public.marketing_campaigns,
+  public.marketing_calendar_events,
+  public.marketing_media_assets,
+  public.marketing_post_comments,
+  public.marketing_approval_links,
+  public.marketing_delivery_attempts,
+  public.marketing_metric_snapshots,
+  public.marketing_reports,
+  public.marketing_report_schedules,
+  public.marketing_social_interactions,
+  public.marketing_saved_replies,
+  public.marketing_operation_costs
+to authenticated;
+
+grant all on
+  public.marketing_brands,
+  public.marketing_destination_grants,
+  public.marketing_campaigns,
+  public.marketing_calendar_events,
+  public.marketing_media_assets,
+  public.marketing_post_comments,
+  public.marketing_approval_links,
+  public.marketing_delivery_attempts,
+  public.marketing_metric_snapshots,
+  public.marketing_reports,
+  public.marketing_report_schedules,
+  public.marketing_social_interactions,
+  public.marketing_saved_replies,
+  public.marketing_operation_costs
+to service_role;
+
+do $$
+declare
+  t text;
+begin
+  foreach t in array array[
+    'marketing_posts',
+    'marketing_versions',
+    'marketing_deliveries',
+    'marketing_brands',
+    'marketing_destination_grants',
+    'marketing_campaigns',
+    'marketing_calendar_events',
+    'marketing_media_assets',
+    'marketing_post_comments',
+    'marketing_approval_links',
+    'marketing_delivery_attempts',
+    'marketing_metric_snapshots',
+    'marketing_reports',
+    'marketing_report_schedules',
+    'marketing_social_interactions',
+    'marketing_saved_replies',
+    'marketing_operation_costs'
+  ]
+  loop
+    execute format('drop policy if exists tenant_isolation_%I_all on public.%I', t, t);
+    execute format(
+      'create policy tenant_isolation_%I_all on public.%I for select to authenticated using (organization_id in (select public.fn_user_org_ids()) and public.fn_role_at_least(organization_id, ''manager'') and organization_id in (select o.id from public.organizations o where o.status = ''active''))',
+      t,
+      t
+    );
+  end loop;
+end $$;
+
+-- ============================================================================
+-- 12. COMANDOS ATÔMICOS DE WORKFLOW E CLAIM DE FILA COM RECONCILIAÇÃO
+-- ============================================================================
+-- A pessoa responsável pela autorização do envio é distinta do autor do
+-- rascunho e de quem aprovou a versão. Não atribua uma identidade ao legado.
+alter table public.marketing_deliveries
+  add column if not exists scheduled_by uuid references auth.users(id) on delete set null;
+
+create or replace function public.fn_marketing_command(
+  p_org uuid,
+  p_actor uuid,
+  p_id uuid,
+  p_command text,
+  p_revision integer,
+  p_payload jsonb default '{}'::jsonb
+) returns jsonb
+language plpgsql
+security invoker
+set search_path = public, pg_temp
+as $$
+declare
+  p public.marketing_posts;
+  src public.marketing_posts;
+  t jsonb;
+  v_sched timestamptz;
+  v_tz text;
+  v_local text;
+  v_identity text;
+  v_logical_key text;
+  v_seen_identities text[] := '{}';
+begin
+  if not exists (select 1 from public.organizations where id = p_org and status = 'active') then
+    raise exception 'Empresa indisponível para operações de Marketing.';
+  end if;
+
+  if p_command in ('schedule', 'reschedule', 'retry') and not exists (
+    select 1 from public.user_organizations u
+     where u.organization_id = p_org and u.user_id = p_actor
+       and u.revoked_at is null and u.role in ('manager', 'admin')
+  ) then
+    raise exception 'É necessário um gestor ativo da empresa para autorizar o envio.' using errcode = '42501';
+  end if;
+
+  if p_command = 'create' then
+    insert into public.marketing_posts (
+      id,
+      organization_id,
+      entry_kind,
+      brand_id,
+      campaign_id,
+      assignee_user_id,
+      due_at,
+      title,
+      content,
+      media_items,
+      targets,
+      target_overrides,
+      crosspost_policy,
+      tags,
+      approval_required,
+      scheduled_timezone,
+      scheduled_local_at,
+      created_by
+    )
+    values (
+      coalesce(p_id, gen_random_uuid()),
+      p_org,
+      coalesce(nullif(p_payload->>'entry_kind', ''), 'post'),
+      nullif(p_payload->>'brand_id', '')::uuid,
+      nullif(p_payload->>'campaign_id', '')::uuid,
+      nullif(p_payload->>'assignee_user_id', '')::uuid,
+      nullif(p_payload->>'due_at', '')::timestamptz,
+      coalesce(p_payload->>'title', 'Novo rascunho'),
+      coalesce(p_payload->>'content', ''),
+      coalesce(p_payload->'media_items', '[]'::jsonb),
+      coalesce(p_payload->'targets', '[]'::jsonb),
+      coalesce(p_payload->'target_overrides', '{}'::jsonb),
+      coalesce(nullif(p_payload->>'crosspost_policy', ''), 'explicit_only'),
+      coalesce(array(select jsonb_array_elements_text(coalesce(p_payload->'tags', '[]'::jsonb))), '{}'),
+      coalesce((p_payload->>'approval_required')::boolean, true),
+      coalesce(nullif(p_payload->>'scheduled_timezone', ''), 'America/Sao_Paulo'),
+      nullif(p_payload->>'scheduled_local_at', ''),
+      p_actor
+    )
+    returning * into p;
+
+  elsif p_command = 'duplicate' then
+    select * into src
+      from public.marketing_posts
+     where id = (p_payload->>'source_post_id')::uuid
+       and organization_id = p_org;
+    if not found then
+      raise exception 'Postagem de origem não encontrada nesta empresa.';
+    end if;
+
+    insert into public.marketing_posts (
+      id,
+      organization_id,
+      entry_kind,
+      brand_id,
+      campaign_id,
+      assignee_user_id,
+      title,
+      content,
+      media_items,
+      targets,
+      target_overrides,
+      crosspost_policy,
+      tags,
+      approval_required,
+      scheduled_timezone,
+      cloned_from_post_id,
+      status,
+      revision,
+      created_by
+    )
+    values (
+      coalesce(p_id, gen_random_uuid()),
+      p_org,
+      src.entry_kind,
+      src.brand_id,
+      src.campaign_id,
+      coalesce(p_actor, src.assignee_user_id),
+      coalesce(nullif(p_payload->>'title', ''), src.title || ' (cópia)'),
+      src.content,
+      src.media_items,
+      src.targets,
+      src.target_overrides,
+      src.crosspost_policy,
+      src.tags,
+      src.approval_required,
+      src.scheduled_timezone,
+      src.id,
+      'draft',
+      1,
+      p_actor
+    )
+    returning * into p;
+
+  else
+    select * into p
+      from public.marketing_posts
+     where id = p_id
+       and organization_id = p_org
+       for update;
+
+    if not found then
+      raise exception 'Postagem não encontrada.';
+    end if;
+
+    if p.revision <> p_revision then
+      raise exception 'O conteúdo mudou em outra sessão (revisão atual: %). Atualize antes de continuar.', p.revision;
+    end if;
+
+    if p_command = 'save' then
+      if p.status not in ('draft', 'review', 'changes_requested', 'approved', 'cancelled') then
+        raise exception 'Cancele o agendamento antes de editar o conteúdo.';
+      end if;
+
+      -- Revoga links externos de aprovação da revisão anterior para impedir aprovar conteúdo superado
+      update public.marketing_approval_links
+         set revoked_at = coalesce(revoked_at, now())
+       where organization_id = p_org
+         and post_id = p_id
+         and revision = p.revision
+         and decided_at is null;
+
+      update public.marketing_posts
+         set entry_kind = coalesce(nullif(p_payload->>'entry_kind', ''), entry_kind),
+             brand_id = case when p_payload ? 'brand_id' then nullif(p_payload->>'brand_id', '')::uuid else brand_id end,
+             campaign_id = case when p_payload ? 'campaign_id' then nullif(p_payload->>'campaign_id', '')::uuid else campaign_id end,
+             assignee_user_id = case when p_payload ? 'assignee_user_id' then nullif(p_payload->>'assignee_user_id', '')::uuid else assignee_user_id end,
+             due_at = case when p_payload ? 'due_at' then nullif(p_payload->>'due_at', '')::timestamptz else due_at end,
+             title = coalesce(p_payload->>'title', title),
+             content = coalesce(p_payload->>'content', content),
+             media_items = coalesce(p_payload->'media_items', media_items),
+             targets = coalesce(p_payload->'targets', targets),
+             target_overrides = coalesce(p_payload->'target_overrides', target_overrides),
+             crosspost_policy = coalesce(nullif(p_payload->>'crosspost_policy', ''), crosspost_policy),
+             tags = case
+               when p_payload ? 'tags' then coalesce(array(select jsonb_array_elements_text(coalesce(p_payload->'tags', '[]'::jsonb))), '{}')
+               else tags
+             end,
+             approval_required = coalesce((p_payload->>'approval_required')::boolean, approval_required),
+             scheduled_timezone = coalesce(nullif(p_payload->>'scheduled_timezone', ''), scheduled_timezone),
+             scheduled_local_at = case when p_payload ? 'scheduled_local_at' then nullif(p_payload->>'scheduled_local_at', '') else scheduled_local_at end,
+             revision = revision + 1,
+             approved_revision = null,
+             approved_by = null,
+             approved_at = null,
+             rejection_reason = null,
+             status = 'draft',
+             scheduled_for = null,
+             updated_at = now()
+       where id = p_id
+         and organization_id = p_org
+      returning * into p;
+
+    elsif p_command = 'review' then
+      if p.status not in ('draft', 'changes_requested') then
+        raise exception 'Somente rascunhos ou peças com ajustes solicitados podem ir para revisão.';
+      end if;
+      update public.marketing_posts
+         set status = 'review',
+             rejection_reason = null,
+             updated_at = now()
+       where id = p_id
+         and organization_id = p_org
+      returning * into p;
+
+    elsif p_command = 'request_changes' then
+      if p.status not in ('review', 'approved') then
+        raise exception 'Esta postagem não está em etapa de revisão.';
+      end if;
+      update public.marketing_posts
+         set status = 'changes_requested',
+             approved_revision = null,
+             approved_by = null,
+             approved_at = null,
+             rejection_reason = coalesce(nullif(p_payload->>'note', ''), 'Ajustes solicitados na revisão.'),
+             updated_at = now()
+       where id = p_id
+         and organization_id = p_org
+      returning * into p;
+
+      insert into public.marketing_post_comments (
+        organization_id, post_id, revision, kind, author_user_id, external_author_name, body
+      ) values (
+        p_org,
+        p.id,
+        p.revision,
+        case when coalesce((p_payload->>'external')::boolean, false) then 'external_request_changes' else 'request_changes' end,
+        p_actor,
+        nullif(p_payload->>'external_author_name', ''),
+        coalesce(nullif(p_payload->>'note', ''), 'Ajustes solicitados na revisão.')
+      );
+
+    elsif p_command = 'approve' then
+      if p.status not in ('draft', 'review', 'changes_requested') then
+        raise exception 'Versão não disponível para aprovação.';
+      end if;
+      if p.entry_kind = 'post' and jsonb_array_length(p.targets) = 0 then
+        raise exception 'Escolha ao menos um destino social antes de aprovar.';
+      end if;
+      update public.marketing_posts
+         set status = 'approved',
+             approved_revision = revision,
+             approved_by = p_actor,
+             approved_at = now(),
+             rejection_reason = null,
+             updated_at = now()
+       where id = p_id
+         and organization_id = p_org
+      returning * into p;
+
+      insert into public.marketing_post_comments (
+        organization_id, post_id, revision, kind, author_user_id, external_author_name, body
+      ) values (
+        p_org,
+        p.id,
+        p.revision,
+        case when coalesce((p_payload->>'external')::boolean, false) then 'external_approve' else 'approve' end,
+        p_actor,
+        nullif(p_payload->>'external_author_name', ''),
+        coalesce(nullif(p_payload->>'note', ''), 'Versão ' || p.revision || ' aprovada.')
+      );
+
+    elsif p_command = 'schedule' then
+      if p.entry_kind <> 'post' then
+        raise exception 'Converta esta ideia ou demanda em postagem antes de agendar publicação.';
+      end if;
+      if p.status <> 'approved' or p.approved_revision is distinct from p.revision then
+        raise exception 'Aprove a versão atual antes de programar ou publicar.';
+      end if;
+      if jsonb_array_length(p.targets) = 0 then
+        raise exception 'Escolha ao menos um destino social.';
+      end if;
+
+      v_sched := coalesce(nullif(p_payload->>'scheduled_for', '')::timestamptz, now());
+      v_tz := coalesce(nullif(p_payload->>'scheduled_timezone', ''), p.scheduled_timezone, 'America/Sao_Paulo');
+      v_local := coalesce(nullif(p_payload->>'scheduled_local_at', ''), p.scheduled_local_at);
+
+      for t in select value from jsonb_array_elements(p.targets) loop
+        v_identity := nullif(t->>'canonical_identity_key', '');
+        if v_identity is not null then
+          if v_identity = any(v_seen_identities) then
+            raise exception 'A mesma conta social (%) foi selecionada mais de uma vez neste envio.', v_identity;
+          end if;
+          v_seen_identities := array_append(v_seen_identities, v_identity);
+        end if;
+      end loop;
+
+      update public.marketing_posts
+         set status = 'scheduled',
+             scheduled_for = v_sched,
+             scheduled_timezone = v_tz,
+             scheduled_local_at = v_local,
+             updated_at = now()
+       where id = p_id
+         and organization_id = p_org
+      returning * into p;
+
+      -- Cancela eventuais linhas canceladas anteriores da mesma revisão apenas se necessário e insere fila limpa
+      for t in select value from jsonb_array_elements(p.targets) loop
+        v_identity := nullif(t->>'canonical_identity_key', '');
+        v_logical_key := p.id::text || ':rev' || p.revision::text || ':' || coalesce(v_identity, (t->>'connection_id') || ':' || (t->>'destination_id'));
+
+        insert into public.marketing_deliveries (
+          organization_id,
+          post_id,
+          revision,
+          connection_id,
+          destination_id,
+          platform,
+          provider,
+          canonical_identity_key,
+          logical_dispatch_key,
+          scheduled_by,
+          scheduled_for,
+          next_attempt_at,
+          status
+        )
+        values (
+          p_org,
+          p_id,
+          p.revision,
+          (t->>'connection_id')::uuid,
+          t->>'destination_id',
+          t->>'platform',
+          t->>'provider',
+          v_identity,
+          v_logical_key,
+          p_actor,
+          v_sched,
+          v_sched,
+          'queued'
+        )
+        on conflict (post_id, revision, connection_id, destination_id)
+        do update set
+          status = case when public.marketing_deliveries.status = 'cancelled' then 'queued' else public.marketing_deliveries.status end,
+          scheduled_by = case when public.marketing_deliveries.status in ('cancelled','queued')
+                              then excluded.scheduled_by else public.marketing_deliveries.scheduled_by end,
+          scheduled_for = excluded.scheduled_for,
+          next_attempt_at = case when public.marketing_deliveries.status in ('cancelled', 'queued') then excluded.next_attempt_at else public.marketing_deliveries.next_attempt_at end,
+          canonical_identity_key = excluded.canonical_identity_key,
+          logical_dispatch_key = excluded.logical_dispatch_key,
+          error = null,
+          error_code = null,
+          updated_at = now();
+      end loop;
+
+    elsif p_command = 'reschedule' then
+      if p.status <> 'scheduled' then
+        raise exception 'Somente postagens agendadas ainda não iniciadas podem ser reagendadas.';
+      end if;
+      if exists (
+        select 1 from public.marketing_deliveries
+         where organization_id = p_org
+           and post_id = p_id
+           and revision = p.revision
+           and status not in ('queued', 'cancelled')
+      ) then
+        raise exception 'O envio já foi iniciado em pelo menos um destino e não pode ser reagendado.';
+      end if;
+
+      v_sched := (p_payload->>'scheduled_for')::timestamptz;
+      v_tz := coalesce(nullif(p_payload->>'scheduled_timezone', ''), p.scheduled_timezone);
+      v_local := coalesce(nullif(p_payload->>'scheduled_local_at', ''), p.scheduled_local_at);
+
+      update public.marketing_deliveries
+         set scheduled_by = p_actor,
+             scheduled_for = v_sched,
+             next_attempt_at = v_sched,
+             updated_at = now()
+       where organization_id = p_org
+         and post_id = p_id
+         and revision = p.revision
+         and status = 'queued';
+
+      update public.marketing_posts
+         set scheduled_for = v_sched,
+             scheduled_timezone = v_tz,
+             scheduled_local_at = v_local,
+             updated_at = now()
+       where id = p_id
+         and organization_id = p_org
+      returning * into p;
+
+    elsif p_command = 'cancel' then
+      if p.status <> 'scheduled' or exists (
+        select 1 from public.marketing_deliveries
+         where organization_id = p_org
+           and post_id = p_id
+           and revision = p.revision
+           and status <> 'queued'
+      ) then
+        raise exception 'Envio iniciado: não é possível cancelar com segurança.';
+      end if;
+
+      update public.marketing_deliveries
+         set status = 'cancelled',
+             updated_at = now()
+       where organization_id = p_org
+         and post_id = p_id
+         and revision = p.revision
+         and status = 'queued';
+
+      update public.marketing_posts
+         set status = 'cancelled',
+             updated_at = now()
+       where id = p_id
+         and organization_id = p_org
+      returning * into p;
+
+    elsif p_command = 'retry' then
+      if p.status not in ('failed', 'partial', 'unknown') then
+        raise exception 'Reenvio ou reconciliação disponível somente para falhas ou estados incertos.';
+      end if;
+
+      -- Se já houve submissão/remote_id ou estado ambíguo, força reconciliação antes de qualquer reenvio!
+      update public.marketing_deliveries
+         set scheduled_by = p_actor,
+             status = case
+               when remote_id is not null or submitted_at is not null or status in ('unknown','awaiting_reconciliation') then 'awaiting_reconciliation'
+               else 'queued'
+             end,
+             error = null,
+             error_code = null,
+             next_attempt_at = now(),
+             updated_at = now()
+       where organization_id = p_org
+         and post_id = p_id
+         and revision = p.revision
+         and status in ('failed', 'unknown', 'awaiting_reconciliation');
+
+      if not found then
+        raise exception 'Nenhuma entrega pendente de recuperação ou reenvio.';
+      end if;
+
+      update public.marketing_posts
+         set status = 'scheduled',
+             updated_at = now()
+       where id = p_id
+         and organization_id = p_org
+      returning * into p;
+
+    else
+      raise exception 'Comando inválido: %', p_command;
+    end if;
+  end if;
+
+  if p_command in ('create', 'save', 'duplicate') then
+    insert into public.marketing_versions (
+      organization_id, post_id, revision, payload, created_by
+    )
+    values (
+      p_org,
+      p.id,
+      p.revision,
+      jsonb_build_object(
+        'entry_kind', p.entry_kind,
+        'brand_id', p.brand_id,
+        'campaign_id', p.campaign_id,
+        'title', p.title,
+        'content', p.content,
+        'media_items', p.media_items,
+        'targets', p.targets,
+        'target_overrides', p.target_overrides,
+        'crosspost_policy', p.crosspost_policy,
+        'tags', p.tags,
+        'scheduled_timezone', p.scheduled_timezone,
+        'scheduled_local_at', p.scheduled_local_at
+      ),
+      p_actor
+    );
+  end if;
+
+  return to_jsonb(p);
+end $$;
+
+revoke all on function public.fn_marketing_command(uuid, uuid, uuid, text, integer, jsonb) from public, anon, authenticated;
+grant execute on function public.fn_marketing_command(uuid, uuid, uuid, text, integer, jsonb) to service_role;
+
+create or replace function public.fn_marketing_claim(p_limit integer default 5)
+returns setof jsonb
+language plpgsql
+security invoker
+set search_path = public, pg_temp
+as $$
+declare
+  d public.marketing_deliveries;
+  v_prev_status text;
+begin
+  for d in
+    select md.*
+      from public.marketing_deliveries md
+      join public.marketing_posts mp
+        on mp.id = md.post_id
+       and mp.organization_id = md.organization_id
+      join public.organizations o
+        on o.id = md.organization_id
+     where o.status = 'active'
+       and md.status in ('queued', 'submitted', 'awaiting_reconciliation')
+       and md.next_attempt_at <= now()
+       and mp.status in ('scheduled','processing','partial','unknown')
+       and mp.approved_revision = md.revision
+       and mp.revision = md.revision
+     order by md.next_attempt_at asc
+     for update of md skip locked
+     limit least(greatest(p_limit, 1), 15)
+  loop
+    v_prev_status := d.status;
+
+    update public.marketing_deliveries
+       set status = 'sending',
+           started_at = now(),
+           last_checked_at = case when v_prev_status in ('submitted', 'awaiting_reconciliation') then now() else last_checked_at end,
+           attempt_count = case when v_prev_status = 'queued' then attempt_count + 1 else attempt_count end,
+           poll_count = case when v_prev_status in ('submitted', 'awaiting_reconciliation') then poll_count + 1 else poll_count end,
+           updated_at = now()
+     where id = d.id
+       and organization_id = d.organization_id
+    returning * into d;
+
+    update public.marketing_posts
+       set status = 'processing',
+           updated_at = now()
+     where id = d.post_id
+       and organization_id = d.organization_id
+       and status in ('scheduled', 'approved', 'partial', 'unknown');
+
+    return next to_jsonb(d) || jsonb_build_object('claimed_from_status', v_prev_status);
+  end loop;
+end $$;
+
+revoke all on function public.fn_marketing_claim(integer) from public, anon, authenticated;
+grant execute on function public.fn_marketing_claim(integer) to service_role;
+
+-- Origem 20261112164733_marketing_report_delivery.sql
+-- Calcule os componentes antigos somente se a coluna não existia.
+-- Reaplicar o UPDATE histórico sem esta condição mudaria o calendário escolhido.
+do $calendario_legado$
+declare
+  tem_semana boolean;
+  tem_mes boolean;
+begin
+  select count(*) filter (where attname='day_of_week')>0,
+         count(*) filter (where attname='day_of_month')>0
+    into tem_semana, tem_mes
+    from pg_attribute
+   where attrelid='public.marketing_report_schedules'::regclass and attnum>0 and not attisdropped;
+
+  -- Calendar recurrence and durable claim for scheduled reports. Existing tenant RLS remains in force.
+  alter table public.marketing_report_schedules
+    add column if not exists day_of_week integer not null default 1 check (day_of_week between 0 and 6),
+    add column if not exists day_of_month integer not null default 1 check (day_of_month between 1 and 28),
+    add column if not exists processing_started_at timestamptz,
+    add column if not exists last_error text,
+    add column if not exists last_report_id uuid,
+    add column if not exists last_email_receipt jsonb;
+  comment on column public.marketing_report_schedules.processing_started_at is
+    'Durable compare-and-set claim. Interrupted processing requires operator review before enabling again; never blindly resend email.';
+
+  if not tem_semana or not tem_mes then
+    update public.marketing_report_schedules
+       set day_of_week = case when tem_semana then day_of_week
+                              else extract(dow from next_run_at at time zone timezone)::integer end,
+           day_of_month = case when tem_mes then day_of_month
+                               else least(28,extract(day from next_run_at at time zone timezone)::integer) end
+     where next_run_at is not null and processing_started_at is null
+       and timezone in (select name from pg_timezone_names);
+  end if;
+end
+$calendario_legado$;
+
+-- Origem 20261112164738_marketing_social_reply_receipts.sql
+-- Reply context is populated exclusively by verified provider webhooks.
+alter table public.marketing_social_interactions
+  add column if not exists reply_context jsonb not null default '{}'::jsonb,
+  add column if not exists reply_receipt jsonb,
+  add column if not exists reply_dispatch_key text,
+  add column if not exists reply_dispatch_status text check (reply_dispatch_status in ('sending','sent','unknown','failed'));
+
+-- Origem 20261113020000_marketing_metrics_sync_diagnostics.sql
+alter table public.marketing_deliveries
+  add column if not exists metrics_sync_attempted_at timestamptz,
+  add column if not exists metrics_sync_error text;
+alter table public.marketing_destination_grants
+  add column if not exists metrics_sync_attempted_at timestamptz,
+  add column if not exists metrics_sync_error text;
+comment on column public.marketing_deliveries.metrics_sync_error is
+  'Safe diagnostic code only. Never store provider response bodies or credentials.';
+comment on column public.marketing_destination_grants.metrics_sync_error is
+  'Safe diagnostic code only. Never store provider response bodies or credentials.';
+
+-- Origem 20261113030000_marketing_drive_sources.sql
+create table if not exists public.marketing_drive_sources (
+  organization_id uuid primary key references public.organizations(id) on delete cascade,
+  connection_id uuid not null references public.marketing_provider_connections(id) on delete cascade,
+  remote_connection_id text not null,
+  folder_id text not null,
+  folder_name text not null,
+  revision uuid not null default gen_random_uuid(),
+  scan_id uuid,
+  lease_id uuid,
+  lease_until timestamptz,
+  next_sync_at timestamptz not null default now(),
+  last_completed_at timestamptz,
+  last_error text
+);
+
+create table if not exists public.marketing_drive_scan_folders (
+  organization_id uuid not null references public.marketing_drive_sources(organization_id) on delete cascade,
+  scan_id uuid not null,
+  folder_id text not null,
+  next_page_token text,
+  done boolean not null default false,
+  primary key (organization_id, scan_id, folder_id)
+);
+
+alter table public.marketing_media_assets
+  add column if not exists drive_file_id text,
+  add column if not exists drive_source_revision uuid,
+  add column if not exists drive_scan_id uuid,
+  add column if not exists drive_version text,
+  add column if not exists drive_modified_at timestamptz,
+  add column if not exists drive_review_status text,
+  add column if not exists drive_review_note text,
+  add column if not exists drive_reviewed_at timestamptz,
+  add column if not exists drive_reviewed_by uuid references auth.users(id) on delete set null;
+
+alter table public.marketing_media_assets drop constraint if exists marketing_media_assets_source_kind_check;
+alter table public.marketing_media_assets add constraint marketing_media_assets_source_kind_check
+  check (source_kind in ('upload','estudio_export','external_https','derived_variant','google_drive'));
+alter table public.marketing_media_assets drop constraint if exists marketing_media_assets_drive_fields_check;
+alter table public.marketing_media_assets add constraint marketing_media_assets_drive_fields_check
+  check (
+    case when source_kind = 'google_drive' then
+      drive_file_id is not null and drive_source_revision is not null and drive_version is not null
+      and drive_review_status is not null and drive_review_status in ('pending','approved','rejected')
+      and storage_path is null and external_url is null and media_type = 'video'
+    else drive_file_id is null end
+  );
+
+create unique index if not exists marketing_media_assets_drive_id_uniq
+  on public.marketing_media_assets(organization_id, drive_file_id);
+create index if not exists marketing_media_assets_drive_list_idx
+  on public.marketing_media_assets(organization_id, drive_source_revision, id)
+  where source_kind = 'google_drive' and archived_at is null;
+
+alter table public.marketing_drive_sources enable row level security;
+alter table public.marketing_drive_scan_folders enable row level security;
+revoke all on public.marketing_drive_sources, public.marketing_drive_scan_folders from public, anon, authenticated;
+grant all on public.marketing_drive_sources, public.marketing_drive_scan_folders to service_role;
+
+-- Apply a complete provider page atomically while holding the claimed source lease.
+create or replace function public.fn_marketing_drive_apply_page(
+  p_org uuid, p_revision uuid, p_scan uuid, p_lease uuid, p_folder text,
+  p_page_token text, p_children text[], p_files jsonb
+) returns boolean
+language plpgsql
+set search_path = ''
+as $$
+begin
+  perform 1 from public.marketing_drive_sources
+  where organization_id = p_org and revision = p_revision and scan_id = p_scan
+    and lease_id = p_lease and lease_until > now()
+  for update;
+  if not found or not public.fn_org_operante(p_org) then return null; end if;
+
+  update public.marketing_drive_scan_folders
+  set next_page_token = p_page_token, done = p_page_token is null
+  where organization_id = p_org and scan_id = p_scan and folder_id = p_folder and not done;
+  if not found then return null; end if;
+
+  insert into public.marketing_drive_scan_folders(organization_id, scan_id, folder_id)
+  select p_org, p_scan, child from unnest(p_children) as child
+  on conflict do nothing;
+
+  insert into public.marketing_media_assets as asset (
+    organization_id, source_kind, media_type, title, mime_type, size_bytes, storage_bucket,
+    drive_file_id, drive_source_revision, drive_scan_id, drive_version, drive_modified_at, drive_review_status
+  )
+  select p_org, 'google_drive', 'video', f.title, f.mime_type, f.size_bytes, null,
+    f.file_id, p_revision, p_scan, f.version, f.modified_at, 'pending'
+  from jsonb_to_recordset(p_files) as f(file_id text, title text, mime_type text, size_bytes bigint, version text, modified_at timestamptz)
+  on conflict (organization_id, drive_file_id) do update set
+    title = excluded.title,
+    mime_type = excluded.mime_type,
+    size_bytes = excluded.size_bytes,
+    drive_scan_id = p_scan,
+    drive_source_revision = p_revision,
+    drive_modified_at = excluded.drive_modified_at,
+    drive_version = excluded.drive_version,
+    archived_at = null,
+    drive_review_status = case
+      when asset.drive_version = excluded.drive_version and asset.drive_source_revision = p_revision
+        and asset.archived_at is null then asset.drive_review_status else 'pending' end,
+    drive_review_note = case
+      when asset.drive_version = excluded.drive_version and asset.drive_source_revision = p_revision
+        and asset.archived_at is null then asset.drive_review_note end,
+    drive_reviewed_at = case
+      when asset.drive_version = excluded.drive_version and asset.drive_source_revision = p_revision
+        and asset.archived_at is null then asset.drive_reviewed_at end,
+    drive_reviewed_by = case
+      when asset.drive_version = excluded.drive_version and asset.drive_source_revision = p_revision
+        and asset.archived_at is null then asset.drive_reviewed_by end,
+    updated_at = now();
+
+  if exists (select 1 from public.marketing_drive_scan_folders
+    where organization_id = p_org and scan_id = p_scan and not done) then
+    return true;
+  end if;
+  update public.marketing_media_assets
+  set archived_at = now(), updated_at = now()
+  where organization_id = p_org and source_kind = 'google_drive' and archived_at is null
+    and drive_scan_id is distinct from p_scan;
+  delete from public.marketing_drive_scan_folders
+  where organization_id = p_org and scan_id = p_scan;
+  update public.marketing_drive_sources
+  set scan_id = null, lease_id = null, lease_until = null, last_error = null,
+    last_completed_at = now(), next_sync_at = now() + interval '15 minutes'
+  where organization_id = p_org;
+  return false;
+end;
+$$;
+
+revoke all on function public.fn_marketing_drive_apply_page(uuid,uuid,uuid,uuid,text,text,text[],jsonb) from public, anon, authenticated;
+grant execute on function public.fn_marketing_drive_apply_page(uuid,uuid,uuid,uuid,text,text,text[],jsonb) to service_role;
+
+  perform set_config('lock_timeout',tempo_anterior,true);
+end
+$marketing_legado$;
+
+notify pgrst, 'reload schema';
+
+-- manifest: Completa a visão de reconciliação da agenda sem remover vínculos, expor titulares anonimizados ou liberar acesso pelo navegador.
+-- 9238. Acrescenta os campos que faltam na projeção da agenda.
+-- Preserva OID, nomes e posições existentes. Colunas futuras não entram por acidente.
+-- Em instalação nova, posicionar depois da 9237 e antes da VARREDURA anon.
+do $agenda_google_9238$
+declare
+  permitidas constant text[] := array[
+    'cancellation_reason', 'cancelled_at', 'confirmation_next_at',
+    'contact_id', 'conversation_id', 'created_at',
+    'created_by_agent_id', 'created_by_kind', 'created_by_user_id',
+    'description', 'ends_at', 'event_type_id',
+    'google_base_projection', 'google_calendar_id', 'google_claim_epoch',
+    'google_claim_token', 'google_claim_until', 'google_conflict',
+    'google_connection_id', 'google_etag', 'google_event_id',
+    'google_ical_uid', 'google_local_revision', 'google_next_attempt_at',
+    'google_pending_write', 'google_sequence', 'google_sync_error',
+    'google_synced_at', 'google_synced_local_revision', 'guest_email',
+    'id', 'location_details', 'location_kind',
+    'meeting_attempts', 'meeting_delivery', 'meeting_delivery_job_id',
+    'meeting_last_error', 'meeting_next_attempt_at', 'meeting_ready_at',
+    'meeting_received_at', 'meeting_request_id', 'meeting_requested_at',
+    'meeting_state', 'meeting_url', 'needs_google_push',
+    'notes', 'organization_id', 'outcome_message_id',
+    'outcome_recorded_at', 'outcome_source_kind', 'outcome_user_id',
+    'owner_user_id', 'participant_key', 'participant_name',
+    'reminder_sent_at', 'reminder_sent_offsets_minutes', 'rescheduled_from_id',
+    'revision', 'revision_started_at', 'service_block',
+    'service_booking_mode', 'service_capacity_limit', 'service_capacity_rule',
+    'service_confirmed_at', 'service_confirmed_by_user_id', 'service_destination_calendar_id',
+    'service_occurrence_id', 'service_operation_key', 'service_operation_request',
+    'service_publication_mode', 'service_requires_confirmation', 'service_rule_revision',
+    'source', 'starts_at', 'starts_at_marked_at',
+    'status', 'time_zone', 'title',
+    'updated_at'
+  ]::text[];
+  origem constant regclass := 'public.calendar_appointments'::regclass;
+  alvo constant regclass := 'public.calendar_google_reconcilable_appointments'::regclass;
+  colunas text;
+  papel text;
+begin
+  if not exists (select 1 from pg_catalog.pg_class where oid=alvo and relkind='v')
+     or (select count(*) from pg_catalog.pg_attribute
+         where attrelid=origem and attnum>0 and not attisdropped and attname::text=any(permitidas)) <> cardinality(permitidas)
+     or exists (select 1 from pg_catalog.pg_attribute
+         where attrelid=alvo and attnum>0 and not attisdropped and not (attname::text=any(permitidas))) then
+    raise exception '9238: definição de agenda incompatível. Rever estrutura antes de atualizar.';
+  end if;
+  select string_agg(format('a.%I',a.attname), ', ' order by v.attnum nulls last,a.attnum)
+    into colunas from pg_catalog.pg_attribute a
+    left join pg_catalog.pg_attribute v on v.attrelid=alvo and v.attnum>0 and not v.attisdropped and v.attname=a.attname
+   where a.attrelid=origem and a.attnum>0 and not a.attisdropped and a.attname::text=any(permitidas);
+  execute format(
+    'create or replace view public.calendar_google_reconcilable_appointments with (security_invoker=true) as
+     select %s from public.calendar_appointments a where not exists (
+       select 1 from public.contacts c where c.organization_id=a.organization_id and c.id=a.contact_id and c.is_anonymized
+     )', colunas);
+  revoke all on public.calendar_google_reconcilable_appointments from public,anon,authenticated,service_role;
+  grant select on public.calendar_google_reconcilable_appointments to service_role;
+  if alvo::oid <> 'public.calendar_google_reconcilable_appointments'::regclass::oid
+     or not exists (select 1 from pg_catalog.pg_class where oid=alvo and 'security_invoker=true'=any(reloptions))
+     or (select count(*) from pg_catalog.pg_attribute where attrelid=alvo and attnum>0 and not attisdropped)<>cardinality(permitidas)
+     or not has_table_privilege('service_role',alvo,'SELECT')
+     or has_table_privilege('service_role',alvo,'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') then
+    raise exception '9238: falha ao comprovar a projeção ou o acesso de serviço.';
+  end if;
+  foreach papel in array array['anon','authenticated'] loop
+    if has_table_privilege(papel,alvo,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+       or has_any_column_privilege(papel,alvo,'SELECT,INSERT,UPDATE,REFERENCES') then
+      raise exception '9238: privilégio inesperado em agenda para %.', papel;
+    end if;
+  end loop;
+end
+$agenda_google_9238$;
+
+notify pgrst, 'reload schema';
+
+-- manifest: Projeta o saldo das contas ativas somente com baixas na mesma moeda, sem converter nem alterar lançamentos históricos.
+-- 9239. A baixa em moeda divergente não representa uma conversão de câmbio.
+-- Mantém as pendências e as recorrências na moeda original, além do acesso por RLS.
+create or replace function public.fn_fluxo_caixa_projetado(
+  p_org uuid,
+  p_dias integer default 30
+)
+returns jsonb
+language sql
+stable
+set search_path = public
+as $$
+  with params as (
+    select current_date as hoje,
+           (current_date + least(greatest(coalesce(p_dias, 30), 1), 180))::date as fim,
+           least(greatest(coalesce(p_dias, 30), 1), 180)::int as dias
+  ),
+  contas_liquidez as (
+    select fa.id,
+           fa.name,
+           fa.kind,
+           fa.currency,
+           (
+             fa.opening_balance_cents
+             + coalesce(
+                 sum(
+                   case
+                     when fe.id is null then 0
+                     when fe.direction = 'in' then fe.amount_cents
+                     else -fe.amount_cents
+                   end
+                 ),
+                 0
+               )
+           )::bigint as saldo_atual_cents
+      from public.financial_accounts fa
+      left join public.financial_entries fe
+        on fe.account_id = fa.id
+       and fe.organization_id = p_org
+       and fe.status = 'paid'
+       and fe.currency = fa.currency
+     where fa.organization_id = p_org
+       and fa.is_active = true
+     group by fa.id, fa.name, fa.kind, fa.currency, fa.opening_balance_cents
+  ),
+  pendencias as (
+    select fe.id,
+           fe.currency,
+           fe.direction,
+           fe.amount_cents,
+           coalesce(fe.description, 'Lançamento pendente') as titulo,
+           coalesce(fe.due_date, fe.entry_date) as vencimento,
+           'pending_entry'::text as origem
+      from public.financial_entries fe
+     where fe.organization_id = p_org
+       and fe.status = 'pending'
+  ),
+  meses_horizonte as (
+    select gs::date as mes_ref
+      from params p,
+           lateral generate_series(
+             date_trunc('month', p.hoje)::date,
+             date_trunc('month', p.fim)::date,
+             interval '1 month'
+           ) as gs
+  ),
+  recorrencias_futuras as (
+    select r.id,
+           r.currency,
+           r.direction,
+           r.amount_cents,
+           r.name as titulo,
+           make_date(
+             extract(year from mh.mes_ref)::int,
+             extract(month from mh.mes_ref)::int,
+             least(
+               r.day_of_month,
+               extract(day from (mh.mes_ref + interval '1 month - 1 day'))::int
+             )
+           ) as vencimento,
+           'recurring_forecast'::text as origem
+      from public.recurring_entries r
+      cross join meses_horizonte mh
+      cross join params p
+     where r.organization_id = p_org
+       and r.is_active = true
+       and not exists (
+         select 1
+           from public.financial_entries fe
+          where fe.organization_id = p_org
+            and fe.recurring_entry_id = r.id
+            and date_trunc('month', fe.entry_date) = mh.mes_ref
+       )
+  ),
+  eventos_horizonte as (
+    select pd.currency,
+           pd.direction,
+           pd.amount_cents,
+           pd.titulo,
+           pd.vencimento,
+           pd.origem
+      from pendencias pd
+      cross join params p
+     where pd.vencimento between p.hoje and p.fim
+    union all
+    select rf.currency,
+           rf.direction,
+           rf.amount_cents,
+           rf.titulo,
+           rf.vencimento,
+           rf.origem
+      from recorrencias_futuras rf
+      cross join params p
+     where rf.vencimento > p.hoje
+       and rf.vencimento <= p.fim
+  ),
+  moedas as (
+    select currency as moeda from contas_liquidez
+    union
+    select currency as moeda from pendencias
+    union
+    select currency as moeda from eventos_horizonte
+  ),
+  calendario as (
+    select d::date as dia
+      from params p,
+           lateral generate_series(p.hoje, p.fim, interval '1 day') as d
+  ),
+  fluxo_diario as (
+    select m.moeda,
+           c.dia,
+           coalesce((
+             select sum(eh.amount_cents)
+               from eventos_horizonte eh
+              where eh.currency = m.moeda
+                and eh.vencimento = c.dia
+                and eh.direction = 'in'
+           ), 0)::bigint as entradas_cents,
+           coalesce((
+             select sum(eh.amount_cents)
+               from eventos_horizonte eh
+              where eh.currency = m.moeda
+                and eh.vencimento = c.dia
+                and eh.direction = 'out'
+           ), 0)::bigint as saidas_cents
+      from moedas m
+      cross join calendario c
+  ),
+  curva_diaria as (
+    select fd.moeda,
+           fd.dia,
+           fd.entradas_cents,
+           fd.saidas_cents,
+           (
+             coalesce((select sum(cs.saldo_atual_cents) from contas_liquidez cs where cs.currency = fd.moeda), 0)
+             + sum(fd.entradas_cents - fd.saidas_cents) over (
+                 partition by fd.moeda
+                 order by fd.dia asc
+                 rows between unbounded preceding and current row
+               )
+           )::bigint as saldo_projetado_cents
+      from fluxo_diario fd
+  ),
+  ponto_critico as (
+    select distinct on (cd.moeda)
+           cd.moeda,
+           cd.saldo_projetado_cents as menor_saldo_cents,
+           cd.dia as data_menor_saldo
+      from curva_diaria cd
+     order by cd.moeda, cd.saldo_projetado_cents asc, cd.dia asc
+  )
+  select jsonb_build_object(
+    'hoje', (select hoje from params),
+    'ate', (select fim from params),
+    'dias', (select dias from params),
+    'por_moeda', coalesce((
+      select jsonb_object_agg(
+        m.moeda,
+        jsonb_build_object(
+          'saldo_atual_cents', coalesce((select sum(cs.saldo_atual_cents) from contas_liquidez cs where cs.currency = m.moeda), 0),
+          'entradas_previstas_cents', coalesce((select sum(eh.amount_cents) from eventos_horizonte eh where eh.currency = m.moeda and eh.direction = 'in'), 0),
+          'saidas_previstas_cents', coalesce((select sum(eh.amount_cents) from eventos_horizonte eh where eh.currency = m.moeda and eh.direction = 'out'), 0),
+          'saldo_final_projetado_cents', coalesce((
+            select cd.saldo_projetado_cents
+              from curva_diaria cd
+              cross join params p
+             where cd.moeda = m.moeda
+               and cd.dia = p.fim
+          ), 0),
+          'menor_saldo_projetado_cents', coalesce((select pc.menor_saldo_cents from ponto_critico pc where pc.moeda = m.moeda), 0),
+          'data_menor_saldo', (select pc.data_menor_saldo from ponto_critico pc where pc.moeda = m.moeda),
+          'vencidas_receber_cents', coalesce((
+            select sum(pd.amount_cents)
+              from pendencias pd
+              cross join params p
+             where pd.currency = m.moeda
+               and pd.vencimento < p.hoje
+               and pd.direction = 'in'
+          ), 0),
+          'vencidas_pagar_cents', coalesce((
+            select sum(pd.amount_cents)
+              from pendencias pd
+              cross join params p
+             where pd.currency = m.moeda
+               and pd.vencimento < p.hoje
+               and pd.direction = 'out'
+          ), 0),
+          'vencidas_qtd', coalesce((
+            select count(*)
+              from pendencias pd
+              cross join params p
+             where pd.currency = m.moeda
+               and pd.vencimento < p.hoje
+          ), 0),
+          'contas', coalesce((
+            select jsonb_agg(
+              jsonb_build_object(
+                'id', cs.id,
+                'name', cs.name,
+                'kind', cs.kind,
+                'saldo_atual_cents', cs.saldo_atual_cents
+              )
+              order by cs.saldo_atual_cents desc, cs.name asc
+            )
+            from contas_liquidez cs
+            where cs.currency = m.moeda
+          ), '[]'::jsonb),
+          'proximos_eventos', coalesce((
+            select jsonb_agg(
+              jsonb_build_object(
+                'vencimento', t.vencimento,
+                'titulo', t.titulo,
+                'direction', t.direction,
+                'amount_cents', t.amount_cents,
+                'origem', t.origem
+              )
+              order by t.vencimento asc, t.amount_cents desc
+            )
+            from (
+              select *
+                from eventos_horizonte eh
+               where eh.currency = m.moeda
+               order by eh.vencimento asc, eh.amount_cents desc
+               limit 50
+            ) t
+          ), '[]'::jsonb),
+          'serie_diaria', coalesce((
+            select jsonb_agg(
+              jsonb_build_object(
+                'dia', cd.dia,
+                'entradas_cents', cd.entradas_cents,
+                'saidas_cents', cd.saidas_cents,
+                'saldo_projetado_cents', cd.saldo_projetado_cents
+              )
+              order by cd.dia asc
+            )
+            from curva_diaria cd
+            where cd.moeda = m.moeda
+          ), '[]'::jsonb)
+        )
+      )
+      from moedas m
+    ), '{}'::jsonb)
+  );
+$$;
+
+revoke execute on function public.fn_fluxo_caixa_projetado(uuid, integer) from public, anon;
+grant  execute on function public.fn_fluxo_caixa_projetado(uuid, integer) to authenticated, service_role;
+
+-- manifest: Permite importar e atualizar o mesmo evento iCalendar por empresa sem criar duplicatas.
+-- 9240. O PostgREST usa ON CONFLICT (organization_id, external_uid) sem predicado.
+-- Um índice parcial não atende a este comando. O índice completo admite várias datas
+-- manuais com UID nulo. Nenhum histórico de eventos ou privilégio é alterado.
+create unique index if not exists marketing_calendar_events_org_uid_upsert
+  on public.marketing_calendar_events (organization_id, external_uid);
+
+notify pgrst, 'reload schema';
+
+-- manifest: Anonimiza autoria, conteúdo e metadados das interações sociais do contato na empresa do pedido.
+-- 9241. Mantém o contrato e as etapas da RPC vigente. O vínculo com o contato
+-- ou a conversa é desfeito na mesma transação. Sem varredura de dados na instalação.
+create or replace function public.fn_lgpd_cascade_redact_contact(p_organization_id uuid, p_contact_id uuid, p_request_id uuid) returns jsonb
+    language plpgsql security definer
+    set search_path to 'public', 'extensions', 'pg_temp'
+    as $$
+declare
+  v_already bool;
+  v_counts jsonb := '{}'::jsonb;
+  v_media_paths text[] := '{}';
+  v_anon_label text;
+  v_count int;
+  v_variantes text[] := '{}';
+  v_secao record;
+  v_secoes jsonb := '{}'::jsonb;
+begin
+  perform public.fn_service_lock(p_organization_id,p_contact_id);
+  select is_anonymized into v_already
+    from contacts
+    where id = p_contact_id and organization_id = p_organization_id;
+
+  if not found then
+    raise exception 'contact not found' using errcode = 'P0002';
+  end if;
+
+  -- 9241. A interação pode ter sido registrada só com o vínculo da conversa.
+  -- O contato explícito prevalece. Nunca alcance a conversa de outra empresa.
+  -- Trate também resíduos de pedidos anteriores, sem repetir as demais etapas
+  -- nem mudar o recibo vazio de uma repetição que não encontre mais dados.
+  update public.marketing_social_interactions as i set
+    contact_id = null,
+    conversation_id = null,
+    external_interaction_id = gen_random_uuid()::text,
+    author_name = '[anonimizado]',
+    author_handle = null,
+    author_external_id = null,
+    body = '',
+    rating = null,
+    resolution_status = 'archived',
+    assignee_user_id = null,
+    tags = '{}',
+    internal_notes = '[]'::jsonb,
+    reply_window_expires_at = null,
+    last_replied_at = null,
+    last_reply_text = null,
+    reply_context = '{}'::jsonb,
+    reply_receipt = null,
+    reply_dispatch_key = null,
+    reply_dispatch_status = null,
+    updated_at = now()
+  where i.organization_id = p_organization_id
+    and (i.contact_id = p_contact_id or (
+      i.contact_id is null and exists (
+        select 1 from public.conversations c
+         where c.id = i.conversation_id
+           and c.organization_id = p_organization_id
+           and c.contact_id = p_contact_id
+      )
+    ));
+  get diagnostics v_count = row_count;
+  if not v_already or v_count > 0 then
+    v_counts := v_counts || jsonb_build_object('marketing_social_interactions', v_count);
+  end if;
+
+  if v_already then
+    return jsonb_build_object('already_anonymized', true, 'counts', v_counts, 'media_paths', v_media_paths);
+  end if;
+
+  -- O rótulo NÃO deriva mais do id (issue #2342): `fn_lgpd_rotulo_anonimizado`
+  -- gera um sufixo OPACO (aleatório, gravado no passo 1 abaixo). Antes, o
+  -- sufixo eram os 8 primeiros caracteres do uuid do contato — quem tem o
+  -- banco casava `Cliente Anonimizado #7a5f0011` com a linha `7a5f0011-…` e
+  -- reidentificava o titular pelo próprio rótulo (pseudonimização, não
+  -- anonimização: RGPD considerando 26, LGPD art. 12 e art. 13 §4).
+  v_anon_label := public.fn_lgpd_rotulo_anonimizado(p_contact_id);
+
+  -- Seções de módulo (D8, 0485): a redação delas é do gatilho
+  -- `trg_lgpd_secoes_de_modulo`, que não devolve contagem — mas a contagem é
+  -- EVIDÊNCIA (vai para `cascaded_to` no audit e no retorno). Uma chave por
+  -- seção declarada, com o nome da tabela, contando pela MESMA `ligacao` do
+  -- gatilho ($1 = organização, $2 = contato). Conta ANTES do passo 1 (que
+  -- dispara o gatilho): a seção que soltar a própria ligação seguiria contada.
+  -- Sem o módulo a tabela não existe e a chave não aparece. Seção com ligação
+  -- vazia não é contada: o erro nomeado (`modulo_secao_invalida`) é do gatilho.
+  for v_secao in
+    select tabela, ligacao from public.modulo_secoes_lgpd order by modulo, tabela
+  loop
+    if to_regclass(format('public.%I', v_secao.tabela)) is not null
+       and btrim(v_secao.ligacao) <> '' then
+      execute format('select count(*) from public.%I where (%s)', v_secao.tabela, v_secao.ligacao)
+        into v_count using p_organization_id, p_contact_id;
+      v_secoes := v_secoes || jsonb_build_object(v_secao.tabela, v_count);
+    end if;
+  end loop;
+
+  -- (9043) As variantes do principal E dos telefones extras, lidas ANTES de
+  -- apagar os extras (passo 1b): o candidato da prospecção casado pelo número
+  -- extra também é da pessoa que pediu para ser esquecida.
+  select coalesce(array_agg(distinct v), '{}')
+    into v_variantes
+    from (
+      select unnest(public.fn_telefone_variantes(c.phone_number)) as v
+        from contacts c
+       where c.id = p_contact_id and c.organization_id = p_organization_id
+      union all
+      select unnest(public.fn_telefone_variantes(t.phone_number))
+        from contact_phones t
+       where t.contact_id = p_contact_id and t.organization_id = p_organization_id
+    ) as todas;
+
+  select coalesce(array_agg(distinct media_storage_path) filter (where media_storage_path is not null), '{}')
+    into v_media_paths
+    from messages
+    where organization_id = p_organization_id
+      and conversation_id in (
+        select id from conversations
+          where contact_id = p_contact_id and organization_id = p_organization_id
+      );
+
+  -- 1. contacts (irreversible)
+  update contacts set
+    name = v_anon_label,
+    display_name = v_anon_label,
+    email = null,
+    phone_number = null,
+    phone_type = null,
+    phone_whatsapp = null,
+    cpf_encrypted = null,
+    cpf_hash = null,
+    birthdate = null,
+    is_anonymized = true,
+    anonymized_at = now(),
+    consent = '{}'::jsonb,
+    source_metadata = '{}'::jsonb,
+    tags = '{}'::text[],
+    updated_at = now()
+  where id = p_contact_id and organization_id = p_organization_id;
+  get diagnostics v_count = row_count;
+  v_counts := v_counts || jsonb_build_object('contacts', v_count);
+
+  -- 1b. contact_phones (9043) — os telefones extras, com o `lid` de cada um.
+  -- Depois do passo 1: o gatilho de redação das mensagens de grupo, que roda
+  -- no `update` acima, ainda precisava lê-los.
+  delete from contact_phones
+   where organization_id = p_organization_id and contact_id = p_contact_id;
+  get diagnostics v_count = row_count;
+  v_counts := v_counts || jsonb_build_object('contact_phones', v_count);
+
+  -- 2. conversations metadata + preview strip
+  update conversations set
+    metadata = '{}'::jsonb,
+    last_message_preview = null,
+    last_handoff_reason = null,
+    updated_at = now()
+  where contact_id = p_contact_id and organization_id = p_organization_id;
+  get diagnostics v_count = row_count;
+  v_counts := v_counts || jsonb_build_object('conversations', v_count);
+
+  -- 3. messages: redact body + null media + strip metadata (preserve status/timestamps/conversation_id)
+  update messages set
+    body = '[mensagem anonimizada]',
+    media_url = null,
+    media_mime = null,
+    media_size_bytes = null,
+    media_storage_path = null,
+    media_derived_text = null,
+    -- `external_id` guarda o TELEFONE do titular (número no inbound, id do
+    -- provider no outbound) e sobrevivia legível na linha que RESTA da
+    -- anonimização — a última PII viva do pedido de exclusão. Zerar não quebra
+    -- nada que dependa da coluna: o unique (organization_id, external_id)
+    -- trata NULL como distinto de todo NULL, a citação (`reply_to_message_id`)
+    -- aponta para o id da linha e não para o `external_id`, e o eco do provider
+    -- só deduplica mensagem ainda em voo — pedido de exclusão não manda nada.
+    external_id = null,
+    metadata = '{}'::jsonb,
+    updated_at = now()
+  where organization_id = p_organization_id
+    and conversation_id in (
+      select id from conversations
+        where contact_id = p_contact_id and organization_id = p_organization_id
+    );
+  get diagnostics v_count = row_count;
+  v_counts := v_counts || jsonb_build_object('messages', v_count);
+
+  -- 4. crm_lead_activities — strip payload, metadata E reason (migration 0071).
+  update crm_lead_activities set
+    payload = '{}'::jsonb,
+    metadata = '{}'::jsonb,
+    reason = null
+  where organization_id = p_organization_id
+    and (
+      contact_id = p_contact_id
+      or lead_id in (
+        select lead_id from crm_lead_links
+          where target_kind = 'contact'
+            and target_id = p_contact_id
+            and organization_id = p_organization_id
+      )
+      or lead_id in (
+        select id from crm_leads
+          where contact_id = p_contact_id and organization_id = p_organization_id
+      )
+    );
+  get diagnostics v_count = row_count;
+  v_counts := v_counts || jsonb_build_object('activities', v_count);
+
+  -- 5. crm_leads — strip title/description/custom_fields/source_metadata/tags but PRESERVE pipeline/stage/value
+  update crm_leads set
+    title = v_anon_label,
+    description = null,
+    custom_fields = '{}'::jsonb,
+    source_metadata = '{}'::jsonb,
+    tags = '{}'::text[],
+    updated_at = now()
+  where organization_id = p_organization_id
+    and (
+      contact_id = p_contact_id
+      or id in (
+        select lead_id from crm_lead_links
+          where target_kind = 'contact'
+            and target_id = p_contact_id
+            and organization_id = p_organization_id
+      )
+    );
+  get diagnostics v_count = row_count;
+  v_counts := v_counts || jsonb_build_object('leads', v_count);
+  -- 5b. lead_field_proposals (0772, #3316) — a proposta de campo que a IA leu
+  -- num DOCUMENTO (voucher, bilhete, apólice). `trecho` é o texto do documento
+  -- sobre a PESSOA e os dois valores são o dado que a IA extraiu: o MESMO
+  -- tratamento do `custom_fields` do próprio negócio (passo 5) — campo, status
+  -- e decisão PERMANECEM (a fila continua explicável), o conteúdo identificável
+  -- sai. Alcança pelo vínculo do negócio com o contato (direto ou pela
+  -- `crm_lead_links`), como os passos 4 e 5.
+  -- Gate: tests/invariants/cascata-lgpd-nao-encolhe.test.ts (catraca da lista).
+  update lead_field_proposals set
+    trecho = v_anon_label,
+    valor_proposto = null,
+    valor_anterior = null,
+    motivo_recusa = null,
+    updated_at = now()
+  where organization_id = p_organization_id
+    and (
+      lead_id in (
+        select id from crm_leads
+         where organization_id = p_organization_id
+           and contact_id = p_contact_id
+      )
+      or lead_id in (
+        select lead_id from crm_lead_links
+         where target_kind = 'contact'
+           and target_id = p_contact_id
+           and organization_id = p_organization_id
+      )
+    )
+    -- Redação IDEMPOTENTE: a segunda anonimização não deve contar linha de novo
+    -- (o `already_anonymized` já barra, mas a condição também protege o rerun
+    -- parcial que a 0414 permite).
+    and (trecho is distinct from v_anon_label
+         or valor_proposto is not null
+         or valor_anterior is not null
+         or motivo_recusa is not null);
+  get diagnostics v_count = row_count;
+  v_counts := v_counts || jsonb_build_object('lead_field_proposals', v_count);
+
+  -- 6. orders — PRESERVE values + status + timestamps. Strip personal fields from payload jsonb
+  --    and replace customer_external_id with null (FK-safe; soft de-link). Keep contact_id null.
+  update orders set
+    payload = (coalesce(payload, '{}'::jsonb))
+      - 'customer'
+      - 'customer_name'
+      - 'customer_email'
+      - 'customer_phone'
+      - 'shipping_address'
+      - 'billing_address'
+      - 'contact_identification',
+    customer_external_id = null,
+    contact_id = null,
+    is_anonymized = true,
+    updated_at = now()
+  where organization_id = p_organization_id
+    and contact_id = p_contact_id;
+  get diagnostics v_count = row_count;
+  v_counts := v_counts || jsonb_build_object('orders', v_count);
+
+  -- 6b. crm_proposals (migration 0477, #1504) — PRESERVA número, valores,
+  -- itens, datas e status; redige só o que identifica a PESSOA. Ver o
+  -- cabeçalho desta migration para o porquê de cada coluna.
+  -- O PDF que o cliente recebeu (bucket `propostas`, `<org>/<proposta>.pdf`)
+  -- tem o nome dele impresso: redigir as colunas e deixar o arquivo seria
+  -- anonimizar a linha e manter o documento. Vai para a mesma fila de expurgo
+  -- da mídia (passo 7), com o bucket CERTO — a mensagem que levou o PDF
+  -- aponta para o mesmo caminho, mas o passo 7 só enfileira `whatsapp-media`.
+  -- Lido ANTES de o passo seguinte zerar `pdf_path`.
+  insert into storage_redaction_queue (organization_id, request_id, bucket, object_path)
+  select p_organization_id, p_request_id, 'propostas', pdf_path
+    from crm_proposals
+   where organization_id = p_organization_id
+     and contact_id = p_contact_id
+     and pdf_path is not null and length(pdf_path) > 0
+     -- só arquivo DESTA organização: o expurgo nunca alcança o PDF de outra
+     and pdf_path like p_organization_id::text || '/%'
+  on conflict (bucket, object_path) do nothing;
+  update crm_proposals set
+    destinatario_nome = v_anon_label,
+    briefing_json = '{}'::jsonb,
+    resumo_comercial = null,
+    -- o texto do documento como foi montado e como foi editado à mão: é o
+    -- conteúdo do PDF, com o mesmo nome dentro.
+    rendered_snapshot = null,
+    secoes_editadas = null,
+    pdf_path = null,
+    updated_at = now()
+  where organization_id = p_organization_id
+    and contact_id = p_contact_id;
+  get diagnostics v_count = row_count;
+  v_counts := v_counts || jsonb_build_object('crm_proposals', v_count);
+
+  -- CAMPANHAS: o que foi DITO à pessoa e o endereço para onde foi.
+  update campaign_recipients set
+    rendered_body = null,
+    recipient_address = null,
+    variables = '{}'::jsonb,
+    last_error_detail = null,
+    updated_at = now()
+  where organization_id = p_organization_id
+    and contact_id = p_contact_id;
+  get diagnostics v_count = row_count;
+  v_counts := v_counts || jsonb_build_object('campaign_recipients', v_count);
+
+  -- LISTA DE EXCLUSÃO: solta o vínculo e apaga a cauda do telefone.
+  update campaign_suppressions set
+    address_tail = null,
+    reason = null,
+    contact_id = null
+  where organization_id = p_organization_id
+    and contact_id = p_contact_id;
+  get diagnostics v_count = row_count;
+  v_counts := v_counts || jsonb_build_object('campaign_suppressions', v_count);
+
+  -- 6c. sales — a comanda SAIU desta cascata (PR #1907, item 1).
+  -- Este passo alterava a comanda pelo NOME, e as cinco tabelas da comanda
+  -- saíram do baseline para nascerem só na instalação do módulo (ADR-0002
+  -- D2/D3): sem o módulo a tabela não existe e a alteração abortava a
+  -- ANONIMIZAÇÃO INTEIRA com `relation "sales" does not exist` — 68
+  -- ocorrências no CI do #1907 — além de violar a D8 (migration 0485), que
+  -- proíbe o núcleo nomear tabela de módulo. A redação da comanda acontece
+  -- agora pela SEÇÃO declarada `financeiro/sales` em `modulo_secoes_lgpd`,
+  -- que `trg_lgpd_secoes_de_modulo` aplica nos DOIS caminhos de anonimização
+  -- (a cascata e a virada `is_anonymized` de `fn_lgpd_anonymize_contact`) —
+  -- e pula, sem erro, onde o módulo não está instalado (`to_regclass`), que é
+  -- exatamente o contrato.
+  -- 6d. conversation_notes (migration 0483, F3 da #1863) — a nota interna é
+  -- texto escrito SOBRE a pessoa durante o atendimento, e o anexo dela é mídia
+  -- ancorada na conversa: os dois entram no alcance do titular. A 0477 já
+  -- mostrou o desenho (arquivo vai para a fila ANTES de a coluna ser zerada).
+  -- O bucket é `internal-media`, e não o do passo 7: a nota nunca sobe no
+  -- `whatsapp-media` (é o bucket do canal do CLIENTE), e enfileirar o caminho
+  -- num bucket onde ele não está deixaria a remoção apontando para o nada —
+  -- a mesma falha de não ter anonimizado, um endereço mais para a direita.
+  -- Por isso os caminhos de nota também NÃO entram em `v_media_paths`: essa
+  -- lista só existe para o passo 7, que enfileira `whatsapp-media`.
+  insert into storage_redaction_queue (organization_id, request_id, bucket, object_path)
+  select p_organization_id, p_request_id, 'internal-media', n.media_storage_path
+    from conversation_notes n
+   where n.organization_id = p_organization_id
+     and n.conversation_id in (
+       select id from conversations
+        where contact_id = p_contact_id and organization_id = p_organization_id
+     )
+     and n.media_storage_path is not null and length(n.media_storage_path) > 0
+     and n.media_storage_path like p_organization_id::text || '/%'
+  on conflict (bucket, object_path) do nothing;
+  update conversation_notes set
+    body = '[nota interna anonimizada]',
+    media_storage_path = null,
+    media_mime = null,
+    media_size_bytes = null
+  where organization_id = p_organization_id
+    and conversation_id in (
+      select id from conversations
+       where contact_id = p_contact_id and organization_id = p_organization_id
+    );
+  get diagnostics v_count = row_count;
+  v_counts := v_counts || jsonb_build_object('conversation_notes', v_count);
+
+  -- 7. enqueue media for async deletion (idempotent via unique (bucket, object_path))
+  if array_length(v_media_paths, 1) > 0 then
+    insert into storage_redaction_queue (organization_id, request_id, bucket, object_path)
+    select p_organization_id, p_request_id, 'whatsapp-media', path
+      from unnest(v_media_paths) as path
+      where path is not null and length(path) > 0
+    on conflict (bucket, object_path) do nothing;
+  end if;
+
+  -- 7b. voice_calls — o TELEFONE de quem falou ao telefone (migration 0235).
+  update voice_calls set
+    peer_phone = v_anon_label,
+    owner_user_id = null,
+    created_by = null,
+    updated_at = now()
+  where organization_id = p_organization_id
+    and contact_id = p_contact_id;
+  get diagnostics v_count = row_count;
+  v_counts := v_counts || jsonb_build_object('voice_calls', v_count);
+
+  update prospecting_candidates set suppression_salt = gen_random_bytes(32)
+  where organization_id = p_organization_id
+    and (contact_id = p_contact_id
+         or (phone is not null
+             and regexp_replace(phone, '\D', '', 'g') = any (v_variantes)))
+    and suppression_salt is null;
+  update prospecting_candidates set
+    suppression_place = hmac(convert_to(place_id, 'UTF8'), suppression_salt, 'sha256'),
+    suppression_phone = case when phone is null then null
+      else hmac(convert_to(phone, 'UTF8'), suppression_salt, 'sha256') end,
+    place_id = 'redacted:' || id::text,
+    phone = null,
+    data = jsonb_build_object('key', 'redacted:' || id::text,
+      'name', v_anon_label, 'phone', null, 'website', null,
+      'category', null, 'address', null, 'maps_url', null,
+      'rating', null, 'reviews', null, 'emails', '[]'::jsonb, 'socials', '[]'::jsonb),
+    status = 'skipped', service_boundary = null, error = null, updated_at = now()
+  where organization_id = p_organization_id
+    and (contact_id = p_contact_id
+         or (phone is not null
+             and regexp_replace(phone, '\D', '', 'g') = any (v_variantes)));
+  get diagnostics v_count = row_count;
+  v_counts := v_counts || jsonb_build_object('prospecting_candidates', v_count);
+
+  -- agent_cases — o que a IA escreveu SOBRE a pessoa quando travou (migration 0280).
+  update agent_cases set
+    title = v_anon_label,
+    summary = '[resumo anonimizado]',
+    blocker = '[bloqueio anonimizado]',
+    context_snapshot = '{}'::jsonb
+  where organization_id = p_organization_id
+    and conversation_id in (
+      select id from conversations
+        where contact_id = p_contact_id and organization_id = p_organization_id
+    );
+  get diagnostics v_count = row_count;
+  v_counts := v_counts || jsonb_build_object('agent_cases', v_count);
+
+  -- agent_case_events — a linha do tempo do caso (migration 0280).
+  update agent_case_events set
+    body = null,
+    metadata = '{}'::jsonb
+  where organization_id = p_organization_id
+    and case_id in (
+      select id from agent_cases
+        where organization_id = p_organization_id
+          and conversation_id in (
+            select id from conversations
+              where contact_id = p_contact_id and organization_id = p_organization_id
+          )
+    );
+  get diagnostics v_count = row_count;
+  v_counts := v_counts || jsonb_build_object('agent_case_events', v_count);
+
+  -- demandas — o assunto do pedido (migration 0280).
+  update demandas set
+    assunto = null
+  where organization_id = p_organization_id
+    and contact_id = p_contact_id;
+  get diagnostics v_count = row_count;
+  v_counts := v_counts || jsonb_build_object('demandas', v_count);
+
+  -- agent_inbox_items — o aviso que leva o texto do caso para a Central (migration 0280/0292).
+  update agent_inbox_items set
+    status = 'resolved',
+    resolved_at = now(),
+    body = 'Contato anonimizado.',
+    ref_id = null
+  where organization_id = p_organization_id
+    and kind in ('handoff', 'case_stale', 'aviso_de_caso_nao_entregue')
+    and (
+      (ref_kind = 'contact' and ref_id = p_contact_id)
+      or (ref_kind = 'conversation' and ref_id in (
+            select id from conversations
+              where contact_id = p_contact_id and organization_id = p_organization_id
+          ))
+      or (ref_kind = 'agent_case' and ref_id in (
+            select id from agent_cases
+              where organization_id = p_organization_id
+                and conversation_id in (
+                  select id from conversations
+                    where contact_id = p_contact_id and organization_id = p_organization_id
+                )
+          ))
+    );
+  get diagnostics v_count = row_count;
+  v_counts := v_counts || jsonb_build_object('agent_inbox_items', v_count);
+
+  -- agent_case_chat_messages — a consulta interna da equipe à IA SOBRE o caso (migration 0281).
+  update agent_case_chat_messages set
+    body = null,
+    redacted_at = now()
+  where organization_id = p_organization_id
+    and contact_id = p_contact_id
+    and redacted_at is null;
+  get diagnostics v_count = row_count;
+  v_counts := v_counts || jsonb_build_object('agent_case_chat_messages', v_count);
+
+  -- passagens_de_atendimento — o BRIEFING é sobre a pessoa (migration 0291).
+  update passagens_de_atendimento set
+    body       = v_anon_label,
+    title      = null,
+    notes      = null,
+    content    = null,
+    tentativas = '[]'::jsonb
+  where organization_id = p_organization_id and contact_id = p_contact_id;
+  get diagnostics v_count = row_count;
+  v_counts := v_counts || jsonb_build_object('passagens_de_atendimento', v_count);
+
+  -- entregas_de_aviso_de_caso — o registro do aviso ao suporte (migration 0292).
+  update entregas_de_aviso_de_caso set
+    erro_detalhe = null
+  where organization_id = p_organization_id
+    and case_id in (
+      select id from agent_cases
+        where organization_id = p_organization_id
+          and conversation_id in (
+            select id from conversations
+              where contact_id = p_contact_id and organization_id = p_organization_id
+          )
+    );
+  get diagnostics v_count = row_count;
+  v_counts := v_counts || jsonb_build_object('entregas_de_aviso_de_caso', v_count);
+
+  -- channel_session_groups.subject — o NOME do grupo, e a FK contact_id aponta
+  -- para o placeholder do grupo (contacts.kind = 'whatsapp_group'), nunca para
+  -- o titular real sendo anonimizado neste caminho — mas a FK para contacts e o
+  -- nome da coluna casam o padrão automático do escopo (migration 0482), e
+  -- nulificar não perde nada operacional: número, conversa e liga/desliga ficam.
+  update public.channel_session_groups set
+    subject = null
+  where organization_id = p_organization_id
+    and contact_id = p_contact_id;
+  get diagnostics v_count = row_count;
+  v_counts := v_counts || jsonb_build_object('channel_session_groups', v_count);
+
+  -- 7z. as contagens das seções de módulo (calculadas antes do passo 1); o
+  --     núcleo vence numa colisão de nome.
+  v_counts := v_secoes || v_counts;
+
+  -- 8. dense audit row
+  insert into api_audit_log (organization_id, action, actor_user_id, resource_type, resource_id, metadata, bypassed_rls)
+  values (
+    p_organization_id,
+    'lgpd.redact_executed',
+    null,
+    'contact',
+    p_contact_id,
+    jsonb_build_object(
+      'cascaded_to', v_counts,
+      'media_queued', coalesce(array_length(v_media_paths, 1), 0),
+      'request_id', p_request_id
+    ),
+    true
+  );
+
+  return jsonb_build_object(
+    'already_anonymized', false,
+    'counts', v_counts,
+    'media_paths', v_media_paths
+  );
+end;
+$$;
+
+revoke execute on function public.fn_lgpd_cascade_redact_contact(uuid, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.fn_lgpd_cascade_redact_contact(uuid, uuid, uuid) to service_role;
+
+-- ---- retomada da anonimização de interações sociais (migration 9244) ----
+-- manifest: A retomada da anonimização limpa interações sociais tardias sem alterar a data do primeiro pedido.
+-- A cascata da 9241 trata vínculos que chegaram depois do primeiro pedido.
+-- Para um contato já anonimizado ela retorna antes das demais redações e
+-- do registro da execução original. A autorização e o bloqueio vêm primeiro.
+create or replace function public.fn_lgpd_anonymize_contact(p_organization_id uuid,p_contact_id uuid)
+returns jsonb language plpgsql security definer set search_path=public as $$
+declare c public.contacts; support jsonb; v_quando timestamptz;
+begin
+ support:=public.fn_support_context();
+ if auth.uid() is null or not public.fn_support_write_allowed(p_organization_id)
+  or not (public.fn_role_at_least(p_organization_id,'admin') or (support is null and exists(
+   select 1 from public.platform_admins pa where pa.user_id=auth.uid() and pa.revoked_at is null and pa.scope='full'))) then
+  raise exception 'contact_anonymize_forbidden' using errcode='42501';
+ end if;
+ if not public.fn_session_mfa_proven() then raise exception 'contact_anonymize_mfa_required' using errcode='42501';end if;
+ if not public.fn_role_at_least(p_organization_id,'admin')
+  and coalesce(auth.jwt()->>'aal','aal1')<>'aal2'
+  and exists(select 1 from auth.mfa_factors where user_id=auth.uid() and factor_type='totp' and status='verified') then
+  raise exception 'contact_anonymize_mfa_required' using errcode='42501';
+ end if;
+ perform public.fn_service_lock(p_organization_id,p_contact_id);
+ select * into c from public.contacts where organization_id=p_organization_id and id=p_contact_id for update;
+ if not found then raise exception 'contact_not_found' using errcode='P0002';end if;
+ -- issue #1504 — a redação em si é da função ÚNICA. Este caminho (o botão) e o
+ -- pedido formal passam por aqui; o portão acima é quem decide QUEM pode
+ -- anonimizar, e nada é escrito por conta próprio neste corpo.
+ perform public.fn_lgpd_cascade_redact_contact(p_organization_id,p_contact_id,null);
+ -- Reprocessar o resíduo de interações também na retomada, sem tocar na data original.
+ if c.is_anonymized then return jsonb_build_object('already_anonymized',true,'anonymized_at',c.anonymized_at);end if;
+ select anonymized_at into v_quando
+   from public.contacts where organization_id=p_organization_id and id=p_contact_id;
+ return jsonb_build_object('already_anonymized',false,'anonymized_at',v_quando);
+end;$$;
+revoke all on function public.fn_lgpd_anonymize_contact(uuid,uuid) from public,anon,authenticated,service_role;
+grant execute on function public.fn_lgpd_anonymize_contact(uuid,uuid) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ---- agendamento editorial condicionado à revisão e ao horário (migration 9245) ----
+-- manifest: Reagenda ou cancela só a revisão e o horário conferidos, com todas as entregas ainda na fila.
+-- A confirmação de cancelamento pode incluir a gravação atômica de um rascunho.
+-- Não altera linhas existentes, não cria fila e não inicia nenhum processador.
+do $instala_agendamento$
+begin
+create or replace function public.fn_marketing_agendamento_condicional(
+  p_org uuid, p_actor uuid, p_id uuid, p_command text, p_revision integer,
+  p_expected_status text, p_scheduled_for timestamptz, p_updated_at timestamptz, p_payload jsonb
+) returns jsonb
+language plpgsql
+security invoker
+set search_path = ''
+set timezone = 'UTC'
+as $agendamento$
+declare
+  original public.marketing_posts;
+  recibo jsonb;
+  rascunho jsonb;
+  novo_horario timestamptz;
+  fuso text;
+  horario_local text;
+  n integer;
+  esperados integer;
+  conflito constant text := 'O agendamento mudou em outra sessão. Atualize a fila antes de continuar.';
+begin
+  if p_command is null or p_command not in ('cancel', 'cancel_and_save', 'reschedule')
+     or p_expected_status is distinct from 'scheduled'
+     or p_revision is null or p_revision < 1
+     or not coalesce(isfinite(p_scheduled_for),false)
+     or not coalesce(isfinite(p_updated_at),false)
+     or jsonb_typeof(p_payload) is distinct from 'object' then
+    raise exception 'Comando editorial inválido.' using errcode = '22023';
+  end if;
+
+  -- O serviço ainda valida suporte, empresa ativa, grants, marca e conteúdo antes da chamada.
+  -- Bloqueia também revogação ou suspensão concorrente enquanto a transação é concluída.
+  perform 1 from public.organizations o
+    join public.user_organizations u on u.organization_id = o.id
+   where o.id = p_org and o.status = 'active'
+     and u.user_id = p_actor and u.revoked_at is null and u.role in ('manager','admin')
+   for share of o,u nowait;
+  if not found then
+    raise exception 'É necessário um gestor ativo da empresa para alterar o agendamento.' using errcode = '42501';
+  end if;
+
+  -- O consumidor de 9237 toma a entrega antes do post. NOWAIT evita que
+  -- uma operação espere a outra em ordem inversa, inclusive em múltiplas contas.
+  select * into original from public.marketing_posts p
+    where p.organization_id = p_org and p.id = p_id for update nowait;
+  if not found or original.status is distinct from p_expected_status or original.entry_kind <> 'post'
+     or original.revision <> p_revision or original.approved_revision is distinct from p_revision
+     or original.scheduled_for is distinct from p_scheduled_for
+     or original.updated_at is distinct from p_updated_at
+     or jsonb_typeof(original.targets) is distinct from 'array' then
+    raise exception '%', conflito;
+  end if;
+  -- A FK das entregas referencia a versão. A trava da versão também impede
+  -- inserir outro destino enquanto se verifica o conjunto completo.
+  perform 1 from public.marketing_versions v
+   where v.organization_id = p_org and v.post_id = p_id and v.revision = p_revision
+   for update nowait;
+  if not found then raise exception '%', conflito; end if;
+  perform 1 from public.marketing_deliveries d
+   where d.organization_id = p_org and d.post_id = p_id and d.revision = p_revision
+   order by d.id for update nowait;
+  get diagnostics n = row_count;
+  esperados := jsonb_array_length(original.targets);
+
+  -- A restrição UNIQUE de (post_id,revision,connection_id,destination_id)
+  -- garante ao máximo uma linha por alvo. Verificar nos dois sentidos cobre
+  -- alvos repetidos, recibos de outra conta e registros parciais.
+  if esperados not between 1 and 25 or n <> esperados or exists (
+    select 1 from public.marketing_deliveries d
+     where d.organization_id = p_org and d.post_id = p_id and d.revision = p_revision
+       and (d.status <> 'queued' or d.scheduled_for is distinct from p_scheduled_for
+         or d.remote_id is not null or d.submitted_at is not null or d.confirmed_at is not null
+         or (select count(*) from jsonb_array_elements(original.targets) t
+              where (t->>'connection_id')::uuid = d.connection_id
+                and t->>'destination_id' = d.destination_id
+                and t->>'platform' = d.platform and t->>'provider' = d.provider
+                and nullif(t->>'canonical_identity_key','') is not distinct from d.canonical_identity_key) <> 1)
+  ) then
+    raise exception '%', conflito;
+  end if;
+
+  if p_command = 'reschedule' then
+    -- Só os três campos de data. Publicação imediata tem contrato próprio.
+    fuso := p_payload->>'scheduled_timezone';
+    horario_local := p_payload->>'scheduled_local_at';
+    if p_payload - array['scheduled_for','scheduled_timezone','scheduled_local_at'] <> '{}'::jsonb
+       or coalesce(p_payload->>'scheduled_for','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})$'
+       or coalesce(horario_local,'') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?$'
+       or not exists (select 1 from pg_catalog.pg_timezone_names where name = fuso) then
+      raise exception 'Data ou fuso inválido.' using errcode = '22023';
+    end if;
+    novo_horario := (p_payload->>'scheduled_for')::timestamptz;
+    if novo_horario <= clock_timestamp()
+       or (novo_horario at time zone fuso) is distinct from horario_local::timestamp
+       or to_char(novo_horario at time zone fuso,
+                  case when length(horario_local)=16 then 'YYYY-MM-DD"T"HH24:MI' else 'YYYY-MM-DD"T"HH24:MI:SS' end)
+          is distinct from horario_local then
+      raise exception 'O horário local e o instante futuro precisam coincidir.' using errcode = '22023';
+    end if;
+    recibo := public.fn_marketing_command(p_org,p_actor,p_id,'reschedule',p_revision,p_payload);
+    if not coalesce(recibo @> jsonb_build_object('status','scheduled','revision',p_revision,
+        'approved_revision',p_revision,'scheduled_timezone',fuso,'scheduled_local_at',horario_local),false)
+       or (recibo->>'scheduled_for')::timestamptz is distinct from novo_horario
+       or (select count(*) from public.marketing_deliveries d
+            where d.organization_id=p_org and d.post_id=p_id and d.revision=p_revision
+              and d.status='queued' and d.scheduled_for=novo_horario
+              and d.next_attempt_at=novo_horario and d.scheduled_by=p_actor) <> esperados then
+      raise exception '%', conflito;
+    end if;
+  else
+    if p_payload->'confirm_cancel' is distinct from 'true'::jsonb
+       or (p_command='cancel' and p_payload - 'confirm_cancel' <> '{}'::jsonb)
+       or p_payload - array['confirm_cancel','draft'] <> '{}'::jsonb then
+      raise exception 'Confirme o cancelamento da programação.' using errcode = '22023';
+    end if;
+    if p_command='cancel_and_save' then
+      -- Contrato de saída de prepareValidatedPayloadForWrite. Não aceite um
+      -- rascunho parcial, mudanças de autoridade, nem a redução da aprovação.
+      rascunho := p_payload->'draft';
+      if jsonb_typeof(rascunho) is distinct from 'object'
+         or rascunho - array['entry_kind','brand_id','campaign_id','assignee_user_id','due_at',
+              'title','content','media_items','targets','target_overrides','crosspost_policy',
+              'tags','approval_required','scheduled_timezone','scheduled_local_at'] <> '{}'::jsonb
+         or coalesce(rascunho->>'entry_kind','') not in ('post','idea','demand')
+         or jsonb_typeof(rascunho->'title') is distinct from 'string'
+         or length(btrim(rascunho->>'title')) not between 1 and 180
+         or jsonb_typeof(rascunho->'content') is distinct from 'string'
+         or jsonb_typeof(rascunho->'media_items') is distinct from 'array'
+         or jsonb_typeof(rascunho->'targets') is distinct from 'array'
+         or jsonb_typeof(rascunho->'tags') is distinct from 'array'
+         or jsonb_typeof(rascunho->'target_overrides') is distinct from 'object'
+         or coalesce(rascunho->>'crosspost_policy','') not in ('explicit_only','meta_native_ig_to_fb')
+         or coalesce(rascunho->>'scheduled_timezone','') = ''
+         or jsonb_typeof(rascunho->'approval_required') is distinct from 'boolean'
+         or (original.approval_required and rascunho->'approval_required' <> 'true'::jsonb) then
+        raise exception 'Rascunho inválido ou incompleto.' using errcode = '22023';
+      end if;
+      if length(rascunho->>'content') > 10000 or jsonb_array_length(rascunho->'media_items') > 20
+         or jsonb_array_length(rascunho->'targets') > 25 or jsonb_array_length(rascunho->'tags') > 20
+         or (rascunho->>'entry_kind'='post' and btrim(rascunho->>'content') = ''
+             and jsonb_array_length(rascunho->'media_items')=0) then
+        raise exception 'Rascunho inválido ou incompleto.' using errcode = '22023';
+      end if;
+    end if;
+    recibo := public.fn_marketing_command(p_org,p_actor,p_id,'cancel',p_revision,'{}'::jsonb);
+    if not coalesce(recibo @> jsonb_build_object('id',p_id,'organization_id',p_org,
+          'status','cancelled','revision',p_revision),false)
+       or (select count(*) from public.marketing_deliveries d
+            where d.organization_id=p_org and d.post_id=p_id and d.revision=p_revision
+              and d.status='cancelled' and d.scheduled_for=p_scheduled_for) <> esperados then
+      raise exception '%', conflito;
+    end if;
+    if p_command='cancel_and_save' then
+      -- Qualquer falha da segunda etapa desfaz também a primeira. Nenhum
+      -- EXCEPTION local captura erro de FK, de validação ou de histórico.
+      recibo := public.fn_marketing_command(p_org,p_actor,p_id,'save',p_revision,rascunho);
+      if not coalesce(recibo @> jsonb_build_object('status','draft','revision',p_revision+1,
+            'approved_revision',null,'scheduled_for',null),false)
+         or not exists(select 1 from public.marketing_versions v
+             where v.organization_id=p_org and v.post_id=p_id and v.revision=p_revision+1
+               and v.created_by=p_actor) then
+        raise exception '%', conflito;
+      end if;
+    end if;
+  end if;
+  if not coalesce(recibo @> jsonb_build_object('id',p_id,'organization_id',p_org),false) then
+    raise exception '%', conflito;
+  end if;
+  return recibo;
+end
+$agendamento$;
+revoke all on function public.fn_marketing_agendamento_condicional(
+  uuid,uuid,uuid,text,integer,text,timestamptz,timestamptz,jsonb
+) from public, anon, authenticated;
+grant execute on function public.fn_marketing_agendamento_condicional(
+  uuid,uuid,uuid,text,integer,text,timestamptz,timestamptz,jsonb
+) to service_role;
+end
+$instala_agendamento$;
+
+-- ---- ganho automático e evento do recibo (migration 9246) ----
+-- manifest: Liga o ganho automático ao evento exato do recibo para não abrir comanda após a baixa.
+-- BLOCO 1. No baseline, imediatamente antes da varredura final de funções.
+-- Mantém a função de gatilho existente e as permissões da instalação.
+do $instala_ganho_recebido$
+begin
+create or replace function public.fn_emit_event_on_lead_change() returns trigger
+    language plpgsql
+    set search_path to 'public', 'pg_temp'
+    as $$
+declare
+  v_antes text;
+  v_evento uuid;
+begin
+  if tg_op = 'INSERT' then
+    return new;
+  end if;
+
+  -- O negócio se anuncia: `auth.uid()` segue preenchido aqui (o UPDATE veio da
+  -- sessão de quem moveu o card), e sem este sinal a reserva do `emit_event`
+  -- calaria o próprio gatilho. A chave é de transação e volta ao valor anterior
+  -- antes do `return` — a janela é este corpo, não o resto da transação.
+  v_antes := current_setting('deskcomm.desfecho_pelo_negocio', true);
+  perform set_config('deskcomm.desfecho_pelo_negocio', 'on', true);
+
+  if new.status is distinct from old.status then
+    if new.status = 'won' then
+      v_evento := public.fn_log_event(new.organization_id, 'lead.won',
+        jsonb_build_object('lead_id', new.id, 'value_cents', new.value_cents));
+      -- Devolver só à RPC ativa, na mesma transação, o UUID exato deste ganho.
+      -- Nunca transportar cobrança, pagador ou origem no evento público.
+      if current_user = 'service_role' and
+         current_setting('helena.ganho_alvo', true) = new.organization_id::text || '/' || new.id::text then
+        perform set_config('helena.ganho_evento', coalesce(v_evento::text, ''), true);
+      end if;
+    elsif new.status = 'lost' then
+      perform public.fn_log_event(new.organization_id, 'lead.lost',
+        jsonb_build_object('lead_id', new.id, 'lost_reason', new.lost_reason));
+    elsif new.status = 'open' then
+      perform public.fn_log_event(new.organization_id, 'lead.reopened',
+        jsonb_build_object('lead_id', new.id));
+    end if;
+  end if;
+
+  if new.owner_user_id is distinct from old.owner_user_id
+     or new.owner_agent_id is distinct from old.owner_agent_id then
+    perform public.fn_log_event(new.organization_id, 'lead.assigned',
+      jsonb_build_object(
+        'lead_id', new.id,
+        'from_user_id', old.owner_user_id, 'to_user_id', new.owner_user_id,
+        'from_agent_id', old.owner_agent_id, 'to_agent_id', new.owner_agent_id,
+        'owner_kind', new.owner_kind));
+  end if;
+
+  perform set_config('deskcomm.desfecho_pelo_negocio', coalesce(v_antes, ''), true);
+  return new;
+end$$;
+
+create or replace function public.fn_crm_ganho_por_recebimento(
+  p_org uuid, p_endpoint uuid, p_receipt uuid, p_entry uuid,
+  p_lead uuid, p_contact uuid, p_pipeline uuid, p_stage uuid,
+  p_version timestamptz, p_amount bigint, p_currency text,
+  p_position numeric, p_settings jsonb
+) returns jsonb
+language plpgsql security invoker set search_path = ''
+as $recebimento$
+declare
+  v_ganho record;
+  v_evento uuid;
+  v_alvo_anterior text;
+  v_evento_anterior text;
+begin
+  if current_user <> 'service_role' then
+    raise exception using errcode = '42501', message = 'servico_obrigatorio';
+  end if;
+  if p_amount is null or p_amount <= 0 or p_position is null or
+     jsonb_typeof(p_settings) is distinct from 'object' or
+     p_settings->'comanda_no_ganho' = 'true'::jsonb then
+    return null;
+  end if;
+
+  -- O recibo é o da reserva feita por este webhook, nunca um recibo histórico
+  -- do mesmo cartão. A baixa já confirmada continua preservada se o CRM recusar.
+  perform 1
+    from public.payment_webhook_receipts r
+    join public.payment_webhook_endpoints g on g.id = r.endpoint_id
+      and g.organization_id = r.organization_id and g.gateway_provider = r.gateway_provider
+    join public.organizations o on o.id = r.organization_id and o.status = 'active'
+    join public.financial_accounts a on a.id = g.account_id and a.organization_id = r.organization_id
+    join public.financial_entries e on e.id = p_entry and e.organization_id = r.organization_id
+      and e.account_id = a.id and e.account_plan_id is not distinct from g.account_plan_id
+   where r.organization_id = p_org and r.id = p_receipt and r.endpoint_id = p_endpoint
+     and r.financial_entry_id is null and r.contact_id is null and r.lead_id is null
+     and r.lead_won_event_id is null and not r.lead_won_pending and not r.welcome_sent
+     and r.amount_cents = p_amount and r.currency = p_currency
+     and g.is_active and (g.pipeline_id is null or g.pipeline_id = p_pipeline)
+     and (g.won_stage_id is null or g.won_stage_id = p_stage)
+     and a.is_active and a.currency = p_currency and e.currency = p_currency
+     and e.amount_cents = p_amount and e.status = 'paid' and e.direction = 'in'
+     and e.origin = 'manual' and e.sale_id is null and e.paid_at is not null
+     for update of r, e for share of o, g, a;
+  if not found then return null; end if;
+
+  if exists (select 1 from public.payment_webhook_receipts r
+             where r.organization_id = p_org and r.financial_entry_id = p_entry)
+     or exists (select 1 from public.financial_entries e
+                where e.organization_id = p_org and e.reverses_entry_id = p_entry)
+  then return null; end if;
+
+  -- A configuração inteira precisa ser aquela que validou campos e motivo.
+  -- O bloqueio compartilhado dura até o commit, junto com a etapa e o contato.
+  perform 1 from public.crm_pipelines p
+    join public.crm_stages s on s.pipeline_id = p.id and s.organization_id = p.organization_id
+    join public.contacts c on c.organization_id = p.organization_id and c.id = p_contact
+   where p.organization_id = p_org and p.id = p_pipeline and not p.is_archived
+     and p.settings = p_settings and s.id = p_stage and s.is_won and not s.is_lost and not s.is_archived
+     and not c.is_blocked and not c.is_anonymized and c.blocked_at is null and c.is_merged_into is null
+     for share of p, s, c;
+  if not found then return null; end if;
+
+  perform 1 from public.crm_leads l
+   where l.id = p_lead and l.organization_id = p_org and l.updated_at = p_version
+     and l.contact_id = p_contact and l.pipeline_id = p_pipeline and l.status = 'open'
+     and l.currency = p_currency and (coalesce(l.value_cents, 0) = 0 or l.value_cents = p_amount)
+     for update;
+  if not found then return null; end if;
+  if exists (select 1 from public.crm_lead_links l
+             where l.organization_id = p_org and l.lead_id = p_lead
+               and l.target_kind = 'order' and l.link_kind = 'comanda_no_ganho')
+  then return null; end if;
+
+  -- A identidade vem do retorno de fn_log_event, nunca de horário, texto ou valor.
+  v_alvo_anterior := current_setting('helena.ganho_alvo', true);
+  v_evento_anterior := current_setting('helena.ganho_evento', true);
+  perform set_config('helena.ganho_alvo', p_org::text || '/' || p_lead::text, true);
+  perform set_config('helena.ganho_evento', '', true);
+  update public.crm_leads
+     set stage_id = p_stage, position_in_stage = p_position, value_cents = p_amount,
+         won_reason = 'Pagamento confirmado automaticamente', updated_at = now()
+   where id = p_lead and organization_id = p_org and status = 'open' and updated_at = p_version
+   returning id, status, stage_id, value_cents, currency into v_ganho;
+  v_evento := nullif(current_setting('helena.ganho_evento', true), '')::uuid;
+  perform set_config('helena.ganho_alvo', coalesce(v_alvo_anterior, ''), true);
+  perform set_config('helena.ganho_evento', coalesce(v_evento_anterior, ''), true);
+  if v_ganho.id is distinct from p_lead or v_ganho.status is distinct from 'won'
+     or v_ganho.stage_id is distinct from p_stage or v_ganho.value_cents is distinct from p_amount
+     or v_ganho.currency is distinct from p_currency or v_evento is null or not exists (
+       select 1 from public.event_log e where e.id = v_evento and e.organization_id = p_org
+         and e.event_type = 'lead.won' and e.entity_id = p_lead and e.payload->>'lead_id' = p_lead::text
+     ) then
+    raise exception using errcode = '40001', message = 'ganho_sem_evento_confirmado';
+  end if;
+
+  update public.payment_webhook_receipts
+     set lead_won_event_id = v_evento, lead_won_pending = true,
+         lead_id = p_lead, contact_id = p_contact,
+         financial_entry_id = p_entry
+   where id = p_receipt and organization_id = p_org and endpoint_id = p_endpoint
+     and financial_entry_id is null and lead_won_event_id is null;
+  if not found then
+    raise exception using errcode = '40001', message = 'ganho_sem_recibo';
+  end if;
+  return to_jsonb(v_ganho);
+end;
+$recebimento$;
+
+revoke all on function public.fn_crm_ganho_por_recebimento(
+  uuid, uuid, uuid, uuid, uuid, uuid, uuid, uuid, timestamptz, bigint, text, numeric, jsonb
+) from public, anon, authenticated;
+grant execute on function public.fn_crm_ganho_por_recebimento(
+  uuid, uuid, uuid, uuid, uuid, uuid, uuid, uuid, timestamptz, bigint, text, numeric, jsonb
+) to service_role;
+end
+$instala_ganho_recebido$;
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
@@ -78521,4 +81586,14 @@ create unique index if not exists idx_organizations_newlauncher_webhook_token
   on public.organizations ((settings->'newlauncher_sync'->>'webhook_path_token'))
   where (settings->'newlauncher_sync'->>'webhook_path_token') is not null;
 
+-- ---- associação do recebimento com o ganho (migration 9246) ----
+-- BLOCO 2. No baseline, depois de criar e proteger payment_webhook_receipts.
+-- Sem FK ao log. A expiração do evento não apaga o recibo nem reabre a reserva.
+alter table public.payment_webhook_receipts add column if not exists lead_won_event_id uuid;
+-- Um concorrente não deve tomar "welcome_sent = false" antes do resultado pelo
+-- desfecho final. Não autorizar reenvio enquanto a confirmação estiver pendente.
+alter table public.payment_webhook_receipts add column if not exists lead_won_pending boolean not null default false;
+create unique index if not exists payment_webhook_receipts_org_ganho_idx
+  on public.payment_webhook_receipts (organization_id, lead_won_event_id)
+  where lead_won_event_id is not null;
 notify pgrst, 'reload schema';

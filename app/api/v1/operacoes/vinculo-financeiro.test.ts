@@ -186,6 +186,9 @@ describe("Operações e caixa preservam a mesma obrigação", () => {
       expect((await operar(metodo)).status).toBe(200);
       expect(escritas).toHaveBeenCalledTimes(1);
       expect(mocks.audit).toHaveBeenCalledTimes(1);
+      expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({
+        organizationId: empresa, actorUserId: "gestor", resourceId: obrigacao,
+      }));
       if (metodo === "PATCH") {
         expect(linhas.erp_tax_obligations?.[0]).toMatchObject({
           status: "cancelada",

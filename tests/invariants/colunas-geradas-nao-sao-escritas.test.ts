@@ -166,9 +166,9 @@ describe("colunas geradas", () => {
     const arquivos = arquivosDeProducao();
     const violacoes: string[] = [];
 
-    for (const c of cols) {
-      for (const arquivo of arquivos) {
-        const conteudo = fs.readFileSync(path.join(process.cwd(), arquivo), "utf8");
+    for (const arquivo of arquivos) {
+      const conteudo = fs.readFileSync(path.join(process.cwd(), arquivo), "utf8");
+      for (const c of cols) {
         for (const linha of escritasNoArquivo(conteudo, c.coluna)) {
           const aceita = DIVIDA_ACEITA.some((d) => d.arquivo === arquivo && d.coluna === c.coluna);
           if (!aceita) {

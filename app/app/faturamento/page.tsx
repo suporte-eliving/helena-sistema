@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
-import { ROLE_RANK } from "@/lib/auth/types";
+import { escreveComoPlatformAdmin, roleAtLeast, ROLE_RANK } from "@/lib/auth/types";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { moduloLigado } from "@/lib/instalacao/modulos";
@@ -39,6 +39,15 @@ export default async function Page() {
   const org = await resolveActiveOrg(user);
   if (!org) redirect("/app");
 
+  // Mesmos níveis da rota de webhooks. A sessão de suporte conserva o papel
+  // efetivo da empresa. MFA e a autorização de cada pedido continuam na API.
+  const podeLancar = roleAtLeast(org.role, "agent");
+  const gestor = roleAtLeast(org.role, "manager");
+  const plataforma = user.is_platform_admin && !user.support;
+  const acessoGateways = gestor || (plataforma && podeLancar && escreveComoPlatformAdmin(user))
+    ? "gestao"
+    : plataforma ? "leitura" : null;
+
   const t = (texto: string) => traduzir(texto, user.idioma);
   const [moedaDaOrg, moduloOperacoesAtivo] = await Promise.all([
     moedaDaOrganizacao(await createClient(), org.orgId),
@@ -56,7 +65,10 @@ export default async function Page() {
         </p>
       </header>
       <Faturamento
-        podeLancar={ROLE_RANK[org.role] >= ROLE_RANK.agent}
+        key={org.orgId}
+        podeLancar={podeLancar}
+        acessoGateways={acessoGateways}
+        orgIdGateways={org.orgId}
         podeGerirOrcamento={ROLE_RANK[org.role] >= ROLE_RANK.manager}
         moedaDaOrg={moedaDaOrg}
         moduloOperacoesAtivo={moduloOperacoesAtivo}

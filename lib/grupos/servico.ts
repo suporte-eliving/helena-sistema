@@ -58,6 +58,10 @@ export interface GrupoDoNumero {
    * sendo a IA calada em grupo.
    */
   iaResponde: boolean;
+  /** Quantidade total de participantes no grupo, quando o transporte informa. */
+  participantsCount?: number;
+  /** Quantidade de participantes com telefone visível para extração. */
+  phonesAvailableCount?: number;
 }
 
 interface LinhaDeGrupo {
@@ -143,6 +147,8 @@ export async function listarGruposDoNumero(
       // #2729: `l?.ia_responde ?? false` — grupo sem linha não tem como ter
       // a chave ligada, e `false` é o default da coluna (0653).
       iaResponde: l?.ia_responde === true,
+      ...(g.participantsCount !== undefined ? { participantsCount: g.participantsCount } : {}),
+      ...(g.phonesAvailableCount !== undefined ? { phonesAvailableCount: g.phonesAvailableCount } : {}),
     };
   });
   // Órfãos: LIGADOS no banco, mas o WhatsApp não devolveu mais (o número saiu

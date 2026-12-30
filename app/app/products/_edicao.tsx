@@ -8,6 +8,7 @@ import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
+import { HEADER_ORG_DA_ABA, orgDaAba } from "@/lib/auth/org-da-aba";
 import {
   corpoDaEdicao,
   rascunhoDaEdicao,
@@ -34,14 +35,52 @@ import type { Produto } from "@/lib/schemas/produtos";
 export function EdicaoDoProduto({ produto, aoFechar }: { produto: Produto; aoFechar: () => void }) {
   const t = useT();
   const router = useRouter();
-  const [rascunho, setRascunho] = React.useState<RascunhoDaEdicao>(() => rascunhoDaEdicao(produto));
+  // O rascunho e a comparação precisam da mesma versão. Um refresh do catálogo
+  // pode trazer um novo saldo para este id sem remontar o editor.
+  const [abertura] = React.useState(() => ({
+    produto: { ...produto },
+    empresa: orgDaAba()?.orgId ?? null,
+  }));
+  const [rascunho, setRascunho] = React.useState<RascunhoDaEdicao>(() =>
+    rascunhoDaEdicao(abertura.produto),
+  );
   const [salvando, setSalvando] = React.useState(false);
-
-  const somenteLeitura = sincronizadoDeOrigem(produto.origem);
+  const [desatualizado, setDesatualizado] = React.useState(false);
+  const emEnvio = React.useRef(false);
+  const ativo = React.useRef(false);
+  const somenteLeitura = sincronizadoDeOrigem(abertura.produto.origem);
   const desabilitado = somenteLeitura || salvando;
 
+  function mudouDesdeAbertura() {
+    const base = abertura.produto;
+    return (
+      (orgDaAba()?.orgId ?? null) !== abertura.empresa ||
+      produto.id !== base.id ||
+      produto.origem !== base.origem ||
+      produto.updated_at !== base.updated_at ||
+      produto.quantidade !== base.quantidade ||
+      produto.controla_estoque !== base.controla_estoque
+    );
+  }
+
+  // Uma edição superada não volta a valer se a aba retornar à empresa anterior.
+  if (!desatualizado && mudouDesdeAbertura()) setDesatualizado(true);
+  React.useLayoutEffect(() => {
+    ativo.current = !desatualizado;
+    return () => { ativo.current = false; };
+  }, [desatualizado]);
+
+  function podeContinuar() {
+    if (!ativo.current) return false;
+    // A organização da aba também pode mudar sem nova renderização.
+    if (!mudouDesdeAbertura()) return true;
+    setDesatualizado(true);
+    return false;
+  }
+
   async function salvar() {
-    const { corpo, erro } = corpoDaEdicao(rascunho, produto, t);
+    if (somenteLeitura || emEnvio.current || !podeContinuar()) return;
+    const { corpo, erro } = corpoDaEdicao(rascunho, abertura.produto, t);
     if (erro) {
       toast.error(erro);
       return;
@@ -50,17 +89,40 @@ export function EdicaoDoProduto({ produto, aoFechar }: { produto: Produto; aoFec
       toast.error(t("Nada para alterar."));
       return;
     }
+    emEnvio.current = true;
     setSalvando(true);
     try {
-      await apiClient.patch(`/api/v1/products/${produto.id}`, corpo);
+      const rota = `/api/v1/products/${abertura.produto.id}`;
+      if (abertura.empresa) {
+        await apiClient.patch(rota, corpo, {
+          headers: { [HEADER_ORG_DA_ABA]: abertura.empresa },
+        });
+      } else {
+        await apiClient.patch(rota, corpo);
+      }
+      if (!podeContinuar()) return;
       toast.success(t("Produto atualizado"));
       aoFechar();
       router.refresh();
     } catch (e) {
-      showApiError(e);
+      if (podeContinuar()) showApiError(e);
     } finally {
-      setSalvando(false);
+      emEnvio.current = false;
+      if (ativo.current) setSalvando(false);
     }
+  }
+
+  if (desatualizado) {
+    return (
+      <div className="space-y-3 border-t bg-muted/30 p-3">
+        <p role="alert" className="text-sm text-warning-fg">
+          {t("O produto ou a empresa mudou. Feche a edição e reabra o produto para conferir os dados atuais.")}
+        </p>
+        <Button variant="ghost" onClick={aoFechar} data-testid="fechar-edicao">
+          {t("Fechar edição")}
+        </Button>
+      </div>
+    );
   }
 
   return (
