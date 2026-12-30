@@ -75,6 +75,11 @@ function session(options: { changed?: boolean; override?: boolean; approved?: st
     from: (table: string) => {
       const q = {
         eq: () => q, lt: () => q, is: () => q, insert: vi.fn(), upsert: vi.fn(),
+        or: () => q,
+        limit: async () => {
+          expect(table).toBe("marketing_delivery_attempts");
+          return { data: [], error: null };
+        },
         update: (value: Record<string, unknown>) => {
           if (table === "marketing_deliveries" && value.status !== "awaiting_reconciliation") saved.push(value);
           return q;

@@ -314,6 +314,33 @@ async function conferirReserva(db: SupabaseClient, d: Delivery) {
   if (error || data?.id !== d.id) throw new Error("A reserva não está mais vigente.");
 }
 
+// A fila pode ter sido restaurada para "queued" sem perder os recibos.
+// Nem um erro posterior nem um contador reiniciado invalidam o aceite anterior.
+async function impedimentoNoHistorico(db: SupabaseClient, d: Delivery) {
+  try {
+    const { data, error } = await db
+      .from("marketing_delivery_attempts")
+      .select("id")
+      .eq("organization_id", d.organization_id)
+      .eq("delivery_id", d.id)
+      .or("outcome.in.(submitted,published,ambiguous_timeout,pending),remote_id.not.is.null")
+      .limit(1);
+    if (!error && Array.isArray(data)) {
+      if (data.length === 0) return null;
+      return {
+        error_code: "marketing_tentativa_anterior",
+        error: "Há uma tentativa anterior que pode ter sido aceita. Confira a conta antes de retomar.",
+      };
+    }
+  } catch {
+    // Falha de transporte também impede confirmar que o histórico está vazio.
+  }
+  return {
+    error_code: "marketing_historico_indisponivel",
+    error: "Não foi possível verificar as tentativas anteriores. Confira a entrega antes de retomar.",
+  };
+}
+
 async function recordDeliveryAttempt(
   db: SupabaseClient,
   params: {
@@ -851,10 +878,13 @@ export async function runMarketingWorker(
       }
       let access = await revalidateDeliveryAccessBeforeDispatch(db, d, "publish", target);
 
-      // 4. Se já houve submissão anterior, remote_id ou estado ambíguo: reconcilia ANTES de qualquer novo POST!
-
-
-      if (shouldReconcileFirst) {
+      // A consulta de confirmação nunca precisa de autorização para um novo POST.
+      const impedimento = shouldReconcileFirst ? null : await impedimentoNoHistorico(db, d);
+      if (impedimento) {
+        // Não invente uma tentativa, um horário de submissão ou uma confirmação.
+        failedCount += 1;
+        deliveryUpdate = { status: "unknown", ...impedimento, updated_at: inicioIso };
+      } else if (shouldReconcileFirst) {
         const pollPhase = d.claimed_from_status === "submitted" ? "poll" : "reconcile";
         await conferirReserva(db, d);
         const reconciled = await pollDelivery(access.key, d, draft, access.options);

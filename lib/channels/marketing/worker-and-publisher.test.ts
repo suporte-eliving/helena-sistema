@@ -169,6 +169,7 @@ interface InMemoryMarketingDbState {
   depoisDaLeituraDosEstados?: () => Promise<void>;
   cortarLeituraDosEstados?: boolean;
   attempts: Array<Record<string, unknown>>;
+  falhaHistorico?: "erro" | "exceção" | "sem dados";
   costs: Array<Record<string, unknown>>;
   heartbeats: Array<Record<string, unknown>>;
   webhookEvents: Set<string>;
@@ -182,6 +183,7 @@ function createFakeMarketingDb(state: InMemoryMarketingDbState): SupabaseClient 
   function filterRows(table: string, filters: Array<(row: Record<string, unknown>) => boolean>) {
     const source: Array<Record<string, unknown>> =
       table === "marketing_webhook_events" ? (state.eventos ?? []) :
+      table === "marketing_delivery_attempts" ? state.attempts :
       table === "user_organizations" ? (state.members ?? []) :
       table === "organizations"
         ? [{ id: "org-1", status: state.orgStatus }]
@@ -255,7 +257,12 @@ function createFakeMarketingDb(state: InMemoryMarketingDbState): SupabaseClient 
         filters.push((r) => typeof r[col] === "string" && Date.parse(r[col] as string) >= Date.parse(val));
         return builder;
       },
-      or() {
+      or(expressao: string) {
+        if (table === "marketing_delivery_attempts") {
+          expect(expressao).toBe("outcome.in.(submitted,published,ambiguous_timeout,pending),remote_id.not.is.null");
+          filters.push((r) => r.remote_id != null ||
+            ["submitted", "published", "ambiguous_timeout", "pending"].includes(String(r.outcome)));
+        }
         return builder;
       },
       order() {
@@ -311,6 +318,11 @@ function createFakeMarketingDb(state: InMemoryMarketingDbState): SupabaseClient 
         return { data: rows[0] ?? null, error: null };
       },
       then(onFulfilled: (val: unknown) => unknown) {
+        if (table === "marketing_delivery_attempts" && state.falhaHistorico) {
+          if (state.falhaHistorico === "exceção") throw new Error("Consulta interrompida");
+          const error = state.falhaHistorico === "erro" ? { message: "Leitura recusada" } : null;
+          return Promise.resolve({ data: error ? [] : null, error }).then(onFulfilled);
+        }
         if (state.webhookFault === "finish" && table === "marketing_webhook_events" &&
             pendingUpdate?.processed_status === "processed") {
           return Promise.resolve({ data: [], error: null }).then(onFulfilled);
@@ -1225,6 +1237,79 @@ function reserve(state: InMemoryMarketingDbState, previous = "queued") {
     expect(fetchMock.mock.calls[0]![1].method).toBe("GET");
     expect(state.deliveries[0]?.status).toBe("published");
     expect(state.deliveries[0]?.remote_id).toBe("recovered-remote-99");
+  });
+
+  it.each([
+    { outcome: "submitted", remote_id: null },
+    { outcome: "published", remote_id: null },
+    { outcome: "pending", remote_id: null },
+    { outcome: "ambiguous_timeout", remote_id: null },
+    { outcome: "retryable_error", remote_id: "recibo-remoto" },
+  ])("retém a fila restaurada quando existe sinal anterior de envio ($outcome)", async (tentativa) => {
+    const state = buildBaseState();
+    const alvo = { organization_id: "org-1", delivery_id: "del-7d" };
+    state.attempts.push(
+      { ...alvo, ...tentativa, attempt_no: 1 },
+      { ...alvo, outcome: "retryable_error", attempt_no: 2 },
+    );
+    reserve(state);
+    const provider = vi.fn();
+    vi.stubGlobal("fetch", provider);
+    await expect(runMarketingWorker(createFakeMarketingDb(state), { skipMaintenance: true }))
+      .resolves.toMatchObject({ failed: 1 });
+    expect(provider).not.toHaveBeenCalled();
+    expect(state.deliveries[0]).toMatchObject({
+      status: "unknown", error_code: "marketing_tentativa_anterior", submitted_at: null, confirmed_at: null,
+    });
+    expect(state.posts[0]?.status).toBe("unknown");
+    expect(state.attempts).toHaveLength(2);
+  });
+
+  it.each(["erro", "exceção", "sem dados"] as const)(
+    "não presume histórico vazio em caso de %s", async (falha) => {
+      const state = buildBaseState();
+      state.falhaHistorico = falha;
+      reserve(state);
+      const provider = vi.fn();
+      vi.stubGlobal("fetch", provider);
+      await runMarketingWorker(createFakeMarketingDb(state), { skipMaintenance: true });
+      expect(provider).not.toHaveBeenCalled();
+      expect(state.deliveries[0]).toMatchObject({
+        status: "unknown", error_code: "marketing_historico_indisponivel", submitted_at: null,
+      });
+      expect(state.attempts).toHaveLength(0);
+    },
+  );
+
+  it("retenta uma recusa segura sem misturar recibos de outra entrega ou empresa", async () => {
+    const state = buildBaseState();
+    state.attempts.push(
+      { organization_id: "org-1", delivery_id: "del-7d", outcome: "retryable_error", http_status: 429 },
+      { organization_id: "org-2", delivery_id: "del-7d", outcome: "submitted" },
+      { organization_id: "org-1", delivery_id: "outra", outcome: "pending" },
+    );
+    reserve(state);
+    const provider = vi.fn().mockResolvedValueOnce(Response.json({
+      post: { _id: "aceito", platforms: [{ accountId: "dest-1", status: "published" }] },
+    }));
+    vi.stubGlobal("fetch", provider);
+    await runMarketingWorker(createFakeMarketingDb(state), { skipMaintenance: true });
+    expect(provider).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ method: "POST" }));
+    expect(state.deliveries[0]?.status).toBe("published");
+  });
+
+  it("concilia por ID remoto mesmo com histórico indisponível", async () => {
+    const state = buildBaseState();
+    state.falhaHistorico = "erro";
+    state.deliveries[0]!.remote_id = "remoto-1";
+    reserve(state);
+    const provider = vi.fn().mockResolvedValueOnce(Response.json({
+      post: { _id: "remoto-1", platforms: [{ accountId: "dest-1", status: "published" }] },
+    }));
+    vi.stubGlobal("fetch", provider);
+    await runMarketingWorker(createFakeMarketingDb(state), { skipMaintenance: true });
+    expect(provider).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ method: "GET" }));
+    expect(state.deliveries[0]?.status).toBe("published");
   });
 
   it("reagenda sem perder a entrega quando recebe HTTP 429 (rate_limited)", async () => {
