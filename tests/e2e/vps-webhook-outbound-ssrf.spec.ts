@@ -52,7 +52,7 @@ const RULE_NAME = `SSRF Outbound ${ts}`;
 
 function cardOf(locator: Locator): Locator {
   return locator.locator(
-    "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' border-border ')][1]",
+    "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' border-border/90 ')][1]",
   );
 }
 
@@ -103,6 +103,10 @@ test.describe("J6.8 — anti-SSRF do outbound call_webhook (real, ponta a ponta)
     try {
       // --- fonte inbound (para gerar o lead que dispara a regra) ---
       await login(page, creds.users.manager!.email);
+    await page.getByRole("link", { name: "Configurações", exact: true }).click();
+    await page.waitForURL(/\/app\/settings\/?$/);
+    await expect(page.getByRole("heading", { name: "Configurações", level: 1 })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Webhooks" })).toBeVisible();
       await page.getByRole("link", { name: "Webhooks" }).click();
       await page.waitForURL(/\/app\/webhooks/);
       await page.getByRole("button", { name: /Nova fonte|Criar primeira fonte/ }).click();
