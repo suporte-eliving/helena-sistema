@@ -69,7 +69,7 @@ const TAG = "e2e-tag";
 // Sobe do texto (título) até o container do card pra escopar asserções vizinhas.
 function cardOf(locator: Locator): Locator {
   return locator.locator(
-    "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' border-border ')][1]",
+    "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' border-border/90 ')][1]",
   );
 }
 
@@ -129,8 +129,8 @@ test.describe("webhooks & automações — fluxo completo", () => {
     let pipelineId: string | undefined;
 
     try {
-      // --- Step 1: login como manager; sidebar mostra "Webhooks" ---
       await login(page, creds.users.manager!.email);
+      await abrirConfiguracoes(page);
       await expect(page.getByRole("link", { name: "Webhooks" })).toBeVisible();
       await page.getByRole("link", { name: "Webhooks" }).click();
       await page.waitForURL(/\/app\/webhooks/);
@@ -356,6 +356,8 @@ test.describe("webhooks & automações — fluxo completo", () => {
       try {
         await login(agentPage, creds.users.agent!.email);
         await expect(agentPage.getByRole("link", { name: "Webhooks" })).toHaveCount(0);
+        await abrirConfiguracoes(agentPage);
+        await expect(agentPage.getByRole("link", { name: "Webhooks" })).toHaveCount(0);
         await agentPage.goto(`${APP_URL}/app/webhooks`);
         await agentPage.waitForURL(/\/app\/inbox/);
         expect(agentPage.url()).toMatch(/\/app\/inbox/);
@@ -363,9 +365,7 @@ test.describe("webhooks & automações — fluxo completo", () => {
         await agentContext.close();
       }
     } finally {
-      // --- Cleanup: exclui a automação e a fonte criadas (reruns ficam verdes) ---
-      // Nunca deixa uma falha AQUI mascarar o erro real do bloco try (um throw
-      // no finally substitui a exceção pendente) — só loga e segue.
+      // Excluir regra e fonte sem ocultar uma eventual falha do teste.
       try {
         if (ruleCreated) {
           await page.goto(`${APP_URL}/app/webhooks`);
@@ -544,3 +544,9 @@ testSemGravacao.describe("#3267 — uma vez por contato e o mesmo recibo nos doi
     }
   });
 });
+
+async function abrirConfiguracoes(page: Page): Promise<void> {
+  await page.getByRole("link", { name: "Configurações", exact: true }).click();
+  await page.waitForURL(/\/app\/settings\/?$/);
+  await expect(page.getByRole("heading", { name: "Configurações", level: 1 })).toBeVisible();
+}

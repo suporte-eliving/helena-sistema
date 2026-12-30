@@ -10,8 +10,8 @@
  * Pré-requisitos: Supabase local com Mailpit + app `next start` (ver README
  * da suíte / playwright.config.ts).
  */
+import { resolveBranding } from "@/lib/branding";
 import { test, expect } from "./helpers/test";
-
 import { waitForEmail, extractAuthConfirmLink, seguirLinkDeAcesso, uniqueEmail } from "./helpers/auth";
 
 test("criar conta: signup → e-mail de confirmação → onboarding → re-login", async ({
@@ -25,6 +25,10 @@ test("criar conta: signup → e-mail de confirmação → onboarding → re-logi
 
   // 1. Login → botão "Criar conta"
   await page.goto("/login");
+  // O layout já resolveu a marca da instalação, que tem prioridade sobre APP_NAME.
+  // Leia o nome antes do cadastro para conferir o título de boas-vindas de forma independente.
+  const nomePublicado = await page.evaluate(() => window.__PUBLIC_ENV__?.APP_NAME?.trim());
+  const marca = resolveBranding(nomePublicado || process.env.APP_NAME, null);
   await page.getByRole("link", { name: "Criar conta" }).click();
   await expect(page).toHaveURL(/\/signup$/);
 
@@ -43,7 +47,9 @@ test("criar conta: signup → e-mail de confirmação → onboarding → re-logi
 
   // 4. Autenticado no onboarding — tenant provisionado
   await expect(page).toHaveURL(/\/onboarding\/welcome/);
-  await expect(page.getByText("Boas-vindas ao DeskcommCRM")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 2, name: `Boas-vindas ao ${marca.name}`, exact: true }),
+  ).toBeVisible();
   await expect(page.getByText("Loja E2E Signup")).toBeVisible();
 
   // 5. Sai (limpa sessão) e entra de novo com as credenciais criadas
