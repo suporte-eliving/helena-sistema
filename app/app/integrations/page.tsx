@@ -6,6 +6,8 @@
  */
 import Link from "next/link";
 
+import { playSettings } from "@/lib/eliving-play/contract";
+import { env } from "@/lib/env";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { loadAuthUser, resolveActiveOrg } from "@/lib/auth/server";
@@ -43,6 +45,12 @@ export default async function IntegrationsIndexPage() {
       ])
     : [null, null];
 
+  const play = playSettings.safeParse(env);
+  const showPlay =
+    play.success &&
+    activeOrg?.orgId === play.data.ELIVING_PLAY_ORG_ID &&
+    activeOrg?.role === "admin" &&
+    !user?.support;
   const newLauncherActive = Boolean(newLauncherConfig?.enabled);
   const nuvemshopConnected = Boolean(nuvemshopStatus && nuvemshopStatus !== "disconnected");
 
@@ -57,9 +65,31 @@ export default async function IntegrationsIndexPage() {
       </header>
 
       <div className="grid gap-4 md:grid-cols-2">
+        {showPlay && (
+          <Link
+            href="/app/integrations/eliving-play"
+            className="group block rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Card className="h-full group-hover:border-border-strong">
+              <CardHeader className="flex flex-row items-start justify-between">
+                <div className="space-y-1">
+                  <CardTitle className="text-base">eLiving.Play</CardTitle>
+                  <CardDescription>
+                    {t("Acompanhe matrículas gratuitas, progresso e certificados.")}
+                  </CardDescription>
+                </div>
+                <Badge variant="secondary">{t("Homologação")}</Badge>
+              </CardHeader>
+              <CardContent className="flex items-center justify-between text-xs text-muted-foreground">
+                {t("Abrir jornada de educação")}
+                <ArrowRight size={14} aria-hidden="true" />
+              </CardContent>
+            </Card>
+          </Link>
+        )}
         <Link
           href="/app/integrations/newlauncher"
-          className="group block rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          className="group block rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
         >
           <Card className="h-full transition-colors duration-150 ease-out group-hover:border-border-strong">
             <CardHeader className="flex flex-row items-start justify-between gap-3">
@@ -97,7 +127,7 @@ export default async function IntegrationsIndexPage() {
 
         <Link
           href="/app/integrations/nuvemshop"
-          className="group block rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          className="group block rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
         >
           <Card className="h-full transition-colors duration-150 ease-out group-hover:border-border-strong">
             <CardHeader className="flex flex-row items-start justify-between gap-3">

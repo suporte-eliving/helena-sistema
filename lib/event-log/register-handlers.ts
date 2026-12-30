@@ -1,3 +1,4 @@
+import { playReceivedHandler } from "@/lib/eliving-play/received.handler";
 import { followupGatilhoPresencaHandler } from "@/lib/followup/gatilho-presenca.handler";
 import { followupGatilhoRetornoHandler } from "@/lib/followup/gatilho-retorno.handler";
 /**
@@ -46,6 +47,7 @@ export function ensureHandlersRegistered(): void {
   if (_registered) return;
   // Follow-up de inbound ANTES do LLM: no Hobby o drain da mensagem
   // estourava no worker de IA e o match_reply nunca lia a resposta.
+  registerHandler(playReceivedHandler);
   registerHandler(followupReactivityHandler);
   // Atribuição de resposta da campanha: logo depois da reatividade e ANTES do
   // LLM, pelo mesmo motivo dela — é escrita curta no banco, sem rede de

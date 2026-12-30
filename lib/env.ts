@@ -120,6 +120,11 @@ const schema = z.object({
 
   // Cron / interno
   INTERNAL_SECRET: required("INTERNAL_SECRET"),
+  // Piloto eLiving.Play. A rota fica fechada sem configuração completa.
+  ELIVING_PLAY_RECEIVER: z.string().optional(),
+  ELIVING_PLAY_CONNECTION_ID: z.string().optional(),
+  ELIVING_PLAY_ORG_ID: z.string().optional(),
+  ELIVING_PLAY_WEBHOOK_SECRET: z.string().optional(),
   /** Optional dedicated secret for cron endpoints (S-06.07 onwards). */
   INTERNAL_CRON_SECRET: z.string().optional().default(""),
   // Sem escolha explícita, uma atualização não pode disparar publicações pendentes.
