@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { HandlerCtx } from "@/lib/api/handlers/types";
+vi.mock("@/lib/newlauncher/sync-outbound", () => ({
+  syncLeadToNewLauncher: vi.fn(async () => undefined),
+}));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/leads/activity-emitter", () => ({
   emitLeadActivity: vi.fn(async () => ({ ok: true })),
@@ -32,7 +35,9 @@ function makeDb({
   stages = [],
   pipelines = [],
   updateError,
+  beforeUpdate,
 }: {
+  beforeUpdate?: () => void;
   leads?: Row[];
   stages?: Row[];
   /** Linhas de `crm_pipelines` — é de lá que vem o `settings` do funil (#1536). */
@@ -56,10 +61,11 @@ function makeDb({
     let patch: Row | undefined;
     let operation: "select" | "update" | "insert" = "select";
     let insertRow: Row | undefined;
+    let contar = false;
 
     const builder = {
-      select: () => {
-        operation = "select";
+      select: (_campos: string, opts?: { count?: string; head?: boolean }) => {
+        contar = opts?.count === "exact" && opts.head === true;
         return builder;
       },
       update: (value: Row) => {
@@ -99,7 +105,15 @@ function makeDb({
         return { data: rows[0] ?? null, error: null };
       },
       then: async (resolve: (value: unknown) => unknown) => {
+        if (contar) {
+          const count = (tables[table] ?? []).filter((row) =>
+            filters.every(([column, value]) => row[column] === value),
+          ).length;
+          return resolve({ data: null, error: null, count });
+        }
+        const alteradas: Row[] = [];
         if (operation === "update") {
+          beforeUpdate?.();
           if (table === "crm_leads" && updateError) {
             return resolve({ data: null, error: updateError });
           }
@@ -107,6 +121,7 @@ function makeDb({
           for (const row of rows) {
             if (filters.every(([column, value]) => row[column] === value)) {
               Object.assign(row, patch);
+              alteradas.push(row);
               const stage = stages.find((candidate) => candidate.id === row.stage_id);
               if (stage?.is_won === true) {
                 row.status = "won";
@@ -120,7 +135,7 @@ function makeDb({
         } else if (operation === "insert" && insertRow) {
           (tables[table] ??= []).push(insertRow);
         }
-        return resolve({ data: null, error: null });
+        return resolve({ data: operation === "update" ? alteradas : null, error: null });
       },
     };
 
@@ -128,7 +143,24 @@ function makeDb({
   }
 
   return {
-    client: { from, rpc: async (name: string) => (rpcs.push(name), { error: null }) },
+    client: { from, rpc: async (name: string, args: Row) => {
+      rpcs.push(name);
+      if (name !== "fn_crm_ganho_por_recebimento") return { error: null };
+      if (!args.p_receipt || !args.p_entry || !args.p_endpoint) throw new Error("Recebimento ausente");
+      const filtros = JSON.stringify(args.p_settings);
+      const funil = pipelines.find((p) => p.id === args.p_pipeline && p.organization_id === args.p_org);
+      const edicao = from("crm_leads").update({
+        stage_id: args.p_stage, position_in_stage: args.p_position, value_cents: args.p_amount,
+        won_reason: "Pagamento confirmado automaticamente",
+      }).eq("id", args.p_lead).eq("organization_id", args.p_org).eq("updated_at", args.p_version)
+        .eq("contact_id", args.p_contact).eq("pipeline_id", args.p_pipeline)
+        .eq("status", "open").eq("currency", args.p_currency);
+      if (!funil || JSON.stringify(funil.settings) !== filtros) return { data: null, error: null };
+      return edicao.then((valor) => {
+        const r = valor as { data: Row[] | null; error: unknown };
+        return { data: r.data?.[0] ?? null, error: r.error };
+      });
+    } },
     tables,
     updates,
     rpcs,
@@ -407,5 +439,152 @@ describe("encerraDemanda", () => {
     await expect(
       encerraDemanda(db.client as never, ctx, { leadId: LEAD, desfecho: "lost", motivo: "price" }),
     ).rejects.toMatchObject({ code: "internal_error", status: 500 });
+  });
+});
+
+describe("conferência do ganho por webhook de pagamento", () => {
+  const autor: HandlerCtx = { ...ctx, actor: { type: "webhook_source", id: "fonte-teste" } };
+  const versao = "2026-04-10T00:00:00Z";
+  const pagamento = {
+    reciboId: "recibo", lancamentoId: "lancamento",
+    contatoId: "cliente", funilId: PIPELINE, etapaId: WON_STAGE, versao, valor: 1000, moeda: "BRL",
+  };
+  const entrada = {
+    leadId: LEAD, desfecho: "won" as const, motivo: "Pagamento confirmado automaticamente",
+    conferenciaPagamento: pagamento,
+  };
+  const negocio = (mudancas: Row = {}) =>
+    baseLead({ updated_at: versao, contact_id: "cliente", ...mudancas });
+  const funil = { id: PIPELINE, organization_id: ORG, is_archived: false, settings: {} };
+
+  it("interrompe o ganho se o funil passou a abrir comanda depois da identificação", async () => {
+    const lead = negocio({ value_cents: 0 });
+    const db = makeDb({
+      leads: [lead], stages: baseStages(),
+      pipelines: [{ ...funil, settings: { comanda_no_ganho: true } }],
+    });
+    await expect(encerraDemanda(db.client as never, autor, entrada)).rejects.toMatchObject({ status: 409 });
+    expect(db.updates).toHaveLength(0);
+    expect(lead).toMatchObject({ status: "open", stage_id: OPEN_STAGE, value_cents: 0 });
+  });
+
+  it("interrompe o ganho se uma comanda já estiver vinculada na hora de fechar", async () => {
+    const lead = negocio();
+    const db = makeDb({ leads: [lead], stages: baseStages(), pipelines: [funil] });
+    db.tables.crm_lead_links = [{
+      organization_id: ORG, lead_id: LEAD, target_kind: "order", link_kind: "comanda_no_ganho",
+    }];
+    await expect(encerraDemanda(db.client as never, autor, entrada)).rejects.toMatchObject({ status: 409 });
+    expect(db.updates).toHaveLength(0);
+    expect(lead.status).toBe("open");
+  });
+
+  it.each([false, "true", 1])("respeita a regra booleana do consumidor para %j", async (opcao) => {
+    const db = makeDb({
+      leads: [negocio()], stages: baseStages(),
+      pipelines: [{ ...funil, settings: { comanda_no_ganho: opcao } }],
+    });
+    const result = await encerraDemanda(db.client as never, autor, entrada);
+    expect(result.lead).toMatchObject({ status: "won", stage_id: WON_STAGE });
+  });
+
+  it("preserva o ganho manual normal nos funis que abrem comanda", async () => {
+    const db = makeDb({
+      leads: [negocio()], stages: baseStages(),
+      pipelines: [{ ...funil, settings: { comanda_no_ganho: true } }],
+    });
+    const result = await encerraDemanda(db.client as never, ctx, { leadId: LEAD, desfecho: "won" });
+    expect(result.lead).toMatchObject({ status: "won", stage_id: WON_STAGE });
+    expect(db.updates).toHaveLength(1);
+  });
+
+  it("honra a etapa de ganho configurada e preenche o valor vazio no mesmo UPDATE", async () => {
+    const db = makeDb({
+      leads: [negocio({ value_cents: 0 })],
+      stages: [...baseStages(), { ...baseStages()[1], id: "outra", position: 0 }],
+      pipelines: [funil],
+    });
+    const result = await encerraDemanda(db.client as never, autor, entrada);
+    expect(result.lead).toMatchObject({ status: "won", stage_id: WON_STAGE, value_cents: 1000 });
+    expect(db.rpcs).toContain("fn_crm_ganho_por_recebimento");
+    expect(db.updates).toEqual([expect.objectContaining({ stage_id: WON_STAGE, value_cents: 1000 })]);
+  });
+
+  it.each([
+    { contact_id: "outro" }, { updated_at: "mudou" }, { pipeline_id: "outro" },
+    { status: "lost" }, { status: "won" }, { value_cents: 999 },
+    { value_cents: 1001 }, { currency: "USD" },
+  ])("não efetiva a baixa no CRM após divergência %j", async (mudancas) => {
+    const db = makeDb({ leads: [negocio(mudancas)], stages: baseStages(), pipelines: [funil] });
+    await expect(encerraDemanda(db.client as never, autor, entrada)).rejects.toMatchObject({ status: 409 });
+    expect(db.updates).toHaveLength(0);
+  });
+
+  it.each([
+    { pipelines: [] },
+    { pipelines: [{ ...funil, is_archived: true }] },
+    { pipelines: [{ ...funil, organization_id: OTHER_ORG }] },
+    { pipelines: [{ ...funil, settings: null }] },
+  ])("não pula uma leitura inconclusiva de funil %j", async ({ pipelines }) => {
+    const db = makeDb({ leads: [negocio()], stages: baseStages(), pipelines });
+    await expect(encerraDemanda(db.client as never, autor, entrada)).rejects.toMatchObject({ status: 409 });
+    expect(db.updates).toHaveLength(0);
+  });
+
+  it("não altera o valor nem a etapa antes de conferir o formulário da etapa configurada", async () => {
+    const lead = negocio({ value_cents: null, custom_fields: {} });
+    const db = makeDb({
+      leads: [lead],
+      stages: [...baseStages(), { ...baseStages()[1], id: "outra", position: 0 }],
+      pipelines: [{ ...funil, settings: { fields: [{
+        key: "origem", label: "Origem", type: "text", obrigatorio_em: { etapas: [WON_STAGE] },
+      }] } }],
+    });
+    await expect(encerraDemanda(db.client as never, autor, entrada)).rejects.toMatchObject({
+      status: 422, code: "required_fields_missing",
+    });
+    expect(lead).toMatchObject({ status: "open", stage_id: OPEN_STAGE, value_cents: null });
+    expect(db.updates).toHaveLength(0);
+  });
+
+  it.each([{ reciboId: "" }, { lancamentoId: "" }])("não fecha sem o vínculo da baixa %j", async (ausente) => {
+    const db = makeDb({ leads: [negocio()], stages: baseStages(), pipelines: [funil] });
+    await expect(encerraDemanda(db.client as never, autor, {
+      ...entrada, conferenciaPagamento: { ...pagamento, ...ausente },
+    })).rejects.toMatchObject({ status: 409 });
+    expect(db.rpcs).toEqual([]);
+    expect(db.updates).toEqual([]);
+  });
+
+  it("não recua ao UPDATE direto se o banco negar a operação atômica", async () => {
+    const lead = negocio();
+    const db = makeDb({ leads: [lead], stages: baseStages(), pipelines: [funil] });
+    vi.spyOn(db.client, "rpc").mockResolvedValue({ data: null, error: { code: "42501" } });
+    await expect(encerraDemanda(db.client as never, autor, entrada)).rejects.toMatchObject({ status: 500 });
+    expect(lead.status).toBe("open");
+    expect(db.updates).toEqual([]);
+  });
+
+  it("recusa a troca de configuração depois da conferência em memória", async () => {
+    const lead = negocio();
+    const atual = { ...funil };
+    const db = makeDb({ leads: [lead], stages: baseStages(), pipelines: [atual] });
+    const executar = db.client.rpc;
+    vi.spyOn(db.client, "rpc").mockImplementation(async (nome, args) => {
+      atual.settings = { comanda_no_ganho: true };
+      return executar(nome, args);
+    });
+    await expect(encerraDemanda(db.client as never, autor, entrada)).rejects.toMatchObject({ status: 409 });
+    expect(lead.status).toBe("open");
+  });
+
+  it("recusa uma edição concorrente do cartão após a leitura dos campos", async () => {
+    const lead = negocio();
+    const db = makeDb({
+      leads: [lead], stages: baseStages(), pipelines: [funil],
+      beforeUpdate: () => { lead.updated_at = "nova versão"; },
+    });
+    await expect(encerraDemanda(db.client as never, autor, entrada)).rejects.toMatchObject({ status: 409 });
+    expect(lead).toMatchObject({ status: "open", stage_id: OPEN_STAGE, updated_at: "nova versão" });
   });
 });

@@ -86,6 +86,7 @@ export function SeletorDeIdioma() {
           variant="ghost"
           size="icon"
           disabled={salvando}
+          className="text-text-muted hover:text-text"
           aria-label={`${t("Idioma")}: ${emVigor.rotuloCurto} — ${emVigor.nomeNativo}`}
           data-testid="seletor-de-idioma"
         >

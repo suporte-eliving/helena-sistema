@@ -14,7 +14,7 @@ type Traduzir = (texto: string) => string;
 export function ComoUsar({ t }: { t: Traduzir }) {
   return (
     <details className="group rounded-md border border-border bg-surface p-4" data-testid="como-usar">
-      <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium">
+      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm text-sm font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
         <Info size={16} aria-hidden className="text-accent" />
         {t("Como usar os fluxos de atendimento (guia rápido)")}
       </summary>

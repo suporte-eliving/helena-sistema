@@ -184,16 +184,18 @@ function EncerrarDemanda({ draft, onAbrir, onAlterar, onFechar, onPronto }: {
     } catch { toast.error(t("Não foi possível encerrar. Cancele esta edição e abra novamente para revisar o desfecho.")); onPronto(); }
     finally { onAlterar({ salvando: false }); }
   }}>
-    <label className="block">{t("Desfecho")}
-      <select aria-label={t("Desfecho da demanda")} className="mt-1 w-full rounded-md border bg-background p-2" value={draft.desfecho} onChange={(e) => onAlterar({ desfecho: e.target.value })}>
+    <label className="block text-xs font-medium text-text">{t("Desfecho")}
+      <select aria-label={t("Desfecho da demanda")} className="mt-1 w-full rounded-md border border-input bg-background p-2 text-xs text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" value={draft.desfecho} onChange={(e) => onAlterar({ desfecho: e.target.value })}>
         <option value="resolvida">{t("Resolvida")}</option><option value="convertida">{t("Convertida")}</option>
         <option value="nao_procede">{t("Não procede")}</option><option value="encerrada_pelo_cliente">{t("Encerrada pelo cliente")}</option>
         <option value="perdida">{t("Perdida")}</option><option value="expirada_sem_resposta">{t("Expirada sem resposta")}</option>
       </select>
     </label>
-    <p>{t("Registra o resultado desta demanda. As conversas dos outros canais permanecem disponíveis.")}</p>
-    <Button size="sm" disabled={draft.salvando} type="submit">{t("Confirmar desfecho")}</Button>
-    <Button size="sm" variant="ghost" type="button" disabled={draft.salvando} onClick={onFechar}>{t("Cancelar")}</Button>
+    <p className="text-xs text-muted-foreground">{t("Registra o resultado desta demanda. As conversas dos outros canais permanecem disponíveis.")}</p>
+    <div className="flex flex-wrap items-center gap-1.5">
+      <Button size="sm" disabled={draft.salvando} type="submit">{t("Confirmar desfecho")}</Button>
+      <Button size="sm" variant="ghost" type="button" disabled={draft.salvando} onClick={onFechar}>{t("Cancelar")}</Button>
+    </div>
   </form>;
 }
 
@@ -415,9 +417,9 @@ function EtiquetasDoNegocio({ tags }: { tags: string[] | null | undefined }) {
   if (!tags || tags.length === 0) return null;
   return (
     <div data-testid="inbox-lead-tags" className="flex flex-wrap items-center gap-1 pt-0.5">
-      <span className="text-[10px] text-muted-foreground">{t("Tags do negócio")}:</span>
+      <span className="text-[11px] text-muted-foreground">{t("Tags do negócio")}:</span>
       {tags.map((tag) => (
-        <ChipDeEtiqueta key={tag} tag={tag} className="h-4 px-1.5 text-[10px]" />
+        <ChipDeEtiqueta key={tag} tag={tag} className="h-5 px-1.5 text-[11px] leading-none" />
       ))}
     </div>
   );
@@ -470,15 +472,15 @@ function InboxLeadEditor({
                   aria-pressed={marcado}
                   onClick={() => onSelecionar(l.id)}
                   className={cn(
-                    "w-full rounded-md border p-2 text-left text-xs",
-                    marcado ? "border-accent bg-accent/10" : "border-border",
+                    "w-full rounded-md border p-2 text-left text-xs transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+                    marcado ? "border-accent bg-accent/10" : "border-border hover:bg-surface-elevated",
                   )}
                 >
                   <div className="truncate font-medium">{l.title}</div>
                   <div className={CLASSES_DE_ONDE_ESTA} title={ondeEstaOLead(l)}>
                     {ondeEstaOLead(l)}
                   </div>
-                  <div className="text-muted-foreground">
+                  <div className="tabular-nums text-muted-foreground">
                     {status(l)} · {formatMoney(l.value_cents, l.currency)}
                     {/* A MENSALIDADE ao lado do valor único (fatia 1 da #3602):
                         os dois aparecem, e o negócio de valor único fica sem
@@ -502,7 +504,7 @@ function InboxLeadEditor({
           {/* O valor do negócio — único e recorrente — também no caso de UM só
               negócio, que antes não mostrava valor nenhum no painel (fatia 1
               da #3602: quem atende precisa ver o contrato sem abrir o quadro). */}
-          <p data-testid="inbox-lead-unico-valor">
+          <p className="tabular-nums" data-testid="inbox-lead-unico-valor">
             {formatMoney(ativo.value_cents, ativo.currency)}
             {recorrenteDoNegocio(ativo) && <> + {recorrenteDoNegocio(ativo)}</>}
           </p>
@@ -770,7 +772,7 @@ function BotaoDeRecolherDoPainel({
       onClick={onAlternar}
       // Vocabulário e ícone iguais aos do menu da esquerda (`BotaoDeRecolher`).
       className={cn(
-        "flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+        "flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors duration-fast ease-out hover:bg-surface-elevated hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
         recolhido && "justify-center",
       )}
       aria-label={rotulo}
@@ -1024,7 +1026,7 @@ export function CRMSidePanel({
   if (recolhido && onAlternarRecolhido) {
     return (
       <aside
-        className="flex h-full flex-col items-center border-l border-border bg-background py-2"
+        className="flex h-full flex-col items-center border-l border-border bg-surface py-2"
         data-testid="inbox-painel-recolhido"
       >
         <BotaoDeRecolherDoPainel recolhido onAlternar={onAlternarRecolhido} />
@@ -1034,7 +1036,7 @@ export function CRMSidePanel({
 
   if (!conversation) {
     return (
-      <aside className="relative flex h-full items-center justify-center border-l border-border p-4 text-center text-xs text-muted-foreground">
+      <aside className="relative flex h-full items-center justify-center border-l border-border bg-surface p-4 text-center text-xs text-muted-foreground">
         {onAlternarRecolhido && (
           <div className="absolute top-2 right-2">
             <BotaoDeRecolherDoPainel recolhido={false} onAlternar={onAlternarRecolhido} />
@@ -1080,7 +1082,7 @@ export function CRMSidePanel({
             )}
           </div>
           {contact?.phone_number && (
-            <div className="text-xs text-muted-foreground">{phoneForDisplay(contact.phone_number)}</div>
+            <div className="text-xs tabular-nums text-muted-foreground">{phoneForDisplay(contact.phone_number)}</div>
           )}
           {/*
             OS ATALHOS DO CARD (#3487), logo abaixo do telefone — que é o dado
@@ -1093,8 +1095,8 @@ export function CRMSidePanel({
             lead={negocioAtivo}
             contactId={contactId}
           />
-          <div className="flex flex-wrap gap-2 pt-1">
-            {contactId&&conversation?<Link className="underline" href={`/app/agenda?contato=${contactId}&conversa=${conversation.id}`}>{t("Marcar compromisso")}</Link>:null}
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {contactId&&conversation?<Link className="inline-flex h-11 items-center text-xs font-medium text-accent underline underline-offset-4 transition-colors duration-fast ease-out hover:text-accent-hover lg:h-7" href={`/app/agenda?contato=${contactId}&conversa=${conversation.id}`}>{t("Marcar compromisso")}</Link>:null}
             <Button
               size="sm"
               variant="outline"
@@ -1131,7 +1133,7 @@ export function CRMSidePanel({
         {tags.length > 0 && (
           <div className="flex flex-wrap gap-1">
             {tags.map((tag) => (
-              <ChipDeEtiqueta key={tag} tag={tag} className="h-4 px-1.5 text-[10px]" />
+              <ChipDeEtiqueta key={tag} tag={tag} className="h-5 px-1.5 text-[11px] leading-none" />
             ))}
           </div>
         )}
@@ -1215,8 +1217,8 @@ export function CRMSidePanel({
                   key={d.id}
                   data-testid={semPasso ? "demanda-sem-proximo-passo" : "demanda-com-proximo-passo"}
                   className={cn(
-                    "rounded-md border p-2 text-xs",
-                    semPasso ? "border-warning-border bg-warning-bg/40" : "border-border",
+                    "rounded-md border p-2.5 text-xs",
+                    semPasso ? "border-warning/35 bg-warning-bg/50" : "border-border",
                   )}
                 >
                   <div className="flex items-baseline justify-between gap-2">
@@ -1237,14 +1239,16 @@ export function CRMSidePanel({
                   {/* A SAÍDA. Sem ela esta seção só denunciava: o atendente via o
                       vazamento e tinha de sair da tela para resolver — peça que
                       só recebe é ilha pelo invariante 1. */}
-                  {d.id === conversation.current_demanda_id && <Badge variant="outline">{t("Demanda vigente neste canal")}</Badge>}
-                  {!readonly && <EncerrarDemanda
-                    draft={desfechoDraft?.conversationId === conversation.id && desfechoDraft.contactId === contactId && desfechoDraft.demandaId === d.id ? desfechoDraft : null}
-                    onAbrir={() => { if (contactId) setDesfechoDraft({ conversationId: conversation.id, contactId, demandaId: d.id, revision: d.revision, desfecho: "resolvida", salvando: false }); }}
-                    onAlterar={(patch) => setDesfechoDraft((current) => current?.conversationId === conversation.id && current.contactId === contactId && current.demandaId === d.id ? { ...current, ...patch } : current)}
-                    onFechar={() => setDesfechoDraft((current) => current?.conversationId === conversation.id && current.contactId === contactId && current.demandaId === d.id ? null : current)}
-                    onPronto={recarregar}
-                  />}
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    {d.id === conversation.current_demanda_id && <Badge variant="outline">{t("Demanda vigente neste canal")}</Badge>}
+                    {!readonly && <EncerrarDemanda
+                      draft={desfechoDraft?.conversationId === conversation.id && desfechoDraft.contactId === contactId && desfechoDraft.demandaId === d.id ? desfechoDraft : null}
+                      onAbrir={() => { if (contactId) setDesfechoDraft({ conversationId: conversation.id, contactId, demandaId: d.id, revision: d.revision, desfecho: "resolvida", salvando: false }); }}
+                      onAlterar={(patch) => setDesfechoDraft((current) => current?.conversationId === conversation.id && current.contactId === contactId && current.demandaId === d.id ? { ...current, ...patch } : current)}
+                      onFechar={() => setDesfechoDraft((current) => current?.conversationId === conversation.id && current.contactId === contactId && current.demandaId === d.id ? null : current)}
+                      onPronto={recarregar}
+                    />}
+                  </div>
                   {semPasso && !readonly ? <MarcarProximoPasso demandaId={d.id} onPronto={recarregar} /> : null}
                 </li>
               );
@@ -1303,9 +1307,9 @@ export function CRMSidePanel({
         <section data-testid="inbox-memoria">
           <h3 className="text-xs font-semibold">{t("Memória do contato")}</h3>
           <p className="mt-1 text-xs text-muted-foreground">{t("Fatos duráveis registrados nas notas. Pendências pertencem à demanda vigente.")}</p>
-          {!sectionsLoading && fatos.map((f) => <details key={f.id} className="mt-2 text-xs"><summary className="wrap-anywhere">{f.headline}</summary><p className="mt-1 whitespace-pre-wrap wrap-anywhere">{f.body}</p></details>)}
+          {!sectionsLoading && fatos.map((f) => <details key={f.id} className="mt-2 text-xs"><summary className="cursor-pointer font-medium wrap-anywhere">{f.headline}</summary><p className="mt-1 whitespace-pre-wrap wrap-anywhere text-muted-foreground">{f.body}</p></details>)}
           {!sectionsLoading && fatos.length === 0 && <p className="mt-2 text-xs text-muted-foreground">{t("Nenhum fato durável registrado.")}</p>}
-          {!sectionsLoading && historico.length > 0 && <div className="mt-3 text-xs"><h4>{t("Histórico encerrado — sem tarefas pendentes")}</h4>{historico.map((h) => <p key={h.id}>{t(DESFECHO_LEGIVEL[h.desfecho] ?? h.desfecho)}{h.fechada_em ? ` · ${shortDate(h.fechada_em, localeDaData)}` : ""}</p>)}</div>}
+          {!sectionsLoading && historico.length > 0 && <div className="mt-3 space-y-1 text-xs"><h4 className="font-medium text-text-muted">{t("Histórico encerrado — sem tarefas pendentes")}</h4>{historico.map((h) => <p key={h.id} className="tabular-nums text-muted-foreground">{t(DESFECHO_LEGIVEL[h.desfecho] ?? h.desfecho)}{h.fechada_em ? ` · ${shortDate(h.fechada_em, localeDaData)}` : ""}</p>)}</div>}
         </section>
         <Separator />
       </>
@@ -1373,7 +1377,7 @@ export function CRMSidePanel({
                       <Receipt size={11} weight="regular" aria-hidden />
                       {o.external_id ?? o.id.slice(0, 8)}
                     </div>
-                    <div className="text-muted-foreground">
+                    <div className="tabular-nums text-muted-foreground">
                       {o.status ?? "—"} · {formatMoney(o.total_cents, o.currency)}
                     </div>
                   </div>
@@ -1418,7 +1422,7 @@ export function CRMSidePanel({
                     {t(activityLabel(a.type))}
                   </div>
                   {a.reason && <div className="mt-0.5 truncate text-muted-foreground">{t(a.reason)}</div>}
-                  <div className="text-muted-foreground">
+                  <div className="tabular-nums text-muted-foreground">
                     {a.performed_by_name ?? t(actorLabel(a.actor_kind))} · {shortDate(a.performed_at, localeDaData)}
                   </div>
                 </li>
@@ -1447,7 +1451,7 @@ export function CRMSidePanel({
   };
 
   return (
-    <aside className="flex h-full flex-col gap-4 overflow-y-auto border-l border-border bg-background p-4">
+    <aside className="flex h-full flex-col gap-4 overflow-y-auto border-l border-border bg-surface p-4">
       {/* A FAIXA DO ALTO (#3004/#3008): o recolher do painel, no mesmo lugar do
           recolher do menu da esquerda, e o botão que abre a personalização da
           lateral. `sticky` para não rolar para fora com o conteúdo, e o
@@ -1459,7 +1463,7 @@ export function CRMSidePanel({
           celular chega à personalização. Sem o controle de recolher, o espaço
           dele fica com um vazio — o botão de módulos não muda de lugar. */}
       <div
-        className="sticky top-0 z-10 -mx-4 -mt-4 flex shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-4 py-1"
+        className="sticky top-0 z-10 -mx-4 -mt-4 flex shrink-0 items-center justify-between gap-2 border-b border-border bg-surface/95 px-4 py-2 backdrop-blur-xs"
         data-testid="inbox-cabecalho-do-painel"
       >
         <DialogoDosModulos modulos={modulos} onSalvos={setModulos} />

@@ -240,7 +240,7 @@ export function CollectForm({
         </p>
       </div>
 
-      {error && <p className="text-xs text-error-fg">{error}</p>}
+      {error && <p role="alert" className="text-xs text-error-fg">{error}</p>}
     </div>
   );
 }

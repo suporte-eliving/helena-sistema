@@ -37,7 +37,7 @@ export function PasswordStrength({ password }: { password: string }) {
         {REQUIREMENTS.map((requirement, index) => (
           <span
             key={requirement.label}
-            className={`h-1.5 rounded-full ${index < score ? barColor : "bg-muted"}`}
+            className={`h-1.5 rounded-full transition-[background-color] duration-fast ease-out ${index < score ? barColor : "bg-surface-elevated"}`}
           />
         ))}
       </div>

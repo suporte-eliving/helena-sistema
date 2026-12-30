@@ -55,6 +55,49 @@ export const CONVERSAS_IGNORADAS = {
   groups: true,
 } as const;
 
+export interface ParticipanteDeGrupoWaha {
+  id: string;
+  phoneNumber: string | null;
+  isAdmin: boolean;
+}
+
+export interface GrupoWahaResumo {
+  chatId: string;
+  subject: string | null;
+  participantsCount?: number;
+  phonesAvailableCount?: number;
+}
+
+function extrairParticipantesDeLista(lista: unknown): ParticipanteDeGrupoWaha[] {
+  if (!Array.isArray(lista)) return [];
+  const saida: ParticipanteDeGrupoWaha[] = [];
+  for (const item of lista) {
+    if (!item || typeof item !== "object") continue;
+    const o = item as Record<string, unknown>;
+    const rawId =
+      typeof o.id === "string"
+        ? o.id
+        : o.id && typeof o.id === "object" && typeof (o.id as Record<string, unknown>)._serialized === "string"
+          ? ((o.id as Record<string, unknown>)._serialized as string)
+          : typeof o.jid === "string"
+            ? o.jid
+            : null;
+    if (!rawId) continue;
+    const pnDireto =
+      typeof o.phoneNumber === "string" && o.phoneNumber.trim() !== ""
+        ? o.phoneNumber.trim()
+        : typeof o.pn === "string" && o.pn.trim() !== ""
+          ? o.pn.trim()
+          : rawId.endsWith("@c.us") || rawId.endsWith("@s.whatsapp.net")
+            ? rawId
+            : null;
+    const adminVal = o.admin;
+    const isAdmin = adminVal === "admin" || adminVal === "superadmin" || adminVal === true;
+    saida.push({ id: rawId, phoneNumber: pnDireto, isAdmin });
+  }
+  return saida;
+}
+
 /**
  * O ACERVO DO NÚMERO — o histórico que existe ANTES da vinculação.
  *
@@ -575,14 +618,14 @@ export class WahaClient {
    * (`<telefone>-<timestamp>@g.us`, 34/98 grupos reais medidos). Os dois
    * terminam em `@g.us`, e é essa a única checagem — não `18 dígitos`.
    */
-  async listarGrupos(session: string): Promise<Array<{ chatId: string; subject: string | null }>> {
+  async listarGrupos(session: string): Promise<GrupoWahaResumo[]> {
     const res = await this.fetchComTeto(`${this.baseUrl}/api/${encodeURIComponent(session)}/groups`, {
       headers: { "X-Api-Key": this.apiKey },
     });
     if (!res.ok) throw new Error(`waha_groups_${res.status}`);
     const bruto = (await res.json().catch(() => null)) as unknown;
     const lista = Array.isArray(bruto) ? bruto : bruto && typeof bruto === "object" ? Object.values(bruto) : [];
-    const grupos: Array<{ chatId: string; subject: string | null }> = [];
+    const grupos: GrupoWahaResumo[] = [];
     for (const item of lista) {
       if (!item || typeof item !== "object") continue;
       const o = item as Record<string, unknown>;
@@ -594,9 +637,71 @@ export class WahaClient {
           : typeof o.JID === "string" ? (o.JID as string) : null;
       if (!chatId || !chatId.endsWith("@g.us")) continue;
       const subject = typeof o.subject === "string" ? o.subject : typeof o.name === "string" ? o.name : null;
-      grupos.push({ chatId, subject });
+      const participantes = extrairParticipantesDeLista(o.participants);
+      const sizeNum = typeof o.size === "number" && Number.isFinite(o.size) ? o.size : undefined;
+      const participantsCount = participantes.length > 0 ? participantes.length : sizeNum;
+      const phonesAvailableCount =
+        participantes.length > 0
+          ? participantes.filter((p) => p.phoneNumber !== null).length
+          : undefined;
+      grupos.push({
+        chatId,
+        subject,
+        ...(participantsCount !== undefined ? { participantsCount } : {}),
+        ...(phonesAvailableCount !== undefined ? { phonesAvailableCount } : {}),
+      });
     }
     return grupos;
+  }
+
+  /**
+   * Participantes de um grupo específico para extração de contatos.
+   * Usa `GET /api/{session}/groups/{groupId}/participants` e cai para o
+   * snapshot de `GET /api/{session}/groups` se a versão do WAHA não expor
+   * o sub-recurso dedicado.
+   */
+  async listarParticipantesDoGrupo(
+    session: string,
+    groupChatId: string,
+  ): Promise<ParticipanteDeGrupoWaha[]> {
+    const res = await this.fetchComTeto(
+      `${this.baseUrl}/api/${encodeURIComponent(session)}/groups/${encodeURIComponent(groupChatId)}/participants`,
+      { headers: { "X-Api-Key": this.apiKey } },
+    );
+    if (res.ok) {
+      const bruto = (await res.json().catch(() => null)) as unknown;
+      const lista = Array.isArray(bruto)
+        ? bruto
+        : bruto && typeof bruto === "object" && Array.isArray((bruto as Record<string, unknown>).participants)
+          ? (bruto as Record<string, unknown>).participants
+          : null;
+      if (!Array.isArray(lista)) throw new Error("waha_group_participants_invalid");
+      const participantes = extrairParticipantesDeLista(lista);
+      if (participantes.length !== lista.length) throw new Error("waha_group_participants_invalid");
+      return participantes;
+    }
+    if (res.status !== 404 && res.status !== 405 && res.status !== 501) {
+      throw new Error(`waha_group_participants_${res.status}`);
+    }
+    const fallback = await this.fetchComTeto(`${this.baseUrl}/api/${encodeURIComponent(session)}/groups`, {
+      headers: { "X-Api-Key": this.apiKey },
+    });
+    if (!fallback.ok) throw new Error(`waha_groups_${fallback.status}`);
+    const bruto = (await fallback.json().catch(() => null)) as unknown;
+    const lista = Array.isArray(bruto) ? bruto : bruto && typeof bruto === "object" ? Object.values(bruto) : [];
+    for (const item of lista) {
+      if (!item || typeof item !== "object") continue;
+      const o = item as Record<string, unknown>;
+      const id = o.id && typeof o.id === "object" ? (o.id as Record<string, unknown>)._serialized : o.id;
+      if (id === groupChatId || o.JID === groupChatId) {
+        const participantes = extrairParticipantesDeLista(o.participants);
+        if (!Array.isArray(o.participants) || participantes.length !== o.participants.length) {
+          throw new Error("waha_group_participants_invalid");
+        }
+        return participantes;
+      }
+    }
+    throw new Error("waha_group_missing");
   }
 
   /**

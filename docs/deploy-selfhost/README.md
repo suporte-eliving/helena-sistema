@@ -305,9 +305,15 @@ conta própria — num caminho HTTP seu, nunca como caminho de arquivo.
 
 - **Backup diário** (do seu crontab na VPS):
   `0 3 * * * /caminho/repo/scripts/backup-db.sh /var/backups/deskcomm`
-  (restaure com
-  `pg_restore --clean --no-owner -d "${SUPABASE_DB_ADMIN_URL:-$SUPABASE_DB_URL}" arquivo.dump`
-  — `--clean` derruba e recria objetos, o que é trabalho de dono do banco)
+  O arquivo contém apenas o schema `public`, com os privilégios de seus objetos.
+  Instale `pg_dump` e `pg_restore` compatíveis. O cron confere se consegue ler
+  o índice antes de aplicar a retenção. Teste a restauração em um destino
+  isolado e vazio com papéis, extensões, autenticação e demais dependências
+  já provisionados. Use uma URL de administrador exclusiva desse destino.
+  `pg_restore --exit-on-error --no-owner -d "$URL_DO_TESTE" arquivo.dump`
+  deve terminar sem erro. Confira as permissões e o acesso da aplicação.
+  Cópias antigas que omitiram os privilégios exigem revisão manual.
+  Para incluir sessões e anexos, consulte o [kit de recuperação](../../hostgator-setup-kit/README.md).
 - **Flywheel** (auto-melhoria): o worker julga conversas reais a cada 6h
   (`FLYWHEEL_INTERVAL_MS`) e grava PROPOSTAS de melhoria de prompt em
   `flywheel_distiller_proposals`. Nada é aplicado sozinho: revise e cole o

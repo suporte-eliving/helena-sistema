@@ -78,8 +78,8 @@ function paraCampoLocal(d: Date): string {
 function Campo({ rotulo, children }: { rotulo: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5">
-      <span className="text-[11px] uppercase tracking-wide text-text-muted">{rotulo}</span>
-      <span className="text-sm text-text">{children}</span>
+      <span className="text-xs font-medium text-text-muted">{rotulo}</span>
+      <span className="text-sm text-text tabular-nums">{children}</span>
     </div>
   );
 }
@@ -144,7 +144,7 @@ function LinhaDoTempo({
               <div className="min-w-0 flex-1">
                 <p className="text-sm text-text">{t(lido.titulo)}</p>
                 {lido.detalhe && <p className="mt-0.5 text-xs text-text-muted">{t(lido.detalhe)}</p>}
-                <p className="mt-0.5 text-[11px] text-text-muted">
+                <p className="mt-0.5 text-xs text-text-muted tabular-nums">
                   {lido.onde}
                   {nome ? ` · ${nome}` : ""} · {absoluta(evento.created_at, localeDaData)}
                 </p>
@@ -170,17 +170,20 @@ export function DossieDoFollowup({ id, canWrite }: Props) {
 
 
   if (isLoading) {
-    return <p className="p-6 text-sm text-text-muted">{t("Carregando o follow-up…")}</p>;
+    return <p className="text-sm text-text-muted md:p-2">{t("Carregando o follow-up…")}</p>;
   }
   // Erro NÃO vira "não existe": um follow-up que falhou ao carregar e um que
   // sumiu pedem ações opostas de quem está olhando.
   if (isError || !data) {
     return (
-      <div className="p-6">
+      <div className="md:p-2">
         <p className="text-sm text-warning-fg">
           {t("Não consegui carregar este follow-up. Recarregue a página; se persistir, ele pode ter sido removido.")}
         </p>
-        <Link href="/app/ai/followups" className="mt-3 inline-block text-sm underline">
+        <Link
+          href="/app/ai/followups"
+          className="mt-3 inline-block rounded-sm text-sm underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        >
           {t("Voltar para a fila")}
         </Link>
       </div>
@@ -201,11 +204,11 @@ export function DossieDoFollowup({ id, canWrite }: Props) {
   };
 
   return (
-    <div className="flex h-full flex-col gap-6 p-6">
+    <div className="flex h-full min-w-0 flex-col gap-6 md:p-2">
       <header className="flex flex-col gap-3">
         <Link
           href="/app/ai/followups"
-          className="inline-flex w-fit items-center gap-1 text-sm text-text-muted hover:text-text"
+          className="inline-flex w-fit items-center gap-1 rounded-sm text-sm text-text-muted hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           <CaretLeft size={14} aria-hidden /> {t("Fila de follow-ups")}
         </Link>
@@ -242,7 +245,7 @@ export function DossieDoFollowup({ id, canWrite }: Props) {
               </span>
             )}
           </p>
-          <p className="flex items-center gap-1.5 text-sm text-text-muted" data-testid="dossie-proximo-passo">
+          <p className="flex items-center gap-1.5 text-sm text-text-muted tabular-nums" data-testid="dossie-proximo-passo">
             <Clock size={14} aria-hidden />
             {data.next_eval_at
               ? `${t("Volta a andar")} ${relativa(data.next_eval_at, localeDaData)} (${absoluta(data.next_eval_at, localeDaData)})`
@@ -266,7 +269,7 @@ export function DossieDoFollowup({ id, canWrite }: Props) {
             </p>
           )}
           {data.last_error && (
-            <p className="flex items-center gap-1.5 text-sm text-warning-fg">
+            <p className="flex items-center gap-1.5 text-sm text-warning-fg tabular-nums">
               <Warning size={14} aria-hidden /> {t("Falha ao processar a etapa")}: {data.last_error} ({t("nova tentativa automática")}{" "}
               {data.attempts} {t("de")} {data.max_attempts})
             </p>
@@ -398,6 +401,7 @@ export function DossieDoFollowup({ id, canWrite }: Props) {
               type="datetime-local"
               value={quando}
               onChange={(e) => setQuando(e.target.value)}
+              className="tabular-nums"
               data-testid="dossie-adiar-quando"
             />
           </div>

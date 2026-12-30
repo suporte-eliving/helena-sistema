@@ -31,17 +31,20 @@ export default async function LegalLayout({ children }: { children: React.ReactN
 
   return (
     <IdiomaProvider locale={idioma}>
-      <div className="min-h-screen bg-muted/40">
-        <header className="border-b bg-background">
+      <div className="min-h-dvh bg-bg">
+        <header className="border-b border-border/90 bg-surface shadow-xs">
           <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-6 py-4">
-            <p className="text-xs uppercase tracking-wider text-muted-foreground">{marca.nome}</p>
-            <Link href="/login" className="text-sm underline underline-offset-2">
+            <p className="text-sm font-semibold tracking-tight text-text">{marca.nome}</p>
+            <Link
+              href="/login"
+              className="text-sm font-medium text-text-muted underline-offset-4 transition-colors duration-fast ease-out hover:text-text hover:underline"
+            >
               {traduzir("Voltar", idioma)}
             </Link>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-3xl px-6 py-10">
-          <article className="space-y-6 rounded-lg border bg-background p-8 text-sm leading-relaxed">
+        <main className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6 sm:py-10">
+          <article className="space-y-6 rounded-xl border border-border/90 bg-surface p-6 text-sm leading-relaxed text-text shadow-xs sm:p-8">
             {children}
           </article>
         </main>

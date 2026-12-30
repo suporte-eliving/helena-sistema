@@ -142,6 +142,7 @@ export function FormularioDeCapturaDeUtm({
             value={numero}
             onChange={(e) => setNumero(e.target.value)}
             placeholder={telefoneExemplo}
+            aria-describedby={`${plataforma}_captura_numero_hint`}
           />
           {/* Os números conectados entram como SUGESTÃO, não como lista fechada:
               o número da landing page não precisa ser um canal do CRM. */}
@@ -150,7 +151,7 @@ export function FormularioDeCapturaDeUtm({
               <option key={n} value={n} />
             ))}
           </datalist>
-          <p className="text-xs text-muted-foreground">
+          <p id={`${plataforma}_captura_numero_hint`} className="text-xs text-muted-foreground">
             {t(
               "Formato internacional, com o código do país. Os números já conectados aparecem como sugestão.",
             )}
@@ -166,20 +167,21 @@ export function FormularioDeCapturaDeUtm({
             value={texto}
             onChange={(e) => setTexto(e.target.value)}
             placeholder={TEXTO_PADRAO}
+            aria-describedby={`${plataforma}_captura_texto_hint`}
           />
-          <p className="text-xs text-muted-foreground">
+          <p id={`${plataforma}_captura_texto_hint`} className="text-xs text-muted-foreground">
             {t(
               "Precisa conter o campo do código — é onde o código curto entra antes de abrir o WhatsApp.",
             )}
           </p>
         </div>
 
-        <div className="flex items-center justify-between rounded-md border p-4">
+        <div className="flex items-center justify-between gap-4 rounded-md border border-border bg-surface-elevated/40 p-4">
           <div className="flex flex-col gap-1">
             <Label htmlFor={`${plataforma}_captura_habilitada`}>
               {t("Endereço de captura ligado")}
             </Label>
-            <p className="text-xs text-muted-foreground">
+            <p id={`${plataforma}_captura_habilitada_hint`} className="text-xs text-muted-foreground">
               {t(
                 "Desligar faz o endereço parar de responder. Quem já usa o link do WhatsApp direto não é afetado.",
               )}
@@ -187,12 +189,14 @@ export function FormularioDeCapturaDeUtm({
           </div>
           <Switch
             id={`${plataforma}_captura_habilitada`}
+            aria-label={t("Endereço de captura ligado")}
             checked={habilitada}
             onCheckedChange={setHabilitada}
+            aria-describedby={`${plataforma}_captura_habilitada_hint`}
           />
         </div>
 
-        <div className="rounded-md border p-4">
+        <div className="rounded-md border border-border bg-surface-elevated/30 p-4">
           <p className="text-sm font-medium">{t("Cole este endereço no botão da sua página")}</p>
           {plataforma === "google" && (
             <p className="mt-2 text-sm">
@@ -214,7 +218,7 @@ export function FormularioDeCapturaDeUtm({
           </Button>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" disabled={isPending || !podeSalvar}>
             {isPending ? t("Salvando…") : t("Salvar endereço de captura")}
           </Button>

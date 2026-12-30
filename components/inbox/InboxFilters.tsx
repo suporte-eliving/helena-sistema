@@ -401,43 +401,44 @@ export function InboxFilters({ value, onChange }: Props) {
   }, [searchInput]);
 
   return (
-    <div className="border-b border-border bg-background">
-      <div className="space-y-2 px-3 pt-3 pb-2">
-        <div className="flex items-center gap-2">
-          <div className="relative min-w-0 flex-1">
-            <MagnifyingGlass
-              size={15}
-              weight="regular"
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-subtle"
-              aria-hidden
-            />
-            {/* "última mensagem", e não "mensagem": a busca alcança apenas
-                `conversations.last_message_preview` — a ÚLTIMA mensagem, truncada em 200
-                caracteres já na ingestão (`grep -rn 'slice(0, 200)' lib/channels/` mostra onde).
-                Medido numa conversa real de 32 mensagens: buscar o que o cliente pediu na
-                3ª devolve ZERO. Alcançar o histórico é projeto próprio (índice trigram +
-                retenção + LGPD); até lá, a tela não promete o que o backend não faz. */}
-            <Input
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder={t("Buscar por nome, telefone ou última mensagem…")}
-              className="h-9 rounded-full border-transparent bg-surface-elevated pl-9 shadow-none focus-visible:border-border focus-visible:bg-background"
-              aria-label={t("Buscar conversas")}
-            />
-          </div>
-          {/* Botão pressionável em vez de Switch: o filtro vive na mesma linha
-              da busca, e o Switch com rótulo pedia uma linha inteira só para
-              si numa coluna de 280px. */}
+    <div className="border-b border-border bg-surface">
+      <div className="space-y-2 px-3 pt-3 pb-2.5">
+        <div className="relative min-w-0">
+          <MagnifyingGlass
+            size={15}
+            weight="regular"
+            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-text-subtle"
+            aria-hidden
+          />
+          {/* "última mensagem", e não "mensagem": a busca alcança apenas
+              `conversations.last_message_preview` — a ÚLTIMA mensagem, truncada em 200
+              caracteres já na ingestão (`grep -rn 'slice(0, 200)' lib/channels/` mostra onde).
+              Medido numa conversa real de 32 mensagens: buscar o que o cliente pediu na
+              3ª devolve ZERO. Alcançar o histórico é projeto próprio (índice trigram +
+              retenção + LGPD); até lá, a tela não promete o que o backend não faz. */}
+          <Input
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder={t("Buscar por nome ou telefone…")}
+            title={t("Buscar por nome, telefone ou última mensagem…")}
+            className="h-9 w-full rounded-full border-transparent bg-surface-elevated pl-8 pr-3 shadow-none focus-visible:border-border focus-visible:bg-background md:text-xs"
+            aria-label={t("Buscar conversas")}
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {/* Botão pressionável em vez de Switch: o filtro vive junto dos demais
+              filtros rápidos, com a mesma altura compacta (`h-8`) dos seletores. */}
           <button
             type="button"
             aria-pressed={value.onlyUnread}
             onClick={() => onChange({ ...value, onlyUnread: !value.onlyUnread })}
             className={cn(
-              "h-9 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors",
+              "h-8 shrink-0 rounded-full border px-3 text-xs font-medium transition-[color,background-color,border-color,transform] duration-fast ease-out active:scale-[0.98]",
               "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
               value.onlyUnread
                 ? "border-accent bg-accent text-accent-foreground"
-                : "border-border bg-transparent text-text-muted hover:bg-surface-elevated",
+                : "border-border bg-transparent text-text-muted hover:bg-surface-elevated hover:text-text",
             )}
           >
             {t("Não lidos")}
@@ -450,11 +451,11 @@ export function InboxFilters({ value, onChange }: Props) {
             aria-pressed={value.onlyGroups ?? false}
             onClick={() => onChange({ ...value, onlyGroups: !value.onlyGroups })}
             className={cn(
-              "h-9 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors",
+              "h-8 shrink-0 rounded-full border px-3 text-xs font-medium transition-[color,background-color,border-color,transform] duration-fast ease-out active:scale-[0.98]",
               "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
               value.onlyGroups
                 ? "border-accent bg-accent text-accent-foreground"
-                : "border-border bg-transparent text-text-muted hover:bg-surface-elevated",
+                : "border-border bg-transparent text-text-muted hover:bg-surface-elevated hover:text-text",
             )}
           >
             {t("Grupos")}
@@ -462,7 +463,7 @@ export function InboxFilters({ value, onChange }: Props) {
         </div>
 
         {(showChannelSwitch || mostrarSeletorDeTag || mostrarSeletorDeAtendente) && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-1.5">
             {showChannelSwitch && (
               <Select
                 value={value.channel_session_id ?? "all"}
@@ -472,7 +473,7 @@ export function InboxFilters({ value, onChange }: Props) {
               >
                 <SelectTrigger
                   className={cn(
-                    "h-8 min-w-0 flex-1 rounded-full border-transparent bg-surface-elevated px-3 text-xs shadow-none",
+                    "h-8 min-w-[104px] flex-1 rounded-full border-transparent bg-surface-elevated px-3 text-xs shadow-none",
                     value.channel_session_id != null && "border-accent bg-accent-soft text-accent",
                   )}
                   aria-label={t("Filtrar por número de WhatsApp")}
@@ -516,7 +517,7 @@ export function InboxFilters({ value, onChange }: Props) {
                   <button
                     type="button"
                     className={cn(
-                      "h-8 min-w-0 flex-1 truncate rounded-full border border-transparent bg-surface-elevated px-3 text-left text-xs shadow-none",
+                      "h-8 min-w-[104px] flex-1 truncate rounded-full border border-transparent bg-surface-elevated px-3 text-left text-xs shadow-none",
                       "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                       etiquetas.length > 0 && "border-accent bg-accent-soft text-accent",
                     )}
@@ -668,25 +669,23 @@ export function InboxFilters({ value, onChange }: Props) {
       <Tabs
         value={value.tab}
         onValueChange={(v) => onChange(comAba(value, v as InboxTab))}
-        className="px-3"
+        className="px-2 pb-1.5"
       >
         <div className="flex items-center gap-1">
-          {moreTabs.left ? (
+          {moreTabs.left && (
             <button
               type="button"
               onClick={() => moveTab(-1)}
               aria-label={t("Aba anterior")}
-              className="flex w-4 shrink-0 items-center justify-center text-text-muted hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex h-6 w-4 shrink-0 items-center justify-center rounded-sm text-text-muted transition-colors duration-fast ease-out hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               <CaretLeft size={13} aria-hidden />
             </button>
-          ) : (
-            <span className="w-4 shrink-0" aria-hidden />
           )}
           <TabsList
             ref={tabsListRef}
             onScroll={updateMoreTabs}
-            className="h-auto min-w-0 flex-1 flex-wrap justify-between gap-x-1 gap-y-2 rounded-none bg-transparent p-0 [scrollbar-width:none]"
+            className="h-auto min-w-0 flex-1 flex-wrap justify-start gap-x-1 gap-y-1 rounded-none border-0 bg-transparent p-0 [scrollbar-width:none]"
           >
             {tabs.map((tab) => {
               const meta = INBOX_TABS.find((t) => t.value === tab)!;
@@ -695,27 +694,25 @@ export function InboxFilters({ value, onChange }: Props) {
                 <TabsTrigger
                   key={tab}
                   value={tab}
-                  className="shrink-0 gap-1 rounded-none border-b-2 border-transparent px-0 pb-2 pt-1 text-xs font-medium text-text-muted data-[state=active]:border-accent data-[state=active]:bg-transparent data-[state=active]:text-text data-[state=active]:shadow-none"
+                  className="shrink-0 gap-1 rounded-md border-0 px-1 py-1 text-[11px] font-medium text-text-muted transition-colors duration-fast ease-out hover:bg-surface-elevated hover:text-text data-[state=active]:bg-accent data-[state=active]:font-semibold data-[state=active]:text-accent-foreground data-[state=active]:shadow-none sm:px-1.5"
                 >
                   {t(meta.label)}
                   {depoisDeMontar && typeof count === "number" && count > 0 && (
-                    <span className="text-[11px] tabular-nums text-text-subtle">{count}</span>
+                    <span className="text-[11px] tabular-nums opacity-75">{count}</span>
                   )}
                 </TabsTrigger>
               );
             })}
           </TabsList>
-          {moreTabs.right ? (
+          {moreTabs.right && (
             <button
               type="button"
               onClick={() => moveTab(1)}
               aria-label={t("Próxima aba")}
-              className="flex w-4 shrink-0 items-center justify-center text-text-muted hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex h-6 w-4 shrink-0 items-center justify-center rounded-sm text-text-muted transition-colors duration-fast ease-out hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               <CaretRight size={13} aria-hidden />
             </button>
-          ) : (
-            <span className="w-4 shrink-0" aria-hidden />
           )}
         </div>
       </Tabs>

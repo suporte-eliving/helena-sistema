@@ -100,7 +100,7 @@ export function ValorDaCondicaoDoContato({
             inputMode="numeric"
             min={1}
             max={DIAS_MAXIMOS_DA_AGENDA}
-            className="w-32"
+            className="w-32 tabular-nums"
             value={diasDigitados}
             placeholder={t("nos próximos (dias)")}
             aria-label={t("nos próximos (dias)")}

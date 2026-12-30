@@ -126,7 +126,7 @@ export function KnowledgeSourceCard({
               {href ? (
                 <Link
                   href={href}
-                  className="hover:text-accent focus-visible:underline"
+                  className="rounded-xs hover:text-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   data-testid={`material-abrir-nome-${source.id}`}
                 >
                   {source.name}
@@ -144,13 +144,13 @@ export function KnowledgeSourceCard({
       </CardHeader>
 
       <CardContent className="flex-1 space-y-2 text-sm">
-        <div className="flex items-baseline justify-between">
+        <div className="flex items-baseline justify-between gap-2">
           <span className="text-text-muted">{t("Preparado")}</span>
-          <span>{formatRelative(source.last_indexed_at, tagDoIdioma, t)}</span>
+          <span className="tabular-nums">{formatRelative(source.last_indexed_at, tagDoIdioma, t)}</span>
         </div>
-        <div className="flex items-baseline justify-between">
+        <div className="flex items-baseline justify-between gap-2">
           <span className="text-text-muted">{t("Trechos que o agente encontra")}</span>
-          <span data-testid={`material-trechos-${source.id}`}>{source.chunks_count ?? 0}</span>
+          <span className="tabular-nums" data-testid={`material-trechos-${source.id}`}>{source.chunks_count ?? 0}</span>
         </div>
 
         {/* Quem usa este material. Sem isto, arquivar é um tiro no escuro: não dá

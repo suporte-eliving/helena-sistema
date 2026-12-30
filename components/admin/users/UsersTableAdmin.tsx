@@ -73,13 +73,13 @@ function relativeDate(iso: string | null, locale: Locale): string {
 export function UsersTableAdminSkeleton() {
   const t = useT();
   return (
-    <div className="rounded-md border">
+    <div className="overflow-x-auto rounded-lg border bg-card">
       <Table>
         <TableHeader>
           <TableRow>
             {["Email", t("Nome"), "Tenant", "Role", t("Último acesso"), t("Status"), ""].map(
               (h) => (
-                <TableHead key={h}>{h}</TableHead>
+                <TableHead key={h} className="normal-case tracking-normal">{h}</TableHead>
               ),
             )}
           </TableRow>
@@ -133,17 +133,19 @@ export function UsersTableAdmin({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-md border">
+      <div className="overflow-x-auto rounded-lg border bg-card">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Email</TableHead>
-              <TableHead className="w-[160px]">{t("Nome")}</TableHead>
-              <TableHead className="w-[160px]">Tenant</TableHead>
-              <TableHead className="w-[100px]">Role</TableHead>
-              <TableHead className="w-[160px]">{t("Último acesso")}</TableHead>
-              <TableHead className="w-[100px]">{t("Status")}</TableHead>
-              <TableHead className="w-[60px]" />
+              <TableHead className="normal-case tracking-normal">Email</TableHead>
+              <TableHead className="w-[160px] normal-case tracking-normal">{t("Nome")}</TableHead>
+              <TableHead className="w-[160px] normal-case tracking-normal">Tenant</TableHead>
+              <TableHead className="w-[100px] normal-case tracking-normal">Role</TableHead>
+              <TableHead className="w-[160px] normal-case tracking-normal">{t("Último acesso")}</TableHead>
+              <TableHead className="w-[100px] normal-case tracking-normal">{t("Status")}</TableHead>
+              <TableHead className="w-[64px]">
+                <span className="sr-only">{t("Ações")}</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -158,7 +160,7 @@ export function UsersTableAdmin({
                 <TableCell>
                   <div className="flex flex-col gap-0.5">
                     <span className="text-xs font-medium">{row.tenant_name}</span>
-                    <span className="font-mono text-[10px] text-muted-foreground">
+                    <span className="font-mono text-xs text-muted-foreground">
                       {row.tenant_slug}
                     </span>
                   </div>
@@ -166,7 +168,7 @@ export function UsersTableAdmin({
                 <TableCell>
                   <RoleBadge role={row.role} />
                 </TableCell>
-                <TableCell className="text-xs text-muted-foreground">
+                <TableCell className="text-xs text-muted-foreground whitespace-nowrap tabular-nums">
                   {relativeDate(row.last_sign_in_at, localeDaData)}
                 </TableCell>
                 <TableCell>
@@ -176,10 +178,10 @@ export function UsersTableAdmin({
                     <Badge variant="success">{t("Ativo")}</Badge>
                   )}
                 </TableCell>
-                <TableCell>
+                <TableCell className="text-right">
                   <Link
                     href={`/admin/users/${row.user_id}`}
-                    className="text-xs font-medium text-accent hover:underline"
+                    className="rounded-sm px-1.5 py-1 text-xs font-medium text-accent underline-offset-2 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {t("Ver")}
                   </Link>

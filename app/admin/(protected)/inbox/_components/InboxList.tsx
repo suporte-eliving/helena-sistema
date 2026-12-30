@@ -122,6 +122,7 @@ export function InboxList() {
             value={rawSearch}
             onChange={(e) => setRawSearch(e.target.value)}
             placeholder={t("Buscar mensagem...")}
+            aria-label={t("Buscar mensagem...")}
             className="h-8 pl-8 text-xs"
           />
         </div>
@@ -131,7 +132,7 @@ export function InboxList() {
             setStatusFilter(v as "all" | "pending" | "open" | "resolved")
           }
         >
-          <SelectTrigger className="h-8 text-xs">
+          <SelectTrigger className="h-8 text-xs" aria-label={t("Filtrar por status")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -178,14 +179,14 @@ export function InboxList() {
               type="button"
               onClick={() => handleSelect(row.id)}
               className={cn(
-                "group flex w-full flex-col gap-1 border-b border-border px-3 py-2.5 text-left transition-colors hover:bg-accent/40",
-                isSelected && "bg-accent/60",
+                "group flex w-full flex-col gap-1 border-b border-border px-3 py-2.5 text-left transition-colors duration-fast ease-out hover:bg-surface-elevated/70 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                isSelected && "bg-accent-soft/60",
               )}
               aria-current={isSelected ? "true" : undefined}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate text-sm font-medium">{name}</span>
-                <span className="shrink-0 text-[10px] text-muted-foreground">{time}</span>
+                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{time}</span>
               </div>
 
               {org && (
@@ -199,7 +200,7 @@ export function InboxList() {
                   {preview.length > 55 ? `${preview.slice(0, 55)}…` : preview}
                 </p>
                 {unread > 0 && (
-                  <Badge className="h-4 min-w-4 shrink-0 px-1.5 text-[10px]">{unread}</Badge>
+                  <Badge className="h-5 min-w-5 shrink-0 px-1.5 text-xs tabular-nums">{unread}</Badge>
                 )}
               </div>
             </button>

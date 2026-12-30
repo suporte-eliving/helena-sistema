@@ -116,7 +116,7 @@ export function RunDetailDrawer({ run, open, onOpenChange }: Props) {
             </div>
 
             <div>
-              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              <p className="mb-2 text-xs font-medium text-muted-foreground">
                 {t("Trace")}
               </p>
               <RunTrace toolCalls={run.tool_calls} />
@@ -132,9 +132,9 @@ export function RunDetailDrawer({ run, open, onOpenChange }: Props) {
 
 function Cell({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-md border border-border/60 px-2 py-1">
-      <dt className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</dt>
-      <dd className="font-mono">{children}</dd>
+    <div className="rounded-md border border-border/60 px-2.5 py-1.5">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="font-mono tabular-nums">{children}</dd>
     </div>
   );
 }

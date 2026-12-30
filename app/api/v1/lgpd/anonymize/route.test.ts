@@ -57,6 +57,7 @@ function buildClients(opts?: {
   alreadyAnonymized?: boolean;
   rpcError?: { code: string; message: string } | null;
   onlyAiRunPending?: boolean;
+  falhaComplementar?: boolean;
 }) {
   const contactRow = {
     id: CONTACT_ID,
@@ -172,6 +173,9 @@ function buildClients(opts?: {
             return { data: found[0] ?? null, error: null };
           },
           then: (resolve: (v: unknown) => unknown) => {
+            if (opts?.falhaComplementar && table === "crm_leads" && !isSessionAuthenticated) {
+              return Promise.resolve({ data: null, error: { message: "falha sintética" } }).then(resolve);
+            }
             const found = matchRows(eqFilters, inFilter, notNullCols);
             return Promise.resolve({ data: found, error: null }).then(resolve);
           },
@@ -231,7 +235,7 @@ function buildClients(opts?: {
         return {
           data: {
             already_anonymized: opts?.alreadyAnonymized ?? false,
-            anonymized_at: "2026-11-24T12:00:00.000Z",
+            anonymized_at: contactRow.anonymized_at ?? "2026-11-24T12:00:00.000Z",
           },
           error: null,
         };
@@ -251,11 +255,14 @@ function buildClients(opts?: {
 
 import { POST } from "@/app/api/v1/lgpd/anonymize/route";
 
-function makePostRequest(body: Record<string, unknown> = {}) {
+function makePostRequest(body: Record<string, unknown> = {}, orgDaAba?: string) {
   return POST(
     new NextRequest("http://localhost/api/v1/lgpd/anonymize", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        ...(orgDaAba === undefined ? {} : { "X-Org-Da-Aba": orgDaAba }),
+      },
       body: JSON.stringify({
         contact_id: CONTACT_ID,
         justification: "Solicitação formal do titular dos dados via canal de privacidade",
@@ -343,5 +350,125 @@ describe("POST /api/v1/lgpd/anonymize — compatibilidade pós-9230 (ai_agent_ru
     const resRoleDenied = await makePostRequest();
     expect(resRoleDenied.status).toBe(403);
     expect(h.adminWrites).toHaveLength(0);
+  });
+
+  it("retoma por sessão e preserva a data sem atribuir à RPC uma limpeza do Instagram", async () => {
+    const { rowsByTable, sessionClient } = buildClients({ alreadyAnonymized: true, onlyAiRunPending: true });
+    rowsByTable.ai_agent_runs = [];
+    const res = await makePostRequest({
+      expected_organization_id: ORG_A,
+      expected_anonymized: true,
+      justification: "  Pedido formal do titular  ",
+    }, ORG_A);
+
+    expect(res.status).toBe(200);
+    const { data } = await res.json();
+    expect(data).toMatchObject({
+      action: "already_anonymized",
+      anonymized_at: "2026-11-20T10:00:00.000Z",
+      social_interactions: "not_reported_by_rpc",
+      redaction_partial: false,
+    });
+    expect(h.requireRole).toHaveBeenCalledWith("admin", expect.objectContaining({
+      organizationId: ORG_A, resource: "contact", allowPlatformAdmin: true, permiteOrgSuspensa: true,
+    }));
+    expect(sessionClient.rpc).toHaveBeenCalledWith("fn_lgpd_anonymize_contact", {
+      p_organization_id: ORG_A, p_contact_id: CONTACT_ID,
+    });
+    expect(sessionClient.rpc).toHaveBeenCalledWith("emit_event", expect.objectContaining({
+      p_organization_id: ORG_A, p_entity_id: CONTACT_ID, p_event_type: "contact.anonymized",
+    }));
+    expect(h.adminWrites).toEqual([]);
+    expect(h.audit).toHaveBeenCalledTimes(1);
+    expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({
+      action: "lgpd.anonymize_catchup",
+      organizationId: ORG_A,
+      actorUserId: USER_ID,
+      resourceId: CONTACT_ID,
+      metadata: expect.objectContaining({
+        justification: "Pedido formal do titular",
+        already_anonymized: true,
+        anonymized_at: data.anonymized_at,
+        social_interactions: "not_reported_by_rpc",
+        redacted_tables: [],
+        redaction_partial: false,
+      }),
+    }));
+  });
+
+  it("uma falha complementar chega à ficha sem expor o diagnóstico interno", async () => {
+    buildClients({ alreadyAnonymized: true, falhaComplementar: true });
+    const res = await makePostRequest({ expected_organization_id: ORG_A, expected_anonymized: true });
+    expect(res.status).toBe(200);
+    const { data } = await res.json();
+    expect(data.redaction_partial).toBe(true);
+    expect(JSON.stringify(data)).not.toContain("falha sintética");
+    expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({
+      action: "lgpd.anonymize_catchup",
+      metadata: expect.objectContaining({
+        redaction_partial: true,
+        failures: expect.arrayContaining([expect.stringContaining("falha sintética")]),
+      }),
+    }));
+  });
+
+  it.each([
+    { caso: "empresa da ficha", org: ORG_B, aba: ORG_A, anterior: true },
+    { caso: "empresa da aba", org: ORG_A, aba: ORG_B, anterior: true },
+    { caso: "estado do contato", org: ORG_A, aba: ORG_A, anterior: false },
+  ])("mudança de $caso exige nova confirmação", async ({ org, aba, anterior }) => {
+    const { sessionClient } = buildClients({ alreadyAnonymized: anterior });
+    const res = await makePostRequest({ expected_organization_id: org, expected_anonymized: true }, aba);
+    expect(res.status).toBe(409);
+    expect(h.requireRole).toHaveBeenCalledWith("admin", expect.objectContaining({ organizationId: ORG_A }));
+    expect(sessionClient.rpc).not.toHaveBeenCalled();
+    expect(h.adminWrites).toEqual([]);
+    expect(h.audit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { caso: "em branco", justification: "          " },
+    { caso: "curta com espaços", justification: " curto       " },
+    { caso: "acima do máximo", justification: "x".repeat(1001) },
+  ])(
+    "recusa justificativa $caso antes da RPC",
+    async ({ justification }) => {
+      const { sessionClient } = buildClients({ alreadyAnonymized: true });
+      const res = await makePostRequest({ expected_anonymized: true, justification });
+      expect(res.status).toBe(422);
+      expect(sessionClient.rpc).not.toHaveBeenCalled();
+      expect(h.adminWrites).toEqual([]);
+      expect(h.audit).not.toHaveBeenCalled();
+    },
+  );
+
+  it("recusa apoio somente leitura ou autorizado em outra empresa antes da RPC", async () => {
+    const { sessionClient } = buildClients({ alreadyAnonymized: true });
+    h.requireSupportWrite.mockResolvedValueOnce(new Response(null, { status: 403 }));
+    expect((await makePostRequest()).status).toBe(403);
+    expect(h.requireRole).not.toHaveBeenCalled();
+    h.requireRole.mockResolvedValueOnce({
+      ok: true,
+      user: {
+        id: USER_ID,
+        support: { organization_id: ORG_B, actor_user_id: USER_ID, status: "active", access_mode: "full" },
+      },
+      org: { orgId: ORG_A, role: "admin" },
+    });
+    expect((await makePostRequest()).status).toBe(403);
+    expect(sessionClient.rpc).not.toHaveBeenCalled();
+    expect(h.adminWrites).toEqual([]);
+    expect(h.audit).not.toHaveBeenCalled();
+  });
+
+  it("recusa de segundo fator pela RPC impede complementos, evento e recibo de sucesso", async () => {
+    const { sessionClient } = buildClients({
+      alreadyAnonymized: true,
+      rpcError: { code: "42501", message: "contact_anonymize_mfa_required" },
+    });
+    expect((await makePostRequest({ expected_anonymized: true })).status).toBe(403);
+    expect(sessionClient.rpc).toHaveBeenCalledTimes(1);
+    expect(h.adminWrites).toEqual([]);
+    expect(h.audit).not.toHaveBeenCalled();
   });
 });

@@ -117,7 +117,7 @@ export function FormularioDaMeta({
   }
 
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-6 p-6">
+    <div className="flex max-w-3xl flex-col gap-6">
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">{t("API Oficial da Meta desta instalação")}</h1>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -128,13 +128,13 @@ export function FormularioDaMeta({
       {leituraFalhou ? (
         <p
           role="alert"
-          className="rounded-md border border-warning/40 bg-warning-bg p-3 text-xs leading-4 text-text-muted"
+          className="rounded-md border border-warning/40 bg-warning-bg p-3 text-xs leading-4 text-warning-fg"
         >
           {t("Não deu para ler a configuração salva agora, então o que aparece abaixo pode não ser o que está valendo. Recarregue a página antes de trocar qualquer coisa.")}
         </p>
       ) : null}
 
-      <Card className="flex flex-col gap-4 p-4">
+      <Card className="flex flex-col gap-4 p-5 sm:p-6">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="meta-app-secret">{t("Chave secreta do aplicativo")}</Label>
           <Input
@@ -145,8 +145,9 @@ export function FormularioDaMeta({
             value={chave}
             onChange={(e) => setChave(e.target.value)}
             placeholder={temSegredoSalvo ? t("••••••••  (já cadastrada)") : t("32 letras e números")}
+            aria-describedby="meta-app-secret-ajuda"
           />
-          <p className="text-xs text-muted-foreground">
+          <p id="meta-app-secret-ajuda" className="text-xs text-muted-foreground">
             {temSegredoSalvo
               ? t("Já existe uma chave cadastrada. Deixe em branco para mantê-la, ou digite uma nova para substituir.")
               : t("Fica no painel da Meta, em Configurações do app › Básico. Ela é guardada cifrada e nunca volta a aparecer nesta tela.")}
@@ -162,8 +163,8 @@ export function FormularioDaMeta({
           </p>
         ) : null}
 
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <span className="text-xs text-muted-foreground tabular-nums">
             {atualizadoEm
               ? `${t("Última alteração em")} ${atualizadoEm}.`
               : t("Nunca configurado por aqui.")}
@@ -174,10 +175,10 @@ export function FormularioDaMeta({
         </div>
       </Card>
 
-      <Card className="flex flex-col gap-4 p-4">
+      <Card className="flex flex-col gap-4 p-5 sm:p-6">
         <div className="flex flex-col gap-1">
-          <h2 className="font-medium">{t("Token de verificação")}</h2>
-          <p className="text-sm text-muted-foreground" data-testid="meta-token-estado">
+          <h2 className="text-base font-semibold">{t("Token de verificação")}</h2>
+          <p className="text-sm text-muted-foreground tabular-nums" data-testid="meta-token-estado">
             {temTokenSalvo && tokenGeradoEm
               ? `${t("Gerado em")} ${tokenGeradoEm}.`
               : temTokenSalvo

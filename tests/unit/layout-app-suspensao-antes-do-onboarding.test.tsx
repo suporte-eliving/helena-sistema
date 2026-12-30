@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import AppLayout from "@/app/app/layout";
+
 const estado = vi.hoisted(() => ({ linha: null as unknown, erro: null as unknown }));
 const adminClient = {
   from: () => ({
@@ -41,19 +43,16 @@ beforeEach(() => {
 describe("layout de /app × org parada", () => {
   it("org suspensa que nunca terminou o onboarding vai para /account-suspended, não /onboarding", async () => {
     estado.linha = { onboarded_at: null, status: "suspended", settings: null };
-    const { default: AppLayout } = await import("@/app/app/layout");
     await expect(AppLayout({ children: null })).rejects.toThrow("redirect:/account-suspended");
   });
 
   it("leitura de organizations que falha LANÇA em vez de renderizar a casca", async () => {
     estado.linha = null;
     estado.erro = { message: "connection reset" };
-    const { default: AppLayout } = await import("@/app/app/layout");
     await expect(AppLayout({ children: null })).rejects.toThrow(/organizacao_ilegivel/);
   });
 
   it("CONTROLE: org ativa e onboardada renderiza", async () => {
-    const { default: AppLayout } = await import("@/app/app/layout");
     await expect(AppLayout({ children: null })).resolves.toBeTruthy();
   });
 });

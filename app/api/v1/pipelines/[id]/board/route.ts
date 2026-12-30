@@ -15,8 +15,9 @@
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 
+import { z } from "zod";
 import { fail, ok } from "@/lib/api/wrappers";
-import { loadAuthUser } from "@/lib/auth/server";
+import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
 import {
   roteiaProximasAcoes,
@@ -525,36 +526,112 @@ async function withAnexos(
   };
 }
 
+// A conferência usa só os cartões já recebidos pelo navegador, sem dados de negócio na URL.
+const amostraDoQuadro = z.object({
+  itens: z.array(z.tuple([z.string().uuid(), z.string().datetime({ offset: true })])).min(1).max(16),
+  manter: z.string().uuid().nullable(),
+}).strict();
+
+const cartoesDaRevisao = z.array(z.object({
+  id: z.string().uuid(),
+  updated_at: z.string(),
+  contact_id: z.string().nullable(),
+  status: z.enum(["open", "won", "lost"]),
+  closed_at: z.string().nullable().default(null),
+})).max(16);
+
+function lerAmostra(valor: string) {
+  if (valor.length > 1536) return null;
+  try {
+    const parsed = amostraDoQuadro.safeParse(JSON.parse(valor));
+    if (!parsed.success) return null;
+    const { itens, manter } = parsed.data;
+    const carimbos = new Map(itens);
+    if (carimbos.size !== itens.length || (manter && !carimbos.has(manter))) return null;
+    return { carimbos, manter };
+  } catch {
+    return null;
+  }
+}
+
+async function conferirCartoes(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  pipelineId: string,
+  amostra: NonNullable<ReturnType<typeof lerAmostra>>,
+  requestId: string,
+  t: (texto: string) => string,
+) {
+  const indisponivel = () => fail(
+    "internal_error", t("Não foi possível confirmar as atualizações em tempo real deste funil."), 500, { requestId },
+  );
+  const [funil, negocios] = await Promise.all([
+    supabase.from("crm_pipelines").select("settings")
+      .eq("organization_id", orgId).eq("id", pipelineId).maybeSingle(),
+    supabase.from("crm_leads").select("id,updated_at,contact_id,status,closed_at")
+      .eq("organization_id", orgId).eq("pipeline_id", pipelineId).neq("status", "archived")
+      .in("id", [...amostra.carimbos.keys()]).limit(16),
+  ]);
+  if (funil.error || negocios.error) return indisponivel();
+  if (!funil.data) return fail("resource_not_found", t("Pipeline não encontrado."), 404, { requestId });
+  const amostrados = cartoesDaRevisao.safeParse(negocios.data);
+  if (!amostrados.success) return indisponivel();
+
+  // Um contato pessoal ou revogado não pode confirmar a versão do cartão.
+  const ids = [...new Set(amostrados.data.map((l) => l.contact_id).filter((v): v is string => v !== null))];
+  const pessoais = new Set<string>();
+  if (ids.length) {
+    const { data, error } = await supabase.from("contacts")
+      .select("id,is_personal").eq("organization_id", orgId).in("id", ids).limit(16);
+    if (error || !data || data.length !== ids.length) return indisponivel();
+    for (const contato of data) {
+      if (contato.is_personal === true) pessoais.add(contato.id);
+    }
+  }
+  const visiveis = recortaEncerradosAntigos(
+    amostrados.data.filter((l) => l.contact_id === null || !pessoais.has(l.contact_id)),
+    diasDeRecorte(funil.data.settings),
+    new Date(),
+    amostra.manter,
+  );
+  const mudou = visiveis.length !== amostra.carimbos.size ||
+    visiveis.some((l) => amostra.carimbos.get(l.id) !== l.updated_at);
+  return ok({ mudou }, { requestId, headers: { "Cache-Control": "private, no-store" } });
+}
+
 export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const requestId = randomUUID();
   const { id: pipelineId } = await ctx.params;
 
+  const authz = await requireRole("viewer", { requestId, resource: "crm_pipelines" });
+  if (!authz.ok) return authz.response;
+  const orgId = authz.org.orgId;
   const supabase = await createClient();
-  const {
-    data: { user },
-    error: authErr,
-  } = await supabase.auth.getUser();
-  if (authErr || !user) {
-    return fail("unauthenticated", "Auth required.", 401, { requestId });
+  const t = (texto: string) => traduzir(texto, authz.user.idioma);
+  const valor = req.headers.get("X-Revisao-Quadro");
+  if (valor !== null) {
+    const amostra = lerAmostra(valor);
+    if (!amostra) return fail("invalid_request", t("Parâmetros inválidos."), 400, { requestId });
+    return conferirCartoes(supabase, orgId, pipelineId, amostra, requestId, t);
   }
-  const authUser = await loadAuthUser();
-  const t = (texto: string) => traduzir(texto, authUser?.idioma ?? "pt-BR");
 
   const [
     { data: pipeline, error: pipelineErr },
     { data: stages, error: stagesErr },
     { data: leads, error: leadsErr },
   ] = await Promise.all([
-    supabase.from("crm_pipelines").select("*").eq("id", pipelineId).maybeSingle(),
+    supabase.from("crm_pipelines").select("*").eq("organization_id", orgId).eq("id", pipelineId).maybeSingle(),
     supabase
       .from("crm_stages")
       .select("*")
+      .eq("organization_id", orgId)
       .eq("pipeline_id", pipelineId)
       .eq("is_archived", false)
       .order("position"),
     supabase
       .from("crm_leads")
       .select("*")
+      .eq("organization_id", orgId)
       .eq("pipeline_id", pipelineId)
       .neq("status", "archived")
       .order("position_in_stage")

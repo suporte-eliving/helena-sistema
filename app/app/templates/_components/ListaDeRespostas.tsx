@@ -102,14 +102,14 @@ function ItemDeResposta({
           <span
             {...dragHandleProps}
             aria-label={t("Arrastar para reordenar")}
-            className="mt-0.5 shrink-0 cursor-grab text-muted-foreground"
+            className="mt-0.5 shrink-0 cursor-grab rounded-sm text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <DragHandle />
+            <DragHandle aria-hidden="true" />
           </span>
         )}
         <div className="min-w-0 space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="font-medium">{template.title}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium text-text">{template.title}</span>
             <Badge variant={template.owner_user_id ? "neutral" : "default"}>
               {t(template.owner_user_id ? "Pessoal" : "Compartilhado")}
             </Badge>
@@ -119,7 +119,7 @@ function ItemDeResposta({
                 tem como saber qual script não é só texto até escolher. Com a
                 régua da #3009, a resposta que leva os DOIS anuncia os dois. */}
             {leitura.ok && leitura.imagens > 0 && (
-              <Badge variant="neutral">
+              <Badge variant="neutral" className="tabular-nums">
                 {t("Imagens")} {leitura.imagens}
               </Badge>
             )}
@@ -136,7 +136,7 @@ function ItemDeResposta({
             aria-label={t("Editar resposta rápida")}
             onClick={() => onEditar(template)}
           >
-            <PencilSimple />
+            <PencilSimple aria-hidden="true" />
           </Button>
           <AlertDialog>
             <AlertDialogTrigger asChild>
@@ -146,7 +146,7 @@ function ItemDeResposta({
                 size="icon"
                 aria-label={t("Excluir resposta rápida")}
               >
-                <Trash />
+                <Trash aria-hidden="true" />
               </Button>
             </AlertDialogTrigger>
             <AlertDialogContent>
@@ -276,34 +276,34 @@ export function ListaAgrupada({
                       aria-label={t("Mover grupo para cima")}
                       disabled={primeiro}
                       onClick={() => onMoverGrupo(secao.grupo!, -1)}
-                      className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+                      className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 ease-out hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
                     >
-                      ↑
+                      <span aria-hidden="true">↑</span>
                     </button>
                     <button
                       type="button"
                       aria-label={t("Mover grupo para baixo")}
                       disabled={ultimo}
                       onClick={() => onMoverGrupo(secao.grupo!, 1)}
-                      className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+                      className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 ease-out hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
                     >
-                      ↓
+                      <span aria-hidden="true">↓</span>
                     </button>
                     <button
                       type="button"
                       aria-label={t("Renomear grupo")}
                       onClick={() => onRenomearGrupo(secao.grupo!)}
-                      className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 ease-out hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <PencilSimple />
+                      <PencilSimple aria-hidden="true" />
                     </button>
                     <button
                       type="button"
                       aria-label={t("Excluir grupo")}
                       onClick={() => onExcluirGrupo(secao.grupo!)}
-                      className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-destructive"
+                      className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 ease-out hover:bg-muted hover:text-destructive focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <Trash />
+                      <Trash aria-hidden="true" />
                     </button>
                   </div>
                 )}

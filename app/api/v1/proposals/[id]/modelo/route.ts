@@ -17,6 +17,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 export const dynamic = "force-dynamic";
 
 const patchSchema = z.object({
+  atualizadoEm: z.string().min(1).max(64).optional(),
   template_slug: z.string().min(1).max(100).nullable(),
   descartar_reescritas: z.boolean().optional(),
 });
@@ -39,24 +40,36 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (!parsed.success) return fail("validation_failed", t("Campos inválidos."), 422, { requestId });
 
   const admin = createAdminClient();
-  const { data: proposta } = await admin
+  const { data: proposta, error: erroProposta } = await admin
     .from("crm_proposals")
-    .select("id, status, template_slug, secoes_editadas")
+    .select("id, status, template_slug, secoes_editadas, updated_at")
     .eq("organization_id", authz.org.orgId)
     .eq("id", id)
     .maybeSingle();
+  if (erroProposta) return fail("internal_error", t("Não foi possível carregar os dados do documento agora."), 500, { requestId });
   if (!proposta) return fail("not_found", t("Proposta não encontrada."), 404, { requestId });
   if ((proposta as { status: string }).status !== "rascunho") {
     return fail("proposal_context_stale", t("Só é possível trocar o modelo de uma proposta em rascunho."), 409, { requestId });
   }
 
+  // O relógio do registro é do banco. Compare a leitura da tela e confira
+  // de novo no UPDATE, pois outra aba pode editar ou enviar nesse intervalo.
+  if (parsed.data.atualizadoEm !== undefined && parsed.data.atualizadoEm !== proposta.updated_at) {
+    return fail("proposal_context_stale", t("A proposta mudou desde que você abriu. Recarregue antes de editar."), 409, { requestId });
+  }
+
   if (parsed.data.template_slug === null) {
-    const { error } = await admin
+    const { data: gravada, error } = await admin
       .from("crm_proposals")
       .update({ template_slug: null, template_version: null })
       .eq("organization_id", authz.org.orgId)
-      .eq("id", id);
+      .eq("id", id)
+      .eq("status", "rascunho")
+      .eq("updated_at", proposta.updated_at)
+      .select("id")
+      .maybeSingle();
     if (error) return fail("internal_error", t("Falha ao remover o modelo."), 500, { requestId });
+    if (!gravada) return fail("proposal_context_stale", t("A proposta mudou desde que você abriu. Recarregue antes de editar."), 409, { requestId });
     return ok({ template_slug: null }, { requestId });
   }
 
@@ -77,7 +90,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     );
   }
 
-  const { error } = await admin
+  const { data: gravada, error } = await admin
     .from("crm_proposals")
     .update({
       template_slug: modelo.slug,
@@ -86,8 +99,13 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
       ...(trocaDeModelo ? { secoes_editadas: null } : {}),
     })
     .eq("organization_id", authz.org.orgId)
-    .eq("id", id);
+    .eq("id", id)
+    .eq("status", "rascunho")
+    .eq("updated_at", proposta.updated_at)
+    .select("id")
+    .maybeSingle();
   if (error) return fail("internal_error", t("Falha ao confirmar o modelo."), 500, { requestId });
+  if (!gravada) return fail("proposal_context_stale", t("A proposta mudou desde que você abriu. Recarregue antes de editar."), 409, { requestId });
 
   void resolverAvisoDeRevisaoSeProntaOuEncerrada(admin, authz.org.orgId, id);
 

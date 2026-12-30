@@ -14,10 +14,10 @@ export default async function AplicativoPage() {
   const user = await requireAuth();
   const t = (texto: string) => traduzir(texto, user.idioma);
   return (
-    <div className="flex h-full flex-col gap-6 p-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{t("App no celular")}</h1>
-        <p className="text-sm text-muted-foreground">
+    <div className="mx-auto flex h-full w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
+      <header className="space-y-1">
+        <h1 className="text-balance text-2xl font-semibold tracking-tight">{t("App no celular")}</h1>
+        <p className="max-w-2xl text-sm text-muted-foreground">
           {t("Instale o sistema na tela de início do celular e receba os avisos.")}
         </p>
       </header>

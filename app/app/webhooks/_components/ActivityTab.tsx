@@ -399,13 +399,13 @@ function ActionLine({ action, run }: { action: AutomationRuleRunActionResult; ru
 
   const icon =
     action.status === "success" ? (
-      <Check className="h-4 w-4 shrink-0 text-success" />
+      <Check aria-hidden="true" className="h-4 w-4 shrink-0 text-success" />
     ) : action.status === "failed" ? (
-      <X className="h-4 w-4 shrink-0 text-error" />
+      <X aria-hidden="true" className="h-4 w-4 shrink-0 text-error" />
     ) : action.status === "postponed" ? (
-      <ClockCountdown className="h-4 w-4 shrink-0 text-muted-foreground" />
+      <ClockCountdown aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
     ) : (
-      <SkipForward className="h-4 w-4 shrink-0 text-muted-foreground" />
+      <SkipForward aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
     );
 
   // A explicação vale TAMBÉM em `failed` — era aqui que os motivos da ação de
@@ -440,7 +440,7 @@ function ActionLine({ action, run }: { action: AutomationRuleRunActionResult; ru
             {detalheTecnico ? (
               // Subordinado à frase, e não no lugar dela: ver a decisão escrita
               // em `detalheTecnicoDe`.
-              <p className="break-words text-[11px] text-muted-foreground">
+              <p className="break-words text-xs text-muted-foreground">
                 {t("Detalhe técnico:")} {detalheTecnico}
               </p>
             ) : null}
@@ -458,7 +458,7 @@ function ActionLine({ action, run }: { action: AutomationRuleRunActionResult; ru
                 })
               }
             >
-              <PaperPlaneTilt /> {t("Reenviar")}
+              <PaperPlaneTilt aria-hidden="true" /> {t("Reenviar")}
             </Button>
           ) : null}
         </div>
@@ -466,12 +466,12 @@ function ActionLine({ action, run }: { action: AutomationRuleRunActionResult; ru
         // Pular e adiar também precisam de razão visível: o ícone sozinho fazia
         // "não fiz nada" parecer "fiz e deu certo, só sem alarde".
         <div className="ml-6 rounded-sm bg-muted px-2 py-1.5">
-          <p className="break-words text-xs text-muted-foreground">
+          <p className="break-words text-xs text-muted-foreground tabular-nums">
             {explicacao}
             {retorno ? ` ${t("Nova tentativa em")} ${retorno}.` : null}
           </p>
           {detalheTecnico ? (
-            <p className="break-words text-[11px] text-muted-foreground">
+            <p className="break-words text-xs text-muted-foreground">
               {t("Detalhe técnico:")} {detalheTecnico}
             </p>
           ) : null}
@@ -497,7 +497,7 @@ export function ActivityTab() {
           disabled={isRefetching}
           className="w-full sm:w-auto"
         >
-          <ArrowsClockwise className={cn(isRefetching && "animate-spin")} /> {t("Atualizar")}
+          <ArrowsClockwise aria-hidden="true" className={cn(isRefetching && "animate-spin")} /> {t("Atualizar")}
         </Button>
       </div>
 
@@ -527,7 +527,7 @@ export function ActivityTab() {
                   </CardTitle>
                   <Badge variant={statusBadgeVariant(run.status)}>{statusBadgeLabel(run.status, t)}</Badge>
                 </div>
-                <p className="text-xs text-muted-foreground">{relativeCreatedAt(run.created_at, localeDaData)}</p>
+                <p className="text-xs text-muted-foreground tabular-nums">{relativeCreatedAt(run.created_at, localeDaData)}</p>
               </CardHeader>
               <CardContent className="space-y-2">
                 {run.actions_result.map((action, idx) => (

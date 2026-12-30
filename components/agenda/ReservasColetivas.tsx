@@ -12,7 +12,7 @@ import type { AgendamentoListado } from "@/lib/agenda/consulta";
 import { DetalheDoCompromisso } from "./DetalheDoCompromisso";
 
 const PUBLICATION: Record<string, string> = { not_configured: "Somente no CRM", pending: "Publicação pendente", synced: "Publicado no Google", failed: "Falha de publicação", conflict: "Conflito com o Google", removed: "Remoção confirmada no Google" };
-const field = "rounded-md border border-border bg-surface-elevated p-2 text-sm";
+const field = "rounded-md border border-input bg-surface-elevated px-3 py-2 text-sm tabular-nums text-text transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring";
 function instanteCivil(value: string, zone: string) {
   const [date = "", time = "00:00"] = value.split("T"); const [year = Number.NaN, month = Number.NaN, day = Number.NaN] = date.split("-").map(Number); const [hour = 0, minute = 0] = time.split(":").map(Number);
   return instanteDe({ ano: year, mes: month, dia: day, hora: hour, minuto: minute }, zone);
@@ -32,8 +32,8 @@ export function ReservasColetivas({ today, zone, canWrite }: { today: string; zo
     const members = groups.get(row.servico.occurrence_id) ?? []; members.push(row); groups.set(row.servico.occurrence_id, members);
   }
   async function execute(action: () => Promise<unknown>) { setBusy(true); try { await action(); setEditing(null); await query.refetch(); void qc.invalidateQueries({ queryKey: ["agenda"] }); } catch (e) { showApiError(e); } finally { setBusy(false); } }
-  return <details className="shrink-0 rounded-md border border-border p-3" open={opened} onToggle={(e) => setOpened(e.currentTarget.open)}>
-    <summary className="cursor-pointer font-medium">{t("Turmas e reservas coletivas")}</summary>
+  return <details className="shrink-0 rounded-lg border border-border bg-surface p-3" open={opened} onToggle={(e) => setOpened(e.currentTarget.open)}>
+    <summary className="cursor-pointer text-sm font-medium">{t("Turmas e reservas coletivas")}</summary>
     {opened && <div className="max-h-80 space-y-3 overflow-y-auto pt-3"><label className="block space-y-1">{t("Semana a partir de")} <input className={field} type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)}/></label>
       <p className="text-xs text-text-muted">{t("Cada pessoa tem sua reserva. Remarcar ou cancelar aqui afeta somente a pessoa escolhida.")}</p>
       {query.isError && <div role="alert"><p>{t("Não foi possível ler as reservas coletivas.")}</p><Button variant="outline" onClick={() => void query.refetch()}>{t("Tentar novamente")}</Button></div>}
@@ -41,8 +41,8 @@ export function ReservasColetivas({ today, zone, canWrite }: { today: string; zo
       {(query.data?.length ?? 0) >= 500 && <p role="status">{t("A consulta atingiu 500 reservas. Os totais abaixo incluem somente esta consulta.")}</p>}
       {query.isSuccess && groups.size === 0 && <p>{t("Nenhuma reserva coletiva neste período.")}</p>}
       {[...groups.entries()].map(([id, rows]) => { const first = rows[0]; if (!first) return null; return <section className="space-y-2 rounded-md border p-3" key={id}>
-        <h3 className="font-medium">{first.tipo?.nome ?? first.titulo} · {new Date(first.iniciaEm).toLocaleString(locale, { timeZone: first.fuso })}</h3>
-        <p className="text-sm">{rows.filter((r) => r.situacao === "pending" || r.situacao === "confirmed").length} {t("pessoas nesta consulta")} · {t("Regra guardada na reserva:")} {first.servico!.capacity_limit == null ? t("Sem limite automático") : first.servico!.capacity_limit}</p>
+        <h3 className="font-medium tabular-nums">{first.tipo?.nome ?? first.titulo} · {new Date(first.iniciaEm).toLocaleString(locale, { timeZone: first.fuso })}</h3>
+        <p className="text-sm tabular-nums text-text-muted">{rows.filter((r) => r.situacao === "pending" || r.situacao === "confirmed").length} {t("pessoas nesta consulta")} · {t("Regra guardada na reserva:")} {first.servico!.capacity_limit == null ? t("Sem limite automático") : first.servico!.capacity_limit}</p>
         <ul>{rows.map((r) => <li className="space-y-2 border-t py-2" key={r.id}>
           <div className="flex flex-wrap items-center justify-between gap-2"><span>{r.servico!.participant_name ?? r.contatoNome} · {t(r.situacao === "pending" ? "Reservado, aguardando confirmação" : r.situacao === "confirmed" ? "Confirmada" : "Encerrada")} · {t(PUBLICATION[r.servico!.google_publication] ?? "Publicação pendente")}</span>
             <Button variant="outline" size="sm" onClick={() => setDetailId(r.id)}>{t("Ver reserva e publicação")}</Button>

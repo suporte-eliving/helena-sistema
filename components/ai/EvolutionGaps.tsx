@@ -216,11 +216,11 @@ export function EvolutionGaps({
           <Card className="flex items-start gap-3 p-5">
             <Warning size={20} className="mt-0.5 shrink-0 text-warning-fg" aria-hidden />
             <div className="min-w-0 flex-1">
-              <p className="text-sm leading-relaxed">{l.texto}</p>
+              <p className="text-sm leading-relaxed tabular-nums">{l.texto}</p>
               {l.href && (
                 <Link
                   href={l.href}
-                  className="mt-2 inline-block text-sm font-medium text-accent underline underline-offset-4"
+                  className="mt-2 inline-block rounded-xs text-sm font-medium text-accent underline underline-offset-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {l.cta}
                 </Link>

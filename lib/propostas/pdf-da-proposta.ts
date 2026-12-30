@@ -15,6 +15,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
+import { subtotalDoItem } from "./total";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import {
   montarDocumentoDaProposta,
@@ -77,23 +78,39 @@ export async function montarPdfDaProposta(
 ): Promise<PdfDaProposta> {
   const t = opcoes.t;
 
-  const { data: itens } = await admin
+  const { data: itens, error: erroItens, count: totalDeItens } = await admin
     .from("crm_proposal_items")
-    .select("*")
+    .select("*", { count: "exact" })
     .eq("organization_id", orgId)
     .eq("proposal_id", proposta.id)
     .order("position");
-  const listaDeItens = (itens ?? []) as unknown as ItemDaPropostaParaPdf[];
+  if (erroItens || !Array.isArray(itens) || totalDeItens !== itens.length) {
+    return { ok: false, motivo: t("Não foi possível carregar os dados do documento agora.") };
+  }
+  const listaDeItens = itens as unknown as ItemDaPropostaParaPdf[];
+  // A proposta e os itens são lidos separadamente. Não emitir um documento
+  // com o total divergente das linhas nem transformar preço pendente em zero.
+  const totalDosItens = listaDeItens.reduce((soma, item) => soma + (subtotalDoItem(item) ?? 0), 0);
+  if (totalDosItens !== proposta.total_cents) {
+    return { ok: false, motivo: t("A proposta mudou desde que você abriu. Recarregue antes de editar.") };
+  }
+  if (!opcoes.permitirPendencias && listaDeItens.some((item) => item.preco_unitario_cents === null)) {
+    return { ok: false, motivo: t("Não foi possível carregar os dados do documento agora.") };
+  }
 
-  const { data: contatoParaDoc } = proposta.template_slug && proposta.contact_id
+  // Corpo e cabeçalho usam a mesma leitura do destinatário.
+  const { data: contato, error: erroContato } = proposta.contact_id
     ? await admin
         .from("contacts")
-        .select("name, display_name")
+        .select("name, display_name, email, phone_number")
         .eq("organization_id", orgId)
         .eq("id", proposta.contact_id)
         .maybeSingle()
-    : { data: null };
-  const documento = await montarDocumentoDaProposta(admin, orgId, proposta, contatoParaDoc ?? null);
+    : { data: null, error: null };
+  if (erroContato) {
+    return { ok: false, motivo: t("Não foi possível carregar os dados do documento agora.") };
+  }
+  const documento = await montarDocumentoDaProposta(admin, orgId, proposta, contato ?? null);
   // Sem `template_slug` não há documento, e o que o cliente recebia nesse caso
   // era o PDF legado — sem as seções do modelo. É a diferença que o gestor não
   // consegue ver na tela, e a mesma recusa serve ao envio e à prévia (C1 da
@@ -143,20 +160,12 @@ export async function montarPdfDaProposta(
     }
   }
 
-  const { data: contato } = await admin
-    .from("contacts")
-    .select("name, display_name, email, phone_number")
-    .eq("organization_id", orgId)
-    .eq("id", proposta.contact_id)
-    .maybeSingle();
   const marca = await marcaDaOrganizacaoParaPdf(admin, orgId);
 
   const itensDoPdf = listaDeItens.map((it) => ({
     descricao: it.descricao,
     quantidade: it.quantidade,
-    // `?? 0` só fecha o tipo: no `@react-pdf` a conta é a mesma com `null`
-    // (a trava de `pricing_status` já recusou o item sem preço antes daqui).
-    precoUnitarioCents: it.preco_unitario_cents ?? 0,
+    precoUnitarioCents: it.preco_unitario_cents,
     descontoCents: it.desconto_cents,
     imagemUrl: it.product_id ? (imagensPorProduto.get(it.product_id) ?? null) : null,
   }));

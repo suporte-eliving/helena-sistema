@@ -91,7 +91,7 @@ export function TeamInvitesClient({ canManage }: Props) {
       {invites.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("Nenhum convite enviado.")}</p>
       ) : (
-        <div className="overflow-x-auto rounded-md border">
+        <div className="overflow-x-auto rounded-lg border border-border bg-surface">
           <Table className="max-md:block">
             <TableHeader className="max-md:hidden">
               <TableRow>
@@ -140,8 +140,8 @@ export function TeamInvitesClient({ canManage }: Props) {
                         <span className="text-sm text-muted-foreground">{t("Sim")}</span>
                       ) : (
                         <div className="flex flex-col gap-1">
-                          <span className="flex items-center gap-1 text-sm text-destructive">
-                            <Warning size={14} weight="fill" />
+                          <span className="flex items-center gap-1 text-sm text-error-fg">
+                            <Warning size={14} weight="fill" aria-hidden="true" />
                             {t("Não saiu")}
                           </span>
                           {emAberto && inv.accept_url ? (
@@ -151,24 +151,24 @@ export function TeamInvitesClient({ canManage }: Props) {
                               className="w-fit gap-1 text-xs md:h-7"
                               onClick={() => copyLink(inv.accept_url!)}
                             >
-                              <Copy size={13} />
+                              <Copy size={13} aria-hidden="true" />
                               {t("Copiar link")}
                             </Button>
                           ) : null}
                         </div>
                       )}
                     </TableCell>
-                    <TableCell className="text-sm text-muted-foreground max-md:hidden">
+                    <TableCell className="text-sm tabular-nums text-muted-foreground max-md:hidden">
                       {new Date(inv.last_sent_at).toLocaleString(tagDoIdioma)}
                       {inv.resend_count > 0 ? (
-                        <span className="ml-1 text-xs">
+                        <span className="ml-1 text-xs tabular-nums">
                           ({t("reenviado")} {inv.resend_count}×)
                         </span>
                       ) : null}
                     </TableCell>
                     <TableCell
                       data-rotulo={t("Expira em")}
-                      className="text-sm text-muted-foreground max-md:flex-auto max-md:p-0 max-md:text-xs max-md:before:mr-1.5 max-md:before:text-muted-foreground max-md:before:content-[attr(data-rotulo)]"
+                      className="text-sm tabular-nums text-muted-foreground max-md:flex-auto max-md:p-0 max-md:text-xs max-md:before:mr-1.5 max-md:before:text-muted-foreground max-md:before:content-[attr(data-rotulo)]"
                     >
                       {inv.status === "aceito"
                         ? "—"
@@ -178,12 +178,12 @@ export function TeamInvitesClient({ canManage }: Props) {
                       {inv.inviter_name ?? "—"}
                     </TableCell>
                     {canManage ? (
-                      <TableCell className="max-md:ml-auto max-md:p-0">
+                      <TableCell className="text-right max-md:ml-auto max-md:p-0">
                         {emAberto ? (
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                               <Button variant="ghost" size="icon" aria-label={t("Ações")}>
-                                <DotsThree size={20} />
+                                <DotsThree size={20} aria-hidden="true" />
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
@@ -198,12 +198,12 @@ export function TeamInvitesClient({ canManage }: Props) {
                                   }
                                 }}
                               >
-                                <ArrowsClockwise size={16} />
+                                <ArrowsClockwise size={16} aria-hidden="true" />
                                 {t("Reenviar")}
                               </DropdownMenuItem>
                               {inv.accept_url ? (
                                 <DropdownMenuItem onClick={() => copyLink(inv.accept_url!)}>
-                                  <Copy size={16} />
+                                  <Copy size={16} aria-hidden="true" />
                                   {t("Copiar link")}
                                 </DropdownMenuItem>
                               ) : null}

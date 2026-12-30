@@ -82,16 +82,18 @@ function relativeDate(iso: string, locale: Locale): string {
 export function IncidentsTableSkeleton() {
   const t = useT();
   return (
-    <div className="rounded-md border">
+    <div className="overflow-x-auto rounded-lg border bg-card">
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead className="w-[140px]">{t("Quando")}</TableHead>
-            <TableHead>{t("Tipo")}</TableHead>
-            <TableHead className="w-[160px]">Tenant</TableHead>
-            <TableHead className="w-[110px]">{t("Severidade")}</TableHead>
-            <TableHead className="w-[120px]">{t("Status")}</TableHead>
-            <TableHead className="w-[60px]" />
+            <TableHead className="w-[140px] normal-case tracking-normal">{t("Quando")}</TableHead>
+            <TableHead className="normal-case tracking-normal">{t("Tipo")}</TableHead>
+            <TableHead className="w-[160px] normal-case tracking-normal">Tenant</TableHead>
+            <TableHead className="w-[110px] normal-case tracking-normal">{t("Severidade")}</TableHead>
+            <TableHead className="w-[120px] normal-case tracking-normal">{t("Status")}</TableHead>
+            <TableHead className="w-[64px]">
+              <span className="sr-only">{t("Ações")}</span>
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -143,22 +145,24 @@ export function IncidentsTable({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-md border">
+      <div className="overflow-x-auto rounded-lg border bg-card">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="w-[140px]">{t("Quando")}</TableHead>
-              <TableHead>{t("Tipo")}</TableHead>
-              <TableHead className="w-[160px]">Tenant</TableHead>
-              <TableHead className="w-[110px]">{t("Severidade")}</TableHead>
-              <TableHead className="w-[120px]">{t("Status")}</TableHead>
-              <TableHead className="w-[60px]" />
+              <TableHead className="w-[140px] normal-case tracking-normal">{t("Quando")}</TableHead>
+              <TableHead className="normal-case tracking-normal">{t("Tipo")}</TableHead>
+              <TableHead className="w-[160px] normal-case tracking-normal">Tenant</TableHead>
+              <TableHead className="w-[110px] normal-case tracking-normal">{t("Severidade")}</TableHead>
+              <TableHead className="w-[120px] normal-case tracking-normal">{t("Status")}</TableHead>
+              <TableHead className="w-[64px]">
+                <span className="sr-only">{t("Ações")}</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {data.map((row) => (
               <TableRow key={row.id}>
-                <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                <TableCell className="text-xs text-muted-foreground whitespace-nowrap tabular-nums">
                   {relativeDate(row.created_at, localeDaData)}
                 </TableCell>
                 <TableCell className="font-mono text-xs">{row.type}</TableCell>
@@ -175,10 +179,10 @@ export function IncidentsTable({
                 <TableCell>
                   <StatusBadge status={row.status as IncidentStatus} />
                 </TableCell>
-                <TableCell>
+                <TableCell className="text-right">
                   <Link
                     href={`/admin/incidents/${row.id}`}
-                    className="text-xs font-medium text-accent hover:underline"
+                    className="rounded-sm px-1.5 py-1 text-xs font-medium text-accent underline-offset-2 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {t("Ver")}
                   </Link>

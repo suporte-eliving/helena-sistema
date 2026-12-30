@@ -55,9 +55,9 @@ export default async function MetaAdsSettingsPage() {
   const t = (texto: string) => traduzir(texto, idioma);
 
   return (
-    <div className="flex h-full flex-col gap-6 overflow-y-auto p-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{t("Meta Ads")}</h1>
+    <div className="mx-auto flex h-full w-full max-w-3xl flex-col gap-6 overflow-y-auto p-4 sm:p-6">
+      <header className="space-y-1">
+        <h1 className="text-balance text-2xl font-semibold tracking-tight">{t("Meta Ads")}</h1>
         <p className="max-w-2xl text-sm text-muted-foreground">
           {t(
             "Conecte um token de acesso para o sistema ler o desempenho das suas campanhas e mostrá-lo em Análise › Meta Ads. É uma conexão só de leitura: nada é criado, pausado ou alterado na sua conta de anúncios.",
@@ -65,7 +65,7 @@ export default async function MetaAdsSettingsPage() {
         </p>
       </header>
 
-      <div className="rounded-md border border-sky-500/40 bg-sky-500/10 p-4 text-sm">
+      <div className="rounded-md border border-info/40 bg-info-bg p-4 text-sm text-info-fg">
         {/*
           A permissão exata está escrita aqui porque é o erro nº 1 desta
           integração: um token gerado sem `ads_read` conecta, salva, e só falha

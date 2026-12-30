@@ -77,10 +77,13 @@ export function ForgotPasswordForm() {
           autoComplete="email"
           autoFocus
           aria-invalid={errors.email ? true : undefined}
+          aria-describedby={errors.email ? "forgot-email-error" : undefined}
           {...register("email")}
         />
         {errors.email && (
-          <p className="text-xs text-destructive">{t(errors.email.message ?? "")}</p>
+          <p id="forgot-email-error" role="alert" className="text-xs text-error-fg">
+            {t(errors.email.message ?? "")}
+          </p>
         )}
       </div>
       {serverError && (

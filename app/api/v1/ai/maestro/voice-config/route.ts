@@ -79,24 +79,13 @@ async function carregarConfiguracaoDeVoz(
   const googleExibida = googleAtivaSemErro ?? googleCreds[0] ?? null;
 
   const hasGoogleKey = Boolean(googleAtivaSemErro);
-  const hasOpenAi = creds.some((c) => c.provider === "openai" && c.validation_error === null);
-  const hasElevenLabs = creds.some(
-    (c) => c.provider === "elevenlabs" && c.validation_error === null,
-  );
-
-  const activeEnginePreview = hasGoogleKey
-    ? "google_chirp3_hd"
-    : hasOpenAi
-      ? "openai_tts_fallback"
-      : hasElevenLabs
-        ? "elevenlabs_fallback"
-        : "none";
+  const activeEnginePreview = hasGoogleKey ? "google_chirp3_hd" : "none";
 
   return {
     voice_name: preferencia.voiceName,
     speaking_rate: preferencia.speakingRate,
     auto_listen: preferencia.autoListen,
-    always_speak: preferencia.alwaysSpeak,
+    always_speak: false,
     has_google_key: hasGoogleKey,
     google_credential_id: googleExibida?.id ?? null,
     google_key_label: googleExibida?.label ?? null,
@@ -104,7 +93,7 @@ async function carregarConfiguracaoDeVoz(
     google_key_validated: Boolean(
       googleExibida && googleExibida.validated_at && googleExibida.validation_error === null,
     ),
-    has_openai_fallback: hasOpenAi,
+    has_openai_fallback: false,
     active_engine_preview: activeEnginePreview,
     voices: CHIRP3_HD_VOICES,
   };

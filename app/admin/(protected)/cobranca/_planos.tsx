@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -48,6 +49,12 @@ const AVISO_DE_CAMPOS =
 const centavos = (v: string) => Math.round(Number(v.replace(",", ".")) * 100);
 const inteiroOuNulo = (v: string) => (v.trim() === "" ? null : Number(v));
 const decimal = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
+
+function textoSemPlanos(traduzido: string): string {
+  return traduzido
+    .replace("no formulário acima", "no formulário")
+    .replace("en el formulario de arriba", "en el formulario");
+}
 
 /** O corpo que as rotas de plano recebem. Campo de limite vazio = sem limite (null). */
 function corpoDoPlano(c: Campos) {
@@ -127,22 +134,22 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_1fr]">
-      <form onSubmit={salvar} className="space-y-3 rounded-lg border p-4" aria-label={editando ? t("Editar plano") : t("Novo plano")}>
+      <form onSubmit={salvar} className="space-y-3 rounded-lg border bg-card p-5" aria-label={editando ? t("Editar plano") : t("Novo plano")}>
         <h3 className="text-sm font-semibold">{editando ? t("Editar plano") : t("Novo plano")}</h3>
         <div className="space-y-1">
           <Label htmlFor="plano-nome">{t("Nome do plano")}</Label>
           <Input id="plano-nome" maxLength={60} {...campo("nome")} />
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1">
+        <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="plano-preco">{t("Preço (R$)")}</Label>
-            <Input id="plano-preco" inputMode="decimal" {...campo("preco")} />
+            <Input id="plano-preco" inputMode="decimal" className="tabular-nums" {...campo("preco")} />
           </div>
-          <div className="space-y-1">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="plano-intervalo">{t("Intervalo de cobrança")}</Label>
             <select
               id="plano-intervalo"
-              className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+              className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               value={campos.intervalo}
               onChange={(e) => setCampos({ ...campos, intervalo: e.target.value as Intervalo })}
             >
@@ -153,24 +160,24 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
         </div>
         <div className="space-y-1">
           <Label htmlFor="plano-trial">{t("Dias de teste grátis")}</Label>
-          <Input id="plano-trial" inputMode="numeric" aria-describedby="plano-trial-dica" {...campo("trial_dias")} />
+          <Input id="plano-trial" inputMode="numeric" className="tabular-nums" aria-describedby="plano-trial-dica" {...campo("trial_dias")} />
           <p id="plano-trial-dica" className="text-xs text-muted-foreground">
             {t("0 = entrada paga: a empresa que entra neste plano fica suspensa até o primeiro pagamento.")}
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1">
+        <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="plano-assentos">{t("Máximo de pessoas")}</Label>
-            <Input id="plano-assentos" inputMode="numeric" {...campo("max_assentos")} />
+            <Input id="plano-assentos" inputMode="numeric" className="tabular-nums" {...campo("max_assentos")} />
           </div>
-          <div className="space-y-1">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="plano-canais">{t("Máximo de números conectados")}</Label>
-            <Input id="plano-canais" inputMode="numeric" {...campo("max_canais")} />
+            <Input id="plano-canais" inputMode="numeric" className="tabular-nums" {...campo("max_canais")} />
           </div>
         </div>
         <div className="space-y-1">
           <Label htmlFor="plano-ia">{t("Teto de uso de IA por mês (US$)")}</Label>
-          <Input id="plano-ia" inputMode="decimal" {...campo("teto_ia")} />
+          <Input id="plano-ia" inputMode="decimal" className="tabular-nums" {...campo("teto_ia")} />
         </div>
         <p className="text-xs text-muted-foreground">{t("Deixe um limite vazio para não limitar.")}</p>
         <div className="flex flex-wrap gap-2">
@@ -185,13 +192,13 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
         </div>
       </form>
 
-      <div className="space-y-2">
+      <div className="space-y-3">
         {/* O critério do gatilho da 0679 (doc 146): com plano oferecido e sem padrão, quem se cadastra é obrigado a escolher. */}
         {cadastroExigeEscolhaDePlano({
           padraoId: planos.find((p) => p.padrao_no_cadastro && !p.arquivado_em)?.id ?? null,
           oferecidos: planos.filter((p) => p.oferecido_ao_cliente && !p.arquivado_em),
         }) && (
-          <p role="status" className="rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm dark:border-amber-500/30 dark:bg-amber-950/20">
+          <p role="status" className="rounded-md border border-warning/35 bg-warning-bg px-3.5 py-2.5 text-sm text-warning-fg">
             {t("Nenhum plano está marcado para o cadastro. Quem se cadastra precisa escolher um plano, o “Entrar com Google” some da tela de cadastro e empresas criadas sem plano pela integração são recusadas. Use “Usar no cadastro” em um plano.")}
           </p>
         )}
@@ -200,23 +207,27 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
         </p>
         {planos.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            {t("Nenhum plano ainda. Crie o primeiro no formulário acima: nome, preço, dias de teste grátis e, se quiser, os limites. Depois atribua-o a cada empresa no painel dela, em Tenants.")}
+            {textoSemPlanos(
+              t(
+                "Nenhum plano ainda. Crie o primeiro no formulário acima: nome, preço, dias de teste grátis e, se quiser, os limites. Depois atribua-o a cada empresa no painel dela, em Tenants.",
+              ),
+            )}
           </p>
         ) : (
-          <ul className="space-y-2">
+          <ul className="space-y-2.5">
             {planos.map((p) => (
-              <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
-                <div className="min-w-0 space-y-0.5">
-                  <p className="font-medium">
-                    {p.nome}
-                    {p.padrao_no_cadastro && <span className="ml-2 rounded-md bg-muted px-1.5 py-0.5 text-xs">{t("Plano do cadastro")}</span>}
-                    {p.arquivado_em && <span className="ml-2 rounded-md bg-muted px-1.5 py-0.5 text-xs">{t("Arquivado")}</span>}
-                    {!p.oferecido_ao_cliente && <span className="ml-2 rounded-md bg-muted px-1.5 py-0.5 text-xs">{t("Só você atribui")}</span>}
-                  </p>
-                  <p className="text-muted-foreground">
+              <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4 text-sm">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium text-foreground">{p.nome}</span>
+                    {p.padrao_no_cadastro && <Badge variant="info">{t("Plano do cadastro")}</Badge>}
+                    {p.arquivado_em && <Badge variant="neutral">{t("Arquivado")}</Badge>}
+                    {!p.oferecido_ao_cliente && <Badge variant="neutral">{t("Só você atribui")}</Badge>}
+                  </div>
+                  <p className="text-muted-foreground tabular-nums">
                     {brl.format(p.preco_cents / 100)} {p.intervalo === "mes" ? t("por mês") : t("por ano")} · {p.trial_dias} {t("dias de teste")}
                   </p>
-                  <p className="text-muted-foreground">
+                  <p className="text-xs text-muted-foreground tabular-nums">
                     {t("Pessoas")}: {limite(p.max_assentos)} · {t("Números conectados")}: {limite(p.max_canais)} · {t("IA")}:{" "}
                     {p.teto_ia_usd_cents === null ? t("sem limite") : usd.format(p.teto_ia_usd_cents / 100)}
                   </p>

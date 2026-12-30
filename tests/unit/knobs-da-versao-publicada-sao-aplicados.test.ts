@@ -54,19 +54,24 @@ function camposDaConfig(): string[] {
   return [...src.slice(ini, fim).matchAll(/^ {2}(\w+)\??:/gm)].map((m) => m[1]!);
 }
 
-/** Arquivos que leem o campo, fora do próprio módulo que o carrega. */
+// A árvore só precisa ser lida uma vez para todos os campos publicados.
+let candidatos: Map<string, string> | undefined;
 function consumidoresDe(campo: string): string[] {
-  try {
-    const saida = execFileSync(
+  if (!candidatos) {
+    const arquivos = execFileSync(
       "git",
-      ["grep", "-l", "-e", `agentConfig.${campo}`, "-e", `agentConfig?.${campo}`, "--", "lib", "workers", "app"],
+      ["grep", "-lF", "-z", "-e", "agentConfig", "--", "lib", "workers", "app"],
       { cwd: RAIZ, encoding: "utf8" },
-    );
-    return saida.split("\n").filter((f) => f !== "" && !f.includes("agent-config"));
-  } catch {
-    // `git grep` sai com 1 quando não encontra nada — ausência, não falha.
-    return [];
+    ).split("\0").filter((f) => f !== "" && !f.includes("agent-config"));
+    candidatos = new Map(arquivos.map((f) => [f, readFileSync(path.join(RAIZ, f), "utf8")]));
   }
+  const encontrados: string[] = [];
+  for (const [arquivo, fonte] of candidatos) {
+    if (fonte.includes("agentConfig." + campo) || fonte.includes("agentConfig?." + campo)) {
+      encontrados.push(arquivo);
+    }
+  }
+  return encontrados;
 }
 
 describe("knobs da versão publicada", () => {

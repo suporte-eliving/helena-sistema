@@ -73,15 +73,17 @@ export default async function MarcaDaOrganizacaoPage() {
   const perfil = perfilDoPais(data?.country);
 
   return (
-    <div className="flex h-full flex-col gap-6 overflow-y-auto p-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{traduzir("Marca", idioma)}</h1>
+    <div className="mx-auto flex h-full w-full max-w-4xl flex-col gap-6 overflow-y-auto p-4 sm:p-6">
+      <header className="space-y-1">
+        <h1 className="text-balance text-2xl font-semibold tracking-tight">{traduzir("Marca", idioma)}</h1>
         <p className="max-w-2xl text-sm text-muted-foreground">
           {traduzir("O nome e a cor que a sua empresa mostra para quem trabalha aqui dentro.", idioma)}
         </p>
       </header>
 
       <AbasDaMarca
+        key={activeOrg.orgId}
+        orgId={activeOrg.orgId}
         identidadeVisual={
           <FormularioDaMarcaDaOrganizacao
             gravada={{

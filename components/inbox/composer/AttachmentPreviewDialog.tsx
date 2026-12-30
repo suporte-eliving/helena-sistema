@@ -112,7 +112,7 @@ export function AttachmentPreviewDialog({
         onClick={() => onRemove(indice, caption.trim())}
         disabled={sending}
         aria-label={t("Remover imagem")}
-        className="absolute -right-1.5 -top-1.5 rounded-full border border-border bg-background p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-50"
+        className="absolute -right-1.5 -top-1.5 rounded-full border border-border bg-background p-0.5 text-muted-foreground transition-colors duration-fast ease-out hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
       >
         <X size={12} weight="bold" aria-hidden />
       </button>
@@ -135,7 +135,7 @@ export function AttachmentPreviewDialog({
               <FileText size={28} weight="duotone" className="text-primary" aria-hidden />
               <div className="text-sm">
                 <p className="font-medium">{capa.file.name}</p>
-                <p className="text-xs text-muted-foreground">{formatBytes(capa.file.size)}</p>
+                <p className="text-xs tabular-nums text-muted-foreground">{formatBytes(capa.file.size)}</p>
               </div>
             </div>
           )}

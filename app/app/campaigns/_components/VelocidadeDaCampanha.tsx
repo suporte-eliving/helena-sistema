@@ -71,8 +71,10 @@ export function VelocidadeDaCampanha({
         {opcoes.map((o) => (
           <label
             key={o.v}
-            className={`flex cursor-pointer items-start gap-2 rounded-md border p-3 text-sm ${
-              valor === o.v ? "border-primary bg-primary/5" : "border-border"
+            className={`flex cursor-pointer items-start gap-2 rounded-md border p-3 text-sm transition-[background-color,border-color] duration-150 ease-out has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${
+              valor === o.v
+                ? "border-primary bg-primary/5"
+                : "border-border hover:border-border-strong"
             }`}
           >
             <input
@@ -85,8 +87,8 @@ export function VelocidadeDaCampanha({
               aria-label={o.titulo}
             />
             <span className="space-y-1">
-              <span className="block font-medium">{o.titulo}</span>
-              <span className="block text-muted-foreground">{o.texto}</span>
+              <span className="block font-medium text-text">{o.titulo}</span>
+              <span className="block text-muted-foreground tabular-nums">{o.texto}</span>
             </span>
           </label>
         ))}

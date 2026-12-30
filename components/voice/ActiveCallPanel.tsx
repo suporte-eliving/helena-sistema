@@ -171,21 +171,21 @@ export function ActiveCallPanel() {
         {avisoDeMidia ? (
           <p
             role="status"
-            className={`flex items-center gap-1 text-[11px] ${
+            className={`flex items-center gap-1 text-xs ${
               avisoDeMidia.grave ? "font-medium text-destructive" : "text-muted-foreground"
             }`}
           >
             {avisoDeMidia.grave ? (
-              <Warning size={11} weight="fill" className="shrink-0" aria-hidden />
+              <Warning size={12} weight="fill" className="shrink-0" aria-hidden="true" />
             ) : (
-              <CircleNotch size={11} weight="bold" className="shrink-0 animate-spin" aria-hidden />
+              <CircleNotch size={12} weight="bold" className="shrink-0 animate-spin" aria-hidden="true" />
             )}
             <span className="truncate">{avisoDeMidia.texto}</span>
             {avisoDeMidia.ouvirAqui ? (
               <button
                 type="button"
                 onClick={ouvirAqui}
-                className="ml-1 shrink-0 font-semibold text-foreground underline underline-offset-2"
+                className="ml-1 shrink-0 rounded-sm font-semibold text-foreground underline underline-offset-2 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {avisoDeMidia.ouvirAqui}
               </button>

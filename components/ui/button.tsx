@@ -18,25 +18,16 @@ import { cn } from "@/lib/utils";
 const buttonVariants = cva(
   [
     "inline-flex items-center justify-center gap-2 whitespace-nowrap",
-    "rounded-sm font-medium",
-    // `transform` SAIU da lista, e `translate` não entrou no lugar.
-    //
-    // O recuo do toque é `active:translate-y-px`, lá embaixo. No Tailwind 4 essa
-    // classe compila para a propriedade INDIVIDUAL `translate`, não para
-    // `transform` — então `transform` nesta lista era uma propriedade que nunca
-    // muda, pedindo transição para nada.
-    //
-    // E `translate` fica fora de propósito: o recuo do `:active` é o único
-    // retorno INSTANTÂNEO da interface — é ele que faz o botão parecer apertado
-    // em vez de clicado. A lei pede 80ms, que nem existe na tabela de durações
-    // dela própria; transicionar em `duration-fast` (120ms) deixaria a descida
-    // E a subida arrastadas, que é o oposto do que o recuo comunica.
-    "transition-[background-color,border-color,color,box-shadow]",
+    "rounded-md font-medium",
+    // Transição explícita sem `transition-all`: `scale` entra na lista porque no
+    // Tailwind 4 `active:scale-[0.98]` compila para a propriedade individual `scale`,
+    // garantindo feedback tátil imediato ao pressionar sem afetar layout.
+    "transition-[background-color,border-color,color,box-shadow,scale]",
     "duration-fast ease-out",
     "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-bg",
     "disabled:pointer-events-none disabled:opacity-50",
     "[&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
-    "active:translate-y-px",
+    "active:scale-[0.98]",
   ].join(" "),
   {
     variants: {
@@ -44,12 +35,12 @@ const buttonVariants = cva(
         primary: "bg-accent text-accent-foreground hover:bg-accent-hover shadow-xs",
         default: "bg-accent text-accent-foreground hover:bg-accent-hover shadow-xs",
         secondary:
-          "bg-surface-elevated text-text border border-border hover:border-accent hover:text-accent",
+          "bg-surface-elevated text-text border border-border hover:border-border-strong hover:bg-surface-elevated/80 shadow-xs",
         outline:
-          "bg-transparent text-text border border-border hover:border-accent hover:text-accent",
-        ghost: "bg-transparent text-text hover:bg-accent-soft hover:text-accent",
-        destructive: "bg-error text-white hover:brightness-95 shadow-xs",
-        link: "bg-transparent text-accent underline underline-offset-4 decoration-1 hover:decoration-2 h-auto p-0",
+          "bg-surface text-text border border-border hover:border-border-strong hover:bg-surface-elevated",
+        ghost: "bg-transparent text-text hover:bg-surface-elevated hover:text-text",
+        destructive: "bg-error text-destructive-foreground hover:brightness-95 shadow-xs",
+        link: "bg-transparent text-accent underline underline-offset-4 decoration-1 hover:decoration-2 h-auto p-0 active:scale-100",
       },
       // Alturas de toque: abaixo de `lg` (mesmo corte que o resto da casca
       // usa pra decidir "é celular/tablet, é mouse") toda variante bate os

@@ -73,7 +73,7 @@ export function LeadEnrichment({
           {(data.rating !== null || data.reviews !== null) && (
             <div>
               <h4 className="text-muted-foreground">{t("Avaliações no Google")}</h4>
-              <p className="mt-1">
+              <p className="mt-1 tabular-nums">
                 {data.rating !== null && <span>{data.rating} / 5</span>}
                 {data.rating !== null && data.reviews !== null && " · "}
                 {data.reviews !== null && (
@@ -130,7 +130,7 @@ export function LeadEnrichment({
             />
           )}
           <div className="space-y-1 border-t pt-2 text-muted-foreground">
-            <p>
+            <p className="tabular-nums">
               {t("Fonte: pesquisa de empresas")}
               {collected &&
                 !Number.isNaN(collected.getTime()) &&

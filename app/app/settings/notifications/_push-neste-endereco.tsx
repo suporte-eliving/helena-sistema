@@ -24,9 +24,9 @@ export function PushProntoNesteEndereco() {
     return (
       <Card
         data-testid="push-status-sem-https"
-        className="border-amber-500/40 bg-amber-50/40 p-4 text-sm dark:bg-amber-900/10"
+        className="border-warning/40 bg-warning-bg p-4 text-sm text-foreground"
       >
-        <p className="font-medium">{t("Nesta instalação, os avisos só aparecem com o site aberto.")}</p>
+        <p className="font-medium text-warning-fg">{t("Nesta instalação, os avisos só aparecem com o site aberto.")}</p>
         <p className="mt-2 text-muted-foreground">
           {t(
             "Este endereço não usa conexão segura (https), e sem ela nenhum navegador entrega aviso com o site fechado. Quem administra o servidor pode ligar um domínio com https.",
@@ -38,7 +38,7 @@ export function PushProntoNesteEndereco() {
   return (
     <Card
       data-testid="push-status-pronto"
-      className="border-amber-500/40 bg-amber-50/40 p-4 text-sm dark:bg-amber-900/10"
+      className="border-info/40 bg-info-bg p-4 text-sm text-info-fg"
     >
       {t(
         "Email ainda não está disponível. In-app (toast) e Push (Chrome) já funcionam para as cinco categorias, inclusive com a aba fechada.",

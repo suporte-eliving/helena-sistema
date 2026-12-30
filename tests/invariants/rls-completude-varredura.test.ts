@@ -75,6 +75,34 @@ interface Excecao {
  * linhas da OUTRA organização, não uma leitura como superusuário.
  */
 const PROVA_PROPRIA: readonly Excecao[] = [
+  ...[
+    "marketing_posts",
+    "marketing_versions",
+    "marketing_deliveries",
+    "marketing_brands",
+    "marketing_destination_grants",
+    "marketing_campaigns",
+    "marketing_calendar_events",
+    "marketing_media_assets",
+    "marketing_post_comments",
+    "marketing_approval_links",
+    "marketing_delivery_attempts",
+    "marketing_metric_snapshots",
+    "marketing_reports",
+    "marketing_report_schedules",
+    "marketing_social_interactions",
+    "marketing_saved_replies",
+    "marketing_operation_costs",
+  ].map((tabela) => ({
+    tabela,
+    razao:
+      "tests/invariants/marketing-rls-isolation.test.ts (9237) — o gestor lê a própria organização e não a outra nos dois sentidos. A suspensão bloqueia o gestor. Agent não lê e escrita direta pela sessão é recusada.",
+  })),
+  ...["marketing_drive_sources", "marketing_drive_scan_folders"].map((tabela) => ({
+    tabela,
+    razao:
+      "tests/invariants/marketing-rls-isolation.test.ts (9237) — fonte e pastas privadas do Drive. O serviço opera em duas empresas. Anon e authenticated não têm privilégios, a consulta como gestor é recusada e a RPC é privada.",
+  })),
   ...["calendar_resources", "calendar_service_schedule", "calendar_service_professionals", "calendar_service_resources", "calendar_service_calendar_sources", "calendar_service_occurrences", "calendar_service_occurrence_resources", "calendar_service_blocks"].map(tabela => ({ tabela, razao: "tests/invariants/agenda-servicos.test.ts — oito tabelas com linhas positivas no tenant próprio, JWT authenticated de duas organizações e contagem zero do vizinho; INSERT/UPDATE/DELETE diretos recusados mesmo para manager. As RPCs mantêm ator, revisão e FKs compostas." })),
   ...["attendant_sectors", "attendant_sector_members"].map(tabela => ({ tabela, razao: "tests/invariants/setores-de-atendimento.test.ts — JWT authenticated de duas organizações: cada uma lê só as próprias linhas (controle positivo nos dois lados); INSERT/DELETE diretos recusados até para manager; FK composta recusa setor de outra organização." })),
   { tabela: "jev_router_decisions", razao: "tests/invariants/jev-roteador-decisoes.test.ts — dois tenants por JWT: leitura local, zero do vizinho; anon sem leitura, authenticated sem escrita; poda com piso no banco." },

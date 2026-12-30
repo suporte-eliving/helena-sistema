@@ -181,6 +181,8 @@ CRONS="
 # FILA DE APROVAÇÃO DE VÍDEOS (Google Drive -> Instagram Reels & TikTok).
 # Sync de pasta a cada 10 min (só grava metadados/legendas, sem baixar MP4) e
 # publicação automática a cada 2 min respeitando grade diária (1..10/dia) e idempotência.
+# Cada rota confere a autorização e o fluxo escolhido no painel antes de acessar dados.
+* * * * *|180|api/v1/cron/marketing-publish
 */10 * * * *|150|api/v1/cron/social-drive-sync
 */2 * * * *|240|api/v1/cron/social-publish
 # RÉGUA DIÁRIA DE VENCIMENTOS (integração NewLauncher / assinaturas).

@@ -381,7 +381,7 @@ export function ScheduleDialog({
               id="tz"
               value={timezone}
               onChange={(e) => setTimezone(e.target.value)}
-              className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+              className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               {FUSOS_OFERECIDOS.map((f) => (
                 <option key={f.codigo} value={f.codigo}>
@@ -733,22 +733,23 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
             ))}
           </div>
         ) : isError ? (
-          <p className="p-4 text-sm text-destructive">Erro ao carregar atendentes.</p>
+          <p role="alert" className="p-4 text-sm text-error-fg">Erro ao carregar atendentes.</p>
         ) : attendants.length === 0 ? (
           <p className="p-4 text-sm text-muted-foreground">
             {t("Nenhum atendente na organização. Convide membros com papel de atendente ou superior.")}
           </p>
         ) : (
+          <div className="overflow-x-auto">
           <Table className="max-md:block">
             <TableHeader className="max-md:hidden">
               <TableRow>
                 <TableHead>{t("Atendente")}</TableHead>
                 {setoresLigado ? <TableHead>{t("Setor")}</TableHead> : null}
                 <TableHead>Status</TableHead>
-                <TableHead>{t("Carga")}</TableHead>
-                <TableHead>{t("Capacidade")}</TableHead>
+                <TableHead className="text-right">{t("Carga")}</TableHead>
+                <TableHead className="text-right">{t("Capacidade")}</TableHead>
                 <TableHead>{t("Horário")}</TableHead>
-                {canManage ? <TableHead className="w-[120px]">{t("Disponível")}</TableHead> : null}
+                {canManage ? <TableHead className="w-[120px] text-right">{t("Disponível")}</TableHead> : null}
               </TableRow>
             </TableHeader>
             <TableBody className="max-md:block">
@@ -788,14 +789,14 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
                         <PresenceBadge attendant={a} />
                       </div>
                     </TableCell>
-                    <TableCell data-rotulo={t("Carga")} className={`max-md:p-0 ${ROTULO_NO_CELULAR}`}>
-                      <span className={load >= capacity ? "font-medium text-destructive" : ""}>
+                    <TableCell data-rotulo={t("Carga")} className={`text-right tabular-nums max-md:p-0 max-md:text-left ${ROTULO_NO_CELULAR}`}>
+                      <span className={load >= capacity ? "font-medium text-error-fg" : ""}>
                         {load}
                       </span>
                     </TableCell>
                     <TableCell
                       data-rotulo={t("Capacidade")}
-                      className={`max-md:flex max-md:items-center max-md:p-0 ${ROTULO_NO_CELULAR}`}
+                      className={`text-right tabular-nums max-md:flex max-md:items-center max-md:p-0 max-md:text-left ${ROTULO_NO_CELULAR}`}
                     >
                       {canManage ? (
                         <Input
@@ -803,7 +804,7 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
                           min={1}
                           max={1000}
                           defaultValue={capacity}
-                          className="h-8 w-20"
+                          className="ml-auto h-8 w-20 text-right tabular-nums max-md:ml-0"
                           aria-label={`Capacidade de ${a.name}`}
                           onBlur={(e) => {
                             const next = Number(e.target.value);
@@ -818,7 +819,7 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
                     </TableCell>
                     <TableCell
                       data-rotulo={t("Horário")}
-                      className={`text-sm text-muted-foreground max-md:flex max-md:basis-full max-md:items-center max-md:p-0 ${ROTULO_NO_CELULAR}`}
+                      className={`text-sm tabular-nums text-muted-foreground max-md:flex max-md:basis-full max-md:items-center max-md:p-0 ${ROTULO_NO_CELULAR}`}
                     >
                       <div className="flex items-center gap-2">
                         <span>
@@ -828,8 +829,8 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
                         {canManage ? (
                           <Button
                             variant="ghost"
-                            size="icon"
-                            className="md:h-7 md:w-7"
+                            size="sm"
+                            className="h-8 gap-1 px-2"
                             aria-label={`Editar horário de ${a.name}`}
                             onClick={() => setScheduleFor(a)}
                           >
@@ -837,8 +838,8 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
                                 editor era o primeiro problema — ele era só um
                                 ícone solto na coluna. O `aria-label` fica, é ele
                                 que a automação e o leitor de tela usam. */}
-                            <Clock size={16} />
-                            <span className="ml-1 hidden lg:inline">{t("Editar")}</span>
+                            <Clock size={16} aria-hidden="true" />
+                            <span className="hidden lg:inline">{t("Editar")}</span>
                           </Button>
                         ) : null}
                       </div>
@@ -846,7 +847,7 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
                     {canManage ? (
                       <TableCell
                         data-rotulo={t("Disponível")}
-                        className={`max-md:ml-auto max-md:flex max-md:items-center max-md:p-0 ${ROTULO_NO_CELULAR}`}
+                        className={`text-right max-md:ml-auto max-md:flex max-md:items-center max-md:p-0 ${ROTULO_NO_CELULAR}`}
                       >
                         <Switch
                           checked={!!a.availability?.is_available}
@@ -862,6 +863,7 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
               })}
             </TableBody>
           </Table>
+          </div>
         )}
       </div>
 

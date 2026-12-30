@@ -53,7 +53,7 @@ function ParaColar({ rotulo, valor }: { rotulo: string; valor: string }) {
   const t = useT();
   return (
     <div className="flex flex-col gap-1">
-      <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <span className="text-xs font-medium text-muted-foreground">
         {rotulo}
       </span>
       <div className="flex items-center gap-2">
@@ -120,14 +120,14 @@ export function CanalGraphParceiroClient() {
   const conectado = estado?.connected ?? false;
 
   return (
-    <div className="flex flex-col gap-4" data-testid="canal-graph-parceiro">
-      <Card className="flex flex-col gap-4 p-4">
+    <div className="flex max-w-3xl flex-col gap-4" data-testid="canal-graph-parceiro">
+      <Card className="flex flex-col gap-4 p-5">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h3 className="text-sm font-semibold">
+            <h3 className="text-sm font-semibold text-text">
               {t("Conectar por")} {rotulo}
             </h3>
-            <p className="text-xs text-muted-foreground">
+            <p className="mt-0.5 text-xs text-muted-foreground">
               {t(
                 "Um número oficial (WhatsApp Business) por um parceiro homologado pela Meta. Você cola só o token: o número e a conta são descobertos sozinhos.",
               )}
@@ -141,9 +141,9 @@ export function CanalGraphParceiroClient() {
         </div>
 
         {conectado && (
-          <div className="rounded-md border border-border bg-muted/40 p-3 text-sm">
-            <p className="font-medium">{nomeDoCanal(estado ?? {}, t)}</p>
-            <p className="text-xs text-muted-foreground">
+          <div className="rounded-md bg-surface-elevated/70 p-3 text-sm">
+            <p className="font-medium text-text">{nomeDoCanal(estado ?? {}, t)}</p>
+            <p className="text-xs text-muted-foreground tabular-nums">
               {estado?.phone_number ?? t("sem número informado")} · {estado?.status ?? "—"}
             </p>
           </div>
@@ -156,12 +156,13 @@ export function CanalGraphParceiroClient() {
           <Input
             id="graph-parceiro-token"
             type="password"
+            aria-describedby="graph-parceiro-token-ajuda"
             value={token}
             onChange={(e) => setToken(e.target.value)}
             placeholder={estado?.has_token ? t("gravada — preencha para trocar") : "sk_live_…"}
             autoComplete="off"
           />
-          <p className="text-xs text-muted-foreground">
+          <p id="graph-parceiro-token-ajuda" className="text-xs text-muted-foreground">
             {t(
               "Guardada cifrada. Depois de gravar ela não é mostrada de novo — para trocar, cole a nova.",
             )}

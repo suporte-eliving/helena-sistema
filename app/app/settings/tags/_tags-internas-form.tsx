@@ -37,6 +37,7 @@ import { definirTagsDaEquipe } from "@/app/actions/settings/definirTagsDaEquipe"
 import { definirTagsDeContatoInterno } from "@/app/actions/settings/definirTagsDeContatoInterno";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
@@ -111,23 +112,29 @@ export function TagsInternasForm({
     });
   }
 
+  const inputId = `tags-lista-${variante}`;
+  const hintId = `tags-lista-${variante}-hint`;
+
   return (
-    <Card className="p-6">
+    <Card className="w-full max-w-3xl p-6">
       <form onSubmit={salvar} className="flex flex-col gap-5">
         <div className="flex flex-col gap-1">
-          <h3 className="text-sm font-semibold">{t(textos.titulo)}</h3>
+          <Label htmlFor={inputId} className="text-sm font-semibold">
+            {t(textos.titulo)}
+          </Label>
           <p className="max-w-2xl text-xs text-muted-foreground">{t(textos.descricao)}</p>
         </div>
 
         <div className="flex flex-col gap-2">
           <Textarea
+            id={inputId}
             value={texto}
             onChange={(e) => setTexto(e.target.value)}
             rows={4}
             placeholder={textos.exemplo}
-            aria-label={t(textos.titulo)}
+            aria-describedby={hintId}
           />
-          <p className="text-xs text-muted-foreground">{t(textos.vazio)}</p>
+          <p id={hintId} className="text-xs text-muted-foreground">{t(textos.vazio)}</p>
         </div>
 
         <div>

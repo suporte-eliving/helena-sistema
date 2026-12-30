@@ -57,6 +57,7 @@ mkdir -p "$WORK/bin"
   printf '#!/usr/bin/env bash\nDUBLE_LOG=%q\n' "$DUBLE_LOG"
   cat <<'STUB'
 printf '%s\n' "$*" >> "$DUBLE_LOG"
+case " $* " in *" HELENA_ACL_V1=1 "*) printf '%s\n' 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'; exit 0 ;; esac
 case " $* " in *" psql "*) ;; *) exit 0 ;; esac
 
 # A CONFERÊNCIA do resultado (#2381, reescrita de 16/10): o restore.sh
@@ -112,7 +113,7 @@ printf '%s\n' 'SUPABASE_DB_URL="postgresql://postgres:***@db.exemplo.supabase.co
   'NEXT_PUBLIC_SUPABASE_URL="https://exemplo.supabase.co"' > "$PROJ/.env"
 # O dump sem --clean: um CREATE TABLE que, num banco populado, é um "already
 # exists", mais um bloco COPY — é contra ele que a conferência do resultado mede.
-{ printf '%s\n' '-- dump do backup.sh (sem --clean)' \
+{ printf '%s\n' '-- helena-permissoes-v1 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' '-- dump do backup.sh (sem --clean)' \
   'CREATE TABLE public.contacts (' '  id uuid NOT NULL PRIMARY KEY' ');' \
   'COPY public.contacts (id) FROM stdin;' \
   '11111111-1111-1111-1111-111111111111' \
@@ -146,8 +147,8 @@ check "imprime '✓ banco restaurado'" contem "$WORK/vazio.txt" "✓ banco resta
 check "o dublê emitiu o erro de schema do dump real" contem "$WORK/vazio.txt" 'schema "auth" already exists'
 check "o dublê emitiu o erro de extensão do dump real" contem "$WORK/vazio.txt" 'extension "pg_net" is not available'
 check "o psql não recebe ON_ERROR_STOP=1 (sem ela ele segue e sai 0)" nao_contem "$DUBLE_LOG" "ON_ERROR_STOP"
-check "o psql do restore foi chamado (4 chamadas: checagem + restore + as 2 da conferência)" \
-  igual "$(grep -c 'psql' "$DUBLE_LOG")" 4
+check "o psql do restore foi chamado (5 chamadas: checagem, restore, contagens e permissões)" \
+  igual "$(grep -c 'psql' "$DUBLE_LOG")" 5
 check "a conferência do resultado fechou e nomeia o que foi medido" \
   contem "$WORK/vazio.txt" "1 tabela(s) de public/auth.users conferidas contra os COPY do dump (1 linha(s))"
 

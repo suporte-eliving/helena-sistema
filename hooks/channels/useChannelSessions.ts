@@ -2,6 +2,12 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { apiClient } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/types";
+import { CODIGO_ORG_DIVERGENTE } from "@/lib/auth/org-da-aba";
+
+function orgDivergente(error: unknown) {
+  return error instanceof ApiError && error.code === CODIGO_ORG_DIVERGENTE;
+}
 
 export interface ChannelSession {
   id: string;
@@ -61,16 +67,21 @@ export function useChannelSessions(opts?: { refetchInterval?: number; enabled?: 
       }>("/api/v1/channel-sessions");
     },
     staleTime: 15_000,
-    refetchInterval: opts?.refetchInterval,
+    refetchInterval: (atual) =>
+      orgDivergente(atual.state.error) ? false : (opts?.refetchInterval ?? false),
     enabled: opts?.enabled ?? true,
   });
 
+  // Em falha de atualização o cache ainda contém o resultado anterior.
+  // Não o ofereça ao seletor nem à verificação automática de saúde.
+  const divergente = orgDivergente(query.error);
   return {
-    data: query.data?.data,
+    data: divergente ? undefined : query.data?.data,
+    orgDivergente: divergente,
     isLoading: query.isLoading,
     isError: query.isError,
     /** A migration 0100 não rodou neste banco: canal excluído volta à lista. */
-    schemaOutdated: query.data?.meta?.schema_outdated === true,
+    schemaOutdated: !divergente && query.data?.meta?.schema_outdated === true,
     /**
      * Uma nova tentativa, para quem DECIDE alguma coisa com a lista e não pode
      * confundir "ainda carregando" com "nada aqui" — o seletor de canal da
@@ -80,8 +91,10 @@ export function useChannelSessions(opts?: { refetchInterval?: number; enabled?: 
      * tela segue sem escolha, como antes — uma leitura ruim não pode travar o
      * atendimento).
      */
-    refetch: async (): Promise<ChannelSession[] | undefined> =>
-      (await query.refetch()).data?.data,
+    refetch: async (): Promise<ChannelSession[] | undefined> => {
+      const nova = await query.refetch();
+      return nova.isError ? undefined : nova.data?.data;
+    },
   };
 }
 

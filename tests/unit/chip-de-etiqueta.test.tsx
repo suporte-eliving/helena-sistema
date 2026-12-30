@@ -14,7 +14,7 @@
  * que não é do produto — não quebre por causa de uma cor.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChipDeEtiqueta } from "@/components/tags/ChipDeEtiqueta";
@@ -53,6 +53,26 @@ afterEach(() => {
 });
 
 describe("ChipDeEtiqueta", () => {
+  it("mantém a cor se a atualização falhar e a remove depois de uma lista vazia válida", async () => {
+    const client = new QueryClient();
+    get.mockResolvedValueOnce({ data: [{ tag: "vip", cor: "#0091ff" }] })
+      .mockRejectedValueOnce(new Error("falha simulada"))
+      .mockResolvedValueOnce({ data: [] });
+    render(
+      <QueryClientProvider client={client}>
+        <ProvedorDeCoresDasEtiquetas><ChipDeEtiqueta tag="VIP" /></ProvedorDeCoresDasEtiquetas>
+      </QueryClientProvider>,
+    );
+    const chip = screen.getByText("VIP");
+    await waitFor(() => expect(pintado(chip)).toContain("background-color"));
+    await act(async () => { await client.invalidateQueries(); });
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(pintado(chip)).toContain("background-color");
+    await act(async () => { await client.invalidateQueries(); });
+    await waitFor(() => expect(pintado(chip)).not.toContain("background-color"));
+    expect(get).toHaveBeenCalledTimes(3);
+  });
+
   it("pinta a etiqueta quando o vocabulário tem cor para ela (caixa indiferente)", async () => {
     get.mockResolvedValue({ data: [{ tag: "vip", cor: "#0091ff" }] });
     montar(<ChipDeEtiqueta tag="VIP" />);

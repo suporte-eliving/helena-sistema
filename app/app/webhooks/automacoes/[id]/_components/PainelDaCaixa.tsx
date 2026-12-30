@@ -57,7 +57,7 @@ function Cabecalho({ visual, titulo, etapa }: { visual: VisualDaCaixa; titulo: s
         <Icone size={16} aria-hidden />
       </span>
       <div className="min-w-0">
-        {etapa ? <p className="text-xs font-medium uppercase tracking-wide text-text-muted">{etapa}</p> : null}
+        {etapa ? <p className="text-xs font-medium text-text-muted tabular-nums">{etapa}</p> : null}
         <h2 className="text-base font-semibold text-text">{titulo}</h2>
       </div>
     </div>
@@ -210,6 +210,7 @@ export function PainelDoGatilho({
               id="designer-dias-da-data"
               type="number"
               inputMode="numeric"
+              className="tabular-nums"
               min={DIAS_MIN}
               max={DIAS_MAX}
               value={tela.data.dias}
@@ -236,6 +237,7 @@ export function PainelDoGatilho({
               id="designer-dias-do-tempo"
               type="number"
               inputMode="numeric"
+              className="tabular-nums"
               min={1}
               max={3650}
               value={tela.tempo.dias}
@@ -271,6 +273,7 @@ export function PainelDoGatilho({
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
+              className="h-4 w-4 shrink-0 rounded-sm border-border accent-primary"
               checked={tela.tempo.proteger_pela_agenda}
               onChange={(e) => onTela({ ...tela, tempo: { ...tela.tempo, proteger_pela_agenda: e.target.checked } })}
             />
@@ -353,7 +356,7 @@ export function PainelDasCondicoes({
             );
           })}
         </ul>
-        <p className="text-xs text-text-muted">
+        <p className="text-xs text-text-muted tabular-nums">
           {`${contarCondicoes(grupoPreservado)} ${contarCondicoes(grupoPreservado) === 1 ? t("condição") : t("condições")}`}
         </p>
         <Button asChild type="button" variant="secondary" size="sm">
@@ -381,7 +384,7 @@ export function PainelDasCondicoes({
         return (
           <div key={i} className="space-y-2 rounded-md border border-border p-3" data-testid={`condicao-${i}`}>
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-text-muted">{`${t("Condição")} ${i + 1}`}</span>
+              <span className="text-xs font-medium text-text-muted tabular-nums">{`${t("Condição")} ${i + 1}`}</span>
               <Button
                 type="button"
                 variant="ghost"
@@ -472,7 +475,7 @@ export function PainelDasCondicoes({
             </div>
             <button
               type="button"
-              className="text-xs text-text-muted underline underline-offset-4"
+              className="rounded-sm text-xs text-text-muted underline underline-offset-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => mudar(i, { avancado: !avancado, ...(avancado && !curado ? { field: "" } : {}) })}
             >
               {avancado ? t("usar campo da lista") : t("usar campo avançado")}
@@ -628,12 +631,12 @@ export function ResumoDaAutomacao({
       <Problemas lista={problemasGerais} />
       <dl className="space-y-3 text-sm">
         <div>
-          <dt className="text-xs font-medium uppercase tracking-wide text-text-muted">{t("Quando")}</dt>
+          <dt className="text-xs font-medium text-text-muted">{t("Quando")}</dt>
           <dd className="text-text">{evento ? t(TRIGGER_LABELS[evento as TriggerEvent] ?? evento) : t("Escolha o gatilho")}</dd>
         </div>
         <div>
-          <dt className="text-xs font-medium uppercase tracking-wide text-text-muted">{t("Se")}</dt>
-          <dd className="text-text">
+          <dt className="text-xs font-medium text-text-muted">{t("Se")}</dt>
+          <dd className="text-text tabular-nums">
             {condicoes === 0
               ? t("Sem condições: roda em todo evento.")
               : emGrupo
@@ -642,7 +645,7 @@ export function ResumoDaAutomacao({
           </dd>
         </div>
         <div>
-          <dt className="text-xs font-medium uppercase tracking-wide text-text-muted">{t("Então")}</dt>
+          <dt className="text-xs font-medium text-text-muted">{t("Então")}</dt>
           <dd>
             {percurso.acoes.length === 0 ? (
               <span className="text-text-muted">{t("Nenhuma ação ligada.")}</span>

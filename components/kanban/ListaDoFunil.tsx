@@ -171,32 +171,32 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages, filtros = SE
       {error ? (
         // Erro do banco NÃO vira "nenhum negócio": dizer que o funil está vazio
         // quando não se sabe ler é a resposta que o operador acredita.
-        <div className="rounded-md border border-destructive/30 bg-destructive/10 p-4 text-sm">
+        <div role="alert" className="rounded-lg border border-error/30 bg-error-bg p-4 text-sm text-error-fg">
           {t("Não consegui carregar os negócios desta lista.")}
         </div>
       ) : isLoading && leads.length === 0 ? (
-        <div className="flex flex-1 animate-pulse items-center justify-center text-muted-foreground">
+        <div className="flex flex-1 animate-pulse items-center justify-center text-sm text-text-muted">
           {t("Carregando…")}
         </div>
       ) : leads.length === 0 ? (
-        <div className="rounded-md border p-6 text-center text-sm text-muted-foreground">
+        <div className="rounded-lg border border-border bg-surface p-6 text-center text-sm text-text-muted">
           {chaveDoFiltro ? t("Nenhum negócio com este filtro.") : t("Nenhum negócio nesta página.")}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-md border">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+        <div className="overflow-x-auto rounded-lg border border-border bg-surface">
+          <table className="w-full min-w-[560px] text-sm">
+            <thead className="bg-surface-elevated/70 text-xs text-text-muted">
               <tr>
-                <th scope="col" className="p-3 font-medium">
+                <th scope="col" className="px-3.5 py-2.5 text-left font-medium">
                   {t("Negócio")}
                 </th>
-                <th scope="col" className="p-3 font-medium">
+                <th scope="col" className="px-3.5 py-2.5 text-left font-medium">
                   {t("Etapa")}
                 </th>
-                <th scope="col" className="p-3 text-right font-medium">
+                <th scope="col" className="px-3.5 py-2.5 text-right font-medium">
                   {t("Valor")}
                 </th>
-                <th scope="col" className="p-3 font-medium">
+                <th scope="col" className="px-3.5 py-2.5 text-right font-medium">
                   {t("Última atividade")}
                 </th>
               </tr>
@@ -205,32 +205,32 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages, filtros = SE
               {leads.map((l) => (
                 <tr
                   key={l.id}
-                  className="border-t transition-colors hover:bg-muted/40"
+                  className="border-t border-border transition-colors duration-fast ease-out hover:bg-surface-elevated/60"
                   data-testid={`lista-negocio-${l.id}`}
                 >
-                  <td className="p-3">
+                  <td className="px-3.5 py-3 text-left">
                     {/* O clique abre a MESMA ficha do quadro. É um botão, e não
                         a linha inteira: quem navega por teclado precisa de um
                         alvo focável por negócio. */}
                     <button
                       type="button"
                       onClick={() => setDossieId(l.id)}
-                      className="text-left font-medium underline-offset-2 hover:underline"
+                      className="rounded-xs text-left font-medium text-text underline-offset-2 transition-colors duration-fast ease-out hover:text-accent hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {l.title}
                     </button>
                   </td>
-                  <td className="p-3 text-muted-foreground">{nomeDaEtapa(l.stage_id)}</td>
-                  <td className="p-3 text-right tabular-nums">
+                  <td className="px-3.5 py-3 text-left text-text-muted">{nomeDaEtapa(l.stage_id)}</td>
+                  <td className="whitespace-nowrap px-3.5 py-3 text-right font-medium text-text tabular-nums">
                     {valorUnico(l) ?? (recorrente(l) ? "" : "—")}
                     {recorrente(l) && (
-                      <span className="block text-xs font-normal text-muted-foreground">
+                      <span className="block text-xs font-normal text-text-muted tabular-nums">
                         {valorUnico(l) ? "+ " : ""}
                         {recorrente(l)}
                       </span>
                     )}
                   </td>
-                  <td className="p-3 text-muted-foreground">
+                  <td className="whitespace-nowrap px-3.5 py-3 text-right text-text-muted tabular-nums">
                     {l.last_activity_at
                       ? diaCurto.format(new Date(l.last_activity_at))
                       : t("Sem atividade")}
@@ -243,7 +243,7 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages, filtros = SE
       )}
 
       {!error && (pagina > 1 || (data?.hasMore ?? false)) && (
-        <div className="flex items-center justify-between text-sm">
+        <div className="flex items-center justify-between gap-2 text-sm">
           <Button
             variant="outline"
             size="sm"
@@ -257,7 +257,7 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages, filtros = SE
               ver o cabeçalho da rota). Chave de dicionário com placeholder,
               literal, nunca template: chave montada em runtime não existe em
               dicionário nenhum e sairia em português para quem lê espanhol. */}
-          <span className="text-xs text-muted-foreground">
+          <span className="text-xs text-text-muted tabular-nums">
             {t("página {atual}").replace("{atual}", String(pagina))}
           </span>
           <Button

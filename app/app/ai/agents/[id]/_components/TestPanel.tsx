@@ -233,22 +233,22 @@ export function TestPanel({ agent, draft, published, readOnly, channelSessions }
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
-      <div className="flex flex-col gap-4">
+    <div className="grid min-w-0 gap-6 lg:grid-cols-2">
+      <div className="flex min-w-0 flex-col gap-4">
         <div>
-          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+          <p className="text-xs font-medium text-muted-foreground">
             {t("Versão alvo")}
           </p>
-          <div className="flex items-center gap-2 text-sm">
-            <Badge variant="outline">{versionLabel}</Badge>
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-sm">
+            <Badge variant="outline" className="tabular-nums">{versionLabel}</Badge>
             <span className="font-mono text-xs">
               {target.provider} / {target.model}
             </span>
           </div>
         </div>
 
-        <div className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-xs">
-          <p className="font-medium text-amber-700 dark:text-amber-400">
+        <div className="rounded-md border border-warning/40 bg-warning-bg p-3 text-xs">
+          <p className="font-medium text-warning-fg">
             {t("⚠ Modo teste consome créditos do provider.")}
           </p>
           <p className="mt-1 text-muted-foreground">
@@ -268,7 +268,7 @@ export function TestPanel({ agent, draft, published, readOnly, channelSessions }
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="test-name">{t("Nome (opcional)")}</Label>
             <Input
@@ -298,8 +298,8 @@ export function TestPanel({ agent, draft, published, readOnly, channelSessions }
         </Button>
       </div>
 
-      <div className="flex flex-col gap-3">
-        <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+      <div className="flex min-w-0 flex-col gap-3">
+        <p className="text-xs font-medium text-muted-foreground">
           {t("Resultado")}
         </p>
 
@@ -364,7 +364,7 @@ export function TestPanel({ agent, draft, published, readOnly, channelSessions }
                     role="status"
                     key={`aviso-${i}`}
                     data-testid="teste-aviso-de-envio"
-                    className="rounded-md border border-amber-500/40 bg-amber-500/5 p-2"
+                    className="rounded-md border border-warning/40 bg-warning-bg p-2 text-warning-fg"
                   >
                     {x.message}
                   </p>
@@ -399,9 +399,9 @@ export function TestPanel({ agent, draft, published, readOnly, channelSessions }
 
 function Cell({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-md border border-border/60 px-2 py-1">
-      <p className="text-[10px] tracking-wide text-muted-foreground uppercase">{label}</p>
-      <p className="font-mono">{children}</p>
+    <div className="rounded-md border border-border/60 px-2.5 py-1.5">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="font-mono tabular-nums">{children}</p>
     </div>
   );
 }

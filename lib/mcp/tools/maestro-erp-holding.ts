@@ -11,14 +11,16 @@ import { z } from "zod";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import { roleAtLeast, type Role } from "@/lib/auth/types";
-import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { moedaConfirmadaDaOrganizacao, moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { totalDoItem } from "@/lib/financeiro/comanda";
+import { reciboDeFechamento, recusaNoFechamento } from "@/lib/financeiro/recibo-de-comanda";
 import { percentualDoItem } from "@/lib/financeiro/comissao-do-item";
 import {
   consolidarEmpresasHolding,
   type EmpresaConsolidadaItem,
 } from "@/lib/holding/consolidado";
 import { moduloLigado } from "@/lib/instalacao/modulos";
+import { lerConjunto } from "@/lib/operacoes/paginas";
 import type { McpContext, McpToolDefinition } from "@/lib/mcp/types";
 import {
   ENTIDADES_OPERACOES,
@@ -281,6 +283,9 @@ export const crmManageComanda: McpToolDefinition<typeof manageComandaShape> = {
   requiresRole: "manager",
   requiresScope: "mcp:write",
   handler: async (input, ctx) => {
+    if (!roleAtLeast(ctx.role, "manager") || (ctx.actor.type !== "user" && ctx.actor.type !== "api_token")) {
+      return { error: "Sem permissão para gerenciar comandas." };
+    }
     if (!(await moduloLigado(ctx.supabase, "financeiro"))) {
       return { error: "O módulo financeiro (comandas) não está instalado ou habilitado." };
     }
@@ -319,6 +324,8 @@ export const crmManageComanda: McpToolDefinition<typeof manageComandaShape> = {
         }
       }
 
+      const moeda = await moedaConfirmadaDaOrganizacao(ctx.supabase, ctx.organizationId);
+      if (!moeda) return { error: "Não foi possível confirmar a moeda da organização." };
       const { data: numero, error: erroNumero } = await ctx.supabase.rpc(
         "fn_proximo_numero_de_comanda",
         { p_org: ctx.organizationId },
@@ -330,7 +337,7 @@ export const crmManageComanda: McpToolDefinition<typeof manageComandaShape> = {
         throw new Error(`crm_manage_comanda (seq): ${erroNumero.message}`);
       }
 
-      const moeda = await moedaDaOrganizacao(ctx.supabase, ctx.organizationId);
+      if (!Number.isSafeInteger(numero) || numero < 1) return { error: "Não foi possível obter o número da comanda." };
       const { data: aberta, error } = await ctx.supabase
         .from("sales")
         .insert({
@@ -349,6 +356,10 @@ export const crmManageComanda: McpToolDefinition<typeof manageComandaShape> = {
       if (error) {
         if (error.code === "23505") return { error: "Esta comanda já foi aberta." };
         throw new Error(`crm_manage_comanda (open): ${error.message}`);
+      }
+
+      if (!aberta?.id || aberta.number !== numero || aberta.status !== "open" || aberta.currency !== moeda) {
+        return { error: "Não foi possível confirmar a abertura. Confira a lista de comandas antes de repetir." };
       }
 
       void audit({
@@ -428,6 +439,7 @@ export const crmManageComanda: McpToolDefinition<typeof manageComandaShape> = {
         )
         .single();
 
+      if (error?.message === "comanda_fechada") return { error: "A comanda já foi fechada e não aceita alterações nos itens." };
       if (error) throw new Error(`crm_manage_comanda (add_item): ${error.message}`);
 
       void audit({
@@ -467,6 +479,7 @@ export const crmManageComanda: McpToolDefinition<typeof manageComandaShape> = {
         .select("id, description, total_cents")
         .maybeSingle();
 
+      if (error?.message === "comanda_fechada") return { error: "A comanda já foi fechada e não aceita alterações nos itens." };
       if (error) throw new Error(`crm_manage_comanda (remove_item): ${error.message}`);
       if (!removido) return { error: "Item não encontrado nesta comanda." };
 
@@ -550,159 +563,41 @@ export const crmManageComanda: McpToolDefinition<typeof manageComandaShape> = {
       return { action: "updated", comanda: alterada };
     }
 
-    // finalize (espelha fielmente fn_finalizar_comanda para execução com service role filtrada por org)
-    if (comanda.status === "finalized") {
-      return {
-        action: "finalized",
-        sale_id: comanda.id,
-        total_cents: comanda.total_cents,
-        ja_finalizada: true,
-      };
-    }
+    // O serviço usa a mesma transação da tela. Não distribuímos a receita,
+    // a fidelidade e as comissões por gravações independentes.
     if (comanda.status === "cancelled") {
       return { error: "Comanda cancelada não pode ser finalizada." };
     }
-    if (!input.payment_method_id) {
+    if (!input.payment_method_id && comanda.status !== "finalized") {
       return { error: "Informe payment_method_id para finalizar a comanda." };
     }
-
-    const { data: forma } = await ctx.supabase
-      .from("payment_methods")
-      .select("id, account_id, is_active")
-      .eq("organization_id", ctx.organizationId)
-      .eq("id", input.payment_method_id)
-      .maybeSingle();
-
-    if (!forma || !forma.is_active) {
-      return { error: "Forma de pagamento inválida ou inativa nesta organização." };
-    }
-    if (!forma.account_id) {
-      return {
-        error: "A forma de pagamento escolhida não possui conta financeira vinculada.",
-      };
-    }
-
-    const { data: itensDaComanda, error: erroItens } = await ctx.supabase
-      .from("sale_items")
-      .select("id, total_cents, attendant_user_id, commission_percent")
-      .eq("organization_id", ctx.organizationId)
-      .eq("sale_id", comanda.id);
-
-    if (erroItens) throw new Error(`crm_manage_comanda (items): ${erroItens.message}`);
-    const listaItens = itensDaComanda ?? [];
-    if (listaItens.length === 0) {
-      return { error: "Adicione pelo menos um item antes de finalizar a comanda." };
-    }
-
-    const somaItens = listaItens.reduce((acc, it) => acc + Number(it.total_cents ?? 0), 0);
-    const totalLiquido = Math.max(somaItens - Number(comanda.discount_cents ?? 0), 0);
-    const agoraIso = new Date().toISOString();
-    const hoje = agoraIso.slice(0, 10);
-
-    const { data: travada, error: erroTrava } = await ctx.supabase
-      .from("sales")
-      .update({
-        status: "finalized",
-        finalized_at: agoraIso,
-        payment_method_id: forma.id,
-        total_cents: totalLiquido,
-        updated_at: agoraIso,
-      })
-      .eq("organization_id", ctx.organizationId)
-      .eq("id", comanda.id)
-      .eq("status", "open")
-      .select("id, number, total_cents, currency")
-      .maybeSingle();
-
-    if (erroTrava) throw new Error(`crm_manage_comanda (finalize): ${erroTrava.message}`);
-    if (!travada) {
-      return { error: "O estado da comanda mudou durante a finalização." };
-    }
-
-    const comissoes = listaItens
-      .filter((it) => it.attendant_user_id !== null)
-      .map((it) => ({
-        organization_id: ctx.organizationId,
-        sale_item_id: it.id,
-        attendant_user_id: it.attendant_user_id as string,
-        percent: Number(it.commission_percent ?? 0),
-        amount_cents: Math.floor(
-          (Number(it.total_cents ?? 0) * Number(it.commission_percent ?? 0)) / 100,
-        ),
-      }));
-
-    if (comissoes.length > 0) {
-      await ctx.supabase
-        .from("commissions")
-        .upsert(comissoes, { onConflict: "sale_item_id", ignoreDuplicates: true });
-    }
-
-    let entryId: string | null = null;
-    if (totalLiquido > 0) {
-      const { data: planoPadrao } = await ctx.supabase
-        .from("account_plans")
-        .select("id")
-        .eq("organization_id", ctx.organizationId)
-        .eq("direction", "in")
-        .eq("is_active", true)
-        .order("code", { ascending: true })
-        .limit(1)
-        .maybeSingle();
-
-      const { data: lancamento, error: erroLanc } = await ctx.supabase
-        .from("financial_entries")
-        .insert({
-          organization_id: ctx.organizationId,
-          account_id: forma.account_id,
-          account_plan_id: planoPadrao?.id ?? null,
-          sale_id: comanda.id,
-          direction: "in",
-          amount_cents: totalLiquido,
-          currency: comanda.currency,
-          description: `Comanda #${comanda.number}`,
-          entry_date: hoje,
-          competence_date: hoje,
-          due_date: hoje,
-          status: "paid",
-          paid_at: agoraIso,
-          origin: "sale",
-          created_by_user_id: actorUserId,
-        })
-        .select("id")
-        .single();
-
-      if (erroLanc) {
-        throw new Error(`crm_manage_comanda (financial_entry): ${erroLanc.message}`);
-      }
-      entryId = lancamento.id;
-    }
-
     const pontos = input.loyalty_points ?? 0;
-    if (pontos > 0 && comanda.contact_id) {
-      await ctx.supabase.from("loyalty_ledger").upsert(
-        {
-          organization_id: ctx.organizationId,
-          contact_id: comanda.contact_id,
-          sale_id: comanda.id,
-          points_delta: pontos,
-          reason: `Comanda #${comanda.number}`,
-          idempotency_key: `sale:${comanda.id}:earn`,
-          created_by_user_id: actorUserId,
-        },
-        { onConflict: "organization_id,idempotency_key", ignoreDuplicates: true },
-      );
+    const { data, error } = await ctx.supabase.rpc("fn_finalizar_comanda_servico", {
+      p_org: ctx.organizationId,
+      p_sale: comanda.id,
+      p_payment_method: input.payment_method_id ?? null,
+      p_loyalty_points: pontos,
+      p_actor_user_id: actorUserId,
+    });
+    if (error) {
+      const recusa = recusaNoFechamento(error.message);
+      if (recusa) return { error: recusa.texto };
+      if (error.message === "forma_sem_conta") return { error: "A forma de pagamento não possui conta financeira vinculada." };
+      if (error.message === "forma_de_pagamento_invalida") return { error: "Forma de pagamento inválida ou inativa nesta organização." };
+      if (error.message === "comanda_estornada") return { error: "A comanda já foi estornada e não pode ser finalizada novamente." };
+      if (error.message === "comanda_cancelada") return { error: "Comanda cancelada não pode ser finalizada." };
+      if (erroTabelaModuloAusente(error)) return { error: "As tabelas ou funções de comanda precisam ser atualizadas." };
+      return { error: "Não foi possível confirmar o fechamento. Confira a comanda e o caixa antes de repetir." };
     }
-
-    if (comanda.appointment_id) {
-      await ctx.supabase
-        .from("calendar_appointments")
-        .update({ status: "completed", outcome_recorded_at: agoraIso })
-        .eq("organization_id", ctx.organizationId)
-        .eq("id", comanda.appointment_id)
-        .not("status", "in", "(cancelled,no_show)");
+    const recibo = reciboDeFechamento(data, comanda.id);
+    if (!recibo || recibo.number !== comanda.number || !recibo.entry_id ||
+        recibo.currency !== comanda.currency || !recibo.total_cents || recibo.commissions_created === undefined) {
+      return { error: "Não foi possível confirmar o fechamento. Confira a comanda e o caixa antes de repetir." };
     }
-
-    void audit({
+    if (recibo.ja_finalizada) {
+      return { action: "finalized", sale_id: comanda.id, total_cents: recibo.total_cents, ja_finalizada: true };
+    }
+    await audit({
       action: "comanda.finalizada",
       actorUserId,
       actorApiTokenId,
@@ -712,9 +607,9 @@ export const crmManageComanda: McpToolDefinition<typeof manageComandaShape> = {
       requestId: ctx.requestId,
       bypassedRls: true,
       metadata: {
-        number: comanda.number,
-        total_cents: totalLiquido,
-        financial_entry_id: entryId,
+        number: recibo.number,
+        total_cents: recibo.total_cents,
+        financial_entry_id: recibo.entry_id,
         loyalty_points: pontos,
       },
     });
@@ -722,11 +617,11 @@ export const crmManageComanda: McpToolDefinition<typeof manageComandaShape> = {
     return {
       action: "finalized",
       sale_id: comanda.id,
-      number: comanda.number,
-      total_cents: totalLiquido,
-      currency: comanda.currency,
-      financial_entry_id: entryId,
-      commissions_created: comissoes.length,
+      number: recibo.number,
+      total_cents: recibo.total_cents,
+      currency: recibo.currency,
+      financial_entry_id: recibo.entry_id,
+      commissions_created: recibo.commissions_created,
     };
   },
 };
@@ -1299,13 +1194,15 @@ export const crmManageErpEntity: McpToolDefinition<typeof manageErpEntityShape> 
       );
       camposPresentes.updated_at = new Date().toISOString();
 
-      const { data: atualizado, error } = await ctx.supabase
+      let edicao = ctx.supabase
         .from(config.tabela)
         .update(camposPresentes)
         .eq("organization_id", ctx.organizationId)
-        .eq("id", input.id)
-        .select("*")
-        .maybeSingle();
+        .eq("id", input.id);
+      if (slug === "obrigacoes") {
+        edicao = edicao.is("financial_entry_id", null).in("status", ["pendente", "cancelada"]);
+      }
+      const { data: atualizado, error } = await edicao.select("*").maybeSingle();
 
       if (error) {
         if (erroTabelaModuloAusente(error)) {
@@ -1418,6 +1315,7 @@ export const crmGetHoldingSummary: McpToolDefinition<typeof getHoldingSummarySha
         .from("user_organizations")
         .select("organization_id, role")
         .eq("user_id", userId)
+        .not("accepted_at", "is", null)
         .is("revoked_at", null);
 
       for (const v of vinculosUsuario ?? []) {
@@ -1484,83 +1382,83 @@ export const crmGetHoldingSummary: McpToolDefinition<typeof getHoldingSummarySha
     );
 
     const itensConsolidados: EmpresaConsolidadaItem[] = [];
+    let pessoais = 0;
     const financeiroAtivo = await moduloLigado(ctx.supabase, "financeiro");
 
     for (const link of linksVisiveis) {
       const orgId = link.organization_id;
-      const { data: orgLinha } = await ctx.supabase
+      const { data: orgLinha, error: erroOrg } = await ctx.supabase
         .from("organizations")
-        .select("id, display_name, legal_name, currency")
+        .select("id, display_name, legal_name, currency, pessoal:settings->>is_personal_context")
         .eq("id", orgId)
         .maybeSingle();
 
-      const moedaOrg = (orgLinha?.currency || "BRL").toUpperCase();
+      if (erroOrg || !orgLinha) return { error: "Não foi possível confirmar a unidade da holding." };
+      if (link.is_personal_context || orgLinha.pessoal === "true") {
+        pessoais++;
+        continue;
+      }
+      // Uma linha por empresa, na moeda da unidade, como em fn_holding_consolidado.
+      // Não somar saldos ou vendas de outra moeda como se houvesse câmbio.
+      const moedaOrg = String(orgLinha.currency ?? "").trim().toUpperCase();
+      if (!/^[A-Z]{3}$/.test(moedaOrg)) return { error: "Moeda da unidade não confirmada." };
       let saldoContas = 0;
       let entradasPeriodo = 0;
       let saidasPeriodo = 0;
       let faturadoComandas = 0;
+      const fimExclusivo = new Date(Date.parse(ate + "T00:00:00Z") + 86_400_000).toISOString();
 
-      if (financeiroAtivo && !link.is_personal_context) {
+      if (financeiroAtivo) {
         const [contasRes, lancRes, comandasRes] = await Promise.all([
-          ctx.supabase
+          lerConjunto((inicio, fim) => ctx.supabase
             .from("financial_accounts")
-            .select("opening_balance_cents")
+            .select("id, opening_balance_cents", { count: "exact" })
             .eq("organization_id", orgId)
-            .eq("is_active", true),
-          ctx.supabase
+            .ilike("currency", moedaOrg)
+            .eq("is_active", true)
+            .order("id").range(inicio, fim)),
+          lerConjunto((inicio, fim) => ctx.supabase
             .from("financial_entries")
-            .select("direction, amount_cents, status, paid_at, entry_date")
+            .select("id, direction, amount_cents, entry_date", { count: "exact" })
             .eq("organization_id", orgId)
+            .ilike("currency", moedaOrg)
             .eq("status", "paid")
-            .limit(5000),
-          ctx.supabase
+            .order("id").range(inicio, fim)),
+          lerConjunto((inicio, fim) => ctx.supabase
             .from("sales")
-            .select("total_cents, finalized_at")
+            .select("id, total_cents", { count: "exact" })
             .eq("organization_id", orgId)
+            .ilike("currency", moedaOrg)
             .eq("status", "finalized")
-            .gte("finalized_at", `${de}T00:00:00.000Z`)
-            .lte("finalized_at", `${ate}T23:59:59.999Z`),
+            .gte("finalized_at", de + "T00:00:00.000Z")
+            .lt("finalized_at", fimExclusivo)
+            .order("id").range(inicio, fim)),
         ]);
-
-        const abertura = (contasRes.data ?? []).reduce(
-          (acc, c) => acc + Number(c.opening_balance_cents ?? 0),
-          0,
-        );
-        let movLiquidaTotal = 0;
-        for (const l of lancRes.data ?? []) {
-          const val = Number(l.amount_cents ?? 0);
-          if (l.direction === "in") movLiquidaTotal += val;
-          else movLiquidaTotal -= val;
-
-          const dtPago = l.paid_at ? String(l.paid_at).slice(0, 10) : l.entry_date;
-          if (dtPago >= de && dtPago <= ate) {
+        if (contasRes.error || lancRes.error || comandasRes.error) {
+          return { error: "Não foi possível confirmar todos os movimentos da holding." };
+        }
+        saldoContas = contasRes.data.reduce((acc, c) => acc + Number(c.opening_balance_cents), 0);
+        for (const l of lancRes.data) {
+          const val = Number(l.amount_cents);
+          saldoContas += l.direction === "in" ? val : -val;
+          if (l.entry_date >= de && l.entry_date <= ate) {
             if (l.direction === "in") entradasPeriodo += val;
             else saidasPeriodo += val;
           }
         }
-        saldoContas = abertura + movLiquidaTotal;
-        faturadoComandas = (comandasRes.data ?? []).reduce(
-          (acc, s) => acc + Number(s.total_cents ?? 0),
-          0,
-        );
+        faturadoComandas = comandasRes.data.reduce((acc, s) => acc + Number(s.total_cents), 0);
       }
 
-      const { data: usoIa, error: erroUsoIa } = await ctx.supabase
+      const uso = await lerConjunto((inicio, fim) => ctx.supabase
         .from("llm_calls")
-        .select("cost_cents")
+        .select("id, cost_cents", { count: "exact" })
         .eq("organization_id", orgId)
-        .gte("created_at", `${de}T00:00:00.000Z`)
-        .lte("created_at", `${ate}T23:59:59.999Z`);
-
-      if (erroUsoIa) {
-        throw new ApiError(500, "internal_error", undefined, ctx.requestId, erroUsoIa.message);
-      }
-
+        .gte("created_at", de + "T00:00:00.000Z")
+        .lt("created_at", fimExclusivo)
+        .order("id").range(inicio, fim));
+      if (uso.error) return { error: "Não foi possível confirmar o custo de IA da holding." };
       const iaCostUsdCents = Math.round(
-        (usoIa ?? []).reduce(
-          (acc, u) => acc + Number((u as { cost_cents?: number | null }).cost_cents ?? 0),
-          0,
-        ),
+        uso.data.reduce((acc, u) => acc + Number(u.cost_cents ?? 0), 0),
       );
 
       itensConsolidados.push({
@@ -1586,7 +1484,7 @@ export const crmGetHoldingSummary: McpToolDefinition<typeof getHoldingSummarySha
       groups,
       active_holding_id: activeHoldingId,
       links: linksVisiveis,
-      consolidado: consolidarEmpresasHolding(itensConsolidados),
+      consolidado: { ...consolidarEmpresasHolding(itensConsolidados), excluidas_pessoais: pessoais },
     };
   },
 };

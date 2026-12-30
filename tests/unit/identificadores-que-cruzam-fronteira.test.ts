@@ -105,6 +105,15 @@ const FRONTEIRAS: Fronteira[] = [
     medir: () => [randomId()],
   },
   {
+    id: "marketing.chave-de-despacho",
+    terceiro: "provedor de publicação e caixa social",
+    teto: null,
+    forma: null,
+    fonte: "lib/channels/marketing/publisher.ts e replies.ts, lib/marketing/interactions.ts",
+    lacuna: "O provedor recebe a identidade lógica persistida da entrega ou o resumo da resposta. Não há limite documentado aqui para o cabeçalho externo.",
+    medir: () => [],
+  },
+  {
     id: "webhook.cabecalhos-de-saida",
     terceiro: "receptor do webhook de saída (sistema do cliente)",
     teto: null,
@@ -228,6 +237,17 @@ const SITES: { arquivo: string; fronteira: string; papel?: "gerador" | "validado
   { arquivo: "app/api/v1/estudio/enviar-whatsapp/route.ts", fronteira: "storage.chave-de-objeto" },
   { arquivo: "app/api/v1/estudio/social/route.ts", fronteira: "storage.chave-de-objeto" },
   { arquivo: "app/api/v1/estudio/whatsapp-destinos/route.ts", fronteira: "storage.chave-de-objeto" },
+  // Voz do agente: IDs do tenant, conversa e missão, extensão do formato validado (ogg/mp3/wav).
+  { arquivo: "lib/channels/pos-entrada.ts", fronteira: "storage.chave-de-objeto" },
+  // Post do Maestro: pasta social-posts da organização, UUID novo e extensão do mapa de MIME.
+  { arquivo: "lib/mcp/tools/maestro-crescimento-marketing.ts", fronteira: "storage.chave-de-objeto" },
+  // Vídeo temporário de aprovação: IDs da organização e do vídeo, pasta e extensão mp4 fixas.
+  { arquivo: "lib/video-approval/publisher.ts", fronteira: "storage.chave-de-objeto" },
+  // No Estúdio a chave já nasce em IntencoesDaAba e é reutilizada em tentativas da mesma ação.
+  { arquivo: "app/app/estudio/_client.tsx", fronteira: "api.idempotency-key" },
+  { arquivo: "lib/api/intencao-de-escrita.ts", fronteira: "api.idempotency-key", papel: "validador" },
+  { arquivo: "lib/channels/marketing/publisher.ts", fronteira: "marketing.chave-de-despacho" },
+  { arquivo: "lib/channels/marketing/replies.ts", fronteira: "marketing.chave-de-despacho" },
   // Chave de idempotência: os geradores (manda UUID) e os validadores (exige UUID).
   { arquivo: "app/onboarding/connect-whatsapp/_client.tsx", fronteira: "api.idempotency-key", papel: "gerador" },
   { arquivo: "components/extensions/ExtensionsManager.tsx", fronteira: "api.idempotency-key", papel: "gerador" },
@@ -383,8 +403,18 @@ describe("a varredura é de classe: site novo de fronteira reprova", () => {
     // Só o cabeçalho como tal (`'Idempotency-Key'`/`"Idempotency-Key"`), não a
     // prosa dos comentários: o que cruza fronteira é o cabeçalho.
     const achados = caminhosCom(/['"]Idempotency-Key['"]/);
-    const registrados = SITES.filter((s) => s.fronteira === "api.idempotency-key").map((s) => s.arquivo);
+    const registrados = SITES.filter((s) => s.fronteira === "api.idempotency-key" || s.fronteira === "marketing.chave-de-despacho")
+      .map((s) => s.arquivo);
     expect(achados.sort()).toEqual([...registrados].sort());
+  });
+
+  it("o Estúdio reutiliza a chave da intenção e o Marketing envia a chave persistida", () => {
+    const fonte = (arquivo: string) => readFileSync(join(RAIZ, arquivo), "utf8");
+    expect(fonte("app/app/estudio/_client.tsx")).toContain('"Idempotency-Key": envio.id');
+    expect(fonte("lib/api/intencao-de-criacao.ts")).toContain("atual?.id ?? randomId()");
+    expect(fonte("lib/api/intencao-de-escrita.ts")).toContain("UUID_V4.test(chave)");
+    expect(fonte("lib/channels/marketing/publisher.ts")).toContain("d.logical_dispatch_key?.trim() || d.id");
+    expect(fonte("lib/marketing/interactions.ts")).toContain("await send(key)");
   });
 
   it("quem gera a chave gera um UUID — literal não deduplica nada, apaga tudo", () => {

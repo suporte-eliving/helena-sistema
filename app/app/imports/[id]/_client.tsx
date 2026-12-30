@@ -36,19 +36,19 @@ export function ImportDetailClient({ id }: { id: string }) {
   if (!batch) return <div className="p-6 text-muted-foreground">{t("Carregando…")}</div>;
 
   return (
-    <div className="flex flex-col gap-4 p-4 md:p-6">
-      <div>
-        <Link href="/app/imports" className="text-sm text-muted-foreground hover:underline">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 sm:p-6">
+      <header className="space-y-1">
+        <Link href="/app/imports" className="text-sm text-muted-foreground underline-offset-4 hover:underline">
           ← {t("Importações")}
         </Link>
-        <h1 className="text-xl font-semibold">{batch.filename as string}</h1>
-        <p className="text-sm text-muted-foreground">
+        <h1 className="text-balance text-2xl font-semibold tracking-tight">{batch.filename as string}</h1>
+        <p className="text-sm tabular-nums text-muted-foreground">
           {batch.status as string} · {batch.successful_rows as number} {t("certas")} ·{" "}
           {batch.conflict_rows as number} {t("conflitos")} · {batch.failed_rows as number} {t("falhas")}
         </p>
-      </div>
+      </header>
 
-      <label className="flex items-center gap-2 text-sm">
+      <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
         <input
           type="checkbox"
           checked={onlyConflicts}
@@ -58,30 +58,32 @@ export function ImportDetailClient({ id }: { id: string }) {
       </label>
 
       <Card className="overflow-hidden">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>#</TableHead>
-              <TableHead>{t("Status")}</TableHead>
-              <TableHead>{t("Erro")}</TableHead>
-              <TableHead>Company</TableHead>
-              <TableHead>Person</TableHead>
-              <TableHead>Contact</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((r) => (
-              <TableRow key={r.id as string}>
-                <TableCell>{r.row_number as number}</TableCell>
-                <TableCell>{r.status as string}</TableCell>
-                <TableCell className="max-w-xs truncate text-xs">{(r.error as string) || "—"}</TableCell>
-                <TableCell className="font-mono text-xs">{(r.company_id as string)?.slice(0, 8) || "—"}</TableCell>
-                <TableCell className="font-mono text-xs">{(r.person_id as string)?.slice(0, 8) || "—"}</TableCell>
-                <TableCell className="font-mono text-xs">{(r.contact_id as string)?.slice(0, 8) || "—"}</TableCell>
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="text-right">#</TableHead>
+                <TableHead>{t("Status")}</TableHead>
+                <TableHead>{t("Erro")}</TableHead>
+                <TableHead>Company</TableHead>
+                <TableHead>Person</TableHead>
+                <TableHead>Contact</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {rows.map((r) => (
+                <TableRow key={r.id as string}>
+                  <TableCell className="text-right tabular-nums">{r.row_number as number}</TableCell>
+                  <TableCell>{r.status as string}</TableCell>
+                  <TableCell className="max-w-xs truncate text-xs">{(r.error as string) || "—"}</TableCell>
+                  <TableCell className="font-mono text-xs tabular-nums">{(r.company_id as string)?.slice(0, 8) || "—"}</TableCell>
+                  <TableCell className="font-mono text-xs tabular-nums">{(r.person_id as string)?.slice(0, 8) || "—"}</TableCell>
+                  <TableCell className="font-mono text-xs tabular-nums">{(r.contact_id as string)?.slice(0, 8) || "—"}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
       </Card>
     </div>
   );

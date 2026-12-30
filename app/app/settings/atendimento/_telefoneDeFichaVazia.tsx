@@ -70,7 +70,7 @@ export function TelefoneDeFichaVazia({
           <Label htmlFor="telefone_de_ficha_vazia">
             {t("Telefone informado pelo cliente entra sozinho na ficha sem número")}
           </Label>
-          <p className="max-w-2xl text-xs text-muted-foreground">
+          <p id="telefone_de_ficha_vazia_hint" className="max-w-2xl text-xs text-muted-foreground">
             {t(
               "Quando o cliente diz o telefone numa conversa e a ficha do contato está SEM número, o número é gravado na hora, em formato internacional (E.164), sem esperar alguém confirmar — e aparece na linha do tempo do contato quando ele tem um negócio aberto. Nunca troca o número de quem já tem um: isso continua exigindo uma pessoa, como o e-mail, o nome e a data de nascimento. Vem desligada.",
             )}
@@ -88,9 +88,11 @@ export function TelefoneDeFichaVazia({
         </div>
         <Switch
           id="telefone_de_ficha_vazia"
+          aria-label={t("Telefone informado pelo cliente entra sozinho na ficha sem número")}
           checked={valor}
           disabled={isPending || !podeMudar}
           onCheckedChange={mudar}
+          aria-describedby="telefone_de_ficha_vazia_hint"
         />
       </div>
     </Card>

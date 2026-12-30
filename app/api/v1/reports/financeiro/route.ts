@@ -16,7 +16,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
-import { z } from "zod";
+import { erroDoPeriodo } from "@/lib/financeiro/gerencial";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
@@ -25,13 +25,6 @@ import { createClient } from "@/lib/supabase/server";
 export const dynamic = "force-dynamic";
 
 /** Quantos dias um período pode cobrir. */
-const JANELA_MAXIMA_DIAS = 400;
-
-const periodoSchema = z.object({
-  de: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inicial inválida."),
-  ate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data final inválida."),
-});
-
 export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
   const authz = await requireRole("viewer", { requestId, resource: "reports" });
@@ -41,35 +34,32 @@ export async function GET(req: NextRequest): Promise<Response> {
   const hoje = new Date().toISOString().slice(0, 10);
   const primeiroDoMes = `${hoje.slice(0, 7)}-01`;
 
-  const lido = periodoSchema.safeParse({
-    de: url.searchParams.get("de") ?? primeiroDoMes,
-    ate: url.searchParams.get("ate") ?? hoje,
-  });
-  if (!lido.success) {
-    return fail("validation_failed", lido.error.issues[0]?.message ?? "período inválido", 422, {
-      requestId,
-    });
-  }
-  if (lido.data.de > lido.data.ate) {
-    // Invertido devolveria zero em tudo, e zero lê como "não faturamos nada" —
-    // a resposta errada mais convincente que este relatório pode dar.
-    return fail("validation_failed", "A data inicial é depois da final.", 422, { requestId });
-  }
-
-  const dias =
-    (Date.parse(lido.data.ate) - Date.parse(lido.data.de)) / 86_400_000;
-  if (dias > JANELA_MAXIMA_DIAS) {
-    return fail("validation_failed", "O período não pode passar de 400 dias.", 422, { requestId });
-  }
+  const de = url.searchParams.get("de") ?? primeiroDoMes;
+  const ate = url.searchParams.get("ate") ?? hoje;
+  const erro = erroDoPeriodo(de, ate);
+  if (erro) return fail("validation_failed", erro, 422, { requestId });
 
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("fn_relatorio_financeiro", {
     p_org: authz.org.orgId,
-    p_de: lido.data.de,
-    p_ate: lido.data.ate,
+    p_de: de,
+    p_ate: ate,
   });
 
   if (error) return fail("internal_error", error.message, 500, { requestId });
+
+  // O topo legado é uma soma sem unidade. Antes da 9243, uma instalação
+  // sem comandas podia devolver caixa movimentado sem separar as moedas.
+  // Mesmo saldo zero pode esconder entradas e saídas em moedas diferentes.
+  const blocos = data?.por_moeda;
+  const semBlocos = !blocos || typeof blocos !== "object" ||
+    Array.isArray(blocos) || Object.keys(blocos).length === 0;
+  if (semBlocos && (
+    data?.entradas_cents !== 0 || data?.saidas_cents !== 0 || data?.saldo_cents !== 0 ||
+    data?.comandas_finalizadas !== 0 || data?.comandas_estornadas !== 0 || data?.faturado_cents !== 0
+  )) {
+    return fail("internal_error", "Não foi possível separar o faturamento por moeda.", 500, { requestId });
+  }
 
   return ok(data, { requestId });
 }

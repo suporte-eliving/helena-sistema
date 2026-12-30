@@ -3,8 +3,7 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { safeNext } from "@/lib/auth/safe-next";
-
+import { destinoDoMfa } from "@/lib/auth/destino-do-mfa";
 import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { createClient } from "@/lib/supabase/server";
 import { audit } from "@/lib/audit";
@@ -40,12 +39,14 @@ export async function verifyMfa(code: string, next?: string, confiar = false): P
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  const { destino, retomarLogin } = destinoDoMfa(next);
+  if (!user) redirect(retomarLogin);
 
   // Sanity-check: must have a verified TOTP factor.
-  const { data: factorsData } = await supabase.auth.mfa.listFactors();
+  const { data: factorsData, error: erroFatores } = await supabase.auth.mfa.listFactors();
+  if (erroFatores || !factorsData?.totp) redirect(retomarLogin);
   const totp = factorsData?.totp?.find((f) => f.status === "verified");
-  if (!totp) redirect("/app");
+  if (!totp) redirect(destino || "/app");
 
   // Lockout check (cookie counter).
   const store = await cookies();
@@ -140,5 +141,5 @@ export async function verifyMfa(code: string, next?: string, confiar = false): P
     });
   }
 
-  redirect(safeNext(next, "/app"));
+  redirect(destino || "/app");
 }

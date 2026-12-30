@@ -62,7 +62,7 @@ export function SincronizacaoDoCompromisso({
         }).formatRange(new Date(value.starts_at), new Date(value.ends_at));
   const c = sync.conflict;
   return (
-    <section className="space-y-2 rounded-md border p-3" aria-label={t("Sincronização Google")}>
+    <section className="space-y-2 rounded-lg border border-border bg-surface-elevated/40 p-3" aria-label={t("Sincronização Google")}>
       <h3 className="text-sm font-medium">{t("Sincronização Google")}</h3>
       <p className="text-sm">
         {t(
@@ -76,7 +76,7 @@ export function SincronizacaoDoCompromisso({
         )}
       </p>
       {sync.synced_at && (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs tabular-nums text-muted-foreground">
           {t("Última sincronização")}:{" "}
           {new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }).format(
             new Date(sync.synced_at),
@@ -89,7 +89,7 @@ export function SincronizacaoDoCompromisso({
         </p>
       )}
       {c && (
-        <div className="space-y-2 text-sm" role="alert">
+        <div className="space-y-2 text-sm tabular-nums" role="alert">
           <p>
             {t("Aqui")}: {period(c.local)}
           </p>
@@ -160,7 +160,7 @@ export function SincronizacaoDoCompromisso({
           {t("Tentar sincronizar novamente")}
         </Button>
       )}
-      <Link href="/app/settings/tenant/agenda" className="block text-xs underline">
+      <Link href="/app/settings/tenant/agenda" className="block text-xs font-medium text-accent underline underline-offset-4 transition-colors duration-fast ease-out hover:text-accent-hover">
         {t("Configurar suas agendas")}
       </Link>
     </section>

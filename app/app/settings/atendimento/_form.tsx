@@ -114,7 +114,7 @@ function Escolha({
     <label
       data-testid={`opcao-${nome}-${valor}`}
       data-marcada={marcado ? "sim" : "nao"}
-      className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ${
+      className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-[color,background-color,border-color] duration-150 ease-out ${
         marcado ? "border-primary bg-primary/5" : "border-border hover:bg-muted/40"
       }`}
     >
@@ -204,6 +204,8 @@ export function AtendimentoForm({
               <Input
                 id="max_retries"
                 type="number"
+                className="tabular-nums"
+                aria-describedby="max_retries_hint"
                 min={0}
                 max={20}
                 value={form.max_retries}
@@ -212,7 +214,7 @@ export function AtendimentoForm({
                   setForm((f) => ({ ...f, max_retries: Number(e.target.value) }))
                 }
               />
-              <p className="text-xs text-muted-foreground">
+              <p id="max_retries_hint" className="text-xs text-muted-foreground">
                 {t(
                   "Quando não há ninguém disponível, o sistema tenta de novo mais tarde. Ao estourar, a conversa fica na fila esperando alguém.",
                 )}
@@ -225,6 +227,7 @@ export function AtendimentoForm({
               <Input
                 id="backoff_seconds"
                 type="number"
+                className="tabular-nums"
                 min={1}
                 max={3600}
                 value={form.backoff_seconds}
@@ -277,7 +280,8 @@ export function AtendimentoForm({
         {combinacaoMorta ? (
           <p
             data-testid="aviso-combinacao-morta"
-            className="rounded-md border border-amber-500/40 bg-amber-50/60 p-3 text-xs dark:bg-amber-900/10"
+            role="alert"
+            className="rounded-md border border-warning/40 bg-warning-bg p-3 text-xs text-warning-fg"
           >
             {t("Com")} <strong>&ldquo;{t("só os seus")}&rdquo;</strong>{" "}
             {t(
@@ -324,6 +328,8 @@ export function AtendimentoForm({
             <Input
               id="handoff_return_after_minutes"
               type="number"
+              className="tabular-nums"
+              aria-describedby="handoff_return_after_minutes_hint"
               min={PRAZO_MIN_MINUTOS}
               // Teto LARGO (#3313), e só deste campo: o silêncio do celular logo
               // abaixo continua com o teto de 24 h.
@@ -334,7 +340,7 @@ export function AtendimentoForm({
                 setForm((f) => ({ ...f, handoff_return_after_minutes: Number(e.target.value) }))
               }
             />
-            <p className="text-xs text-muted-foreground">
+            <p id="handoff_return_after_minutes_hint" className="text-xs text-muted-foreground">
               {t(
                 "De 5 minutos a 30 dias. Uma cotação com fornecedor leva dias — 5.000 minutos são três dias e meio. Sessenta minutos é a ordem de grandeza de um atendimento humano.",
               )}
@@ -361,6 +367,8 @@ export function AtendimentoForm({
           <Input
             id="manual_reply_silence_minutes"
             type="number"
+            className="tabular-nums"
+            aria-describedby="manual_reply_silence_minutes_hint"
             min={PRAZO_MIN_MINUTOS}
             max={PRAZO_MAX_MINUTOS}
             value={form.manual_reply_silence_minutes ?? PRAZO_PADRAO_DO_SILENCIO_MINUTOS}
@@ -369,7 +377,7 @@ export function AtendimentoForm({
               setForm((f) => ({ ...f, manual_reply_silence_minutes: Number(e.target.value) }))
             }
           />
-          <p className="text-xs text-muted-foreground">
+          <p id="manual_reply_silence_minutes_hint" className="text-xs text-muted-foreground">
             {t(
               "Entre 5 minutos e 24 horas. O padrão é 60. Quem atende o dia inteiro pelo celular costuma preferir um prazo curto, como 15, para a IA voltar a responder entre um atendimento e outro.",
             )}

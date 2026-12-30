@@ -66,13 +66,16 @@ function cabecalhosDoPingDoBanco(chamadas: Parameters<typeof fetch>[]): Headers 
 
 describe("GET /api/v1/health — o ping do banco declara o schema", () => {
   beforeEach(() => vi.resetModules());
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
   it("manda Accept-Profile: public, o mesmo schema que o supabase-js do app usa", async () => {
     const chamadas: Parameters<typeof fetch>[] = [];
     vi.stubGlobal("fetch", (...args: Parameters<typeof fetch>) => {
       chamadas.push(args);
-      return Promise.resolve(new Response("[]", { status: 200 }));
+      const corpo = args[1]?.method === "POST" ? JSON.stringify({ result: "PONG" }) : "[]";
+      return Promise.resolve(new Response(corpo, { status: 200 }));
     });
 
     const { GET } = await import("./route");
@@ -91,7 +94,7 @@ describe("GET /api/v1/health — o ping do banco declara o schema", () => {
     vi.stubGlobal("fetch", (entrada: string | URL | Request, init?: RequestInit) => {
       const alvo = typeof entrada === "string" ? entrada : String(entrada);
       if (!alvo.startsWith(URL_DO_PROJETO)) {
-        return Promise.resolve(new Response("{}", { status: 200 }));
+        return Promise.resolve(new Response(JSON.stringify({ result: "PONG" }), { status: 200 }));
       }
       const pediuPublic = new Headers(init?.headers).get("Accept-Profile") === "public";
       return Promise.resolve(

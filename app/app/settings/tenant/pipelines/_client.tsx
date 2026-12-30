@@ -531,8 +531,8 @@ function CardDoFunil({
           >
             <CaretDown
               size={14}
-              aria-hidden
-              className={editorAberto ? "mr-1 rotate-180" : "mr-1"}
+              aria-hidden="true"
+              className={`mr-1 transition-transform duration-200 ease-out${editorAberto ? " rotate-180" : ""}`}
             />
             {editorAberto
               ? t("Recolher")
@@ -653,7 +653,7 @@ export function OpcoesDaLista({
       <div className="flex flex-wrap items-center gap-2">
         {/* O RESUMO é o que a tela mostra no lugar das opções — e a contagem é
             o número que quem configura precisa ver de relance. */}
-        <span className="text-xs text-muted-foreground" data-testid={`resumo-opcoes-${indice + 1}`}>
+        <span className="text-xs tabular-nums text-muted-foreground" data-testid={`resumo-opcoes-${indice + 1}`}>
           {`${opcoes.length} ${t("opções")}`}
           {apelidos > 0 ? ` · ${apelidos} ${t("apelidos")}` : ""}
           {pesquisavel ? ` · ${t("Importar CSV")} · ${t("Exportar CSV")}` : ""}
@@ -766,14 +766,15 @@ export function OpcoesDaLista({
                importado fica junto das opções digitadas à mão. O EXPORTAR ao
                lado (#3176) escreve o MESMO dialeto, para a lista poder ser
                editada fora do CRM e reimportada. */
-            <div className="flex items-start gap-2">
+            <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-start">
               <textarea
                 aria-label={`${t("Importar opções (CSV)")} ${indice + 1}`}
-                className="min-h-16 w-full rounded-md border border-border bg-transparent p-2 text-xs"
+                className="min-h-16 w-full rounded-md border border-border bg-transparent p-2 text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 placeholder={t("value,label,apelidos — uma opção por linha")}
                 value={csv}
                 onChange={(e) => aoMudarCsv(e.target.value)}
               />
+              <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
               <Button
                 type="button"
                 variant="outline"
@@ -792,6 +793,7 @@ export function OpcoesDaLista({
               >
                 {t("Exportar CSV")}
               </Button>
+              </div>
             </div>
           )}
         </div>
@@ -1121,28 +1123,28 @@ function PipelineEditor({
         {t("Como este funil chama o card nas telas (o Negócio). Ex.: numa loja, o Negócio pode se chamar Pedido.")}
       </p>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
         <div className="space-y-1">
-          <Label className="text-xs">{t("Contato")}</Label>
-          <Input value={lead} onChange={(e) => setLead(e.target.value)} />
+          <Label htmlFor={`vocab-lead-${pipeline.id}`} className="text-xs">{t("Contato")}</Label>
+          <Input id={`vocab-lead-${pipeline.id}`} value={lead} onChange={(e) => setLead(e.target.value)} />
         </div>
         <div className="space-y-1">
-          <Label className="text-xs">{t("Negócio")}</Label>
-          <Input value={deal} onChange={(e) => setDeal(e.target.value)} />
+          <Label htmlFor={`vocab-deal-${pipeline.id}`} className="text-xs">{t("Negócio")}</Label>
+          <Input id={`vocab-deal-${pipeline.id}`} value={deal} onChange={(e) => setDeal(e.target.value)} />
         </div>
         <div className="space-y-1">
-          <Label className="text-xs">{t("Ganho")}</Label>
-          <Input value={won} onChange={(e) => setWon(e.target.value)} />
+          <Label htmlFor={`vocab-won-${pipeline.id}`} className="text-xs">{t("Ganho")}</Label>
+          <Input id={`vocab-won-${pipeline.id}`} value={won} onChange={(e) => setWon(e.target.value)} />
         </div>
         <div className="space-y-1">
-          <Label className="text-xs">{t("Perdido")}</Label>
-          <Input value={lost} onChange={(e) => setLost(e.target.value)} />
+          <Label htmlFor={`vocab-lost-${pipeline.id}`} className="text-xs">{t("Perdido")}</Label>
+          <Input id={`vocab-lost-${pipeline.id}`} value={lost} onChange={(e) => setLost(e.target.value)} />
         </div>
       </div>
 
-      <div className="space-y-1">
-        <Label className="text-xs">{t("Motivos de perda (separados por vírgula)")}</Label>
-        <Input value={reasonsText} onChange={(e) => setReasonsText(e.target.value)} />
+      <div className="space-y-2">
+        <Label htmlFor={`lost-reasons-${pipeline.id}`} className="text-xs">{t("Motivos de perda (separados por vírgula)")}</Label>
+        <Input id={`lost-reasons-${pipeline.id}`} value={reasonsText} onChange={(e) => setReasonsText(e.target.value)} />
         {/*
           #1537 — a categoria de CADA motivo, não um campo só: é ela que o
           relatório "Perdas" e o filtro do quadro agrupam. Só aparece para
@@ -1158,8 +1160,8 @@ function PipelineEditor({
             ]),
           ];
           return (
-            <div key={motivo} className="flex items-center gap-2">
-              <span className="w-56 truncate text-xs text-muted-foreground">{motivo}</span>
+            <div key={motivo} className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
+              <span className="truncate text-xs text-muted-foreground sm:w-56">{motivo}</span>
               <Select
                 value={categorias[motivo] ?? "__sem__"}
                 onValueChange={(valor) =>
@@ -1171,7 +1173,7 @@ function PipelineEditor({
                   })
                 }
               >
-                <SelectTrigger className="h-8 w-56 text-xs">
+                <SelectTrigger aria-label={`${t("Categoria")}: ${motivo}`} className="h-8 w-full text-xs sm:w-56">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -1189,8 +1191,8 @@ function PipelineEditor({
       </div>
 
       <div className="space-y-1">
-        <Label className="text-xs">{t("Motivos de ganho (separados por vírgula)")}</Label>
-        <Input value={wonReasonsText} onChange={(e) => setWonReasonsText(e.target.value)} />
+        <Label htmlFor={`won-reasons-${pipeline.id}`} className="text-xs">{t("Motivos de ganho (separados por vírgula)")}</Label>
+        <Input id={`won-reasons-${pipeline.id}`} value={wonReasonsText} onChange={(e) => setWonReasonsText(e.target.value)} />
         <p className="text-xs text-muted-foreground">
           {t(
             "Sem motivos cadastrados o motivo de ganho é texto livre. Com a lista, só o que está nela é aceito.",
@@ -1257,7 +1259,7 @@ function PipelineEditor({
               min={DIAS_MINIMO_PARA_REABRIR}
               max={DIAS_MAXIMO_PARA_REABRIR}
               aria-label={t("Dias para reabrir o negócio perdido")}
-              className="h-8 w-20 text-xs"
+              className="h-8 w-20 text-xs tabular-nums"
               disabled={!reabrePerdido}
               value={diasParaReabrir}
               onChange={(e) => setDiasParaReabrir(e.target.value)}
@@ -1309,7 +1311,7 @@ function PipelineEditor({
         >
           <SelectTrigger
             aria-label={t("Etapa de entrada das conversas do Inbox")}
-            className="h-8 w-72 text-xs"
+            className="h-8 w-full max-w-xs text-xs sm:w-72"
           >
             <SelectValue />
           </SelectTrigger>
@@ -1341,7 +1343,7 @@ function PipelineEditor({
             já decide isso (e loga `logger.warn`); o que faltava era quem
             configurou FICAR SABENDO. */}
         {escolhaPerdida && (
-          <p role="alert" className="text-xs font-medium text-amber-600 dark:text-amber-400">
+          <p role="alert" className="text-xs font-medium text-warning-fg">
             {etapaDeclarada === null
               ? t(
                   "Nenhuma etapa escolhida: as conversas novas estão entrando na primeira etapa do funil.",
@@ -1376,7 +1378,7 @@ function PipelineEditor({
             min={DIAS_MINIMO_DO_RECORTE}
             max={DIAS_MAXIMO_DO_RECORTE}
             aria-label={t("Dias de encerrado para esconder do quadro")}
-            className="h-8 w-20 text-xs"
+            className="h-8 w-20 text-xs tabular-nums"
             disabled={!ocultarEncerrados}
             value={diasDosEncerrados}
             onChange={(e) => setDiasDosEncerrados(e.target.value)}
@@ -1489,7 +1491,7 @@ function PipelineEditor({
                 data-testid={`arrastar-campo-${i + 1}`}
                 className="shrink-0 cursor-grab text-muted-foreground"
               >
-                <DragHandle />
+                <DragHandle aria-hidden="true" />
               </span>
               <Button
                 type="button"
@@ -1500,7 +1502,7 @@ function PipelineEditor({
                 disabled={i === 0}
                 onClick={() => setFields(moverCampo(fields, i, i - 1))}
               >
-                <CaretUp size={14} aria-hidden />
+                <CaretUp size={14} aria-hidden="true" />
               </Button>
               <Button
                 type="button"
@@ -1511,7 +1513,7 @@ function PipelineEditor({
                 disabled={i === fields.length - 1}
                 onClick={() => setFields(moverCampo(fields, i, i + 1))}
               >
-                <CaretDown size={14} aria-hidden />
+                <CaretDown size={14} aria-hidden="true" />
               </Button>
             </div>
             <Input
@@ -1563,7 +1565,7 @@ function PipelineEditor({
               aria-label={`${t("Remover campo")} ${f.label || i + 1}`}
               onClick={() => setFields(fields.filter((_, j) => j !== i))}
             >
-              <Trash size={14} aria-hidden />
+              <Trash size={14} aria-hidden="true" />
             </Button>
             {tipoTemOpcoes(f.type) && (
               <OpcoesDaLista
@@ -1802,7 +1804,7 @@ function PipelineEditor({
                         </Select>
                       ) : (
                         <Input
-                          className="w-40"
+                          className="w-full sm:w-40"
                           aria-label={`${t("Valor da condição")} ${f.label || i + 1} ${ci + 1}`}
                           value={valorDaCondicao(condicao)}
                           onChange={(ev) => {
@@ -1853,7 +1855,7 @@ function PipelineEditor({
                       setFields(next);
                     }}
                   >
-                    <Plus size={14} aria-hidden className="mr-1" /> {t("+ condição")}
+                    <Plus size={14} aria-hidden="true" className="mr-1" /> {t("+ condição")}
                   </Button>
                 )}
                 {/* O modo só aparece com duas condições ou mais: com uma, "qualquer
@@ -1876,7 +1878,7 @@ function PipelineEditor({
                   >
                     <SelectTrigger
                       aria-label={`${t("Modo da condição")} ${f.label || i + 1}`}
-                      className="h-8 w-44 text-xs"
+                      className="h-8 w-full text-xs sm:w-44"
                     >
                       <SelectValue />
                     </SelectTrigger>
@@ -1918,7 +1920,7 @@ function PipelineEditor({
                 >
                   <SelectTrigger
                     aria-label={`${t("Escopo do campo")} ${i + 1}`}
-                    className="h-8 w-40 text-xs"
+                    className="h-8 w-full text-xs sm:w-40"
                   >
                     <SelectValue />
                   </SelectTrigger>
@@ -1952,7 +1954,7 @@ function PipelineEditor({
               ])
             }
           >
-            <Plus size={14} aria-hidden className="mr-1" /> {t("Adicionar campo")}
+            <Plus size={14} aria-hidden="true" className="mr-1" /> {t("Adicionar campo")}
           </Button>
         )}
       </div>

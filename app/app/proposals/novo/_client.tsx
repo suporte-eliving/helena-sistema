@@ -1,11 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { z } from "zod";
 import { ArrowLeft, Loader2, Search } from "lucide-react";
 
-import { showApiError } from "@/components/feedback/ApiErrorToast";
+import { AvisoDaIntencao, avisarFalhaDeCriacao, resultadoDaFalha, useIntencaoDeCriacao } from "@/app/app/_components/useIntencaoDeCriacao";
+import { useFocoDaConferencia } from "@/app/app/_components/useFocoDaConferencia";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -43,9 +45,14 @@ export interface LeadOption {
   } | null;
 }
 
+export type CursorDeNegocio = { criadoEm: string; id: string };
+export type LoteDeNegocios = { leads: LeadOption[]; proximo: CursorDeNegocio | null };
+
 interface NewProposalClientProps {
-  initialLeads: LeadOption[];
+  inicial: LoteDeNegocios | null;
+  solicitado: boolean;
   preselectedLeadId?: string;
+  carregarLoteAction: (cursor: CursorDeNegocio | null) => Promise<LoteDeNegocios | null>;
 }
 
 /**
@@ -61,8 +68,10 @@ export function validadePadrao(agora: Date = new Date()): string {
 }
 
 export function NewProposalClient({
-  initialLeads,
+  inicial,
+  solicitado,
   preselectedLeadId,
+  carregarLoteAction,
 }: NewProposalClientProps) {
   const t = useT();
   const router = useRouter();
@@ -70,23 +79,57 @@ export function NewProposalClient({
   // Data default: 15 dias no futuro, no calendário de quem usa a tela (#2935).
   const dataValidadePadrao = useMemo(() => validadePadrao(), []);
 
-  const [leadId, setLeadId] = useState<string>(() => {
-    if (preselectedLeadId && initialLeads.some((l) => l.id === preselectedLeadId)) {
-      return preselectedLeadId;
-    }
-    return "";
-  });
+  const [leads, setLeads] = useState<LeadOption[]>(inicial?.leads ?? []);
+  const [proximo, setProximo] = useState(inicial?.proximo ?? null);
+  const [erroLeitura, setErroLeitura] = useState(inicial === null);
+  const [carregando, setCarregando] = useState(false);
+  const pendente = useRef(false);
+  const [leadId, setLeadId] = useState(
+    () => leads.find((lead) => lead.id === preselectedLeadId)?.id ?? "",
+  );
+  const selecionado = leads.find((lead) => lead.id === leadId);
   const [buscaLead, setBuscaLead] = useState("");
   const [titulo, setTitulo] = useState("");
   const [validUntil, setValidUntil] = useState(dataValidadePadrao);
   const [condicoes, setCondicoes] = useState("");
   const [criando, setCriando] = useState(false);
+  const gravando = useRef(false);
+  const intencao = useIntencaoDeCriacao("proposta", leadId);
+  const { conferir } = intencao;
+  const { aviso: avisoRef, envio: envioRef } = useFocoDaConferencia(conferir);
+
+  async function carregarMais() {
+    if (pendente.current || criando) return;
+    pendente.current = true;
+    setCarregando(true);
+    try {
+      const lote = await carregarLoteAction(proximo);
+      if (!lote) {
+        setErroLeitura(true);
+        return;
+      }
+      // Pode haver repetição do negócio que veio pelo endereço, fora do primeiro lote.
+      const porId = new Map(leads.map((lead) => [lead.id, lead]));
+      for (const lead of lote.leads) porId.set(lead.id, lead);
+      setLeads([...porId.values()]);
+      if (!proximo && preselectedLeadId && porId.has(preselectedLeadId)) {
+        setLeadId(preselectedLeadId);
+      }
+      setProximo(lote.proximo);
+      setErroLeitura(false);
+    } catch {
+      setErroLeitura(true);
+    } finally {
+      pendente.current = false;
+      setCarregando(false);
+    }
+  }
 
   // Filtro de leads para facilitar busca caso haja muitos negócios
   const leadsFiltrados = useMemo(() => {
     const termo = buscaLead.trim().toLowerCase();
-    if (!termo) return initialLeads;
-    return initialLeads.filter((l) => {
+    if (!termo) return leads;
+    return leads.filter((l) => {
       const leadTitle = (l.title ?? "").toLowerCase();
       // Nome único da função central: remontar a cadeia aqui vira a sétima cópia.
       const contactRotulo = rotuloDoContato(l.contact).toLowerCase();
@@ -97,7 +140,7 @@ export function NewProposalClient({
         contactPhone.includes(termo)
       );
     });
-  }, [initialLeads, buscaLead]);
+  }, [leads, buscaLead]);
 
   function getLeadLabel(lead: LeadOption): string {
     const nomeContato = rotuloDoContato(lead.contact);
@@ -108,7 +151,8 @@ export function NewProposalClient({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
 
-    if (!leadId) {
+    if (criando || gravando.current || intencao.bloqueado || pendente.current || erroLeitura) return;
+    if (!selecionado) {
       alert(t("Por favor, selecione o negócio associado à proposta."));
       return;
     }
@@ -119,6 +163,9 @@ export function NewProposalClient({
       return;
     }
 
+    const envio = intencao.iniciar();
+    if (!envio) return;
+    gravando.current = true;
     setCriando(true);
     try {
       const res = await apiClient.post<ApiSuccess<{ id: string }>>("/api/v1/proposals", {
@@ -127,22 +174,28 @@ export function NewProposalClient({
         valid_until: validUntil || undefined,
         condicoes: condicoes.trim() || undefined,
         itens: [],
-      });
+      }, { retryOn503: false, idempotencyKey: envio.id });
 
       // Redireciona para o editor da proposta recém-criada
+      if (!z.string().uuid().safeParse(res?.data?.id).success) {
+        throw new Error(t("Não foi possível confirmar a criação. Confira as propostas antes de repetir."));
+      }
+      envio.concluir("liberar");
       router.push(`/app/proposals/${res.data.id}`);
     } catch (err) {
-      showApiError(err);
+      avisarFalhaDeCriacao(err);
+      envio.concluir(resultadoDaFalha(err));
+      gravando.current = false;
       setCriando(false);
     }
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6 p-6">
+    <div className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="sm" asChild>
           <Link href="/app/proposals" className="flex items-center gap-1.5 text-muted-foreground">
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>{t("Voltar às propostas")}</span>
           </Link>
         </Button>
@@ -150,7 +203,7 @@ export function NewProposalClient({
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-xl">{t("Nova Proposta Comercial")}</CardTitle>
+          <CardTitle className="text-2xl font-semibold tracking-tight">{t("Nova Proposta Comercial")}</CardTitle>
           <CardDescription>
             {t(
               "Preencha as informações básicas para iniciar o rascunho da proposta. Os itens, produtos e valores poderão ser adicionados no editor a seguir.",
@@ -160,10 +213,17 @@ export function NewProposalClient({
 
         <form onSubmit={handleSubmit}>
           <CardContent className="space-y-5">
-            {initialLeads.length === 0 ? (
+            {erroLeitura ? (
+              <div role="alert" className="space-y-2 text-sm text-destructive">
+                <p>{t("Não consegui carregar os negócios desta lista.")}</p>
+                <Button type="button" size="sm" variant="outline" disabled={criando || carregando} onClick={carregarMais}>
+                  {carregando ? t("Carregando…") : t("Tentar novamente")}
+                </Button>
+              </div>
+            ) : leads.length === 0 ? (
               <div
                 role="alert"
-                className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300"
+                className="rounded-lg border border-warning/35 bg-warning-bg p-4 text-sm text-warning-fg"
               >
                 <p className="font-medium">
                   {t("Nenhum negócio elegível encontrado")}
@@ -174,6 +234,8 @@ export function NewProposalClient({
                   )}
                 </p>
               </div>
+            ) : solicitado && !selecionado ? (
+              <p role="alert" className="text-sm text-warning-fg">{t("Negócio não encontrado.")}</p>
             ) : null}
 
             {/* Seleção do Negócio (Lead) */}
@@ -182,11 +244,12 @@ export function NewProposalClient({
                 {t("Negócio (Lead)")} <span className="text-destructive">*</span>
               </Label>
 
-              {initialLeads.length > 5 ? (
+              {leads.length > 5 ? (
                 <div className="relative mb-2">
-                  <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
                   <Input
                     type="search"
+                    aria-label={t("Filtrar negócio por título, cliente ou telefone…")}
                     placeholder={t("Filtrar negócio por título, cliente ou telefone…")}
                     value={buscaLead}
                     onChange={(e) => setBuscaLead(e.target.value)}
@@ -199,10 +262,12 @@ export function NewProposalClient({
               <Select
                 value={leadId}
                 onValueChange={setLeadId}
-                disabled={criando || initialLeads.length === 0}
+                disabled={criando || leads.length === 0}
               >
                 <SelectTrigger id="lead-select" className="w-full">
-                  <SelectValue placeholder={t("Selecione o negócio...")} />
+                  <SelectValue placeholder={t("Selecione o negócio...")}>
+                    {selecionado ? getLeadLabel(selecionado) : undefined}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent className="max-h-60">
                   {leadsFiltrados.length === 0 ? (
@@ -221,6 +286,18 @@ export function NewProposalClient({
               <p className="text-xs text-muted-foreground">
                 {t("A proposta será vinculada ao negócio e ao contato correspondente.")}
               </p>
+              {proximo && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <p role="status" className="text-xs text-muted-foreground">
+                    {t("Há mais negócios. A busca considera apenas os negócios carregados.")}
+                  </p>
+                  {!erroLeitura && (
+                    <Button type="button" size="sm" variant="outline" disabled={criando || carregando} onClick={carregarMais}>
+                      {carregando ? t("Carregando…") : t("Carregar mais")}
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Título da Proposta */}
@@ -274,20 +351,35 @@ export function NewProposalClient({
                 disabled={criando}
               />
             </div>
+            {conferir ? (
+              <div ref={avisoRef} tabIndex={-1} role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
+                {t("Não foi possível confirmar a criação. Confira as propostas antes de repetir.")}
+                <Button type="button" variant="outline" asChild>
+                  <Link href="/app/proposals" target="_blank" rel="noopener noreferrer">
+                    {t("Propostas")}
+                  </Link>
+                </Button>
+                <Button type="button" variant="outline" onClick={intencao.confirmar}>
+                  {t("Conferi a lista")}
+                </Button>
+              </div>
+            ) : null}
+            <AvisoDaIntencao controle={intencao} />
           </CardContent>
 
-          <CardFooter className="flex items-center justify-between border-t p-6">
+          <CardFooter className="flex flex-wrap items-center justify-between gap-3 border-t p-6">
             <Button variant="outline" type="button" asChild disabled={criando}>
               <Link href="/app/proposals">{t("Cancelar")}</Link>
             </Button>
 
             <Button
+              ref={envioRef}
               type="submit"
-              disabled={criando || !leadId || !titulo.trim() || initialLeads.length === 0}
+              disabled={criando || intencao.bloqueado || carregando || erroLeitura || !selecionado || !titulo.trim()}
             >
               {criando ? (
                 <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
                   {t("Criando proposta…")}
                 </>
               ) : (

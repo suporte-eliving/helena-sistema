@@ -31,13 +31,7 @@ export async function moedaDaOrganizacao(
   supabase: SupabaseClient,
   orgId: string,
 ): Promise<string> {
-  const { data, error } = await supabase
-    .from("organizations")
-    .select("currency")
-    .eq("id", orgId)
-    .maybeSingle();
-
-  const declarada = (data as { currency?: string | null } | null)?.currency;
+  const { declarada, error } = await lerMoeda(supabase, orgId);
   if (declarada) return declarada;
 
   // Cai no padrão sem derrubar o cadastro (doutrina acima), mas o silêncio
@@ -60,4 +54,21 @@ export async function moedaDaOrganizacao(
     });
 
   return MOEDA_PADRAO;
+}
+
+async function lerMoeda(supabase: SupabaseClient, orgId: string) {
+  const { data, error } = await supabase
+    .from("organizations")
+    .select("currency")
+    .eq("id", orgId)
+    .maybeSingle();
+  const declarada = (data as { currency?: string | null } | null)?.currency;
+  return { declarada, error };
+}
+
+/** Uma gravação no caixa exige confirmação da unidade, inclusive quando a conta é em BRL. */
+export async function moedaConfirmadaDaOrganizacao(supabase: SupabaseClient, orgId: string) {
+  const { declarada, error } = await lerMoeda(supabase, orgId);
+  if (error || !declarada || !/^[A-Z]{3}$/.test(declarada)) return null;
+  return declarada;
 }

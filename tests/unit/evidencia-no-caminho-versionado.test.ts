@@ -106,7 +106,10 @@ function ignoradoPorGit(caminho: string): boolean {
  * passa em silêncio. Os `:(exclude)` são só `evidence/` da raiz e o
  * `.gitignore`, pelas razões do cabeçalho.
  */
+let arquivosEncontrados: string[] | undefined;
 function arquivosComAMencao(): string[] {
+  // As três verificações consultam o mesmo conjunto, sem alterar arquivos.
+  if (arquivosEncontrados) return arquivosEncontrados;
   let saida = "";
   try {
     saida = execFileSync(
@@ -123,7 +126,8 @@ function arquivosComAMencao(): string[] {
       );
     }
   }
-  return saida.split("\n").filter(Boolean).sort();
+  arquivosEncontrados = saida.split("\n").filter(Boolean).sort();
+  return arquivosEncontrados;
 }
 
 /**

@@ -36,10 +36,10 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
     : null;
   const suporte = painel ? null : await emailDeSuporte();
   return (
-    <div className="flex h-full flex-col gap-6 p-6">
-      <header>
+    <div className="mx-auto flex h-full w-full max-w-4xl flex-col gap-6 p-4 sm:p-6">
+      <header className="space-y-1">
         {/* Mesmo nome do item de menu (catalogo.ts), ligada ou não. */}
-        <h1 className="text-2xl font-semibold tracking-tight">{traduzir("Plano e cobrança", idioma)}</h1>
+        <h1 className="text-balance text-2xl font-semibold tracking-tight">{traduzir("Plano e cobrança", idioma)}</h1>
         <p className="text-sm text-muted-foreground">
           {traduzir("Planos, faturas e cobrança.", idioma)}
         </p>

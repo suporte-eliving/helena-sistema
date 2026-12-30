@@ -174,7 +174,7 @@ export function CamposObrigatoriosDialog({
                   <input
                     id={`campo-${campo.chave}`}
                     type="checkbox"
-                    className="checkbox"
+                    className="checkbox h-4 w-4 accent-accent"
                     checked={(valores[campo.chave] ?? "") === "true"}
                     onChange={(e) =>
                       setValores((v) => ({
@@ -209,13 +209,15 @@ export function CamposObrigatoriosDialog({
               campo.opcoes.length > 0
             ) {
               return (
-                <div key={campo.chave} className="space-y-1">
-                  <Label className="text-xs">{rotuloCampo}</Label>
+                <div key={campo.chave} className="space-y-1.5">
+                  <Label htmlFor={`campo-${campo.chave}`} className="text-xs">
+                    {rotuloCampo}
+                  </Label>
                   <Select
                     value={valores[campo.chave] ?? ""}
                     onValueChange={(valor) => setValores((v) => ({ ...v, [campo.chave]: valor }))}
                   >
-                    <SelectTrigger aria-label={nome}>
+                    <SelectTrigger id={`campo-${campo.chave}`} aria-label={nome}>
                       <SelectValue placeholder={t("Selecione…")} />
                     </SelectTrigger>
                     <SelectContent>
@@ -231,9 +233,12 @@ export function CamposObrigatoriosDialog({
             }
             if (campo.tipo === "textarea") {
               return (
-                <div key={campo.chave} className="space-y-1">
-                  <Label className="text-xs">{rotuloCampo}</Label>
+                <div key={campo.chave} className="space-y-1.5">
+                  <Label htmlFor={`campo-${campo.chave}`} className="text-xs">
+                    {rotuloCampo}
+                  </Label>
                   <Textarea
+                    id={`campo-${campo.chave}`}
                     aria-label={nome}
                     value={valores[campo.chave] ?? ""}
                     onChange={(e) => setValores((v) => ({ ...v, [campo.chave]: e.target.value }))}
@@ -242,13 +247,21 @@ export function CamposObrigatoriosDialog({
               );
             }
             return (
-              <div key={campo.chave} className="space-y-1">
-                <Label className="text-xs">{rotuloCampo}</Label>
+              <div key={campo.chave} className="space-y-1.5">
+                <Label htmlFor={`campo-${campo.chave}`} className="text-xs">
+                  {rotuloCampo}
+                </Label>
                 <Input
+                  id={`campo-${campo.chave}`}
                   aria-label={nome}
                   type={inputHtmlParaTipo(campo.tipo)}
                   inputMode={campo.tipo === "currency" ? "decimal" : undefined}
                   placeholder={campo.tipo === "currency" ? exemploDoCampoDeMoeda(moeda, 1250) : undefined}
+                  className={
+                    campo.tipo === "currency" || campo.tipo === "number" || campo.tipo === "date"
+                      ? "tabular-nums"
+                      : undefined
+                  }
                   value={valores[campo.chave] ?? ""}
                   onChange={(e) => setValores((v) => ({ ...v, [campo.chave]: e.target.value }))}
                 />

@@ -487,13 +487,13 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
       </div>
 
       <div className="space-y-1">
-        <Label>{t("Quantos atendimentos ao mesmo tempo")}</Label>
+        <Label htmlFor="trigger_concurrency">{t("Quantos atendimentos ao mesmo tempo")}</Label>
         <Select
           value={value.concurrency}
           onValueChange={(v) => onChange({ ...value, concurrency: v as TriggerValue["concurrency"] })}
           disabled={disabled}
         >
-          <SelectTrigger>
+          <SelectTrigger id="trigger_concurrency">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -515,7 +515,7 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
         </div>
         {bh ? (
           <div className="space-y-2">
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <div className="space-y-1">
                 <Label htmlFor="bh_tz">{t("Fuso horário")}</Label>
                 <Input
@@ -533,6 +533,7 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
                   value={bh.start}
                   onChange={(e) => patchBh({ start: e.target.value })}
                   disabled={disabled}
+                  className="tabular-nums"
                 />
               </div>
               <div className="space-y-1">
@@ -543,6 +544,7 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
                   value={bh.end}
                   onChange={(e) => patchBh({ end: e.target.value })}
                   disabled={disabled}
+                  className="tabular-nums"
                 />
               </div>
             </div>
@@ -555,9 +557,10 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone,
                     <button
                       key={d.id}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => toggleWeekday(d.id)}
                       disabled={disabled}
-                      className={`rounded-md border px-2 py-1 text-xs ${
+                      className={`min-h-11 rounded-md border px-2 py-1 text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:min-h-0 ${
                         active
                           ? "border-primary bg-primary/10 text-primary"
                           : "border-border/60 text-muted-foreground"

@@ -434,6 +434,22 @@ function extrairRetornoDeMissao(payload: unknown): RetornoMissaoNormalizado {
   };
 }
 
+const ISO_TIMESTAMP_REGEX = /^\d{4}-\d{2}-\d{2}T/;
+
+function ehChaveTecnicaDeContexto(chave: string): boolean {
+  const normalizada = chave.trim().toLowerCase();
+  if (!normalizada) return true;
+  if (
+    normalizada === "pathname" ||
+    normalizada === "updated_at" ||
+    normalizada === "created_at" ||
+    normalizada === "timestamp"
+  ) {
+    return true;
+  }
+  return normalizada.endsWith("_at") || normalizada.endsWith("_id");
+}
+
 interface ChipDeContexto {
   id: string;
   key: string;
@@ -449,13 +465,14 @@ function coletarChipsDeWorkingContext(
   const vistos = new Set<string>();
 
   for (const [k, v] of Object.entries(activeContext)) {
-    if (!v || k === "pathname") continue;
-    const assinatura = `${k}:${v}`;
+    const val = v?.trim() ?? "";
+    if (!val || k === "pathname" || ISO_TIMESTAMP_REGEX.test(val)) continue;
+    const assinatura = `${k}:${val}`;
     vistos.add(assinatura);
     chips.push({
       id: `local-${assinatura}`,
       key: k,
-      value: v.length > 26 ? `${v.slice(0, 8)}…${v.slice(-4)}` : v,
+      value: val.length > 26 ? `${val.slice(0, 8)}…${val.slice(-4)}` : val,
       removable: true,
     });
   }
@@ -463,9 +480,10 @@ function coletarChipsDeWorkingContext(
   if (workingContext && typeof workingContext === "object" && !Array.isArray(workingContext)) {
     const wc = workingContext as Record<string, unknown>;
     for (const [k, rawVal] of Object.entries(wc)) {
-      if (k === "pathname" || k === "updated_at") continue;
+      if (ehChaveTecnicaDeContexto(k)) continue;
       if (typeof rawVal === "string" && rawVal.trim().length > 0) {
         const val = rawVal.trim();
+        if (ISO_TIMESTAMP_REGEX.test(val)) continue;
         const assinatura = `${k}:${val}`;
         if (vistos.has(assinatura)) continue;
         vistos.add(assinatura);
@@ -482,6 +500,7 @@ function coletarChipsDeWorkingContext(
         for (const item of rawVal.slice(0, 8)) {
           if (typeof item === "string" && item.trim().length > 0) {
             const val = item.trim();
+            if (ISO_TIMESTAMP_REGEX.test(val)) continue;
             const assinatura = `${k}:${val}`;
             if (vistos.has(assinatura)) continue;
             vistos.add(assinatura);
@@ -509,7 +528,7 @@ function coletarChipsDeWorkingContext(
                 : typeof ent.kind === "string"
                   ? ent.kind
                   : k;
-            if (nome) {
+            if (nome && !ISO_TIMESTAMP_REGEX.test(nome.trim())) {
               const assinatura = `${tipo}:${nome}`;
               if (vistos.has(assinatura)) continue;
               vistos.add(assinatura);
@@ -624,9 +643,6 @@ export function MaestroConsoleClient({
   const [speakingRate, setSpeakingRate] = useState<number>(
     initialVoiceSnapshot?.speaking_rate ?? 1.0,
   );
-  const [alwaysSpeak, setAlwaysSpeak] = useState<boolean>(
-    initialVoiceSnapshot?.always_speak ?? false,
-  );
   const [autoListenPref, setAutoListenPref] = useState<boolean>(
     initialVoiceSnapshot?.auto_listen ?? false,
   );
@@ -643,17 +659,6 @@ export function MaestroConsoleClient({
     initialVoiceSnapshot?.google_key_last4 ??
       initialCredentials.find((c) => c.provider === "google")?.api_key_last4 ??
       null,
-  );
-  const [hasOpenAiFallback, setHasOpenAiFallback] = useState<boolean>(
-    initialVoiceSnapshot?.has_openai_fallback ??
-      initialCredentials.some((c) => c.provider === "openai"),
-  );
-  const [activeEnginePreview, setActiveEnginePreview] = useState<string>(
-    initialVoiceSnapshot?.has_google_key
-      ? "google_chirp3_hd"
-      : initialVoiceSnapshot?.has_openai_fallback
-        ? "openai_tts_fallback"
-        : "none",
   );
   const [editingGoogleKey, setEditingGoogleKey] = useState(false);
   const [googleApiKeyInput, setGoogleApiKeyInput] = useState("");
@@ -681,9 +686,7 @@ export function MaestroConsoleClient({
   // ── Estado de Comando, Missões e Áudio Mãos-Livres ────────────────────────
   const [commandText, setCommandText] = useState<string>(initialPrompt);
   const [inputMode, setInputMode] = useState<"text" | "audio">("text");
-  const [replyWithVoice, setReplyWithVoice] = useState<boolean>(
-    initialVoiceSnapshot?.always_speak ?? false,
-  );
+  const [replyWithVoice, setReplyWithVoice] = useState(false);
   const [handsFreeMode, setHandsFreeMode] = useState<boolean>(false);
 
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -703,6 +706,8 @@ export function MaestroConsoleClient({
   const selectedVoiceRef = useRef(selectedVoice);
   const speakingRateRef = useRef(speakingRate);
   const replyWithVoiceRef = useRef(replyWithVoice);
+  // Desligar o áudio invalida também uma resposta que ainda está no servidor.
+  const sessaoAudio = useRef(0);
   const activeSessionIdRef = useRef<string | null>(activeSession?.id ?? null);
   const activeContextRef = useRef<Record<string, string>>(activeContext);
 
@@ -741,6 +746,7 @@ export function MaestroConsoleClient({
   }, [activeContext]);
 
   const pararAudioAtual = useCallback(() => {
+    sessaoAudio.current++;
     if (reopenMicTimerRef.current !== null) {
       clearTimeout(reopenMicTimerRef.current);
       reopenMicTimerRef.current = null;
@@ -763,6 +769,8 @@ export function MaestroConsoleClient({
 
   useEffect(() => {
     return () => {
+      handsFreeModeRef.current = false;
+      replyWithVoiceRef.current = false;
       pararAudioAtual();
     };
   }, [pararAudioAtual]);
@@ -799,6 +807,7 @@ export function MaestroConsoleClient({
       if (handsFreeModeRef.current) {
         setHandsFreeMode(false);
         handsFreeModeRef.current = false;
+        pararAudioAtual();
         toast.info(t("Conversa por voz pausada por ausência de fala."));
       }
     },
@@ -881,16 +890,10 @@ export function MaestroConsoleClient({
       if (!d) return;
       if (d.voice_name) setSelectedVoice(d.voice_name);
       if (typeof d.speaking_rate === "number") setSpeakingRate(d.speaking_rate);
-      if (typeof d.always_speak === "boolean") {
-        setAlwaysSpeak(d.always_speak);
-        if (d.always_speak) setReplyWithVoice(true);
-      }
       if (typeof d.auto_listen === "boolean") setAutoListenPref(d.auto_listen);
       setHasGoogleKey(Boolean(d.has_google_key));
       setGoogleKeyLabel(d.google_key_label ?? null);
       setGoogleKeyLast4(d.google_key_last4 ?? null);
-      setHasOpenAiFallback(Boolean(d.has_openai_fallback));
-      setActiveEnginePreview(d.active_engine_preview ?? "none");
       if (Array.isArray(d.voices) && d.voices.length > 0) {
         setVoicesCatalog(d.voices);
       }
@@ -993,9 +996,10 @@ export function MaestroConsoleClient({
       const texto = textoBruto.trim();
       if (!texto || isSubmitting) return;
 
+      const sessaoDoPedido = sessaoAudio.current;
       const responderComVoz =
         forcarRespostaEmVoz ??
-        (handsFreeModeRef.current || replyWithVoiceRef.current || alwaysSpeak);
+        (handsFreeModeRef.current || replyWithVoiceRef.current);
 
       setIsSubmitting(true);
       try {
@@ -1044,6 +1048,7 @@ export function MaestroConsoleClient({
           normalizado.sessionId ?? activeSessionIdRef.current ?? null;
         void carregarMemoriaViva(proximoSessionId, true);
 
+        if (sessaoDoPedido !== sessaoAudio.current) return;
         if (normalizado.voiceAudioBase64 && responderComVoz) {
           await tocarAudioBase64(
             normalizado.voiceAudioBase64,
@@ -1068,6 +1073,7 @@ export function MaestroConsoleClient({
               voice_name: selectedVoiceRef.current,
               speaking_rate: speakingRateRef.current,
             });
+            if (sessaoDoPedido !== sessaoAudio.current) return;
             if (ttsRes.data?.audio_base64) {
               missionAudioCacheRef.current.set(criada.id, {
                 base64: ttsRes.data.audio_base64,
@@ -1085,7 +1091,7 @@ export function MaestroConsoleClient({
               );
             }
           } catch {
-            if (handsFreeModeRef.current) {
+            if (sessaoDoPedido === sessaoAudio.current && handsFreeModeRef.current) {
               reopenMicTimerRef.current = setTimeout(() => {
                 if (handsFreeModeRef.current) {
                   void voz.startRecording({ autoStopOnSilence: true });
@@ -1108,7 +1114,7 @@ export function MaestroConsoleClient({
         setIsSubmitting(false);
       }
     },
-    [alwaysSpeak, carregarMemoriaViva, isSubmitting, t, tocarAudioBase64, voz],
+    [carregarMemoriaViva, isSubmitting, t, tocarAudioBase64, voz],
   );
 
   useEffect(() => {
@@ -1134,8 +1140,6 @@ export function MaestroConsoleClient({
     pararAudioAtual();
     setHandsFreeMode(true);
     handsFreeModeRef.current = true;
-    setReplyWithVoice(true);
-    replyWithVoiceRef.current = true;
 
     const abriu = await voz.startRecording({ autoStopOnSilence: true });
     if (!abriu) {
@@ -1148,12 +1152,14 @@ export function MaestroConsoleClient({
     pararAudioAtual();
     setHandsFreeMode(true);
     handsFreeModeRef.current = true;
-    setReplyWithVoice(true);
-    replyWithVoiceRef.current = true;
-    await voz.startRecording({ autoStopOnSilence: true });
+    if (!(await voz.startRecording({ autoStopOnSilence: true }))) {
+      setHandsFreeMode(false);
+      handsFreeModeRef.current = false;
+    }
   }
 
   async function handleOuvirMissao(mission: MaestroMissionWithSteps) {
+    const sessaoDaAmostra = sessaoAudio.current;
     if (isPlayingVoice && playingMissionId === mission.id) {
       pararAudioAtual();
       return;
@@ -1182,7 +1188,7 @@ export function MaestroConsoleClient({
         voice_name: selectedVoice,
         speaking_rate: speakingRate,
       });
-      if (res.data?.audio_base64) {
+      if (sessaoDaAmostra === sessaoAudio.current && res.data?.audio_base64) {
         const vozUsada = res.data.voice_name || selectedVoice;
         missionAudioCacheRef.current.set(mission.id, {
           base64: res.data.audio_base64,
@@ -1203,6 +1209,7 @@ export function MaestroConsoleClient({
 
   async function handleOuvirAmostraDeVoz() {
     if (loadingTtsKey) return;
+    const sessaoDaAmostra = sessaoAudio.current;
     setLoadingTtsKey("sample");
     try {
       const res = await apiClient.post<{
@@ -1218,7 +1225,7 @@ export function MaestroConsoleClient({
         voice_name: selectedVoice,
         speaking_rate: speakingRate,
       });
-      if (res.data?.audio_base64) {
+      if (sessaoDaAmostra === sessaoAudio.current && res.data?.audio_base64) {
         await tocarAudioBase64(res.data.audio_base64, res.data.mime_type, {
           voiceName: res.data.voice_name || selectedVoice,
         });
@@ -1388,6 +1395,7 @@ export function MaestroConsoleClient({
   async function handleConfirmarPasso(missionId: string, stepId?: string) {
     const lockKey = `${missionId}:${stepId ?? "all"}`;
     if (confirmingStepKey) return;
+    const sessaoDaConfirmacao = sessaoAudio.current;
     setConfirmingStepKey(lockKey);
     try {
       const res = await apiClient.post<{ data: unknown }>(
@@ -1414,8 +1422,9 @@ export function MaestroConsoleClient({
       }
 
       if (
+        sessaoDaConfirmacao === sessaoAudio.current &&
         normalizado.voiceAudioBase64 &&
-        (handsFreeModeRef.current || replyWithVoiceRef.current || alwaysSpeak)
+        (handsFreeModeRef.current || replyWithVoiceRef.current)
       ) {
         await tocarAudioBase64(
           normalizado.voiceAudioBase64,
@@ -1576,7 +1585,7 @@ export function MaestroConsoleClient({
     }
   }
 
-  function rotuloChaveContexto(key: string): string {
+  function rotuloChaveContexto(key: string): string | null {
     switch (key) {
       case "lead_id":
       case "leadId":
@@ -1607,7 +1616,7 @@ export function MaestroConsoleClient({
       case "task_id":
         return t("Tarefa");
       default:
-        return t("Em foco");
+        return null;
     }
   }
 
@@ -1723,15 +1732,15 @@ export function MaestroConsoleClient({
     (voz.isTranscribing && handsFreeMode);
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       {/* 0. BARRA DE CONVERSA CONTÍNUA, VOZ CHIRP 3: HD & MEMÓRIA VIVA */}
-      <Card className="border-border/80 bg-muted/15 shadow-xs">
+      <Card className="border-border bg-surface shadow-xs">
         <CardContent className="flex flex-col gap-3 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             {/* Sessão Contínua Ativa */}
-            <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background text-primary">
-                <ChatsCircle size={18} weight="fill" aria-hidden />
+            <div className="flex min-w-[260px] flex-1 items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-elevated text-primary">
+                <ChatsCircle size={18} weight="fill" aria-hidden="true" />
               </span>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
@@ -1740,12 +1749,12 @@ export function MaestroConsoleClient({
                       ? activeSession.title
                       : t("Conversa contínua ativa")}
                   </span>
-                  <Badge variant="neutral">
-                    {turnosDaSessao}{" "}
+                  <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                    · {turnosDaSessao}{" "}
                     {turnosDaSessao === 1 ? t("turno") : t("turnos")}
-                  </Badge>
+                  </span>
                 </div>
-                <p className="text-xs text-muted-foreground">
+                <p className="max-w-[68ch] text-xs leading-relaxed text-muted-foreground">
                   {t(
                     "O Maestro mantém o fio da meada entre os pedidos para você continuar falando naturalmente.",
                   )}
@@ -1764,7 +1773,7 @@ export function MaestroConsoleClient({
                       void handleSelecionarSessao(e.target.value);
                     }
                   }}
-                  className="h-8 max-w-[210px] truncate rounded-md border border-border bg-background px-2.5 text-xs text-foreground"
+                  className="h-8 max-w-[220px] truncate rounded-md border border-border bg-surface px-2.5 text-xs text-foreground transition-colors duration-150 hover:border-border-strong focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {sessions.map((sess) => (
                     <option key={sess.id} value={sess.id}>
@@ -1785,9 +1794,9 @@ export function MaestroConsoleClient({
                 className="h-8 gap-1.5 text-xs"
               >
                 {isCreatingSession ? (
-                  <CircleNotch size={14} className="animate-spin" aria-hidden />
+                  <CircleNotch size={14} className="animate-spin" aria-hidden="true" />
                 ) : (
-                  <Plus size={14} weight="bold" aria-hidden />
+                  <Plus size={14} weight="bold" aria-hidden="true" />
                 )}
                 {t("Nova conversa")}
               </Button>
@@ -1796,20 +1805,21 @@ export function MaestroConsoleClient({
                 type="button"
                 size="sm"
                 variant={memoryPanelOpen ? "secondary" : "outline"}
+                aria-expanded={memoryPanelOpen}
                 onClick={() => setMemoryPanelOpen((v) => !v)}
                 className="h-8 gap-1.5 text-xs"
               >
-                <Brain size={15} aria-hidden />
+                <Brain size={15} aria-hidden="true" />
                 {t("Memória Contínua")}
                 {operatorMemories.length + orgMemoryEntries.length > 0 && (
-                  <Badge variant="neutral" className="ml-0.5 px-1.5 py-0 text-[10px]">
+                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-surface-elevated px-1.5 text-[11px] font-semibold text-foreground tabular-nums">
                     {operatorMemories.length + orgMemoryEntries.length}
-                  </Badge>
+                  </span>
                 )}
                 {memoryPanelOpen ? (
-                  <CaretUp size={12} aria-hidden />
+                  <CaretUp size={12} aria-hidden="true" />
                 ) : (
-                  <CaretDown size={12} aria-hidden />
+                  <CaretDown size={12} aria-hidden="true" />
                 )}
               </Button>
 
@@ -1817,24 +1827,25 @@ export function MaestroConsoleClient({
                 type="button"
                 size="sm"
                 variant={voicePanelOpen ? "secondary" : "outline"}
+                aria-expanded={voicePanelOpen}
                 onClick={() => setVoicePanelOpen((v) => !v)}
                 className="h-8 gap-1.5 text-xs"
               >
-                <Waveform size={15} aria-hidden />
+                <Waveform size={15} aria-hidden="true" />
                 <span>
                   {t("Voz Chirp 3: HD")} · {selectedVoice}
                 </span>
                 <span
                   className={cn(
                     "h-2 w-2 rounded-full",
-                    hasGoogleKey ? "bg-emerald-500" : "bg-amber-500",
+                    hasGoogleKey ? "bg-success" : "bg-warning",
                   )}
-                  aria-hidden
+                  aria-hidden="true"
                 />
                 {voicePanelOpen ? (
-                  <CaretUp size={12} aria-hidden />
+                  <CaretUp size={12} aria-hidden="true" />
                 ) : (
-                  <CaretDown size={12} aria-hidden />
+                  <CaretDown size={12} aria-hidden="true" />
                 )}
               </Button>
 
@@ -1849,12 +1860,12 @@ export function MaestroConsoleClient({
               >
                 {handsFreeMode ? (
                   <>
-                    <MicrophoneSlash size={15} weight="fill" aria-hidden />
+                    <MicrophoneSlash size={15} weight="fill" aria-hidden="true" />
                     {t("Encerrar conversa por voz")}
                   </>
                 ) : (
                   <>
-                    <Microphone size={15} weight="fill" aria-hidden />
+                    <Microphone size={15} weight="fill" aria-hidden="true" />
                     {t("Conversar por voz (Chirp 3: HD)")}
                   </>
                 )}
@@ -1864,37 +1875,38 @@ export function MaestroConsoleClient({
 
           {/* Chips de Contexto Preservados na Sessão */}
           {chipsEmFoco.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 border-t border-border/50 pt-2.5">
-              <span className="text-[11px] font-medium text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2.5">
+              <span className="shrink-0 text-xs font-medium text-muted-foreground">
                 {t("Em foco nesta conversa:")}
               </span>
-              {chipsEmFoco.map((chip) => (
-                <span
-                  key={chip.id}
-                  className="inline-flex items-center gap-1 rounded-md border border-border/70 bg-background px-2 py-0.5 text-[11px] text-foreground"
-                >
-                  <span className="font-semibold text-primary">
-                    {rotuloChaveContexto(chip.key)}:
+              {chipsEmFoco.map((chip) => {
+                const rotulo = rotuloChaveContexto(chip.key);
+                return (
+                  <span
+                    key={chip.id}
+                    className="inline-flex items-center gap-1 rounded-md border border-border bg-surface-elevated/60 px-2 py-0.5 text-xs text-foreground"
+                  >
+                    {rotulo ? <span className="font-medium text-primary">{rotulo}:</span> : null}
+                    <span>{chip.value}</span>
+                    {chip.removable && (
+                      <button
+                        type="button"
+                        aria-label={t("Remover item do foco da conversa")}
+                        onClick={() => {
+                          setActiveContext((prev) => {
+                            const copia = { ...prev };
+                            delete copia[chip.key];
+                            return copia;
+                          });
+                        }}
+                        className="ml-0.5 rounded-xs p-0.5 text-muted-foreground transition-colors duration-150 hover:bg-surface hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <X size={12} aria-hidden="true" />
+                      </button>
+                    )}
                   </span>
-                  <span>{chip.value}</span>
-                  {chip.removable && (
-                    <button
-                      type="button"
-                      aria-label={t("Remover item do foco da conversa")}
-                      onClick={() => {
-                        setActiveContext((prev) => {
-                          const copia = { ...prev };
-                          delete copia[chip.key];
-                          return copia;
-                        });
-                      }}
-                      className="ml-0.5 rounded-xs p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                    >
-                      <X size={11} aria-hidden />
-                    </button>
-                  )}
-                </span>
-              ))}
+                );
+              })}
             </div>
           )}
 
@@ -1905,16 +1917,16 @@ export function MaestroConsoleClient({
                 <>
                   <div className="flex items-center gap-2.5">
                     <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-primary-foreground">
-                      <Waveform size={15} className="animate-pulse" aria-hidden />
+                      <Waveform size={15} className="animate-pulse" aria-hidden="true" />
                     </span>
                     <div className="text-xs">
                       <p className="font-semibold text-foreground">
                         {t("Maestro falando")} ({playingVoiceLabel})...
                       </p>
-                      <p className="text-[11px] text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         {hasGoogleKey
                           ? t("Timbre neural Google Chirp 3: HD ativo")
-                          : t("Síntese de voz ativa")}
+                          : t("Aguardando chave de voz")}
                       </p>
                     </div>
                   </div>
@@ -1928,7 +1940,7 @@ export function MaestroConsoleClient({
                       }}
                       className="h-7 gap-1.5 text-xs"
                     >
-                      <Microphone size={13} weight="fill" aria-hidden />
+                      <Microphone size={13} weight="fill" aria-hidden="true" />
                       {t("Interromper e falar")}
                     </Button>
                     <Button
@@ -1938,14 +1950,14 @@ export function MaestroConsoleClient({
                       onClick={() => pararAudioAtual()}
                       className="h-7 gap-1 text-xs"
                     >
-                      <BellSlash size={13} aria-hidden />
+                      <BellSlash size={13} aria-hidden="true" />
                       {t("Silenciar")}
                     </Button>
                   </div>
                 </>
               ) : voz.isTranscribing || isSubmitting ? (
                 <div className="flex items-center gap-2.5 text-xs font-medium text-foreground">
-                  <CircleNotch size={16} className="animate-spin text-primary" aria-hidden />
+                  <CircleNotch size={16} className="animate-spin text-primary" aria-hidden="true" />
                   <span>{t("Transcrevendo e executando com os especialistas...")}</span>
                 </div>
               ) : voz.isRecording ? (
@@ -1953,18 +1965,18 @@ export function MaestroConsoleClient({
                   <div className="flex min-w-[220px] flex-1 items-center gap-3">
                     <span
                       className="h-3 w-3 shrink-0 animate-pulse rounded-full bg-destructive"
-                      aria-hidden
+                      aria-hidden="true"
                     />
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
                         <span>{t("Ouvindo você...")}</span>
-                        <span className="text-[11px] font-normal text-muted-foreground tabular-nums">
+                        <span className="font-normal text-muted-foreground tabular-nums">
                           {formatarSegundos(voz.elapsedSeconds)}
                         </span>
                       </div>
                       <div className="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-muted">
                         <div
-                          className="h-full rounded-full bg-primary transition-all duration-75"
+                          className="h-full rounded-full bg-primary transition-[width] duration-75 ease-out"
                           style={{ width: `${Math.max(6, voz.audioLevel)}%` }}
                         />
                       </div>
@@ -1980,13 +1992,13 @@ export function MaestroConsoleClient({
                       }}
                       className="h-7 gap-1.5 text-xs"
                     >
-                      <PaperPlaneTilt size={13} weight="fill" aria-hidden />
+                      <PaperPlaneTilt size={13} weight="fill" aria-hidden="true" />
                       {t("Enviar agora")}
                     </Button>
                   </div>
                 </>
               ) : (
-                <div className="flex w-full items-center justify-between gap-2 text-xs">
+                <div className="flex w-full flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="text-muted-foreground">
                     {t("Modo mãos-livres conectado. Pronto para o próximo turno.")}
                   </span>
@@ -1999,7 +2011,7 @@ export function MaestroConsoleClient({
                     }}
                     className="h-7 gap-1.5 text-xs"
                   >
-                    <Microphone size={13} weight="fill" aria-hidden />
+                    <Microphone size={13} weight="fill" aria-hidden="true" />
                     {t("Falar agora")}
                   </Button>
                 </div>
@@ -2024,10 +2036,6 @@ export function MaestroConsoleClient({
                       <GoogleLogo size={12} aria-hidden />
                       {t("Google Chirp 3: HD conectado")}
                       {googleKeyLast4 ? ` (•••• ${googleKeyLast4})` : ""}
-                    </Badge>
-                  ) : hasOpenAiFallback || activeEnginePreview === "openai_tts_fallback" ? (
-                    <Badge variant="warning">
-                      {t("Usando voz provisória OpenAI")}
                     </Badge>
                   ) : (
                     <Badge variant="neutral">{t("Aguardando chave de voz")}</Badge>
@@ -2065,13 +2073,13 @@ export function MaestroConsoleClient({
           <CardContent className="space-y-5">
             {/* Status e Conexão de 1 Clique da Chave Google */}
             {hasGoogleKey && !editingGoogleKey ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-success/35 bg-success-bg px-3.5 py-2.5 text-xs">
                 <div className="flex items-center gap-2">
                   <CheckCircle
                     size={16}
                     weight="fill"
-                    className="shrink-0 text-emerald-600"
-                    aria-hidden
+                    className="shrink-0 text-success-fg"
+                    aria-hidden="true"
                   />
                   <span className="text-foreground">
                     {t("Timbre oficial Google Chirp 3: HD ativo na organização")}
@@ -2087,27 +2095,23 @@ export function MaestroConsoleClient({
                     onClick={() => setEditingGoogleKey(true)}
                     className="h-7 text-xs"
                   >
-                    <Key size={13} aria-hidden />
+                    <Key size={13} aria-hidden="true" />
                     {t("Trocar chave Google")}
                   </Button>
                 )}
               </div>
             ) : (
-              <div className="space-y-3 rounded-lg border border-amber-500/35 bg-amber-500/10 p-3.5">
+              <div className="space-y-3 rounded-lg border border-warning/35 bg-warning-bg p-3.5">
                 <div className="space-y-1">
                   <p className="text-xs font-semibold text-foreground">
                     {hasGoogleKey
                       ? t("Atualizar chave do Google para o Chirp 3: HD")
                       : t("Ative o timbre ultrarrealista Google Chirp 3: HD em 1 passo")}
                   </p>
-                  <p className="text-xs text-muted-foreground">
-                    {hasOpenAiFallback
-                      ? t(
-                          "O Maestro já está falando com voz provisória da OpenAI. Para ativar as 8 vozes oficiais Google Chirp 3: HD em português brasileiro, cole sua chave AIza... abaixo.",
-                        )
-                      : t(
-                          "Cole sua chave AIza... do Google para liberar imediatamente as 8 vozes neurais Chirp 3: HD.",
-                        )}
+                  <p className="max-w-[68ch] text-xs leading-relaxed text-muted-foreground">
+                    {t(
+                      "Cole sua chave AIza... do Google para liberar imediatamente as 8 vozes neurais Chirp 3: HD.",
+                    )}
                   </p>
                 </div>
 
@@ -2119,7 +2123,7 @@ export function MaestroConsoleClient({
                       onChange={(e) => setGoogleApiKeyInput(e.target.value)}
                       placeholder={t("Cole sua chave AIza...")}
                       aria-label={t("Chave de API do Google")}
-                      className="h-9 max-w-md bg-background text-xs"
+                      className="h-9 max-w-md bg-surface text-xs"
                     />
                     <Button
                       type="button"
@@ -2135,9 +2139,9 @@ export function MaestroConsoleClient({
                       className="h-9 gap-1.5 text-xs"
                     >
                       {isSavingVoiceConfig ? (
-                        <CircleNotch size={14} className="animate-spin" aria-hidden />
+                        <CircleNotch size={14} className="animate-spin" aria-hidden="true" />
                       ) : (
-                        <Check size={14} weight="bold" aria-hidden />
+                        <Check size={14} weight="bold" aria-hidden="true" />
                       )}
                       {t("Ativar Google Chirp 3: HD")}
                     </Button>
@@ -2167,7 +2171,7 @@ export function MaestroConsoleClient({
             )}
 
             {/* Grade das 8 Vozes Chirp 3: HD */}
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <p className="text-xs font-semibold text-foreground">
                 {t("Escolha a voz do Maestro (8 timbres Chirp 3: HD)")}
               </p>
@@ -2178,27 +2182,33 @@ export function MaestroConsoleClient({
                     <button
                       key={voice.id}
                       type="button"
+                      aria-pressed={ativa}
                       disabled={isSavingVoiceConfig}
                       onClick={() => {
                         setSelectedVoice(voice.id);
                         void salvarPreferenciasDeVoz({ voice_name: voice.id });
                       }}
                       className={cn(
-                        "flex flex-col items-start gap-1 rounded-lg border p-3 text-left transition-all",
+                        "flex flex-col items-start gap-1 rounded-lg border p-3 text-left transition-[border-color,background-color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                         ativa
                           ? "border-primary bg-accent-soft/35 ring-1 ring-primary/25"
-                          : "border-border/70 bg-background hover:border-primary/40 hover:bg-muted/30",
+                          : "border-border bg-surface hover:border-border-strong hover:bg-surface-elevated/60",
                       )}
                     >
                       <div className="flex w-full items-center justify-between gap-2">
                         <span className="text-xs font-semibold text-foreground">
                           {voice.label}
                         </span>
-                        <Badge variant={ativa ? "default" : "neutral"}>
+                        <span
+                          className={cn(
+                            "text-[11px] font-medium",
+                            ativa ? "text-primary" : "text-muted-foreground",
+                          )}
+                        >
                           {voice.gender === "female" ? t("Feminina") : t("Masculina")}
-                        </Badge>
+                        </span>
                       </div>
-                      <span className="text-[11px] leading-snug text-muted-foreground">
+                      <span className="text-xs leading-snug text-muted-foreground">
                         {descricaoTimbreVoz(voice)}
                       </span>
                     </button>
@@ -2220,12 +2230,13 @@ export function MaestroConsoleClient({
                       <button
                         key={rate}
                         type="button"
+                        aria-pressed={selecionado}
                         onClick={() => {
                           setSpeakingRate(rate);
                           void salvarPreferenciasDeVoz({ speaking_rate: rate });
                         }}
                         className={cn(
-                          "rounded-xs px-2.5 py-1 text-xs font-medium tabular-nums transition-colors",
+                          "rounded-xs px-2.5 py-1 text-xs font-medium tabular-nums transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                           selecionado
                             ? "bg-primary text-primary-foreground"
                             : "text-muted-foreground hover:text-foreground",
@@ -2241,25 +2252,8 @@ export function MaestroConsoleClient({
               <div className="flex flex-wrap items-center gap-5 text-xs">
                 <div className="flex items-center gap-2">
                   <Switch
-                    id="maestro-always-speak"
-                    checked={alwaysSpeak}
-                    onCheckedChange={(val) => {
-                      setAlwaysSpeak(val);
-                      setReplyWithVoice(val);
-                      void salvarPreferenciasDeVoz({ always_speak: val });
-                    }}
-                  />
-                  <label
-                    htmlFor="maestro-always-speak"
-                    className="cursor-pointer font-medium text-foreground select-none"
-                  >
-                    {t("Responder sempre com voz")}
-                  </label>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <Switch
                     id="maestro-auto-listen"
+                    aria-label={t("Detectar silêncio automaticamente")}
                     checked={autoListenPref}
                     onCheckedChange={(val) => {
                       setAutoListenPref(val);
@@ -2315,35 +2309,38 @@ export function MaestroConsoleClient({
             </div>
           </CardHeader>
 
-          <CardContent className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <CardContent className="grid grid-cols-1 divide-y divide-border/70 p-0 lg:grid-cols-3 lg:divide-x lg:divide-y-0">
             {/* Camada 1: Em foco nesta conversa */}
-            <div className="flex flex-col justify-between gap-3 rounded-lg border border-border/70 bg-muted/15 p-4">
+            <div className="flex flex-col justify-between gap-3 p-5">
               <div className="space-y-3">
                 <div className="flex items-center gap-2">
-                  <ChatsCircle size={16} className="text-primary" aria-hidden />
-                  <h3 className="text-xs font-semibold tracking-wide text-foreground uppercase">
+                  <ChatsCircle size={16} className="text-primary" aria-hidden="true" />
+                  <h3 className="text-sm font-semibold text-foreground">
                     {t("1. Em foco nesta conversa")}
                   </h3>
                 </div>
 
                 {chipsEmFoco.length > 0 ? (
                   <div className="flex flex-wrap gap-1.5">
-                    {chipsEmFoco.map((chip) => (
-                      <Badge key={chip.id} variant="outline" className="text-[11px]">
-                        {rotuloChaveContexto(chip.key)}: {chip.value}
-                      </Badge>
-                    ))}
+                    {chipsEmFoco.map((chip) => {
+                      const rotulo = rotuloChaveContexto(chip.key);
+                      return (
+                        <Badge key={chip.id} variant="outline" className="text-xs">
+                          {rotulo ? `${rotulo}: ${chip.value}` : chip.value}
+                        </Badge>
+                      );
+                    })}
                   </div>
                 ) : (
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs leading-relaxed text-muted-foreground">
                     {t(
                       "Conforme você cita clientes, funis, propostas ou tarefas, eles ficam ancorados aqui para os próximos pedidos.",
                     )}
                   </p>
                 )}
 
-                <div className="space-y-1 border-t border-border/50 pt-2.5">
-                  <p className="text-[11px] font-semibold text-muted-foreground">
+                <div className="space-y-1 border-t border-border/60 pt-3">
+                  <p className="text-xs font-medium text-muted-foreground">
                     {t("Resumo vivo da sessão:")}
                   </p>
                   <p className="whitespace-pre-line text-xs leading-relaxed text-foreground">
@@ -2358,42 +2355,41 @@ export function MaestroConsoleClient({
             </div>
 
             {/* Camada 2: Suas preferências pessoais */}
-            <div className="flex flex-col justify-between gap-3 rounded-lg border border-border/70 bg-muted/15 p-4">
+            <div className="flex flex-col justify-between gap-4 p-5">
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <UserCircle size={16} className="text-primary" aria-hidden />
-                    <h3 className="text-xs font-semibold tracking-wide text-foreground uppercase">
+                    <UserCircle size={16} className="text-primary" aria-hidden="true" />
+                    <h3 className="text-sm font-semibold text-foreground">
                       {t("2. Suas preferências pessoais")}
                     </h3>
                   </div>
-                  <Badge variant="neutral">{operatorMemories.length}</Badge>
+                  <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                    {operatorMemories.length}
+                  </span>
                 </div>
 
                 {operatorMemories.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs leading-relaxed text-muted-foreground">
                     {t(
                       "Nenhuma preferência pessoal salva ainda. Ensine abaixo como você gosta de trabalhar.",
                     )}
                   </p>
                 ) : (
-                  <div className="max-h-48 space-y-2 overflow-y-auto pr-1">
+                  <div className="max-h-48 divide-y divide-border/60 overflow-y-auto rounded-lg border border-border/70 bg-surface-elevated/35">
                     {operatorMemories.map((mem) => (
-                      <div
-                        key={mem.id}
-                        className="rounded-md border border-border/60 bg-background p-2.5 text-xs"
-                      >
+                      <div key={mem.id} className="p-2.5 text-xs">
                         <div className="flex items-start justify-between gap-2">
                           <div className="space-y-0.5">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="font-semibold text-foreground">
                                 {mem.title}
                               </span>
-                              <Badge variant="neutral" className="px-1.5 py-0 text-[10px]">
-                                {rotuloCategoriaMemoria(mem.category)}
-                              </Badge>
+                              <span className="text-[11px] text-muted-foreground">
+                                · {rotuloCategoriaMemoria(mem.category)}
+                              </span>
                             </div>
-                            <p className="text-[11px] leading-snug text-muted-foreground">
+                            <p className="text-xs leading-snug text-muted-foreground">
                               {mem.content}
                             </p>
                           </div>
@@ -2406,9 +2402,9 @@ export function MaestroConsoleClient({
                             onClick={() => {
                               void handleArquivarPreferencia(mem.id);
                             }}
-                            className="h-6 w-6 shrink-0 p-0 text-muted-foreground hover:text-destructive"
+                            className="h-7 w-7 shrink-0 p-0 text-muted-foreground hover:text-destructive"
                           >
-                            <Archive size={13} aria-hidden />
+                            <Archive size={14} aria-hidden="true" />
                           </Button>
                         </div>
                       </div>
@@ -2417,8 +2413,8 @@ export function MaestroConsoleClient({
                 )}
               </div>
 
-              <div className="space-y-2 border-t border-border/50 pt-3">
-                <p className="text-[11px] font-semibold text-foreground">
+              <div className="space-y-2 border-t border-border/60 pt-3">
+                <p className="text-xs font-semibold text-foreground">
                   {t("Ensinar preferência ao Maestro")}
                 </p>
                 <div className="grid grid-cols-1 gap-2">
@@ -2428,7 +2424,7 @@ export function MaestroConsoleClient({
                     onChange={(e) =>
                       setNewPrefCategory(e.target.value as OperatorMemoryCategory)
                     }
-                    className="h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                    className="h-8 rounded-md border border-border bg-surface px-2.5 text-xs text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <option value="preferencia">{t("Preferência")}</option>
                     <option value="rotina">{t("Rotina")}</option>
@@ -2439,7 +2435,8 @@ export function MaestroConsoleClient({
                     value={newPrefTitle}
                     onChange={(e) => setNewPrefTitle(e.target.value)}
                     placeholder={t("Título curto (ex.: Resumo matinal)")}
-                    className="h-8 bg-background text-xs"
+                    aria-label={t("Título curto (ex.: Resumo matinal)")}
+                    className="h-8 bg-surface text-xs"
                   />
                   <Textarea
                     value={newPrefContent}
@@ -2448,7 +2445,10 @@ export function MaestroConsoleClient({
                     placeholder={t(
                       "Instrução (ex.: Sempre priorize negócios acima de R$ 20 mil e responda em tópicos curtos)",
                     )}
-                    className="bg-background text-xs"
+                    aria-label={t(
+                      "Instrução (ex.: Sempre priorize negócios acima de R$ 20 mil e responda em tópicos curtos)",
+                    )}
+                    className="bg-surface text-xs"
                   />
                   <Button
                     type="button"
@@ -2462,9 +2462,9 @@ export function MaestroConsoleClient({
                     className="h-8 gap-1.5 text-xs"
                   >
                     {isSavingPref ? (
-                      <CircleNotch size={13} className="animate-spin" aria-hidden />
+                      <CircleNotch size={13} className="animate-spin" aria-hidden="true" />
                     ) : (
-                      <Plus size={13} weight="bold" aria-hidden />
+                      <Plus size={13} weight="bold" aria-hidden="true" />
                     )}
                     {t("Salvar preferência")}
                   </Button>
@@ -2473,32 +2473,34 @@ export function MaestroConsoleClient({
             </div>
 
             {/* Camada 3: Memória institucional da empresa */}
-            <div className="flex flex-col justify-between gap-3 rounded-lg border border-border/70 bg-muted/15 p-4">
+            <div className="flex flex-col justify-between gap-4 p-5">
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Buildings size={16} className="text-primary" aria-hidden />
-                    <h3 className="text-xs font-semibold tracking-wide text-foreground uppercase">
+                    <Buildings size={16} className="text-primary" aria-hidden="true" />
+                    <h3 className="text-sm font-semibold text-foreground">
                       {t("3. Memória institucional da empresa")}
                     </h3>
                   </div>
                   {orgPolicyVersion !== null && (
-                    <Badge variant="outline">v{orgPolicyVersion}</Badge>
+                    <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                      v{orgPolicyVersion}
+                    </span>
                   )}
                 </div>
 
                 {orgPolicyDocument ? (
-                  <div className="rounded-md border border-border/60 bg-background p-2.5 text-xs">
-                    <p className="mb-1 flex items-center gap-1 font-semibold text-foreground">
-                      <BookOpen size={13} className="text-primary" aria-hidden />
+                  <div className="rounded-lg bg-surface-elevated/55 p-3 text-xs">
+                    <p className="mb-1 flex items-center gap-1.5 font-semibold text-foreground">
+                      <BookOpen size={13} className="text-primary" aria-hidden="true" />
                       {t("Política Principal da Empresa")}
                     </p>
-                    <p className="line-clamp-4 whitespace-pre-line text-[11px] leading-relaxed text-muted-foreground">
+                    <p className="line-clamp-4 whitespace-pre-line text-xs leading-relaxed text-muted-foreground">
                       {orgPolicyDocument}
                     </p>
                   </div>
                 ) : (
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs leading-relaxed text-muted-foreground">
                     {t(
                       "Diretrizes e regras institucionais consultadas pelo Maestro e pelos 8 especialistas antes de agir.",
                     )}
@@ -2506,14 +2508,11 @@ export function MaestroConsoleClient({
                 )}
 
                 {orgMemoryEntries.length > 0 && (
-                  <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
+                  <div className="max-h-40 divide-y divide-border/60 overflow-y-auto rounded-lg border border-border/70 bg-surface-elevated/35">
                     {orgMemoryEntries.map((entry) => (
-                      <div
-                        key={entry.id}
-                        className="rounded-md border border-border/60 bg-background p-2.5 text-xs"
-                      >
+                      <div key={entry.id} className="p-2.5 text-xs">
                         <p className="font-semibold text-foreground">{entry.title}</p>
-                        <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                        <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
                           {entry.body}
                         </p>
                       </div>
@@ -2523,15 +2522,16 @@ export function MaestroConsoleClient({
               </div>
 
               {canManageOrgMemory ? (
-                <div className="space-y-2 border-t border-border/50 pt-3">
-                  <p className="text-[11px] font-semibold text-foreground">
+                <div className="space-y-2 border-t border-border/60 pt-3">
+                  <p className="text-xs font-semibold text-foreground">
                     {t("Nova regra institucional")}
                   </p>
                   <Input
                     value={newOrgRuleTitle}
                     onChange={(e) => setNewOrgRuleTitle(e.target.value)}
                     placeholder={t("Título da regra (ex.: Alçada de desconto)")}
-                    className="h-8 bg-background text-xs"
+                    aria-label={t("Título da regra (ex.: Alçada de desconto)")}
+                    className="h-8 bg-surface text-xs"
                   />
                   <Textarea
                     value={newOrgRuleBody}
@@ -2540,7 +2540,10 @@ export function MaestroConsoleClient({
                     placeholder={t(
                       "Regra da empresa (ex.: Descontos acima de 10% exigem aprovação da diretoria comercial)",
                     )}
-                    className="bg-background text-xs"
+                    aria-label={t(
+                      "Regra da empresa (ex.: Descontos acima de 10% exigem aprovação da diretoria comercial)",
+                    )}
+                    className="bg-surface text-xs"
                   />
                   <Button
                     type="button"
@@ -2557,15 +2560,15 @@ export function MaestroConsoleClient({
                     className="h-8 w-full gap-1.5 text-xs"
                   >
                     {isSavingOrgRule ? (
-                      <CircleNotch size={13} className="animate-spin" aria-hidden />
+                      <CircleNotch size={13} className="animate-spin" aria-hidden="true" />
                     ) : (
-                      <Plus size={13} weight="bold" aria-hidden />
+                      <Plus size={13} weight="bold" aria-hidden="true" />
                     )}
                     {t("Salvar regra da empresa")}
                   </Button>
                 </div>
               ) : (
-                <p className="border-t border-border/50 pt-2.5 text-[11px] text-muted-foreground">
+                <p className="border-t border-border/60 pt-2.5 text-xs text-muted-foreground">
                   {t("Gestores e administradores podem cadastrar novas regras da empresa.")}
                 </p>
               )}
@@ -2575,16 +2578,16 @@ export function MaestroConsoleClient({
       )}
 
       {/* 1. COMPOSITOR MULTIMODAL DE COMANDO ÚNICO */}
-      <Card className="border-primary/20 shadow-xs">
+      <Card className="border-border bg-surface shadow-xs">
         <CardHeader className="pb-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                <Sparkle size={20} weight="fill" aria-hidden />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-primary">
+                <Sparkle size={18} weight="fill" aria-hidden="true" />
               </span>
-              <div>
-                <CardTitle>{t("Comando Único Multimodal")}</CardTitle>
-                <CardDescription>
+              <div className="min-w-0">
+                <CardTitle className="text-base">{t("Comando Único Multimodal")}</CardTitle>
+                <CardDescription className="max-w-[68ch]">
                   {t(
                     "Descreva em linguagem natural ou fale por áudio o que precisa acontecer no CRM, Agenda, Funil ou Financeiro.",
                   )}
@@ -2595,8 +2598,14 @@ export function MaestroConsoleClient({
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Switch
                 id="maestro-reply-voice"
-                checked={replyWithVoice}
-                onCheckedChange={setReplyWithVoice}
+                aria-label={t("Responder também em áudio")}
+                checked={replyWithVoice || handsFreeMode}
+                disabled={handsFreeMode}
+                onCheckedChange={(ligada) => {
+                  replyWithVoiceRef.current = ligada;
+                  setReplyWithVoice(ligada);
+                  if (!ligada) pararAudioAtual();
+                }}
               />
               <label htmlFor="maestro-reply-voice" className="cursor-pointer select-none">
                 {t("Responder também em áudio")}
@@ -2608,6 +2617,7 @@ export function MaestroConsoleClient({
         <CardContent className="space-y-4">
           <Textarea
             value={commandText}
+            aria-label={t("Comando Único Multimodal")}
             onChange={(e) => {
               setCommandText(e.target.value);
               if (!e.target.value.trim()) setInputMode("text");
@@ -2618,12 +2628,12 @@ export function MaestroConsoleClient({
                 void handleEnviarMissao();
               }
             }}
-            rows={4}
+            rows={3}
             disabled={isSubmitting}
             placeholder={t(
               "Ex.: Verifique os negócios parados há mais de 7 dias no funil comercial, agende tarefas para os responsáveis e me traga o diagnóstico...",
             )}
-            className="resize-y"
+            className="resize-y leading-relaxed"
           />
 
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2633,14 +2643,14 @@ export function MaestroConsoleClient({
                 <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-error-bg/40 px-3 py-1.5">
                   <span
                     className="h-2.5 w-2.5 animate-pulse rounded-full bg-destructive"
-                    aria-hidden
+                    aria-hidden="true"
                   />
                   <span className="text-xs font-semibold text-destructive tabular-nums">
                     {t("Gravando")} {formatarSegundos(voz.elapsedSeconds)}
                   </span>
                   <div className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-destructive/20 sm:block">
                     <div
-                      className="h-full rounded-full bg-destructive transition-all duration-75"
+                      className="h-full rounded-full bg-destructive transition-[width] duration-75 ease-out"
                       style={{ width: `${Math.max(8, voz.audioLevel)}%` }}
                     />
                   </div>
@@ -2651,7 +2661,7 @@ export function MaestroConsoleClient({
                     className="h-7 px-2 text-xs text-destructive"
                     onClick={() => voz.cancelRecording()}
                   >
-                    <Trash size={14} aria-hidden />
+                    <Trash size={14} aria-hidden="true" />
                     {t("Descartar")}
                   </Button>
                   <Button
@@ -2663,7 +2673,7 @@ export function MaestroConsoleClient({
                       void voz.stopRecording();
                     }}
                   >
-                    <Check size={14} weight="bold" aria-hidden />
+                    <Check size={14} weight="bold" aria-hidden="true" />
                     {handsFreeMode ? t("Enviar agora") : t("Concluir e transcrever")}
                   </Button>
                 </div>
@@ -2682,12 +2692,12 @@ export function MaestroConsoleClient({
                 >
                   {voz.isTranscribing ? (
                     <>
-                      <CircleNotch size={16} className="animate-spin" aria-hidden />
+                      <CircleNotch size={16} className="animate-spin" aria-hidden="true" />
                       {t("Transcrevendo com glossário da empresa...")}
                     </>
                   ) : (
                     <>
-                      <Microphone size={16} weight="fill" aria-hidden />
+                      <Microphone size={16} weight="fill" aria-hidden="true" />
                       {t("Gravar comando por voz")}
                     </>
                   )}
@@ -2696,7 +2706,7 @@ export function MaestroConsoleClient({
 
               {inputMode === "audio" && commandText.trim().length > 0 && (
                 <Badge variant="info">
-                  <Waveform size={12} aria-hidden />
+                  <Waveform size={12} aria-hidden="true" />
                   {t("Capturado por voz")}
                 </Badge>
               )}
@@ -2731,12 +2741,12 @@ export function MaestroConsoleClient({
               >
                 {isSubmitting ? (
                   <>
-                    <CircleNotch size={16} className="animate-spin" aria-hidden />
+                    <CircleNotch size={16} className="animate-spin" aria-hidden="true" />
                     {t("Orquestrando missão...")}
                   </>
                 ) : (
                   <>
-                    <PaperPlaneTilt size={16} weight="fill" aria-hidden />
+                    <PaperPlaneTilt size={16} weight="fill" aria-hidden="true" />
                     {t("Executar missão")}
                   </>
                 )}
@@ -2745,7 +2755,7 @@ export function MaestroConsoleClient({
           </div>
 
           {/* Atalhos de exemplos multi-setor */}
-          <div className="space-y-2 border-t pt-3">
+          <div className="space-y-2 border-t border-border/70 pt-3">
             <p className="text-xs font-medium text-muted-foreground">
               {t("Exemplos rápidos multi-setor (clique para preencher):")}
             </p>
@@ -2758,10 +2768,10 @@ export function MaestroConsoleClient({
                     setInputMode("text");
                     setCommandText(ex.comando);
                   }}
-                  className="flex flex-col items-start gap-1 rounded-md border border-border/60 bg-muted/20 p-2.5 text-left transition-colors hover:border-primary/40 hover:bg-muted/50"
+                  className="flex flex-col items-start gap-1 rounded-lg bg-surface-elevated/55 p-3 text-left transition-[background-color,transform] duration-150 ease-out hover:bg-surface-elevated active:scale-[0.99] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <span className="text-xs font-semibold text-foreground">{ex.setor}</span>
-                  <span className="line-clamp-2 text-[11px] leading-snug text-muted-foreground">
+                  <span className="line-clamp-2 text-xs leading-snug text-muted-foreground">
                     {ex.comando}
                   </span>
                 </button>
@@ -2771,169 +2781,18 @@ export function MaestroConsoleClient({
         </CardContent>
       </Card>
 
-      {/* 2. PAINEL DO ESQUADRÃO DE ESPECIALISTAS */}
-      <Card>
-        <CardHeader className="pb-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <CardTitle>{t("Esquadrão de Especialistas")}</CardTitle>
-                <Badge variant="default">
-                  {defaultProvider} · {defaultModel}
-                </Badge>
-                <Badge variant={qtdPublicados > 0 ? "success" : "warning"}>
-                  {qtdPublicados} {t("ativos")}
-                </Badge>
-              </div>
-              <CardDescription>
-                {t(
-                  "Agentes nativos publicados na sua conta que executam cada onda da missão sob supervisão do Maestro e do Inspetor.",
-                )}
-              </CardDescription>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {credencialValidada ? (
-                <Badge variant={credencialValidada.validated_at ? "outline" : "warning"}>
-                  <Key size={12} aria-hidden />
-                  {credencialValidada.label}
-                  {credencialValidada.api_key_last4
-                    ? ` (•••• ${credencialValidada.api_key_last4})`
-                    : ""}
-                </Badge>
-              ) : (
-                <Badge variant="warning">
-                  <Warning size={12} aria-hidden />
-                  {t("Sem chave OpenAI conectada")}
-                </Badge>
-              )}
-
-              {canManageSquad && credenciaisDoEsquadrao.length > 1 && (
-                <select
-                  aria-label={t("Credencial OpenAI do Esquadrão")}
-                  value={selectedCredentialId}
-                  onChange={(e) => setSelectedCredentialId(e.target.value)}
-                  className="h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground"
-                >
-                  {credenciaisDoEsquadrao.map((cred) => (
-                    <option key={cred.id} value={cred.id}>
-                      {cred.label}
-                      {cred.api_key_last4 ? ` (•••• ${cred.api_key_last4})` : ""}
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              {canManageSquad && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={squadAgents.length === 0 ? "default" : "outline"}
-                  disabled={isSyncingSquad}
-                  onClick={() => {
-                    void handleSincronizarEsquadrao();
-                  }}
-                  className="gap-1.5"
-                >
-                  <ArrowsClockwise
-                    size={15}
-                    className={cn(isSyncingSquad && "animate-spin")}
-                    aria-hidden
-                  />
-                  {isSyncingSquad ? t("Sincronizando...") : t("Sincronizar Esquadrão")}
-                </Button>
-              )}
-            </div>
-          </div>
-        </CardHeader>
-
-        <CardContent>
-          {membrosDoEsquadrao.length === 0 ? (
-            <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-              <p className="font-medium text-foreground">
-                {t("O Esquadrão de Especialistas ainda não foi sincronizado nesta empresa.")}
-              </p>
-              <p className="mt-1 text-xs">
-                {canManageSquad
-                  ? t(
-                      "Clique em 'Sincronizar Esquadrão' para provisionar o Maestro, os Especialistas setoriais e o Inspetor.",
-                    )
-                  : t(
-                      "Solicite a um administrador da conta para sincronizar o Esquadrão de Especialistas.",
-                    )}
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {membrosDoEsquadrao.map((item) => {
-                const ag = item.agent;
-                const publicado = Boolean(ag?.published_version_id) && Boolean(ag?.is_active);
-                const modeloEfetivo =
-                  ag?.versao_publicada?.model ?? ag?.model ?? defaultModel;
-
-                return (
-                  <div
-                    key={item.key}
-                    className="flex flex-col justify-between gap-3 rounded-lg border border-border/70 bg-muted/15 p-3.5"
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border/60 bg-background text-primary">
-                            <Robot size={15} aria-hidden />
-                          </span>
-                          <div>
-                            <p className="text-sm font-semibold leading-tight text-foreground">
-                              {item.displayName}
-                            </p>
-                            <p className="font-mono text-[11px] text-muted-foreground">
-                              {modeloEfetivo}
-                            </p>
-                          </div>
-                        </div>
-
-                        {ag ? (
-                          <Badge variant={publicado ? "success" : "warning"}>
-                            {publicado ? t("Publicado") : t("Rascunho")}
-                          </Badge>
-                        ) : (
-                          <Badge variant="neutral">{t("Pendente")}</Badge>
-                        )}
-                      </div>
-
-                      {item.description && (
-                        <p className="line-clamp-2 text-xs text-muted-foreground">
-                          {item.description}
-                        </p>
-                      )}
-                    </div>
-
-                    {ag && (
-                      <div className="flex items-center justify-end border-t border-border/50 pt-2">
-                        <Link
-                          href={`/app/ai/agents/${ag.id}`}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-                        >
-                          {t("Abrir agente")}
-                          <ArrowSquareOut size={13} aria-hidden />
-                        </Link>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* 3. HISTÓRICO E EXECUÇÃO EM TEMPO REAL (ONDAS DAG + INSPETOR + CONFIRMAÇÃO / UNDO) */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      {/* 2. HISTÓRICO E EXECUÇÃO EM TEMPO REAL (ONDAS DAG + INSPETOR + CONFIRMAÇÃO / UNDO) */}
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
         {/* Coluna Esquerda: Histórico de Missões */}
-        <Card className="lg:col-span-4">
-          <CardHeader className="pb-3">
+        <Card className="border-border bg-surface shadow-xs lg:col-span-4">
+          <CardHeader className="border-b border-border/70 pb-3">
             <div className="flex items-center justify-between gap-2">
-              <CardTitle>{t("Missões Recentes")}</CardTitle>
+              <div className="flex items-baseline gap-2">
+                <CardTitle className="text-base">{t("Missões Recentes")}</CardTitle>
+                <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                  {missions.length}
+                </span>
+              </div>
               <Button
                 type="button"
                 size="sm"
@@ -2947,19 +2806,19 @@ export function MaestroConsoleClient({
                 <ArrowsClockwise
                   size={15}
                   className={cn(isRefreshing && "animate-spin")}
-                  aria-hidden
+                  aria-hidden="true"
                 />
               </Button>
             </div>
           </CardHeader>
 
-          <CardContent>
+          <CardContent className="p-3">
             {missions.length === 0 ? (
-              <p className="py-8 text-center text-xs text-muted-foreground">
+              <p className="py-10 text-center text-xs text-muted-foreground">
                 {t("Nenhuma missão enviada ainda. Use o compositor acima para começar.")}
               </p>
             ) : (
-              <div className="max-h-[640px] space-y-2 overflow-y-auto pr-1">
+              <ul className="max-h-[640px] space-y-2 overflow-y-auto pr-1">
                 {missions.map((mission) => {
                   const selecionada = selectedMission?.id === mission.id;
                   const st = rotuloStatusMissao(mission.status);
@@ -2971,37 +2830,35 @@ export function MaestroConsoleClient({
                   });
 
                   return (
-                    <div
+                    <li
                       key={mission.id}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => setSelectedMissionId(mission.id)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          setSelectedMissionId(mission.id);
-                        }
-                      }}
                       className={cn(
-                        "flex w-full cursor-pointer flex-col items-start gap-2 rounded-lg border p-3 text-left transition-all",
+                        "rounded-lg border transition-[border-color,background-color,box-shadow] duration-150 ease-out",
                         selecionada
                           ? "border-primary/50 bg-accent-soft/30 ring-1 ring-primary/20"
-                          : "border-border/60 hover:bg-muted/40",
+                          : "border-border/70 bg-surface hover:border-border-strong hover:bg-surface-elevated/45",
                       )}
                     >
-                      <div className="flex w-full items-center justify-between gap-2">
-                        <Badge variant={st.variant}>{st.label}</Badge>
-                        <span className="text-[11px] text-muted-foreground tabular-nums">
-                          {dataFormatada}
-                        </span>
-                      </div>
+                      <button
+                        type="button"
+                        aria-pressed={selecionada}
+                        onClick={() => setSelectedMissionId(mission.id)}
+                        className="flex w-full flex-col items-start gap-2 rounded-t-lg p-3 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                      >
+                        <div className="flex w-full items-center justify-between gap-2">
+                          <Badge variant={st.variant}>{st.label}</Badge>
+                          <span className="text-xs text-muted-foreground tabular-nums">
+                            {dataFormatada}
+                          </span>
+                        </div>
 
-                      <p className="line-clamp-2 text-xs font-medium text-foreground">
-                        {mission.raw_text}
-                      </p>
+                        <p className="line-clamp-2 text-xs font-medium leading-relaxed text-foreground">
+                          {mission.raw_text}
+                        </p>
+                      </button>
 
-                      <div className="flex w-full items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                        <span>
+                      <div className="flex w-full items-center justify-between gap-2 border-t border-border/50 px-3 py-2 text-xs text-muted-foreground">
+                        <span className="tabular-nums">
                           {mission.input_mode === "audio" ? t("Voz") : t("Texto")} ·{" "}
                           {mission.steps.length} {t("passos")}
                         </span>
@@ -3012,18 +2869,17 @@ export function MaestroConsoleClient({
                               size="sm"
                               variant={tocandoEsta ? "secondary" : "ghost"}
                               disabled={Boolean(loadingTtsKey && !carregandoAudioDesta)}
-                              onClick={(e) => {
-                                e.stopPropagation();
+                              onClick={() => {
                                 void handleOuvirMissao(mission);
                               }}
-                              className="h-6 gap-1 px-2 text-[11px]"
+                              className="h-6 gap-1 px-2 text-xs"
                             >
                               {carregandoAudioDesta ? (
-                                <CircleNotch size={12} className="animate-spin" aria-hidden />
+                                <CircleNotch size={12} className="animate-spin" aria-hidden="true" />
                               ) : tocandoEsta ? (
-                                <Pause size={12} weight="fill" aria-hidden />
+                                <Pause size={12} weight="fill" aria-hidden="true" />
                               ) : (
-                                <Play size={12} weight="fill" aria-hidden />
+                                <Play size={12} weight="fill" aria-hidden="true" />
                               )}
                               {tocandoEsta ? t("Parar áudio") : t("Ouvir resposta")}
                             </Button>
@@ -3035,23 +2891,23 @@ export function MaestroConsoleClient({
                           )}
                         </div>
                       </div>
-                    </div>
+                    </li>
                   );
                 })}
-              </div>
+              </ul>
             )}
           </CardContent>
         </Card>
 
         {/* Coluna Direita: Execução da Missão Selecionada */}
-        <Card className="lg:col-span-8">
+        <Card className="border-border bg-surface shadow-xs lg:col-span-8">
           {!selectedMission ? (
-            <CardContent className="flex min-h-[320px] flex-col items-center justify-center p-8 text-center">
-              <Sparkle size={28} className="mb-2 text-muted-foreground" aria-hidden />
+            <CardContent className="flex min-h-[340px] flex-col items-center justify-center p-8 text-center">
+              <Sparkle size={28} className="mb-2 text-muted-foreground" aria-hidden="true" />
               <p className="text-sm font-medium text-foreground">
                 {t("Selecione ou envie uma missão para inspecionar o grafo de execução")}
               </p>
-              <p className="mt-1 max-w-md text-xs text-muted-foreground">
+              <p className="mt-1 max-w-[54ch] text-xs leading-relaxed text-muted-foreground">
                 {t(
                   "Aqui você acompanha cada onda do DAG, os recibos das ferramentas chamadas, o veredito do Inspetor e os botões de confirmação ou reversão.",
                 )}
@@ -3059,22 +2915,25 @@ export function MaestroConsoleClient({
             </CardContent>
           ) : (
             <>
-              <CardHeader className="space-y-3 border-b pb-4">
+              <CardHeader className="space-y-3 border-b border-border/70 pb-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant={rotuloStatusMissao(selectedMission.status).variant}>
                       {ACTIVE_MISSION_STATUSES.has(selectedMission.status) && (
-                        <CircleNotch size={12} className="animate-spin" aria-hidden />
+                        <CircleNotch size={12} className="animate-spin" aria-hidden="true" />
                       )}
                       {rotuloStatusMissao(selectedMission.status).label}
                     </Badge>
-                    <Badge variant="outline">
+                    <span className="text-xs font-medium text-muted-foreground">
                       {selectedMission.input_mode === "audio"
                         ? t("Entrada por voz")
                         : t("Entrada por texto")}
-                    </Badge>
+                    </span>
+                    <span className="text-xs text-muted-foreground" aria-hidden="true">
+                      ·
+                    </span>
                     <span className="flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
-                      <Clock size={13} aria-hidden />
+                      <Clock size={13} aria-hidden="true" />
                       {new Date(selectedMission.created_at).toLocaleString(tagIdioma, {
                         dateStyle: "short",
                         timeStyle: "medium",
@@ -3082,9 +2941,12 @@ export function MaestroConsoleClient({
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
+                  <div className="flex items-center gap-2.5 text-xs text-muted-foreground tabular-nums">
                     <span>
-                      {selectedMission.tokens_in + selectedMission.tokens_out} {t("tokens")}
+                      {(selectedMission.tokens_in + selectedMission.tokens_out).toLocaleString(
+                        tagIdioma,
+                      )}{" "}
+                      {t("tokens")}
                     </span>
                     {selectedMission.steps.some((s) => s.undo_status === "available") && (
                       <Button
@@ -3095,9 +2957,9 @@ export function MaestroConsoleClient({
                         onClick={() => {
                           void handleDesfazerPasso(selectedMission.id);
                         }}
-                        className="h-7 gap-1 text-xs"
+                        className="h-7 gap-1.5 text-xs"
                       >
-                        <ArrowBendUpLeft size={13} aria-hidden />
+                        <ArrowBendUpLeft size={13} aria-hidden="true" />
                         {t("Desfazer missão")}
                       </Button>
                     )}
@@ -3105,10 +2967,10 @@ export function MaestroConsoleClient({
                 </div>
 
                 <div>
-                  <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                  <p className="text-xs font-medium text-muted-foreground">
                     {t("Ordem recebida")}
                   </p>
-                  <p className="mt-1 text-sm font-medium leading-relaxed text-foreground">
+                  <p className="mt-1 max-w-[68ch] text-sm font-medium leading-relaxed text-foreground">
                     {selectedMission.raw_text}
                   </p>
                 </div>
@@ -3117,9 +2979,12 @@ export function MaestroConsoleClient({
               <CardContent className="space-y-5 pt-5">
                 {/* Erro global da missão */}
                 {selectedMission.error_message && (
-                  <div className="flex items-start gap-2.5 rounded-lg border border-destructive/40 bg-error-bg/40 p-3.5 text-xs text-error-fg">
-                    <XCircle size={16} className="mt-0.5 shrink-0" aria-hidden />
-                    <div>
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2.5 rounded-lg border border-error/35 bg-error-bg p-3.5 text-xs text-error-fg"
+                  >
+                    <XCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+                    <div className="max-w-[68ch]">
                       <p className="font-semibold">{t("Motivo da interrupção")}</p>
                       <p className="mt-0.5 leading-relaxed">{selectedMission.error_message}</p>
                     </div>
@@ -3128,10 +2993,10 @@ export function MaestroConsoleClient({
 
                 {/* Resumo Executivo Final + Botão Ouvir Resposta */}
                 {selectedMission.final_summary && (
-                  <div className="rounded-lg border border-primary/25 bg-accent-soft/20 p-4">
+                  <div className="rounded-lg border border-primary/25 bg-accent-soft/25 p-4">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-primary">
-                        <CheckCircle size={15} weight="fill" aria-hidden />
+                        <CheckCircle size={15} weight="fill" aria-hidden="true" />
                         {t("Síntese Executiva do Maestro")}
                       </div>
                       <Button
@@ -3151,18 +3016,18 @@ export function MaestroConsoleClient({
                         className="h-7 gap-1.5 text-xs"
                       >
                         {loadingTtsKey === selectedMission.id ? (
-                          <CircleNotch size={13} className="animate-spin" aria-hidden />
+                          <CircleNotch size={13} className="animate-spin" aria-hidden="true" />
                         ) : isPlayingVoice && playingMissionId === selectedMission.id ? (
-                          <Pause size={13} weight="fill" aria-hidden />
+                          <Pause size={13} weight="fill" aria-hidden="true" />
                         ) : (
-                          <Play size={13} weight="fill" aria-hidden />
+                          <Play size={13} weight="fill" aria-hidden="true" />
                         )}
                         {isPlayingVoice && playingMissionId === selectedMission.id
                           ? t("Parar áudio")
                           : t("Ouvir resposta")}
                       </Button>
                     </div>
-                    <p className="whitespace-pre-line text-sm leading-relaxed text-foreground">
+                    <p className="max-w-[68ch] whitespace-pre-line text-sm leading-relaxed text-foreground">
                       {selectedMission.final_summary}
                     </p>
                   </div>
@@ -3174,13 +3039,18 @@ export function MaestroConsoleClient({
                     className={cn(
                       "rounded-lg border p-3.5",
                       vereditoInspetor.approved === false
-                        ? "border-warning/40 bg-warning-bg/30"
-                        : "border-border bg-muted/20",
+                        ? "border-warning/40 bg-warning-bg"
+                        : "border-border bg-surface-elevated/45",
                     )}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                        <ShieldCheck size={16} weight="fill" className="text-primary" aria-hidden />
+                        <ShieldCheck
+                          size={16}
+                          weight="fill"
+                          className="text-primary"
+                          aria-hidden="true"
+                        />
                         {t("Auditoria de Qualidade do Inspetor")}
                       </div>
                       {vereditoInspetor.approved !== null && (
@@ -3192,12 +3062,12 @@ export function MaestroConsoleClient({
                       )}
                     </div>
                     {vereditoInspetor.summary && (
-                      <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                      <p className="mt-1.5 max-w-[68ch] text-xs leading-relaxed text-muted-foreground">
                         {vereditoInspetor.summary}
                       </p>
                     )}
                     {vereditoInspetor.issues.length > 0 && (
-                      <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-muted-foreground">
+                      <ul className="mt-2 max-w-[68ch] list-disc space-y-1 pl-4 text-xs leading-relaxed text-muted-foreground">
                         {vereditoInspetor.issues.map((issue, idx) => (
                           <li key={idx}>{issue}</li>
                         ))}
@@ -3208,13 +3078,13 @@ export function MaestroConsoleClient({
 
                 {/* Grafo de Ondas (DAG) */}
                 <div className="space-y-4">
-                  <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                    <FlowArrow size={15} aria-hidden />
-                    {t("Grafo de Execução em Ondas (DAG)")}
+                  <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                    <FlowArrow size={16} className="text-primary" aria-hidden="true" />
+                    <h3>{t("Grafo de Execução em Ondas (DAG)")}</h3>
                   </div>
 
                   {ondasDaMissaoSelecionada.length === 0 ? (
-                    <div className="rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground">
+                    <div className="rounded-lg border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
                       {ACTIVE_MISSION_STATUSES.has(selectedMission.status)
                         ? t("O Maestro está montando o plano de ondas para esta missão...")
                         : t("Nenhum passo registrado para esta missão.")}
@@ -3223,9 +3093,9 @@ export function MaestroConsoleClient({
                     ondasDaMissaoSelecionada.map(([waveIdx, waveSteps]) => (
                       <div key={waveIdx} className="space-y-2.5">
                         <div className="flex items-center gap-2">
-                          <Badge variant="neutral">
+                          <span className="inline-flex items-center rounded-md bg-surface-elevated px-2 py-0.5 text-xs font-semibold text-foreground tabular-nums">
                             {t("Onda")} {waveIdx + 1}
-                          </Badge>
+                          </span>
                           <span className="text-xs text-muted-foreground">
                             {waveSteps.length === 1
                               ? t("Execução direta")
@@ -3233,7 +3103,7 @@ export function MaestroConsoleClient({
                           </span>
                         </div>
 
-                        <div className="grid grid-cols-1 gap-3">
+                        <div className="divide-y divide-border/70 rounded-lg border border-border bg-surface">
                           {waveSteps.map((step) => {
                             const statusInfo = rotuloStatusPasso(step.status);
                             const riscoInfo = rotuloRiscoPasso(step.risk_level);
@@ -3256,14 +3126,12 @@ export function MaestroConsoleClient({
                               <div
                                 key={step.id}
                                 className={cn(
-                                  "rounded-lg border p-4 transition-colors",
-                                  aguardandoConfirmacao
-                                    ? "border-amber-500/50 bg-amber-500/10"
-                                    : "border-border/70 bg-background",
+                                  "p-4 transition-colors duration-150",
+                                  aguardandoConfirmacao && "bg-warning-bg/50",
                                 )}
                               >
-                                <div className="flex flex-wrap items-start justify-between gap-2">
-                                  <div className="space-y-1">
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                  <div className="min-w-0 flex-1 space-y-1">
                                     <div className="flex flex-wrap items-center gap-2">
                                       <span className="text-sm font-semibold text-foreground">
                                         {step.title}
@@ -3284,10 +3152,10 @@ export function MaestroConsoleClient({
                                       {stepAgentId ? (
                                         <Link
                                           href={`/app/ai/agents/${stepAgentId}`}
-                                          className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                                          className="inline-flex items-center gap-1 font-medium text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring rounded-xs"
                                         >
                                           {stepAgentName}
-                                          <ArrowSquareOut size={12} aria-hidden />
+                                          <ArrowSquareOut size={12} aria-hidden="true" />
                                         </Link>
                                       ) : (
                                         <span className="font-medium text-foreground">
@@ -3313,36 +3181,36 @@ export function MaestroConsoleClient({
                                       onClick={() => {
                                         void handleDesfazerPasso(selectedMission.id, step.id);
                                       }}
-                                      className="h-7 gap-1.5 text-xs"
+                                      className="h-7 shrink-0 gap-1.5 text-xs"
                                     >
                                       {desfazendoEste ? (
                                         <CircleNotch
                                           size={13}
                                           className="animate-spin"
-                                          aria-hidden
+                                          aria-hidden="true"
                                         />
                                       ) : (
-                                        <ArrowBendUpLeft size={13} aria-hidden />
+                                        <ArrowBendUpLeft size={13} aria-hidden="true" />
                                       )}
                                       {t("Desfazer")}
                                     </Button>
                                   )}
                                 </div>
 
-                                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                                <p className="mt-2 max-w-[68ch] text-xs leading-relaxed text-muted-foreground">
                                   {step.instruction}
                                 </p>
 
-                                {/* Cartão Âmbar para Confirmação de Passo Crítico */}
+                                {/* Cartão Semântico de Alerta para Confirmação de Passo Crítico */}
                                 {aguardandoConfirmacao && (
-                                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-500/40 bg-amber-500/15 p-3">
-                                    <div className="space-y-1">
-                                      <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                                        <Warning size={15} weight="fill" aria-hidden />
+                                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/45 bg-warning-bg p-3.5">
+                                    <div className="min-w-0 flex-1 space-y-1">
+                                      <div className="flex items-center gap-1.5 text-xs font-semibold text-warning-fg">
+                                        <Warning size={15} weight="fill" aria-hidden="true" />
                                         {t("Ação crítica aguardando sua autorização")}
                                       </div>
                                       {step.confirmation_preview && (
-                                        <p className="text-xs text-muted-foreground">
+                                        <p className="max-w-[68ch] text-xs leading-relaxed text-foreground">
                                           {step.confirmation_preview}
                                         </p>
                                       )}
@@ -3355,16 +3223,16 @@ export function MaestroConsoleClient({
                                       onClick={() => {
                                         void handleConfirmarPasso(selectedMission.id, step.id);
                                       }}
-                                      className="gap-1.5"
+                                      className="shrink-0 gap-1.5"
                                     >
                                       {confirmandoEste ? (
                                         <CircleNotch
                                           size={14}
                                           className="animate-spin"
-                                          aria-hidden
+                                          aria-hidden="true"
                                         />
                                       ) : (
-                                        <Check size={14} weight="bold" aria-hidden />
+                                        <Check size={14} weight="bold" aria-hidden="true" />
                                       )}
                                       {t("Confirmar (SIM)")}
                                     </Button>
@@ -3373,31 +3241,34 @@ export function MaestroConsoleClient({
 
                                 {/* Resumo do Passo */}
                                 {step.summary && (
-                                  <div className="mt-3 rounded-md bg-muted/40 p-2.5 text-xs leading-relaxed text-foreground">
+                                  <div className="mt-3 max-w-[68ch] rounded-md bg-surface-elevated/60 p-3 text-xs leading-relaxed text-foreground">
                                     {step.summary}
                                   </div>
                                 )}
 
                                 {/* Erro do Passo */}
                                 {step.error_message && (
-                                  <div className="mt-3 rounded-md border border-destructive/30 bg-error-bg/30 p-2.5 text-xs text-error-fg">
+                                  <div
+                                    role="alert"
+                                    className="mt-3 max-w-[68ch] rounded-md border border-error/35 bg-error-bg p-3 text-xs leading-relaxed text-error-fg"
+                                  >
                                     {step.error_message}
                                   </div>
                                 )}
 
                                 {/* Recibos das Ferramentas Chamadas */}
                                 {receipts.length > 0 && (
-                                  <div className="mt-3 space-y-1.5 border-t border-border/50 pt-2.5">
-                                    <p className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+                                  <div className="mt-3 space-y-1.5 border-t border-border/60 pt-2.5">
+                                    <p className="text-xs font-medium text-muted-foreground tabular-nums">
                                       {t("Recibos de ferramentas executadas")} ({receipts.length})
                                     </p>
                                     <div className="flex flex-wrap gap-1.5">
                                       {receipts.map((rc, rIdx) => (
                                         <div
                                           key={`${rc.name}-${rIdx}`}
-                                          className="inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-muted/25 px-2 py-1 text-[11px]"
+                                          className="inline-flex items-center gap-1.5 rounded-md bg-surface-elevated px-2 py-1 text-xs"
                                         >
-                                          <span className="font-mono font-medium text-foreground">
+                                          <span className="font-mono text-[11px] font-medium text-foreground">
                                             {rc.name}
                                           </span>
                                           {rc.summary && (
@@ -3423,6 +3294,162 @@ export function MaestroConsoleClient({
           )}
         </Card>
       </div>
+
+      {/* 3. PAINEL DO ESQUADRÃO DE ESPECIALISTAS */}
+      <Card className="border-border bg-surface shadow-xs">
+        <CardHeader className="border-b border-border/70 pb-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <CardTitle className="text-base">{t("Esquadrão de Especialistas")}</CardTitle>
+                <Badge variant={qtdPublicados > 0 ? "success" : "warning"} className="tabular-nums">
+                  {qtdPublicados} {t("ativos")}
+                </Badge>
+                <span className="text-xs text-muted-foreground">
+                  {defaultProvider} · {defaultModel}
+                </span>
+              </div>
+              <CardDescription className="max-w-[68ch]">
+                {t(
+                  "Agentes nativos publicados na sua conta que executam cada onda da missão sob supervisão do Maestro e do Inspetor.",
+                )}
+              </CardDescription>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {credencialValidada ? (
+                <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+                  <Key size={13} aria-hidden="true" />
+                  {credencialValidada.label}
+                  {credencialValidada.api_key_last4
+                    ? ` (•••• ${credencialValidada.api_key_last4})`
+                    : ""}
+                </span>
+              ) : (
+                <Badge variant="warning">
+                  <Warning size={12} aria-hidden="true" />
+                  {t("Sem chave OpenAI conectada")}
+                </Badge>
+              )}
+
+              {canManageSquad && credenciaisDoEsquadrao.length > 1 && (
+                <select
+                  aria-label={t("Credencial OpenAI do Esquadrão")}
+                  value={selectedCredentialId}
+                  onChange={(e) => setSelectedCredentialId(e.target.value)}
+                  className="h-8 rounded-md border border-border bg-surface px-2.5 text-xs text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {credenciaisDoEsquadrao.map((cred) => (
+                    <option key={cred.id} value={cred.id}>
+                      {cred.label}
+                      {cred.api_key_last4 ? ` (•••• ${cred.api_key_last4})` : ""}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {canManageSquad && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={squadAgents.length === 0 ? "default" : "outline"}
+                  disabled={isSyncingSquad}
+                  onClick={() => {
+                    void handleSincronizarEsquadrao();
+                  }}
+                  className="gap-1.5"
+                >
+                  <ArrowsClockwise
+                    size={15}
+                    className={cn(isSyncingSquad && "animate-spin")}
+                    aria-hidden="true"
+                  />
+                  {isSyncingSquad ? t("Sincronizando...") : t("Sincronizar Esquadrão")}
+                </Button>
+              )}
+            </div>
+          </div>
+        </CardHeader>
+
+        <CardContent className="pt-5">
+          {membrosDoEsquadrao.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+              <p className="font-medium text-foreground">
+                {t("O Esquadrão de Especialistas ainda não foi sincronizado nesta empresa.")}
+              </p>
+              <p className="mx-auto mt-1 max-w-[54ch] text-xs leading-relaxed">
+                {canManageSquad
+                  ? t(
+                      "Clique em 'Sincronizar Esquadrão' para provisionar o Maestro, os Especialistas setoriais e o Inspetor.",
+                    )
+                  : t(
+                      "Solicite a um administrador da conta para sincronizar o Esquadrão de Especialistas.",
+                    )}
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {membrosDoEsquadrao.map((item) => {
+                const ag = item.agent;
+                const publicado = Boolean(ag?.published_version_id) && Boolean(ag?.is_active);
+                const modeloEfetivo =
+                  ag?.versao_publicada?.model ?? ag?.model ?? defaultModel;
+
+                return (
+                  <div
+                    key={item.key}
+                    className="flex flex-col justify-between gap-3 rounded-lg bg-surface-elevated/45 p-3.5 transition-colors duration-150 hover:bg-surface-elevated/80"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-surface text-primary shadow-xs">
+                            <Robot size={15} aria-hidden="true" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold leading-tight text-foreground">
+                              {item.displayName}
+                            </p>
+                            <p className="truncate font-mono text-[11px] text-muted-foreground">
+                              {modeloEfetivo}
+                            </p>
+                          </div>
+                        </div>
+
+                        {ag ? (
+                          <Badge variant={publicado ? "success" : "warning"}>
+                            {publicado ? t("Publicado") : t("Rascunho")}
+                          </Badge>
+                        ) : (
+                          <Badge variant="neutral">{t("Pendente")}</Badge>
+                        )}
+                      </div>
+
+                      {item.description && (
+                        <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                          {item.description}
+                        </p>
+                      )}
+                    </div>
+
+                    {ag && (
+                      <div className="mt-auto flex items-center justify-end border-t border-border/50 pt-2">
+                        <Link
+                          href={`/app/ai/agents/${ag.id}`}
+                          className="inline-flex items-center gap-1 rounded-xs text-xs font-medium text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          {t("Abrir agente")}
+                          <ArrowSquareOut size={13} aria-hidden="true" />
+                        </Link>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

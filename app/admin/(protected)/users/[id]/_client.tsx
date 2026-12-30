@@ -112,12 +112,12 @@ export function UserDetailClient({ id }: UserDetailClientProps) {
   const hasMfa = user.factors.some((f) => f.status === "verified");
 
   return (
-    <div className="space-y-6">
+    <div className="max-w-5xl space-y-6">
       {/* Back link */}
       <div>
         <Link
           href="/admin/users"
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors"
+          className="inline-flex items-center gap-1 rounded-sm text-sm text-muted-foreground transition-colors duration-fast ease-out hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           <CaretLeft size={14} aria-hidden />
           {t("Usuários")}
@@ -145,16 +145,16 @@ export function UserDetailClient({ id }: UserDetailClientProps) {
         <CardContent>
           <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
             <div>
-              <dt className="text-xs text-muted-foreground mb-0.5">{t("Email confirmado")}</dt>
-              <dd>{user.email_confirmed_at ? absoluteDate(user.email_confirmed_at, localeDaData) : <Badge variant="warning">{t("Pendente")}</Badge>}</dd>
+              <dt className="mb-0.5 text-xs text-muted-foreground">{t("Email confirmado")}</dt>
+              <dd className="tabular-nums">{user.email_confirmed_at ? absoluteDate(user.email_confirmed_at, localeDaData) : <Badge variant="warning">{t("Pendente")}</Badge>}</dd>
             </div>
             <div>
-              <dt className="text-xs text-muted-foreground mb-0.5">{t("Último acesso")}</dt>
-              <dd className="text-sm">{relativeDate(user.last_sign_in_at, localeDaData)}</dd>
+              <dt className="mb-0.5 text-xs text-muted-foreground">{t("Último acesso")}</dt>
+              <dd className="text-sm tabular-nums">{relativeDate(user.last_sign_in_at, localeDaData)}</dd>
             </div>
             <div>
-              <dt className="text-xs text-muted-foreground mb-0.5">{t("Criado em")}</dt>
-              <dd className="text-sm">{absoluteDate(user.created_at, localeDaData)}</dd>
+              <dt className="mb-0.5 text-xs text-muted-foreground">{t("Criado em")}</dt>
+              <dd className="text-sm tabular-nums">{absoluteDate(user.created_at, localeDaData)}</dd>
             </div>
             <div>
               <dt className="text-xs text-muted-foreground mb-0.5">MFA</dt>
@@ -179,7 +179,7 @@ export function UserDetailClient({ id }: UserDetailClientProps) {
       {/* Memberships table */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-sm font-medium">
+          <CardTitle className="text-sm font-medium tabular-nums">
             Memberships ({memberships.length})
           </CardTitle>
         </CardHeader>
@@ -189,50 +189,52 @@ export function UserDetailClient({ id }: UserDetailClientProps) {
               {t("Sem memberships registrados.")}
             </p>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Tenant</TableHead>
-                  <TableHead className="w-[100px]">Role</TableHead>
-                  <TableHead className="w-[140px]">{t("Aceito em")}</TableHead>
-                  <TableHead className="w-[100px]">{t("Status")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {memberships.map((m) => (
-                  <TableRow key={m.organization_id}>
-                    <TableCell>
-                      <div className="flex flex-col gap-0.5">
-                        <Link
-                          href={`/admin/tenants/${m.organization_id}`}
-                          className="text-sm font-medium text-accent hover:underline"
-                        >
-                          {m.tenant_name ?? m.organization_id}
-                        </Link>
-                        {m.tenant_slug && (
-                          <span className="font-mono text-[10px] text-muted-foreground">
-                            {m.tenant_slug}
-                          </span>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <RoleBadge role={m.role} />
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
-                      {absoluteDate(m.accepted_at, localeDaData)}
-                    </TableCell>
-                    <TableCell>
-                      {m.revoked_at ? (
-                        <Badge variant="error">{t("Revogado")}</Badge>
-                      ) : (
-                        <Badge variant="success">{t("Ativo")}</Badge>
-                      )}
-                    </TableCell>
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="normal-case tracking-normal">Tenant</TableHead>
+                    <TableHead className="w-[100px] normal-case tracking-normal">Role</TableHead>
+                    <TableHead className="w-[150px] normal-case tracking-normal">{t("Aceito em")}</TableHead>
+                    <TableHead className="w-[100px] normal-case tracking-normal">{t("Status")}</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {memberships.map((m) => (
+                    <TableRow key={m.organization_id}>
+                      <TableCell>
+                        <div className="flex flex-col gap-0.5">
+                          <Link
+                            href={`/admin/tenants/${m.organization_id}`}
+                            className="text-sm font-medium text-accent underline-offset-2 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            {m.tenant_name ?? m.organization_id}
+                          </Link>
+                          {m.tenant_slug && (
+                            <span className="font-mono text-xs text-muted-foreground">
+                              {m.tenant_slug}
+                            </span>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <RoleBadge role={m.role} />
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground whitespace-nowrap tabular-nums">
+                        {absoluteDate(m.accepted_at, localeDaData)}
+                      </TableCell>
+                      <TableCell>
+                        {m.revoked_at ? (
+                          <Badge variant="error">{t("Revogado")}</Badge>
+                        ) : (
+                          <Badge variant="success">{t("Ativo")}</Badge>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
           )}
         </CardContent>
       </Card>
@@ -240,7 +242,7 @@ export function UserDetailClient({ id }: UserDetailClientProps) {
       {/* Recent audit timeline */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-sm font-medium">
+          <CardTitle className="text-sm font-medium tabular-nums">
             {t("Audit recente")} ({recent_audit.length}{recent_audit.length === 50 ? "+" : ""})
           </CardTitle>
         </CardHeader>
@@ -250,16 +252,16 @@ export function UserDetailClient({ id }: UserDetailClientProps) {
               {t("Nenhuma entrada de auditoria encontrada para este usuário.")}
             </p>
           ) : (
-            <div className="space-y-3 max-h-96 overflow-auto pr-1">
+            <div className="max-h-96 space-y-3 overflow-auto pr-1">
               {recent_audit.map((entry) => (
                 <div key={entry.id} className="flex items-start gap-2 text-xs">
-                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground/50" />
+                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground/50" aria-hidden />
                   <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-foreground">
                         {entry.action}
                       </span>
-                      <span className="text-muted-foreground">
+                      <span className="text-muted-foreground tabular-nums">
                         {format(new Date(entry.created_at), "dd/MM HH:mm:ss", {
                           locale: localeDaData,
                         })}

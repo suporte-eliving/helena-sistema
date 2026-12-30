@@ -15,7 +15,7 @@ export function AlertsBanner({ alerts }: AlertsBannerProps) {
     return (
       <Card>
         <CardContent className="flex items-center gap-3 py-5">
-          <CheckCircle className="h-5 w-5 text-emerald-500 shrink-0" />
+          <CheckCircle className="h-5 w-5 shrink-0 text-success" aria-hidden="true" />
           <p className="text-sm text-muted-foreground">
             {t("Nenhum alerta crítico no momento. Tudo certo!")}
           </p>
@@ -32,10 +32,11 @@ export function AlertsBanner({ alerts }: AlertsBannerProps) {
       <CardHeader className="pb-2">
         <CardTitle className="flex items-center gap-2 text-base">
           <Warning
-            className={`h-4 w-4 ${hasCritical ? "text-red-500" : "text-amber-500"}`}
+            className={`h-4 w-4 shrink-0 ${hasCritical ? "text-error" : "text-warning"}`}
+            aria-hidden="true"
           />
-          {t("Alertas ativos")}
-          <span className="ml-auto text-xs font-normal text-muted-foreground">
+          <span>{t("Alertas ativos")}</span>
+          <span className="ml-auto text-xs font-normal text-muted-foreground tabular-nums">
             {alerts.length} {alerts.length === 1 ? t("alerta") : t("alertas")}
           </span>
         </CardTitle>
@@ -47,7 +48,7 @@ export function AlertsBanner({ alerts }: AlertsBannerProps) {
           ))}
         </div>
         {alerts.length > 10 && (
-          <p className="px-3 py-2 text-xs text-muted-foreground border-t">
+          <p className="border-t px-4 py-2.5 text-xs text-muted-foreground tabular-nums">
             +{alerts.length - 10} {t("alertas adicionais")}
           </p>
         )}

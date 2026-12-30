@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { asSchema } from "ai";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 
 import { PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
@@ -10,10 +10,8 @@ import { IDS_DO_HARNESS } from "@/lib/mcp/tools/ferramentas-do-harness";
 import { TETO_TOOLS_POR_AGENTE } from "@/lib/mcp/tools/selecao-por-pacote";
 import {
   MAESTRO_ORCHESTRATOR_META,
-  MAESTRO_ORCHESTRATOR_SKILL_NAMES,
   MAESTRO_PLATFORM_MODULES_GUIDE,
   MAESTRO_SPECIALISTS,
-  MAESTRO_SPECIALIST_SKILL_NAMES,
   SPECIALIST_KEYS,
   buildMaestroTemporalContextBlock,
   buildNormalizedPhoneVariants,
@@ -30,8 +28,6 @@ import {
   selectPublishableToolIdsForOrchestrator,
   selectPublishableToolIdsForSpecialist,
   selectReadToolsForMaestroDirectQuery,
-  selectSkillNamesForOrchestrator,
-  selectSkillNamesForSpecialist,
   selectToolsForSpecialistStep,
   type MaestroMissionStepRow,
   type MaestroPeerDialogueExchange,
@@ -49,6 +45,7 @@ import {
   buildMaestroFastProviderOptions,
   temperaturaCompativelMaestro,
 } from "@/lib/maestro/provision-squad";
+import * as esquadrao from "@/lib/maestro/provision-squad";
 import {
   UNIVERSAL_SUPPORT_READ_TOOLS,
   buildMaestroFastProviderOptions as buildClientSafeFastOptions,
@@ -926,7 +923,15 @@ describe("Maestro — Orquestrador Geral e Esquadrão de Especialistas", () => {
       updated_at: new Date().toISOString(),
     };
 
+    // A indisponibilidade de modelos faz parte deste cenário e independe das
+    // credenciais de quem executa o teste. Nenhuma consulta a um banco é necessária.
+    const semModelos = vi.spyOn(esquadrao, "resolveMaestroModelCandidatesForOrg").mockResolvedValue([]);
+    onTestFinished(() => {
+      semModelos.mockRestore();
+    });
+    const supabase = {} as SupabaseClient;
     const inspecaoFastPath = await inspectMissionExecution({
+      supabase,
       organizationId: "00000000-0000-4000-8000-000000000099",
       rawText: "Lance despesa paga de 100 reais com IA",
       goalSummary: "Registrar despesa de R$ 100,00 com IA",
@@ -935,6 +940,7 @@ describe("Maestro — Orquestrador Geral e Esquadrão de Especialistas", () => {
 
     expect(inspecaoFastPath.verdict.approved).toBe(true);
     expect(inspecaoFastPath.verdict.score).toBe(100);
+    expect(semModelos).not.toHaveBeenCalled();
     expect(inspecaoFastPath.tokensIn).toBe(0);
     expect(inspecaoFastPath.tokensOut).toBe(0);
     expect(inspecaoFastPath.verdict.executive_summary).toContain("Despesa de R$ 100,00");
@@ -967,12 +973,18 @@ describe("Maestro — Orquestrador Geral e Esquadrão de Especialistas", () => {
     };
 
     const inspecaoMultiAgentes = await inspectMissionExecution({
+      supabase,
       organizationId: "00000000-0000-4000-8000-000000000099",
       rawText: "Lance despesa paga de 100 reais com IA e crie tarefa de conferência para amanhã",
       goalSummary: "Registrar despesa e criar tarefa",
       steps: [passoUnicoValidado, segundoPassoValidado],
     });
 
+    expect(semModelos).toHaveBeenCalledExactlyOnceWith({
+      admin: supabase,
+      organizationId: "00000000-0000-4000-8000-000000000099",
+      pointId: "maestro_inspetor",
+    });
     expect(inspecaoMultiAgentes.verdict.approved).toBe(true);
     expect(inspecaoMultiAgentes.verdict.score).toBe(90);
     expect(inspecaoMultiAgentes.tokensIn).toBe(0);

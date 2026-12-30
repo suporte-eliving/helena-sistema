@@ -40,6 +40,9 @@ afterEach(cleanup);
 
 function noIdioma(idioma: Idioma, filho: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["default-pipeline"], { pipeline: { settings: {} }, stages: [] });
+  client.setQueryData(["team", "assignable"], []);
+  client.setQueryData(["followup-modelos-aprovados"], { data: [] });
   return (
     <QueryClientProvider client={client}>
       <IdiomaProvider locale={idioma}>{filho}</IdiomaProvider>

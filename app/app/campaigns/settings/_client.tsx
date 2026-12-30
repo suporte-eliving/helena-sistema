@@ -43,19 +43,19 @@ import { ArrowBendUpLeft } from "@/lib/ui/icons";
 export function ConfiguracaoDeCampanhas() {
   const t = useT();
   return (
-    <div className="mx-auto max-w-3xl space-y-4 p-6">
+    <div className="mx-auto max-w-3xl space-y-5">
       <div>
         <Link
           href="/app/campaigns"
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-text"
+          className="inline-flex items-center gap-1 rounded-sm text-sm text-muted-foreground transition-colors duration-150 ease-out hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <ArrowBendUpLeft size={14} aria-hidden />
+          <ArrowBendUpLeft size={14} aria-hidden="true" />
           {t("Campanhas")}
         </Link>
       </div>
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{t("Configuração de campanhas")}</h1>
-        <p className="text-sm text-muted-foreground">
+        <h1 className="text-2xl font-semibold tracking-tight text-text">{t("Configuração de campanhas")}</h1>
+        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
           {t("O que vale para todas as campanhas, e não para uma só.")}
         </p>
       </header>
@@ -94,9 +94,9 @@ function Padroes() {
   if (q.isLoading || !carregado) return <Skeleton className="h-64 w-full" />;
 
   return (
-    <Card className="space-y-4 p-4">
+    <Card className="space-y-4 p-5">
       <div>
-        <h2 className="font-medium">{t("Padrões desta organização")}</h2>
+        <h2 className="text-base font-medium text-text">{t("Padrões desta organização")}</h2>
         <p className="text-sm text-muted-foreground">
           {t("Campo vazio significa herdar o número. Toda campanha nova nasce com estes valores e pode ficar mais devagar, nunca mais rápida.")}
         </p>
@@ -109,10 +109,12 @@ function Padroes() {
           type="number"
           min={1}
           max={720}
+          aria-describedby="atribuicao-ajuda"
+          className="tabular-nums"
           value={atribuicao}
           onChange={(e) => setAtribuicao(e.target.value)}
         />
-        <p className="text-sm text-muted-foreground">
+        <p id="atribuicao-ajuda" className="text-sm text-muted-foreground">
           {t("Uma mensagem que chega depois desse prazo é conversa nova, não resposta à campanha. Isso muda o número de respostas que a tela mostra, inclusive das campanhas já enviadas.")}
         </p>
       </div>
@@ -121,14 +123,17 @@ function Padroes() {
         <Campo id="p-intervalo" rotulo={t("Intervalo mínimo entre mensagens (segundos)")} valor={intervalo} onChange={setIntervalo} />
         <Campo id="p-dia" rotulo={t("Máximo por dia")} valor={tetoDia} onChange={setTetoDia} />
         <Campo id="p-hora" rotulo={t("Máximo por hora")} valor={tetoHora} onChange={setTetoHora} />
-        <div />
+        <div className="hidden sm:block" aria-hidden="true" />
         <Campo id="p-inicio" rotulo={t("Enviar só a partir das (hora)")} valor={inicio} onChange={setInicio} />
         <Campo id="p-fim" rotulo={t("Parar de enviar às (hora)")} valor={fim} onChange={setFim} />
       </div>
 
       <p className="text-sm text-muted-foreground">
         {t("A proteção do número — ritmo, janela e aquecimento que valem para tudo que sai por ele — fica em")}{" "}
-        <Link href="/app/connections" className="underline">
+        <Link
+          href="/app/connections"
+          className="rounded-sm underline underline-offset-4 transition-colors duration-150 ease-out hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        >
           {t("Conexões › Proteção de envio")}
         </Link>
         .
@@ -152,7 +157,9 @@ function Padroes() {
           {salvar.isPending ? t("Salvando…") : t("Salvar padrões")}
         </Button>
         {salvar.isSuccess && !salvar.isPending && (
-          <span className="text-sm text-success-fg">{t("Padrões salvos.")}</span>
+          <span className="text-sm text-success-fg" role="status" aria-live="polite">
+            {t("Padrões salvos.")}
+          </span>
         )}
       </div>
     </Card>
@@ -168,9 +175,9 @@ function TextosSalvos() {
   const [corpo, setCorpo] = useState("");
 
   return (
-    <Card className="space-y-4 p-4">
+    <Card className="space-y-4 p-5">
       <div>
-        <h2 className="font-medium">{t("Textos salvos")}</h2>
+        <h2 className="text-base font-medium text-text">{t("Textos salvos")}</h2>
         <p className="text-sm text-muted-foreground">
           {t("Copy que você reusa entre campanhas. Mudar um texto aqui não muda mensagem que já foi preparada nem que já foi enviada.")}
         </p>
@@ -224,9 +231,9 @@ function ListaDeExclusao() {
   const [motivo, setMotivo] = useState("");
 
   return (
-    <Card className="space-y-4 p-4">
+    <Card className="space-y-4 p-5">
       <div>
-        <h2 className="font-medium">{t("Lista de exclusão")}</h2>
+        <h2 className="text-base font-medium text-text">{t("Lista de exclusão")}</h2>
         <p className="text-sm text-muted-foreground">
           {t("Números que nenhuma campanha alcança. Diferente de quem pediu para parar: aqui o atendimento continua normal se a pessoa escrever — isto é uma decisão sua, não dela.")}
         </p>
@@ -235,7 +242,7 @@ function ListaDeExclusao() {
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="x-tel">{t("Telefone com DDI e DDD")}</Label>
-          <Input id="x-tel" value={telefone} onChange={(e) => setTelefone(e.target.value)} placeholder={telefoneExemplo} />
+          <Input id="x-tel" className="tabular-nums" value={telefone} onChange={(e) => setTelefone(e.target.value)} placeholder={telefoneExemplo} />
         </div>
         <div className="space-y-2">
           <Label htmlFor="x-motivo">{t("Motivo (opcional)")}</Label>
@@ -257,7 +264,7 @@ function ListaDeExclusao() {
       <div className="divide-y divide-border">
         {(q.data ?? []).map((e) => (
           <div key={e.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-            <span>
+            <span className="tabular-nums">
               {/* Só os últimos dígitos: o número inteiro não volta do servidor. */}
               {t("termina em")} {e.address_tail ?? "—"}
               {e.reason ? ` · ${e.reason}` : ""}
@@ -289,7 +296,7 @@ function Campo({
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>{rotulo}</Label>
-      <Input id={id} type="number" min={0} value={valor} onChange={(e) => onChange(e.target.value)} />
+      <Input id={id} type="number" min={0} className="tabular-nums" value={valor} onChange={(e) => onChange(e.target.value)} />
     </div>
   );
 }

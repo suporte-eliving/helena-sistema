@@ -36,6 +36,15 @@
 # da volta: é o único lugar que re-aplica o arquivo inteiro sobre um banco que já
 # tem objeto e dado.
 #
+# ## Comandas sobre dados existentes (9235)
+#
+# Após conferir a massa original, criamos três comandas em outra organização.
+# As três passadas do baseline sobre dados devem preservar as sete tabelas,
+# distinguir venda aberta, finalizada e estornada e permitir fechar a aberta
+# uma só vez. A prova desfaz o fechamento de teste antes da próxima passada.
+# O install usa o mesmo baseline do update. Uma troca entre versões distintas
+# exige ensaio separado com a versão de origem.
+#
 # ## Como esta lacuna foi descoberta
 #
 # Por acidente, em 2026-08-27: para gerar `database.types.ts` de uma fonte fiel,
@@ -71,6 +80,14 @@ IMAGE="${TEST_DB_IMAGE:-pgvector/pgvector:pg15}"
 
 [ -f "$BASELINE" ] || { echo "FATAL: $BASELINE não encontrado" >&2; exit 1; }
 
+COMANDAS="$ROOT/tests/invariants/fixtures-comandas"
+for fase in antes depois; do
+  [ -s "$COMANDAS/comandas-$fase.sql" ] || {
+    echo "FATAL: fixture de comandas ausente ou vazio ($fase)." >&2
+    exit 1
+  }
+done
+
 cleanup() { docker rm -fv "$CONTAINER" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
@@ -94,7 +111,22 @@ for _ in $(seq 1 90); do
 done
 [ "$pronto" = 1 ] || { echo "FATAL: postgres não subiu em 90s" >&2; exit 1; }
 
-psql_stop() { docker exec -i "$CONTAINER" psql -U postgres -d postgres -q -v ON_ERROR_STOP=1 -f -; }
+psql_stop() { docker exec -i "$CONTAINER" psql -U postgres -d postgres -q -v ON_ERROR_STOP=1 "$@" -f -; }
+
+# O psql aceita um arquivo vazio. Exigimos a confirmação que só existe após
+# o último controle, inclusive quando o arquivo estiver truncado.
+provar_comandas() {
+  local fase="$1" esperado="$2" resultado
+  resultado=$(psql_stop -At < "$COMANDAS/comandas-$fase.sql") || {
+    echo "FATAL: a verificação de comandas falhou ($fase)." >&2
+    exit 1
+  }
+  if [ "${resultado##*$'\n'}" != "$esperado" ]; then
+    echo "FATAL: faltou a confirmação final da prova de comandas ($fase)." >&2
+    exit 1
+  fi
+  echo "    ✓ $esperado"
+}
 
 # ── instrumentos da view de ocupação (issue #1086) ───────────────────────────
 # Os três leem o ESTADO do banco, e é isso que os faz valer: `create or replace
@@ -220,11 +252,14 @@ insert into public.ai_models
 values ('openrouter', 'openai/gpt-4o-mini', 'GPT-4o mini (OpenRouter)', 14, 60)
 on conflict (provider, model_id) do nothing;
 SQL
-linhas=$(docker exec "$CONTAINER" psql -U postgres -d postgres -tAc "
+contar_linhas() {
+  docker exec "$CONTAINER" psql -U postgres -d postgres -tAc "
   select (select count(*) from public.organizations)
        + (select count(*) from public.contacts)
        + (select count(*) from public.calendar_appointments)
-       + (select count(*) from public.calendar_event_types);")
+       + (select count(*) from public.calendar_event_types);"
+}
+linhas=$(contar_linhas)
 echo "    ✓ $linhas linhas semeadas (event_types vêm do trigger da 0185)"
 
 # Guarda de vacuidade: um seed que falhasse em silêncio faria o passo seguinte
@@ -234,6 +269,10 @@ echo "    ✓ $linhas linhas semeadas (event_types vêm do trigger da 0185)"
   echo "       vira uma cópia cara do test:db e passa verde sem medir nada novo." >&2
   exit 1
 }
+
+# Manter a guarda acima independente da organização e do contato extras.
+provar_comandas antes comandas_9235_preparadas
+linhas=$(contar_linhas)
 
 # A IDENTIDADE DO QUE JÁ ESTAVA CERTO (issue #1041).
 #
@@ -319,6 +358,7 @@ oid_antes=$(oid_da_view)
   exit 1
 }
 psql_stop < "$BASELINE" >/dev/null
+provar_comandas depois comandas_9235_ok
 echo "    ✓ update ok — nenhuma constraint quebrou sobre dado existente"
 preco_1998=$(docker exec "$CONTAINER" psql -U postgres -d postgres -tAc "
   select count(*) || '/' || coalesce(min(prompt_cents_per_million_tokens)::int::text, '-')
@@ -348,11 +388,7 @@ fi
 echo "    ✓ OID $oid_depois, igual antes e depois — a view não foi tocada"
 
 echo "==> conferindo que o dado SOBREVIVEU à re-aplicação"
-depois=$(docker exec "$CONTAINER" psql -U postgres -d postgres -tAc "
-  select (select count(*) from public.organizations)
-       + (select count(*) from public.contacts)
-       + (select count(*) from public.calendar_appointments)
-       + (select count(*) from public.calendar_event_types);")
+depois=$(contar_linhas)
 if [ "$depois" != "$linhas" ]; then
   echo "FATAL: a re-aplicação MUDOU a contagem de linhas ($linhas -> $depois)." >&2
   echo "       O baseline deve ser aditivo sobre banco existente; algo apagou ou duplicou." >&2
@@ -405,6 +441,7 @@ if ! psql_stop < "$BASELINE" >/dev/null; then
   echo "       é a migração da issue #1086 que quebrou, não o update em geral." >&2
   exit 1
 fi
+provar_comandas depois comandas_9235_ok
 if tem_title; then
   echo "FATAL: o update deixou a view do clone com a coluna title: passou sem migrar." >&2
   exit 1
@@ -420,6 +457,7 @@ echo "    ✓ clone antigo migrou: OID $oid_antes -> $oid_migrado, sem o title"
 echo "==> e, migrada, a passada seguinte não pode mexer nela outra vez (issue #1086)"
 oid_antes="$oid_migrado"
 psql_stop < "$BASELINE" >/dev/null
+provar_comandas depois comandas_9235_ok
 oid_depois=$(oid_da_view)
 if [ "$oid_antes" != "$oid_depois" ]; then
   echo "FATAL: depois de migrar, a passada seguinte derrubou a view de novo" >&2

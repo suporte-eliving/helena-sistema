@@ -110,6 +110,7 @@ function DialerDialog() {
             <Input
               id="dialer-number"
               type="tel"
+              className="tabular-nums"
               placeholder={telefoneExemplo}
               value={toNumber}
               onChange={(e) => setToNumber(e.target.value)}
@@ -138,18 +139,20 @@ export function CallsClient() {
   const [selected, setSelected] = useState<CallRow | null>(null);
 
   return (
-    <div className="flex h-full flex-col gap-6 p-6">
-      <header className="flex items-start justify-between gap-4">
+    <div className="flex h-full flex-col gap-6">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{t("Chamadas")}</h1>
-          <p className="text-sm text-muted-foreground">
+          <h1 className="text-2xl font-semibold tracking-tight text-text">{t("Chamadas")}</h1>
+          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
             {t("Histórico de ligações (voz por IA) com transcrição.")}
           </p>
         </div>
-        <DialerDialog />
+        <div className="shrink-0">
+          <DialerDialog />
+        </div>
       </header>
 
-      <Card className="overflow-hidden">
+      <Card className="overflow-x-auto">
         {isLoading ? (
           <div className="space-y-2 p-4">
             {Array.from({ length: 6 }).map((_, i) => (
@@ -165,24 +168,31 @@ export function CallsClient() {
                 <TableHead>{t("Quem é")}</TableHead>
                 <TableHead>{t("Status")}</TableHead>
                 <TableHead>{t("Atendido por")}</TableHead>
-                <TableHead>{t("Duração")}</TableHead>
+                <TableHead className="text-right">{t("Duração")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {(calls ?? []).map((call) => (
                 <TableRow
                   key={call.id}
-                  className="cursor-pointer"
+                  tabIndex={0}
+                  className="cursor-pointer transition-colors duration-150 ease-out hover:bg-surface-elevated/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   onClick={() => setSelected(call)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSelected(call);
+                    }
+                  }}
                 >
-                  <TableCell>{fmtDate(call.started_at, idioma)}</TableCell>
+                  <TableCell className="tabular-nums">{fmtDate(call.started_at, idioma)}</TableCell>
                   <TableCell>{call.direction === "outbound" ? t("Saída") : t("Entrada")}</TableCell>
-                  <TableCell className="font-medium">{counterpartLabel(call)}</TableCell>
+                  <TableCell className="font-medium tabular-nums">{counterpartLabel(call)}</TableCell>
                   <TableCell>
                     <Badge variant="outline">{t(STATUS_LABEL[call.status])}</Badge>
                   </TableCell>
                   <TableCell>{call.handled_by === "ai" ? t("IA") : t("Humano")}</TableCell>
-                  <TableCell>{fmtDuration(call.duration_seconds)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{fmtDuration(call.duration_seconds)}</TableCell>
                 </TableRow>
               ))}
               {(calls ?? []).length === 0 && (
@@ -205,7 +215,7 @@ export function CallsClient() {
                 <DialogTitle>
                   {t("Chamada com")} {counterpartLabel(selected)}
                 </DialogTitle>
-                <DialogDescription>
+                <DialogDescription className="tabular-nums">
                   {fmtDate(selected.started_at, idioma)} ·{" "}
                   {selected.direction === "outbound" ? t("Saída") : t("Entrada")} ·{" "}
                   {t(STATUS_LABEL[selected.status])}

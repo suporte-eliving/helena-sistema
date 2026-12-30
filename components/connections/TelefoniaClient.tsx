@@ -101,14 +101,14 @@ export function TelefoniaClient() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-4">
-        <p className="text-sm text-muted-foreground">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="max-w-3xl text-sm text-muted-foreground">
           {t(
             "Números que recebem ligações. Cada número aponta pra um agente de voz e um modo de atendimento.",
           )}
         </p>
-        <Button onClick={() => setDialogOpen(true)}>
-          <Plus size={16} className="mr-1" />
+        <Button onClick={() => setDialogOpen(true)} className="self-start sm:self-auto">
+          <Plus size={16} className="mr-1" aria-hidden="true" />
           {t("Novo número")}
         </Button>
       </div>
@@ -144,29 +144,32 @@ export function TelefoniaClient() {
           </DialogHeader>
 
           <div className="flex flex-col gap-3">
-            <div className="space-y-1">
-              <Label>{t("Número (E.164)")}</Label>
+            <div className="space-y-1.5">
+              <Label htmlFor="tel-numero">{t("Número (E.164)")}</Label>
               <Input
+                id="tel-numero"
+                className="tabular-nums"
                 placeholder={telefoneExemplo}
                 value={form.number}
                 onChange={(e) => setForm((f) => ({ ...f, number: e.target.value }))}
               />
             </div>
-            <div className="space-y-1">
-              <Label>{t("Rótulo (opcional)")}</Label>
+            <div className="space-y-1.5">
+              <Label htmlFor="tel-rotulo">{t("Rótulo (opcional)")}</Label>
               <Input
+                id="tel-rotulo"
                 placeholder={t("Ex.: Linha principal")}
                 value={form.label}
                 onChange={(e) => setForm((f) => ({ ...f, label: e.target.value }))}
               />
             </div>
-            <div className="space-y-1">
-              <Label>{t("Modo de atendimento")}</Label>
+            <div className="space-y-1.5">
+              <Label htmlFor="tel-modo">{t("Modo de atendimento")}</Label>
               <Select
                 value={form.routing_mode}
                 onValueChange={(v) => setForm((f) => ({ ...f, routing_mode: v as RoutingMode }))}
               >
-                <SelectTrigger>
+                <SelectTrigger id="tel-modo">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -178,13 +181,13 @@ export function TelefoniaClient() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1">
-              <Label>{t("Agente de voz")}</Label>
+            <div className="space-y-1.5">
+              <Label htmlFor="tel-agente">{t("Agente de voz")}</Label>
               <Select
                 value={form.default_ai_agent_id}
                 onValueChange={(v) => setForm((f) => ({ ...f, default_ai_agent_id: v }))}
               >
-                <SelectTrigger>
+                <SelectTrigger id="tel-agente">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -236,13 +239,13 @@ function PhoneNumberCard({
 
   return (
     <Card className="flex flex-col gap-3 p-4 md:flex-row md:items-center md:justify-between">
-      <div className="flex items-center gap-3">
-        <Phone size={20} className="text-muted-foreground" />
-        <div>
-          <p className="font-medium">{row.number}</p>
-          <p className="text-xs text-muted-foreground">{row.label ?? t("Sem rótulo")}</p>
+      <div className="flex min-w-0 items-center gap-3">
+        <Phone size={20} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+        <div className="min-w-0">
+          <p className="truncate font-medium text-text tabular-nums">{row.number}</p>
+          <p className="truncate text-xs text-muted-foreground">{row.label ?? t("Sem rótulo")}</p>
         </div>
-        <Badge variant={row.is_active ? "default" : "outline"}>
+        <Badge variant={row.is_active ? "default" : "outline"} className="shrink-0">
           {row.is_active ? t("Ativo") : t("Inativo")}
         </Badge>
       </div>
@@ -252,7 +255,7 @@ function PhoneNumberCard({
           value={row.routing_mode}
           onValueChange={(v) => onUpdate({ routing_mode: v as RoutingMode })}
         >
-          <SelectTrigger className="w-48">
+          <SelectTrigger className="w-full sm:w-48" aria-label={t("Modo de atendimento")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -268,7 +271,7 @@ function PhoneNumberCard({
           value={row.default_ai_agent_id ?? SEM_AGENTE}
           onValueChange={(v) => onUpdate({ default_ai_agent_id: v === SEM_AGENTE ? null : v })}
         >
-          <SelectTrigger className="w-56">
+          <SelectTrigger className="w-full sm:w-56" aria-label={t("Agente de voz")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

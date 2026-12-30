@@ -41,10 +41,10 @@ const ROTULO_DA_SITUACAO: Record<Situacao, string> = {
 };
 
 const ESTILO_DA_SITUACAO: Record<Exclude<Situacao, "todas">, string> = {
-  entregue: "border-emerald-500/40 bg-emerald-500/10",
-  falha: "border-destructive/40 bg-destructive/10",
-  aguardando: "border-sky-500/40 bg-sky-500/10",
-  nao_enviado: "border-amber-500/40 bg-amber-500/10",
+  entregue: "border-success/40 bg-success-bg text-success-fg",
+  falha: "border-error/40 bg-error-bg text-error-fg",
+  aguardando: "border-info/40 bg-info-bg text-info-fg",
+  nao_enviado: "border-warning/40 bg-warning-bg text-warning-fg",
 };
 
 const ROTULO_CURTO: Record<Exclude<Situacao, "todas">, string> = {
@@ -102,7 +102,7 @@ export function HistoricoDeEnvios({
           <select
             name="periodo"
             defaultValue={filtros.periodo}
-            className="rounded-md border bg-background p-2 text-sm"
+            className="rounded-md border border-input bg-background p-2 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             {PERIODOS.map((p) => (
               <option key={p} value={p}>
@@ -116,7 +116,7 @@ export function HistoricoDeEnvios({
           <select
             name="situacao"
             defaultValue={filtros.situacao}
-            className="rounded-md border bg-background p-2 text-sm"
+            className="rounded-md border border-input bg-background p-2 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             {(Object.keys(ROTULO_DA_SITUACAO) as Situacao[]).map((s) => (
               <option key={s} value={s}>
@@ -130,7 +130,7 @@ export function HistoricoDeEnvios({
           <select
             name="evento"
             defaultValue={filtros.evento}
-            className="rounded-md border bg-background p-2 text-sm"
+            className="rounded-md border border-input bg-background p-2 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             <option value="">{t("Todos os eventos")}</option>
             {eventos.map((e) => (
@@ -145,7 +145,7 @@ export function HistoricoDeEnvios({
           <select
             name="plataforma"
             defaultValue={filtros.plataforma}
-            className="rounded-md border bg-background p-2 text-sm"
+            className="rounded-md border border-input bg-background p-2 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             <option value="">{t("Todas")}</option>
             <option value="google_ads">Google Ads</option>
@@ -158,7 +158,7 @@ export function HistoricoDeEnvios({
             name="busca"
             defaultValue={filtros.busca}
             placeholder={t("Nome do negócio")}
-            className="rounded-md border bg-background p-2 text-sm"
+            className="rounded-md border border-input bg-background p-2 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <button
@@ -169,7 +169,7 @@ export function HistoricoDeEnvios({
         </button>
       </form>
 
-      <p className="text-sm text-muted-foreground" data-testid="historico-total">
+      <p className="text-sm tabular-nums text-muted-foreground" data-testid="historico-total">
         {total} {t(total === 1 ? "envio" : "envios")}
       </p>
 
@@ -196,7 +196,7 @@ export function HistoricoDeEnvios({
                               : l.plataforma}
                         </span>
                       </p>
-                      <p className="truncate text-xs text-muted-foreground">
+                      <p className="truncate text-xs tabular-nums text-muted-foreground">
                         {l.tituloDoLead ?? t("(sem título)")} ·{" "}
                         {new Date(l.tentadoEm).toLocaleString(idioma)}
                       </p>
@@ -226,7 +226,7 @@ export function HistoricoDeEnvios({
                         </>
                       )}
                       <dt className="text-muted-foreground">{t("Valor")}</dt>
-                      <dd>
+                      <dd className="tabular-nums">
                         {l.valorCentavos === null
                           ? t("sem valor")
                           : formatCentsBRL(l.valorCentavos)}
@@ -234,7 +234,7 @@ export function HistoricoDeEnvios({
                       {l.ocorridoEm && (
                         <>
                           <dt className="text-muted-foreground">{t("Aconteceu em")}</dt>
-                          <dd>{new Date(l.ocorridoEm).toLocaleString(idioma)}</dd>
+                          <dd className="tabular-nums">{new Date(l.ocorridoEm).toLocaleString(idioma)}</dd>
                         </>
                       )}
                     </dl>
@@ -257,7 +257,7 @@ export function HistoricoDeEnvios({
       {paginas > 1 && (
         <nav className="flex items-center justify-between text-sm">
           {filtros.pagina > 1 ? <a href={link(filtros.pagina - 1)}>{t("Anterior")}</a> : <span />}
-          <span className="text-muted-foreground">
+          <span className="tabular-nums text-muted-foreground">
             {t("Página")} {filtros.pagina} {t("de")} {paginas}
           </span>
           {filtros.pagina < paginas ? (

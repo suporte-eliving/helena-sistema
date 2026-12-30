@@ -327,11 +327,11 @@ export function FormularioDaMarca({
               spellCheck={false}
               autoComplete="off"
               aria-invalid={!hexValido}
-              aria-describedby="ajuda-da-cor"
+              aria-describedby={!hexValido ? "erro-da-cor ajuda-da-cor" : "ajuda-da-cor"}
               className="w-36 font-mono"
             />
             {hexLimpo.length > 0 && !hexValido ? (
-              <span className="text-sm text-error-fg">
+              <span id="erro-da-cor" role="alert" className="text-sm text-error-fg">
                 {t("Use um código de cor como #7a5cd6.")}
               </span>
             ) : null}
@@ -379,11 +379,11 @@ export function FormularioDaMarca({
               spellCheck={false}
               autoComplete="off"
               aria-invalid={!hexEscuroValido}
-              aria-describedby="ajuda-da-cor-escura"
+              aria-describedby={!hexEscuroValido ? "erro-da-cor-escura ajuda-da-cor-escura" : "ajuda-da-cor-escura"}
               className="w-36 font-mono"
             />
             {hexEscuroLimpo.length > 0 && !hexEscuroValido ? (
-              <span className="text-sm text-error-fg">
+              <span id="erro-da-cor-escura" role="alert" className="text-sm text-error-fg">
                 {t("Use um código de cor como #7a5cd6.")}
               </span>
             ) : null}

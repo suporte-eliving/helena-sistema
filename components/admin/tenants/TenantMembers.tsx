@@ -45,7 +45,7 @@ export function TenantMembers({ organizationId, readOnly = false }: TenantMember
 
   return (
     <div className="space-y-4 rounded-lg border bg-card p-5">
-      <h2 className="text-sm font-semibold tracking-wider text-muted-foreground uppercase">
+      <h2 className="text-sm font-semibold text-foreground">
         {t("Membros e e-mails de acesso")}
       </h2>
 
@@ -177,14 +177,21 @@ function TrocarEmailDialog({
               onChange={(e) => setEmail(e.target.value)}
               autoComplete="off"
               aria-invalid={email.length > 0 && !valido}
+              aria-describedby={
+                email.length > 0 && !valido
+                  ? "novo-email-erro"
+                  : valido && igual
+                    ? "novo-email-igual"
+                    : undefined
+              }
             />
             {email.length > 0 && !valido && (
-              <p className="text-xs text-destructive" role="alert">
+              <p id="novo-email-erro" className="text-xs text-error-fg" role="alert">
                 {t("E-mail inválido")}
               </p>
             )}
             {valido && igual && (
-              <p className="text-xs text-muted-foreground">
+              <p id="novo-email-igual" className="text-xs text-muted-foreground">
                 {t("Este já é o e-mail desta pessoa.")}
               </p>
             )}

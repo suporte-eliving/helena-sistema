@@ -163,7 +163,7 @@ export function ExtensionGuide({
     return (
       <main className="mx-auto w-full max-w-4xl p-4 sm:p-6" data-testid="extension-guide-loading">
         <Card className="flex items-center gap-3 p-5 text-sm text-muted-foreground">
-          <CircleNotch className="animate-spin" aria-hidden />
+          <CircleNotch className="animate-spin" aria-hidden="true" />
           {t("Conferindo se o guia continua ativo…")}
         </Card>
       </main>
@@ -178,8 +178,8 @@ export function ExtensionGuide({
         data-testid="extension-guide-unavailable"
       >
         <Card className="border-warning/40 bg-warning-bg p-5 sm:p-6" role="alert">
-          <Warning size={24} weight="duotone" aria-hidden className="text-warning-fg" />
-          <h1 className="mt-3 text-xl font-semibold">{t("Este guia não está disponível")}</h1>
+          <Warning size={24} weight="duotone" aria-hidden="true" className="text-warning-fg" />
+          <h1 className="mt-3 text-balance text-xl font-semibold">{t("Este guia não está disponível")}</h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
             {error ?? t("Não foi possível confirmar o estado atual desta extensão.")}
           </p>
@@ -191,13 +191,13 @@ export function ExtensionGuide({
           <div className="mt-5 flex flex-col gap-2 sm:flex-row">
             <Button asChild variant="outline">
               <Link href="/app/extensions">
-                <CaretLeft aria-hidden />
+                <CaretLeft aria-hidden="true" />
                 {t("Voltar às extensões")}
               </Link>
             </Button>
             {removed ? null : (
               <Button onClick={() => void carregar()}>
-                <ArrowsClockwise aria-hidden />
+                <ArrowsClockwise aria-hidden="true" />
                 {t("Tentar novamente")}
               </Button>
             )}
@@ -229,7 +229,7 @@ export function ExtensionGuide({
         href="/app/extensions"
         className="inline-flex w-fit items-center gap-1.5 rounded-sm text-sm font-medium text-muted-foreground hover:text-text focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden"
       >
-        <CaretLeft aria-hidden />
+        <CaretLeft aria-hidden="true" />
         {t("Voltar às extensões")}
       </Link>
 
@@ -237,17 +237,17 @@ export function ExtensionGuide({
         <div className="border-b border-border bg-accent-soft/45 px-5 py-4 sm:px-7">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="success">{t("Ativa")}</Badge>
-            <span className="font-mono text-xs text-muted-foreground">v{guide.version}</span>
+            <span className="font-mono text-xs tabular-nums text-muted-foreground">v{guide.version}</span>
           </div>
         </div>
         <div className="p-5 sm:p-7">
-          <h1 className="text-2xl font-semibold tracking-tight">{displayTitle.text}</h1>
+          <h1 className="text-balance text-2xl font-semibold tracking-tight">{displayTitle.text}</h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
             {displaySummary.text}
           </p>
           {displayTitle.fallback || displaySummary.fallback ? <FallbackNotice /> : null}
           <div className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
-            <ListChecks size={16} weight="duotone" aria-hidden className="text-accent" />
+            <ListChecks size={16} weight="duotone" aria-hidden="true" className="text-accent" />
             {portasLegiveis(guide.manifest.permissions, t)}
           </div>
         </div>
@@ -301,9 +301,9 @@ export function ExtensionGuide({
             >
               <div className="flex items-start gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent">
-                  <Icon size={22} weight="duotone" aria-hidden />
+                  <Icon size={22} weight="duotone" aria-hidden="true" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h2 className="text-lg font-semibold">{title.text}</h2>
                   {guide.configuration.show_description ? (
                     <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
@@ -340,9 +340,9 @@ export function ExtensionGuide({
                   onClick={() => void abrirPorta(card.id, card.action.capability)}
                 >
                   {openingCard === card.id ? (
-                    <CircleNotch className="animate-spin" aria-hidden />
+                    <CircleNotch className="animate-spin" aria-hidden="true" />
                   ) : (
-                    <ArrowRight aria-hidden />
+                    <ArrowRight aria-hidden="true" />
                   )}
                   {openingCard === card.id ? t("Conferindo acesso…") : action.text}
                 </Button>

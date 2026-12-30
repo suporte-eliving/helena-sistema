@@ -84,9 +84,9 @@ export function FormularioDoMoldeDeIa({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4 rounded-lg border p-4">
+        <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1 space-y-1">
-            <Label htmlFor="molde-de-ia-empresa" className="text-base">
+            <Label htmlFor="molde-de-ia-empresa" className="text-sm font-medium">
               {t("Copiar a IA de")}
             </Label>
             <p className="text-sm text-muted-foreground">
@@ -98,7 +98,7 @@ export function FormularioDoMoldeDeIa({
           <Select value={molde ?? NENHUMA} onValueChange={trocar} disabled={pendente || empresas === null}>
             <SelectTrigger
               id="molde-de-ia-empresa"
-              className="w-full sm:w-[280px]"
+              className="w-full shrink-0 sm:w-[280px]"
               aria-label={t("IA das empresas novas")}
             >
               <SelectValue />

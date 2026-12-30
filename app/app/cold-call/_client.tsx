@@ -167,7 +167,7 @@ export function SeletorDoResultado({
         disabled={!aceita}
         aria-describedby={naoLigar ? "resultado-cold-call-motivo" : undefined}
         onChange={(e) => aoMudar((e.target.value || null) as ResultadoDaLigacao | null)}
-        className="mt-1 h-10 w-full rounded-xl border border-border bg-surface-elevated/40 px-2 text-sm text-text outline-hidden transition-colors focus:border-accent disabled:opacity-50"
+        className="mt-1 h-10 w-full rounded-xl border border-border bg-surface px-2.5 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
         data-testid="resultado-cold-call"
       >
         <option value="">--</option>
@@ -234,7 +234,7 @@ export function ColdCall() {
   if (consulta.isPending) {
     return (
       <div className="flex flex-col gap-4">
-        <h1>{t("Cold Call")}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-text">{t("Cold Call")}</h1>
         <Skeleton className="h-96 w-full rounded-2xl" />
       </div>
     );
@@ -243,7 +243,7 @@ export function ColdCall() {
   if (consulta.isError || !dados) {
     return (
       <div className="flex flex-col items-start gap-3">
-        <h1>{t("Cold Call")}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-text">{t("Cold Call")}</h1>
         <p className="text-sm text-text-muted">{t("Não consegui carregar a fila de ligações.")}</p>
         <Button variant="outline" onClick={() => void consulta.refetch()}>
           {t("Tentar de novo")}
@@ -255,10 +255,10 @@ export function ColdCall() {
   if (!dados.funil) {
     return (
       <div className="flex flex-col gap-4">
-        <h1>{t("Cold Call")}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-text">{t("Cold Call")}</h1>
         <section className="flex max-w-2xl flex-col items-start gap-4 rounded-2xl border border-border/70 bg-surface p-6">
           <span className="flex size-12 items-center justify-center rounded-xl bg-accent-soft text-accent">
-            <Phone size={24} weight="duotone" aria-hidden />
+            <Phone size={24} weight="duotone" aria-hidden="true" />
           </span>
           <div>
             <h2 className="text-xl font-bold tracking-tight text-text">{t("Monte sua fila de ligações")}</h2>
@@ -368,23 +368,23 @@ function Fila({
   };
 
   const classeDoFiltro =
-    "h-10 rounded-lg border border-border bg-surface-elevated/40 px-3 text-sm text-text outline-hidden focus:border-accent";
+    "h-10 rounded-lg border border-border bg-surface px-3 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring";
 
   return (
     <div className="flex flex-col gap-4" data-testid="fila-de-ligacoes">
       <header className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-border/70 pb-3">
-        <h1>{t("Cold Call")}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-text">{t("Cold Call")}</h1>
         <nav className="flex flex-wrap items-center gap-1 text-sm" aria-label={t("Cold Call")}>
           <span className="border-b-2 border-accent px-3 py-1.5 font-semibold text-accent">{t("Ações manuais")}</span>
           {podeGerenciar && (
-            <button type="button" onClick={aoEditarRoteiro} className="px-3 py-1.5 text-text-muted hover:text-text" data-testid="editar-roteiro">
+            <button type="button" onClick={aoEditarRoteiro} className="rounded-md px-3 py-1.5 text-text-muted transition-colors duration-150 ease-out hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" data-testid="editar-roteiro">
               {t("Roteiro")}
             </button>
           )}
-          <Link href={`/app/pipelines/${funil.id}`} className="px-3 py-1.5 text-text-muted hover:text-text">
+          <Link href={`/app/pipelines/${funil.id}`} className="rounded-md px-3 py-1.5 text-text-muted transition-colors duration-150 ease-out hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
             {t("Funil")}
           </Link>
-          <button type="button" onClick={aoAbrirGuia} className="px-3 py-1.5 text-text-muted hover:text-text" data-testid="abrir-guia">
+          <button type="button" onClick={aoAbrirGuia} className="rounded-md px-3 py-1.5 text-text-muted transition-colors duration-150 ease-out hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" data-testid="abrir-guia">
             {t("Como configurar")}
           </button>
         </nav>
@@ -459,7 +459,7 @@ function Fila({
             </select>
           )}
           {marcados.size > 0 && (
-            <span className="ml-auto text-sm text-text-muted">
+            <span className="ml-auto text-sm text-text-muted tabular-nums">
               {marcados.size} {t("selecionados")}
             </span>
           )}
@@ -514,7 +514,7 @@ function Fila({
                   const naFila = ETAPAS_DA_FILA.includes(lead.etapa);
                   const dono = lead.responsavel_id ? nomes.get(lead.responsavel_id) : null;
                   return (
-                    <tr key={lead.id} className="border-b border-border/40 last:border-0 hover:bg-surface-elevated/50" data-testid="linha-da-fila">
+                    <tr key={lead.id} className="border-b border-border/40 transition-colors duration-150 ease-out last:border-0 hover:bg-surface-elevated/50" data-testid="linha-da-fila">
                       <td className="py-2.5 pl-4">
                         <input
                           type="checkbox"
@@ -587,9 +587,9 @@ function Fila({
                           aria-label={`${t("Tirar da fila")}: ${lead.titulo}`}
                           onClick={() => setRemovendo(lead)}
                           // 44 px de alvo no celular, como o Button size="icon"; compacto só a partir de lg.
-                          className="flex size-11 items-center justify-center rounded-md text-text-muted hover:text-error lg:size-8"
+                          className="flex size-11 items-center justify-center rounded-md text-text-muted transition-colors duration-150 ease-out hover:text-error focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:size-8"
                         >
-                          <Trash size={17} aria-hidden />
+                          <Trash size={17} aria-hidden="true" />
                         </button>
                       </td>
                     </tr>
@@ -692,7 +692,7 @@ function Sanfona({ titulo, icone, aberta = false, children }: { titulo: string; 
         type="button"
         aria-expanded={aberto}
         onClick={() => setAberto(!aberto)}
-        className="flex w-full items-center justify-between gap-2 rounded-lg py-1.5 text-sm font-semibold text-text transition-colors hover:text-accent"
+        className="flex w-full items-center justify-between gap-2 rounded-lg py-1.5 text-sm font-semibold text-text transition-colors duration-150 ease-out hover:text-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="flex items-center gap-1.5">
           {icone}
@@ -835,10 +835,10 @@ function Sessao({
   if (!lead) {
     return (
       <div className="flex flex-col items-start gap-3" data-testid="sessao-concluida">
-        <h1>{t("Cold Call")}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-text">{t("Cold Call")}</h1>
         <section className={cn(CARTAO, "flex w-full max-w-xl flex-col items-start gap-3 p-6")}>
           <h2 className="text-xl font-bold tracking-tight text-text">{t("Fila concluída")}</h2>
-          <p className="text-sm text-text-muted">
+          <p className="text-sm text-text-muted tabular-nums">
             {feitas} {t("ligações registradas nesta sessão.")}
           </p>
           <Button onClick={aoSair}>{t("Voltar para a fila")}</Button>
@@ -884,7 +884,7 @@ function Sessao({
         <span className="flex size-11 items-center justify-center rounded-xl border border-accent/30 bg-accent-soft text-accent">
           <Phone size={22} weight="fill" aria-hidden />
         </span>
-        <h1 className="!text-2xl">{t("Cold Call")}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-text">{t("Cold Call")}</h1>
         <span className="border-b-2 border-accent px-1 pb-1 text-sm font-semibold text-accent">{t("Ligando")}</span>
         <span className="pb-1 text-sm tabular-nums text-text-muted">
           {t("Lead")} {posicao + 1} {t("de")} {ordem.length}
@@ -1098,9 +1098,9 @@ function Sessao({
                 onClick={() => setResumoAberto(!resumoAberto)}
                 aria-label={resumoAberto ? t("Recolher resumo") : t("Abrir resumo")}
                 title={resumoAberto ? t("Recolher resumo") : t("Abrir resumo")}
-                className="rounded-md p-1 text-text-muted transition-colors hover:text-text"
+                className="rounded-md p-1 text-text-muted transition-colors duration-150 ease-out hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <CaretDown size={15} className={cn("transition-transform duration-200", resumoAberto && "rotate-180")} aria-hidden />
+                <CaretDown size={15} className={cn("transition-transform duration-200 ease-out", resumoAberto && "rotate-180")} aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -1132,7 +1132,7 @@ function Sessao({
                 {ligacao.motivo && <span className="text-xs text-text-muted">{ligacao.motivo}</span>}
               </p>
               {!ligacao.viaCrm && !lead.nao_ligar && ligacao.fase === "pronta" && (
-                <p className="mt-2 text-center text-[11px] leading-relaxed text-text-muted" data-testid="aviso-sem-telefonia">
+                <p className="mt-2 text-center text-xs leading-relaxed text-text-muted" data-testid="aviso-sem-telefonia">
                   {t("A ligação pelo CRM ainda não está ligada. Por enquanto, o botão abre o discador do seu aparelho.")}
                 </p>
               )}
@@ -1193,7 +1193,7 @@ function Sessao({
                     onClick={() => setResultado(resultado === id ? null : id)}
                     data-testid={`resultado-${id}`}
                     className={cn(
-                      "flex min-h-11 items-center gap-1.5 rounded-xl border px-2 py-1.5 text-left text-xs font-medium transition-all duration-150 active:scale-[.97] disabled:pointer-events-none disabled:opacity-50",
+                      "flex min-h-11 items-center gap-1.5 rounded-xl border px-2 py-1.5 text-left text-xs font-medium transition-[background-color,border-color,color,transform] duration-150 ease-out active:scale-[.97] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
                       resultado === id
                         ? "border-transparent bg-accent text-accent-foreground"
                         : "border-border/70 bg-surface-elevated/30 text-text hover:border-accent/50 hover:bg-surface-elevated/60",
@@ -1268,7 +1268,7 @@ function Sessao({
                 aria-pressed={abaDoRoteiro === id}
                 data-testid={`aba-${id}`}
                 className={cn(
-                  "border-b-2 px-2 py-2 text-sm font-medium transition-colors",
+                  "border-b-2 px-2 py-2 text-sm font-medium transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                   abaDoRoteiro === id ? "border-accent text-accent" : "border-transparent text-text-muted hover:text-text",
                 )}
               >
@@ -1291,11 +1291,11 @@ function Sessao({
                   onClick={() => setAbaDoRoteiro(id)}
                   data-testid={`aba-${id}`}
                   className={cn(
-                    "flex size-7 items-center justify-center rounded-md transition-colors",
+                    "flex size-7 items-center justify-center rounded-md transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                     abaDoRoteiro === id ? "bg-accent-soft text-accent" : "text-text-muted hover:text-text",
                   )}
                 >
-                  <Icone size={16} aria-hidden />
+                  <Icone size={16} aria-hidden="true" />
                 </button>
               ))}
             </div>
@@ -1398,7 +1398,7 @@ function TarefasDoContato({ contatoId }: { contatoId: string | null }) {
           {tarefas.map((tarefa) => (
             <li key={tarefa.id} className="rounded-lg border border-border/60 px-3 py-2 text-text">
               {tarefa.title}
-              {tarefa.due_date && <p className="text-xs text-text-muted">{dataEHora(tarefa.due_date, idioma)}</p>}
+              {tarefa.due_date && <p className="text-xs text-text-muted tabular-nums">{dataEHora(tarefa.due_date, idioma)}</p>}
             </li>
           ))}
         </ul>

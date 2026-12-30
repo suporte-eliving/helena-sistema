@@ -158,14 +158,14 @@ export function CompanyDetailClient({ id }: Props) {
   return (
     <div className="flex flex-col gap-4 p-4 md:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <Link href="/app/companies" className="text-sm text-muted-foreground hover:underline">
             ← {t("Empresas")}
           </Link>
-          <h1 className="text-xl font-semibold">
+          <h1 className="break-words text-2xl font-semibold tracking-tight">
             {(c.trade_name as string) || (c.legal_name as string) || t("Empresa")}
           </h1>
-          <p className="font-mono text-sm text-muted-foreground">{(c.cnpj as string) || "—"}</p>
+          <p className="font-mono text-sm tabular-nums text-muted-foreground">{(c.cnpj as string) || "—"}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" onClick={() => void enrich()} disabled={enriching}>
@@ -193,25 +193,25 @@ export function CompanyDetailClient({ id }: Props) {
       <div className="grid gap-4 md:grid-cols-2">
         <Card className="space-y-2 p-4">
           <h2 className="font-medium">{t("Dados cadastrais")}</h2>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+          <dl className="grid grid-cols-1 gap-x-3 gap-y-1.5 text-sm sm:grid-cols-[auto_1fr]">
             <dt className="text-muted-foreground">{t("Razão social")}</dt>
-            <dd>{(c.legal_name as string) || "—"}</dd>
+            <dd className="break-words">{(c.legal_name as string) || "—"}</dd>
             <dt className="text-muted-foreground">{t("Situação")}</dt>
-            <dd>{(c.registration_status as string) || "—"}</dd>
+            <dd className="break-words">{(c.registration_status as string) || "—"}</dd>
             <dt className="text-muted-foreground">{t("Porte")}</dt>
-            <dd>{(c.company_size as string) || "—"}</dd>
+            <dd className="break-words">{(c.company_size as string) || "—"}</dd>
             <dt className="text-muted-foreground">CNAE</dt>
-            <dd>
+            <dd className="break-words">
               {[c.main_cnae_code, c.main_cnae_description].filter(Boolean).join(" — ") || "—"}
             </dd>
             <dt className="text-muted-foreground">{t("Endereço")}</dt>
-            <dd>
+            <dd className="break-words">
               {[c.street, c.number, c.district, c.city, c.state, c.zip_code]
                 .filter(Boolean)
                 .join(", ") || "—"}
             </dd>
             <dt className="text-muted-foreground">{t("Enriquecimento")}</dt>
-            <dd>
+            <dd className="break-words">
               {(c.enrichment_status as string) || "—"}
               {c.enrichment_error ? ` — ${c.enrichment_error}` : ""}
             </dd>
@@ -256,7 +256,7 @@ export function CompanyDetailClient({ id }: Props) {
             <ul className="grid gap-2 sm:grid-cols-2 text-sm">
               {data.contacts.map((ct) => (
                 <li key={ct.id as string} className="rounded-md border px-3 py-2">
-                  <Link href={`/app/contacts/${ct.id}`} className="font-mono hover:underline">
+                  <Link href={`/app/contacts/${ct.id}`} className="font-mono tabular-nums hover:underline">
                     {(ct.phone_number as string) || "—"}
                   </Link>
                   <div className="text-muted-foreground">
@@ -282,24 +282,28 @@ export function CompanyDetailClient({ id }: Props) {
           </DialogHeader>
           <div className="grid max-h-[60vh] gap-3 overflow-y-auto py-2 pr-1">
             <div className="grid gap-1.5">
-              <Label>{t("Razão social")}</Label>
+              <Label htmlFor="edit-company-legal-name">{t("Razão social")}</Label>
               <Input
+                id="edit-company-legal-name"
                 value={form.legal_name}
                 maxLength={500}
                 onChange={(e) => setForm({ ...form, legal_name: e.target.value })}
               />
             </div>
             <div className="grid gap-1.5">
-              <Label>{t("Nome fantasia")}</Label>
+              <Label htmlFor="edit-company-trade-name">{t("Nome fantasia")}</Label>
               <Input
+                id="edit-company-trade-name"
                 value={form.trade_name}
                 maxLength={500}
                 onChange={(e) => setForm({ ...form, trade_name: e.target.value })}
               />
             </div>
             <div className="grid gap-1.5">
-              <Label>CNPJ</Label>
+              <Label htmlFor="edit-company-cnpj">CNPJ</Label>
               <Input
+                id="edit-company-cnpj"
+                className="tabular-nums"
                 value={form.cnpj}
                 placeholder="00.000.000/0000-00"
                 maxLength={32}
@@ -308,8 +312,9 @@ export function CompanyDetailClient({ id }: Props) {
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="grid gap-1.5">
-                <Label>{t("E-mail")}</Label>
+                <Label htmlFor="edit-company-email">{t("E-mail")}</Label>
                 <Input
+                  id="edit-company-email"
                   type="email"
                   value={form.email}
                   maxLength={254}
@@ -317,8 +322,9 @@ export function CompanyDetailClient({ id }: Props) {
                 />
               </div>
               <div className="grid gap-1.5">
-                <Label>{t("Telefone")}</Label>
+                <Label htmlFor="edit-company-phone">{t("Telefone")}</Label>
                 <Input
+                  id="edit-company-phone"
                   value={form.phone}
                   maxLength={40}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
@@ -327,16 +333,18 @@ export function CompanyDetailClient({ id }: Props) {
             </div>
             <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
               <div className="grid gap-1.5">
-                <Label>{t("Rua")}</Label>
+                <Label htmlFor="edit-company-street">{t("Rua")}</Label>
                 <Input
+                  id="edit-company-street"
                   value={form.street}
                   maxLength={300}
                   onChange={(e) => setForm({ ...form, street: e.target.value })}
                 />
               </div>
               <div className="grid gap-1.5">
-                <Label>{t("Número")}</Label>
+                <Label htmlFor="edit-company-number">{t("Número")}</Label>
                 <Input
+                  id="edit-company-number"
                   value={form.number}
                   maxLength={40}
                   onChange={(e) => setForm({ ...form, number: e.target.value })}
@@ -345,16 +353,18 @@ export function CompanyDetailClient({ id }: Props) {
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="grid gap-1.5">
-                <Label>{t("Complemento")}</Label>
+                <Label htmlFor="edit-company-complement">{t("Complemento")}</Label>
                 <Input
+                  id="edit-company-complement"
                   value={form.complement}
                   maxLength={120}
                   onChange={(e) => setForm({ ...form, complement: e.target.value })}
                 />
               </div>
               <div className="grid gap-1.5">
-                <Label>{t("Bairro")}</Label>
+                <Label htmlFor="edit-company-district">{t("Bairro")}</Label>
                 <Input
+                  id="edit-company-district"
                   value={form.district}
                   maxLength={120}
                   onChange={(e) => setForm({ ...form, district: e.target.value })}
@@ -363,24 +373,28 @@ export function CompanyDetailClient({ id }: Props) {
             </div>
             <div className="grid gap-3 sm:grid-cols-[1fr_5rem_9rem]">
               <div className="grid gap-1.5">
-                <Label>{t("Cidade")}</Label>
+                <Label htmlFor="edit-company-city">{t("Cidade")}</Label>
                 <Input
+                  id="edit-company-city"
                   value={form.city}
                   maxLength={120}
                   onChange={(e) => setForm({ ...form, city: e.target.value })}
                 />
               </div>
               <div className="grid gap-1.5">
-                <Label>UF</Label>
+                <Label htmlFor="edit-company-state">UF</Label>
                 <Input
+                  id="edit-company-state"
                   value={form.state}
                   maxLength={2}
                   onChange={(e) => setForm({ ...form, state: e.target.value })}
                 />
               </div>
               <div className="grid gap-1.5">
-                <Label>CEP</Label>
+                <Label htmlFor="edit-company-zip">CEP</Label>
                 <Input
+                  id="edit-company-zip"
+                  className="tabular-nums"
                   value={form.zip_code}
                   maxLength={16}
                   onChange={(e) => setForm({ ...form, zip_code: e.target.value })}

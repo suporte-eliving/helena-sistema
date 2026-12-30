@@ -74,7 +74,7 @@ export function LembreteDeCasoParado({ inicial }: { inicial: Lembrete }) {
         <label className="text-sm max-md:w-full">
           {t("Lembrar a cada")}{" "}
           <select
-            className="ml-2 rounded-md border bg-background p-2 max-md:mt-1 max-md:ml-0 max-md:block max-md:w-full max-md:min-h-11"
+            className="ml-2 rounded-md border bg-background p-2 tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:mt-1 max-md:ml-0 max-md:block max-md:w-full max-md:min-h-11"
             value={valor.intervaloHoras}
             disabled={!valor.ligado}
             onChange={(e) => setValor({ ...valor, intervaloHoras: Number(e.target.value) })}
@@ -89,7 +89,7 @@ export function LembreteDeCasoParado({ inicial }: { inicial: Lembrete }) {
         <label className="text-sm max-md:w-full">
           {t("Avisos por espera")}{" "}
           <select
-            className="ml-2 rounded-md border bg-background p-2 max-md:mt-1 max-md:ml-0 max-md:block max-md:w-full max-md:min-h-11"
+            className="ml-2 rounded-md border bg-background p-2 tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:mt-1 max-md:ml-0 max-md:block max-md:w-full max-md:min-h-11"
             value={valor.teto}
             disabled={!valor.ligado}
             onChange={(e) => setValor({ ...valor, teto: Number(e.target.value) })}

@@ -100,6 +100,7 @@ export function ClientePelaVenda({
         </div>
         <Switch
           id="cliente_pela_venda"
+          aria-label={t("Quem já comprou volta pelo funil de clientes")}
           checked={valor}
           disabled={isPending || !podeMudar}
           onCheckedChange={(novo) => {
@@ -109,9 +110,9 @@ export function ClientePelaVenda({
         />
       </div>
 
-      <div className="mt-6 flex flex-col gap-1 border-t pt-4">
+      <div className="mt-6 flex flex-col gap-1 border-t border-border pt-4">
         <Label htmlFor="pos_venda_dias">{t("Janela de pós-venda (dias)")}</Label>
-        <p className="max-w-2xl text-xs text-muted-foreground">
+        <p id="pos_venda_dias_hint" className="max-w-2xl text-xs text-muted-foreground">
           {t(
             "Dentro desta janela, a conversa de quem acabou de comprar não abre negócio nenhum — é o \"chegou certinho?\" dos primeiros dias. Zero desliga a janela e o negócio nasce sempre. Nada do que já existe é apagado ou fechado: a janela só decide se um card NOVO nasce.",
           )}
@@ -119,8 +120,10 @@ export function ClientePelaVenda({
         <div className="mt-2 flex items-end gap-2">
           <Input
             id="pos_venda_dias"
-            className="w-24"
+            className="w-24 tabular-nums"
             inputMode="numeric"
+            aria-invalid={janelaInvalida}
+            aria-describedby={janelaInvalida ? "pos_venda_dias_hint pos_venda_dias_erro" : "pos_venda_dias_hint"}
             value={janela}
             disabled={isPending || !podeMudar}
             onChange={(e) => setJanela(e.target.value)}
@@ -134,7 +137,7 @@ export function ClientePelaVenda({
             {t("Salvar janela")}
           </Button>
         </div>
-        <p className="mt-2 text-xs" data-testid="pos-venda-dias-estado">
+        <p className="mt-2 text-xs tabular-nums" data-testid="pos-venda-dias-estado">
           {/* Desligada, a janela não vale: `decidirPelaVenda` devolve "sem venda"
               antes de olhar a janela. O texto acompanha o interruptor. */}
           {janelaGravada === 0
@@ -144,7 +147,7 @@ export function ClientePelaVenda({
             : `${t("Janela ativa: compras dos últimos")} ${janelaGravada} ${t("dias não abrem negócio novo.")}`}
         </p>
         {janelaInvalida && (
-          <p className="text-xs text-destructive">
+          <p id="pos_venda_dias_erro" role="alert" className="text-xs text-error-fg">
             {t("Use um número inteiro entre 0 e 365.")}
           </p>
         )}

@@ -200,7 +200,7 @@ export function AudioPlayer({ messageId, isOutbound, src, mime }: Props) {
         aria-busy={carregando || undefined}
         onClick={toggle}
         className={cn(
-          "flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors lg:h-9 lg:w-9",
+          "flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-[color,background-color,transform] duration-fast ease-out active:scale-[0.95] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:h-9 lg:w-9",
           isOutbound
             ? "bg-primary-foreground/20 text-primary-foreground hover:bg-primary-foreground/30"
             : "bg-primary/10 text-primary hover:bg-primary/20",
@@ -226,7 +226,7 @@ export function AudioPlayer({ messageId, isOutbound, src, mime }: Props) {
           onChange={(e) => seek(Number(e.target.value))}
           className="h-1 w-full cursor-pointer accent-current"
         />
-        <span className="text-[10px] tabular-nums opacity-70">
+        <span className="text-[11px] leading-tight tabular-nums opacity-70">
           {fmt(current)} / {fmt(safeDuration)}
         </span>
       </div>
@@ -235,11 +235,11 @@ export function AudioPlayer({ messageId, isOutbound, src, mime }: Props) {
         type="button"
         aria-label={`${t("Velocidade de reprodução")}: ${RATES[rateIdx]}x`}
         onClick={cycleRate}
-        className="flex min-h-11 min-w-11 shrink-0 items-center justify-center lg:min-h-0 lg:min-w-0"
+        className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:min-h-0 lg:min-w-0"
       >
         <span
           className={cn(
-            "rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums transition-colors",
+            "rounded-full px-2 py-0.5 text-[11px] leading-tight font-semibold tabular-nums transition-[color,background-color,transform] duration-fast ease-out active:scale-[0.95]",
             isOutbound
               ? "bg-primary-foreground/20 text-primary-foreground"
               : "bg-primary/10 text-primary",

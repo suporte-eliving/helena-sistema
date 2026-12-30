@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { NextRequest } from "next/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -21,6 +22,10 @@ const mocks = vi.hoisted(() => ({
   createAdminClient: vi.fn(),
   audit: vi.fn(),
 }));
+
+// Estes contratos exercitam a grade de vídeos habilitada. Os cenários de pausa
+// e troca de modo têm uma prova específica em fila-de-videos.test.ts.
+vi.mock("@/lib/video-approval/fila-de-videos", () => ({ motivoDaPausaDeVideos: () => null }));
 
 vi.mock("@/lib/channels/social/publicacao", () => ({
   publicarMidiaCanaisSociaisCrm: mocks.publicarMidiaCanaisSociaisCrm,
@@ -61,7 +66,8 @@ vi.mock("@/lib/audit", () => ({
   audit: mocks.audit,
 }));
 
-import { SocialError } from "@/lib/channels/social/client";
+import { RecusaDeContaAntesDoEnvio, SocialError } from "@/lib/channels/social/client";
+import { CONFERIR_ENVIO, REVER_CONTA } from "./confirmacao";
 import { PATCH as patchVideo } from "@/app/api/v1/videos/[id]/route";
 import { POST as approveVideo } from "@/app/api/v1/videos/[id]/approve/route";
 import { POST as bulkApproveVideos } from "@/app/api/v1/videos/bulk-approve/route";
@@ -101,6 +107,7 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
         filePath,
         contentType: "video/mp4",
         sizeBytes: 8,
+        md5: "972786765939a488b1480dd5caff7e5e",
         cleanup: async () => {
           await unlink(filePath).catch(() => undefined);
         },
@@ -134,64 +141,153 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
     }
   });
 
-  function criarDbPublicacao(opts: { trackingEnabled: boolean }) {
+  type Linha = Record<string, unknown>;
+  type FalhaReserva = "mudou" | "adiado" | "recibo" | "reserva" | "erro" | "antes-do-envio" | "ultimo-update" | "recusa-sem-recibo";
+  function criarDbPublicacao(opts: {
+    trackingEnabled: boolean;
+    observar?: { video?: Linha; job?: Linha };
+    falha?: FalhaReserva;
+    video?: Linha;
+    job?: Linha;
+    semJob?: boolean;
+    parcial?: boolean;
+    anterior?: Linha;
+    truncado?: boolean;
+    leituraFinalTruncada?: boolean;
+    limpar?: () => void;
+    upload?: () => void;
+    vinculo?: () => string;
+    antesDaReserva?: (video: Linha) => void;
+    conferirReserva?: (filtros: Linha) => void;
+  }) {
+    const inicial = "2026-01-01T00:00:00.000Z";
+    const video: Linha = {
+      id: VIDEO_1, organization_id: ORG_A, approved_by: null, drive_file_id: "drive_1", drive_file_name: "v1.mp4",
+      drive_md5: "972786765939a488b1480dd5caff7e5e",
+      character_name: "Ana", title: "Título Vídeo", caption_instagram: "Legenda base",
+      caption_tiktok: "Legenda TikTok", status: "approved", publish_mode: "immediate",
+      target_accounts: (opts.parcial ? ["fb_1", "fb_2"] : ["fb_1"]).map((accountId) => ({
+        platform: "facebook", accountId, contentType: "reel",
+      })),
+      tiktok_options: {}, cover_timestamp_ms: 1800, tracking_link_id: TRACKING_DISABLED,
+      scheduled_for: null, retry_count: 0, next_retry_at: null, last_error: null, updated_at: inicial,
+      ...opts.video,
+    };
+    if (opts.falha === "adiado") {
+      video.status = "scheduled";
+      video.publish_mode = "manual";
+      video.scheduled_for = new Date(Date.now() + 86_400_000).toISOString();
+    }
+    const job: Linha = {
+      id: "job_fb", organization_id: ORG_A, video_id: VIDEO_1, platform: "facebook", account_id: "fb_1",
+      content_type: "reel", status: "queued", attempts: 0, updated_at: inicial, error_message: null,
+      submitted_at: null, published_at: null, external_post_id: null, permalink: null,
+      ...opts.job,
+    };
+    // As leituras entregam uma cópia. UPDATE com filtro divergente retorna
+    // zero linhas, exatamente como o contrato que protege dois operadores.
+    function consultar(linha: Linha, patch?: Linha) {
+      const filtros = new Map<string, unknown>();
+      const aplicar = () => {
+        if (linha === video && patch && video.status !== "publishing") opts.antesDaReserva?.(video);
+        if (linha === video && patch?.status === "publishing" && opts.falha === "mudou") {
+          video.updated_at = "2026-01-02T00:00:00.000Z";
+        }
+        if (linha === video && !patch && video.status === "publishing") {
+          opts.conferirReserva?.(Object.fromEntries(filtros));
+        }
+        if (linha === video && !patch && video.status === "publishing" && opts.falha === "antes-do-envio") {
+          video.status = "rejected";
+        }
+        if (linha === job && patch?.status === "submitting" && opts.falha === "erro") {
+          return { data: null, error: { message: "Erro simulado" } };
+        }
+        const semLinha = (linha === job && opts.semJob) ||
+          (linha === job && patch?.status === "submitting" && opts.falha === "reserva") ||
+          (linha === job && patch?.status === "published" && opts.falha === "recibo") ||
+          (linha === job && patch?.status === "failed" && opts.falha === "recusa-sem-recibo") ||
+          (linha === video && patch?.status === "published" && opts.falha === "ultimo-update");
+        if (semLinha || [...filtros].some(([k, v]) => linha[k] !== v)) return { data: null, error: null };
+        if (patch) {
+          if (linha === job) {
+            expect(filtros.get("organization_id")).toBe(ORG_A);
+            expect(filtros.get("video_id")).toBe(VIDEO_1);
+            expect(filtros.get("id")).toBe("job_fb");
+            expect(filtros.get("status")).toBe(job.status);
+            expect(filtros.get("attempts")).toBe(job.attempts);
+            if (patch.status === "submitting") expect(filtros.get("updated_at")).toBe(job.updated_at);
+          } else {
+            expect(filtros.get("organization_id")).toBe(ORG_A);
+            expect(filtros.get("id")).toBe(VIDEO_1);
+            expect(filtros.get("status")).toBe(video.status);
+            expect(filtros.get("updated_at")).toBe(video.updated_at);
+          }
+          Object.assign(linha, patch);
+          if (opts.observar) opts.observar[linha === video ? "video" : "job"] = { ...linha };
+        }
+        return { data: { ...linha }, error: null };
+      };
+      const chain = {
+        eq: (k: string, valor: unknown) => { filtros.set(k, valor); return chain; },
+        is: (k: string, valor: null) => { filtros.set(k, valor); return chain; },
+        select: () => chain,
+        maybeSingle: async () => aplicar(),
+        then: (resolve: (v: unknown) => void) => {
+          const r = aplicar();
+          const dados = r.data ? [r.data] : [];
+          if (opts.parcial && linha === job && !patch) {
+            dados.push({
+              ...job, id: "ja-publicado", status: "published", external_post_id: "post-anterior",
+              account_id: "fb_2", published_at: inicial, error_message: null,
+            });
+          }
+          if (opts.anterior && linha === job && !patch) dados.push({ ...opts.anterior });
+          const incompleto = opts.truncado || (opts.leituraFinalTruncada && job.status === "published");
+          resolve({ ...r, data: dados, count: dados.length + Number(Boolean(incompleto)) });
+        },
+      };
+      return chain;
+    }
     const db = {
       storage: {
         getBucket: async () => ({ data: { id: "social-media" }, error: null }),
         from: () => ({
-          upload: async () => ({ error: null }),
+          upload: async () => { opts.upload?.(); return { error: null }; },
           createSignedUrl: async () => ({
             data: { signedUrl: "https://storage.example.com/signed.mp4" },
             error: null,
           }),
-          remove: async () => ({ error: null }),
+          remove: async () => { opts.limpar?.(); return { error: null }; },
         }),
       },
       from: (table: string) => {
-        if (table === "social_video_queue") {
+        if (table === "user_organizations") {
+          const filtros: Linha = {};
+          const consulta = {
+            select: () => consulta,
+            eq: (k: string, v: unknown) => { filtros[k] = v; return consulta; },
+            is: (k: string, v: null) => { filtros[k] = v; return consulta; },
+            maybeSingle: async () => {
+              expect(filtros).toEqual({ user_id: USER_ID, organization_id: ORG_A, revoked_at: null });
+              const valor = opts.vinculo?.();
+              if (valor === "erro") return { data: null, error: { message: "Falha simulada" } };
+              if (valor === "ausente") return { data: null, error: null };
+              return { data: {
+                organization_id: valor === "outra-empresa" ? TRACKING_OTHER_ORG : ORG_A,
+                user_id: valor === "outra-pessoa" ? VIDEO_2 : USER_ID,
+                revoked_at: valor === "revogado" ? inicial : null,
+                role: ["outra-empresa", "outra-pessoa", "revogado"].includes(valor ?? "") ? "admin" : valor,
+              }, error: null };
+            },
+          };
+          return consulta;
+        }
+        if (table === "social_video_queue" || table === "social_publish_jobs") {
+          const linha = table === "social_video_queue" ? video : job;
           return {
-            select: () => ({
-              eq: () => ({
-                eq: () => ({
-                  maybeSingle: async () => ({
-                    data: {
-                      id: VIDEO_1,
-                      organization_id: ORG_A,
-                      drive_file_id: "drive_1",
-                      drive_file_name: "v1.mp4",
-                      character_name: "Ana",
-                      title: "Título Vídeo",
-                      caption_instagram: "Legenda base",
-                      caption_tiktok: "Legenda TikTok",
-                      status: "approved",
-                      publish_mode: "immediate",
-                      target_accounts: [
-                        { platform: "facebook", accountId: "fb_1", contentType: "reel" },
-                      ],
-                      tiktok_options: {},
-                      cover_timestamp_ms: 1800,
-                      tracking_link_id: TRACKING_DISABLED,
-                      scheduled_for: null,
-                      retry_count: 0,
-                      next_retry_at: null,
-                    },
-                    error: null,
-                  }),
-                }),
-              }),
-            }),
-            update: () => ({
-              eq: () => ({
-                eq: () => ({
-                  in: () => ({
-                    select: () => ({
-                      maybeSingle: async () => ({ data: { id: VIDEO_1 }, error: null }),
-                    }),
-                  }),
-                  then: (resolve: (v: unknown) => void) => resolve({ error: null }),
-                }),
-              }),
-            }),
+            upsert: async () => ({ error: null }),
+            select: () => consultar(linha),
+            update: (patch: Linha) => consultar(linha, patch),
           };
         }
         if (table === "social_drive_sources") {
@@ -210,46 +306,6 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
                 }),
               }),
             }),
-          };
-        }
-        if (table === "social_publish_jobs") {
-          let selectCalls = 0;
-          return {
-            upsert: async () => ({ error: null }),
-            select: () => ({
-              eq: () => ({
-                eq: async () => {
-                  selectCalls += 1;
-                  if (selectCalls === 1) {
-                    return {
-                      data: [
-                        {
-                          id: "job_fb",
-                          organization_id: ORG_A,
-                          video_id: VIDEO_1,
-                          platform: "facebook",
-                          account_id: "fb_1",
-                          content_type: "reel",
-                          status: "queued",
-                          attempts: 0,
-                        },
-                      ],
-                      error: null,
-                    };
-                  }
-                  return {
-                    data: [{ status: "published", error_message: null }],
-                    error: null,
-                  };
-                },
-              }),
-            }),
-            update: () => {
-              const chain: Record<string, unknown> = {};
-              chain.eq = () => chain;
-              chain.then = (resolve: (v: unknown) => void) => resolve({ error: null });
-              return chain;
-            },
           };
         }
         if (table === "ad_tracking_links") {
@@ -271,6 +327,333 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
     };
     return db as never;
   }
+
+  it.each([
+    [null, false], ["incompleto", false], ["a".repeat(32), false],
+    [null, true], ["a".repeat(32), true],
+  ] as const)("não publica se a referência %s diverge do vídeo, parcial=%s", async (referencia, parcial) => {
+    const observar: { video?: Linha; job?: Linha } = {};
+    const upload = vi.fn();
+    const retorno = await publicarVideoDaFila(criarDbPublicacao({
+      trackingEnabled: false, video: { drive_md5: referencia }, observar, parcial, upload,
+    }), ORG_A, VIDEO_1);
+    expect(retorno).toMatchObject({ ok: false, status: "failed" });
+    expect(observar.video).toMatchObject({ status: "failed", drive_md5: referencia, next_retry_at: null });
+    expect(retorno.error).toContain(parcial ? "entregas já registradas" : "Sincronize");
+    expect(upload).not.toHaveBeenCalled();
+    expect(mocks.publicarMidiaCanaisSociaisCrm).not.toHaveBeenCalled();
+    if (referencia?.length === 32) {
+      expect(observar.job).toMatchObject({ status: "failed", id: "job_fb" });
+      const temporario = await mocks.baixarArquivoDriveParaTemporario.mock.results[0]?.value;
+      expect(temporario.filePath).toBeTruthy();
+      await expect(access(temporario.filePath)).rejects.toThrow();
+    } else {
+      expect(observar.job).toBeUndefined();
+      expect(mocks.baixarArquivoDriveParaTemporario).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each(["revogado", "ausente", "viewer", "outra-empresa", "outra-pessoa", "ai_operator"])(
+    "interrompe novos envios antes da reserva quando o vínculo fica %s", async (situacao) => {
+      const observar: { video?: Linha; job?: Linha } = {};
+      const retorno = await publicarVideoDaFila(criarDbPublicacao({
+        trackingEnabled: false, observar, vinculo: () => situacao,
+        video: { approved_by: USER_ID, status: "scheduled", scheduled_for: "2026-01-01T00:00:00Z" },
+      }), ORG_A, VIDEO_1);
+      expect(retorno).toMatchObject({ ok: false, status: "failed" });
+      expect(observar.video).toMatchObject({
+        status: "failed", approved_by: USER_ID, next_retry_at: null,
+        last_error: expect.stringContaining("assumir o envio"),
+      });
+      expect(observar.job).toBeUndefined();
+      expect(mocks.baixarArquivoDriveParaTemporario).not.toHaveBeenCalled();
+      expect(mocks.publicarMidiaCanaisSociaisCrm).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["erro", "mudou", "outro-autor", "em-curso", "incerto"])(
+    "preserva a fila em caso de leitura inconclusiva, concorrência ou conciliação (%s)", async (cenario) => {
+      const observar: { video?: Linha; job?: Linha } = {};
+      const retorno = await publicarVideoDaFila(criarDbPublicacao({
+        trackingEnabled: false, observar,
+        vinculo: () => cenario === "erro" ? "erro" : cenario === "outro-autor" ? "agent" : "revogado",
+        video: { approved_by: USER_ID },
+        job: cenario === "em-curso" ? { status: "submitted", external_post_id: "externo" } :
+          cenario === "incerto" ? { status: "failed", error_message: "Confirmação pendente. Confira a publicação antes de reenviar." } : {},
+        antesDaReserva: (v) => {
+          if (cenario === "mudou") v.updated_at = "2026-05-02T00:00:00Z";
+          if (cenario === "outro-autor") v.approved_by = null;
+        },
+      }), ORG_A, VIDEO_1);
+      expect(retorno).toMatchObject({ ok: false, status: "skipped" });
+      expect(observar).toEqual({});
+      expect(mocks.baixarArquivoDriveParaTemporario).not.toHaveBeenCalled();
+      expect(mocks.publicarMidiaCanaisSociaisCrm).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["revogado", "erro"])("reconfere o acesso após preparar o arquivo (%s)", async (situacao) => {
+    const observar: { video?: Linha; job?: Linha } = {};
+    const vinculo = vi.fn().mockReturnValueOnce("agent").mockReturnValue(situacao);
+    const retorno = await publicarVideoDaFila(criarDbPublicacao({
+      trackingEnabled: false, observar, vinculo, parcial: true, video: { approved_by: USER_ID },
+    }), ORG_A, VIDEO_1);
+    expect(vinculo).toHaveBeenCalledTimes(2);
+    expect(mocks.baixarArquivoDriveParaTemporario).toHaveBeenCalledTimes(1);
+    expect(retorno).toMatchObject({ ok: false, status: "failed" });
+    expect(observar.video).toMatchObject({ status: "failed", next_retry_at: null });
+    expect(observar.job).toMatchObject({ id: "job_fb", status: "failed", submitted_at: null });
+    expect(mocks.publicarMidiaCanaisSociaisCrm).not.toHaveBeenCalled();
+  });
+
+  it.each(["agent", "manager", "admin", "token"])(
+    "uma aprovação válida envia só o destino restante (%s)", async (papel) => {
+      const vinculo = vi.fn(() => papel);
+      const retorno = await publicarVideoDaFila(criarDbPublicacao({
+        trackingEnabled: false, vinculo, parcial: true,
+        video: {
+          approved_by: papel === "token" ? null : USER_ID,
+          target_accounts: ["fb_1", "fb_2"].map((accountId) => ({ platform: "facebook", accountId, contentType: "reel" })),
+        },
+      }), ORG_A, VIDEO_1);
+      expect(retorno).toMatchObject({ ok: true, status: "published" });
+      expect(vinculo).toHaveBeenCalledTimes(papel === "token" ? 0 : 2);
+      expect(mocks.publicarMidiaCanaisSociaisCrm).toHaveBeenCalledTimes(1);
+      expect(mocks.publicarMidiaCanaisSociaisCrm.mock.calls[0]?.[2].targets).toEqual([
+        expect.objectContaining({ accountId: "fb_1" }),
+      ]);
+    },
+  );
+
+  it("mantém comprovante publicado mesmo sem a versão antiga no Drive", async () => {
+    const retorno = await publicarVideoDaFila(criarDbPublicacao({
+      trackingEnabled: false, video: { drive_md5: null },
+      job: { status: "published", external_post_id: "post-anterior" },
+    }), ORG_A, VIDEO_1);
+    expect(retorno).toMatchObject({ ok: true, status: "published" });
+    expect(mocks.baixarArquivoDriveParaTemporario).not.toHaveBeenCalled();
+    expect(mocks.publicarMidiaCanaisSociaisCrm).not.toHaveBeenCalled();
+  });
+
+  it.each(["mudou", "adiado", "reserva", "erro", "antes-do-envio"] as const)(
+    "não envia quando a reserva ou o horário mudam (%s)",
+    async (falha) => {
+      const observar: { video?: Linha; job?: Linha } = {};
+      const res = await publicarVideoDaFila(criarDbPublicacao({ trackingEnabled: false, observar, falha }), ORG_A, VIDEO_1);
+      expect(res.ok).toBe(false);
+      expect(mocks.publicarMidiaCanaisSociaisCrm).not.toHaveBeenCalled();
+      if (falha !== "antes-do-envio") expect(mocks.baixarArquivoDriveParaTemporario).not.toHaveBeenCalled();
+      if (falha === "mudou" || falha === "adiado") expect(observar.video).toBeUndefined();
+    },
+  );
+
+  it.each([
+    { semJob: true },
+    { job: { status: "submitting" } },
+    { job: { status: "failed", error_message: "Confirmação pendente. Confira a publicação antes de reenviar." } },
+    { video: { status: "rejected" } },
+    { video: { status: "published", target_accounts: [] } },
+    { video: { status: "failed", next_retry_at: null } },
+  ])("recusa publicação sem reserva íntegra ou em estado final (%j)", async (opcoes) => {
+    const res = await publicarVideoDaFila(criarDbPublicacao({ trackingEnabled: false, ...opcoes }), ORG_A, VIDEO_1);
+    expect(res.ok).toBe(false);
+    expect(mocks.publicarMidiaCanaisSociaisCrm).not.toHaveBeenCalled();
+  });
+
+  it.each(["recibo", "ultimo-update"] as const)("não confirma gravação perdida após o envio (%s)", async (falha) => {
+    const observar: { video?: Linha; job?: Linha } = {};
+    const res = await publicarVideoDaFila(criarDbPublicacao({ trackingEnabled: false, observar, falha }), ORG_A, VIDEO_1);
+    expect(mocks.publicarMidiaCanaisSociaisCrm).toHaveBeenCalledOnce();
+    expect(res.status).not.toBe("published");
+    expect(observar.video?.next_retry_at).toBeNull();
+    if (falha === "recibo") {
+      expect(observar.video?.last_error).toContain("Confira a publicação");
+      expect(observar.job?.status).toBe("submitting");
+    }
+  });
+
+  it.each(["conta", "formato", "duplicado", "vazio"] as const)(
+    "não usa o recibo geral ou de outro destino (%s)", async (motivo) => {
+      const rec = {
+        platform: "facebook", accountId: motivo === "conta" ? "fb_2" : "fb_1",
+        contentType: motivo === "formato" ? "story" : "reel", status: "published",
+        postId: "publicacao-externa", error: null,
+      };
+      mocks.publicarMidiaCanaisSociaisCrm.mockResolvedValueOnce({
+        ok: true, postId: "global", submittedAt: new Date().toISOString(),
+        results: motivo === "vazio" ? [] : motivo === "duplicado" ? [rec, rec] : [rec],
+      });
+      const observar: { video?: Linha; job?: Linha } = {};
+      const res = await publicarVideoDaFila(criarDbPublicacao({ trackingEnabled: false, observar }), ORG_A, VIDEO_1);
+      expect(res.status).toBe("failed");
+      expect(observar.job?.external_post_id).toBeNull();
+      expect(observar.video?.next_retry_at).toBeNull();
+      expect(mocks.publicarMidiaCanaisSociaisCrm).toHaveBeenCalledOnce();
+    },
+  );
+
+  function recusaAnterior(): Linha {
+    return {
+      id: "job-anterior", organization_id: ORG_A, video_id: VIDEO_1, platform: "facebook",
+      account_id: "fb_2", content_type: "reel", attempts: 1, status: "failed",
+      updated_at: "2026-01-01T00:00:00Z", error_message: REVER_CONTA, permalink: null,
+      submitted_at: null, published_at: null, external_post_id: null,
+    };
+  }
+
+  it("uma aprovação com outro destino encerra só o envio vigente e preserva a recusa anterior", async () => {
+    const observar: { video?: Linha; job?: Linha } = {};
+    const anterior = recusaAnterior();
+    const db = criarDbPublicacao({
+      trackingEnabled: false, anterior, observar, vinculo: () => "agent", video: { approved_by: USER_ID },
+    });
+    expect(await publicarVideoDaFila(db, ORG_A, VIDEO_1)).toMatchObject({ ok: true, status: "published" });
+    expect(observar.video).toMatchObject({ status: "published", last_error: null, next_retry_at: null });
+    expect(observar.job).toMatchObject({ status: "published", account_id: "fb_1" });
+    expect(anterior).toEqual(recusaAnterior());
+    expect((await publicarVideoDaFila(db, ORG_A, VIDEO_1)).status).toBe("skipped");
+    expect(mocks.publicarMidiaCanaisSociaisCrm).toHaveBeenCalledExactlyOnceWith(
+      db, ORG_A, expect.objectContaining({ targets: [expect.objectContaining({ accountId: "fb_1" })] }),
+    );
+  });
+
+  it.each([
+    { status: "submitting" }, { status: "submitted" }, { status: "published" },
+    { error_message: CONFERIR_ENVIO }, { error_message: "sem classificação" },
+    { permalink: "https://social.example.test/1" }, { external_post_id: "anterior" },
+    { submitted_at: "2026-01-01T00:00:00Z" }, { published_at: "2026-01-01T00:00:00Z" },
+    { attempts: 0 }, { video_id: VIDEO_2 }, { organization_id: TRACKING_OTHER_ORG },
+  ] as const)("mudar o destino não anula entrega, dúvida ou histórico incoerente %o", async (extra) => {
+    const observar: { video?: Linha; job?: Linha } = {};
+    const anterior = { ...recusaAnterior(), ...extra };
+    const db = criarDbPublicacao({ trackingEnabled: false, anterior, observar });
+    expect(await publicarVideoDaFila(db, ORG_A, VIDEO_1)).toMatchObject({ ok: false, error: CONFERIR_ENVIO });
+    expect(observar.video).toMatchObject({ last_error: CONFERIR_ENVIO, next_retry_at: null });
+    expect(observar.job).toBeUndefined();
+    expect(mocks.publicarMidiaCanaisSociaisCrm).not.toHaveBeenCalled();
+    expect(mocks.baixarArquivoDriveParaTemporario).not.toHaveBeenCalled();
+  });
+
+  it("uma leitura final incompleta não apaga o vídeo nem autoriza um segundo envio", async () => {
+    const observar: { video?: Linha; job?: Linha } = {};
+    const limpar = vi.fn();
+    const db = criarDbPublicacao({
+      trackingEnabled: false, observar, limpar, anterior: recusaAnterior(), leituraFinalTruncada: true,
+    });
+    expect(await publicarVideoDaFila(db, ORG_A, VIDEO_1)).toMatchObject({
+      ok: false, status: "publishing", error: CONFERIR_ENVIO,
+    });
+    expect(observar.video).toMatchObject({ last_error: CONFERIR_ENVIO, next_retry_at: null });
+    expect(observar.job).toMatchObject({ status: "published", account_id: "fb_1" });
+    expect(limpar).not.toHaveBeenCalled();
+    expect((await publicarVideoDaFila(db, ORG_A, VIDEO_1)).status).toBe("skipped");
+    expect(mocks.publicarMidiaCanaisSociaisCrm).toHaveBeenCalledOnce();
+  });
+
+  it.each(["truncado", "recibo", "versão"])("reconfere a troca de conta antes de publicar (%s)", async (caso) => {
+    const anterior = recusaAnterior();
+    const observar: { video?: Linha; job?: Linha } = {};
+    const upload = vi.fn(() => {
+      if (caso === "recibo") anterior.external_post_id = "anterior";
+      else anterior.updated_at = "2026-01-02T12:00:00Z";
+    });
+    const db = criarDbPublicacao({ trackingEnabled: false, anterior, observar, upload, truncado: caso === "truncado" });
+    expect(await publicarVideoDaFila(db, ORG_A, VIDEO_1)).toMatchObject({ ok: false, error: CONFERIR_ENVIO });
+    expect(upload).toHaveBeenCalledTimes(caso === "truncado" ? 0 : 1);
+    expect(observar.video).toMatchObject({ last_error: CONFERIR_ENVIO, next_retry_at: null });
+    expect(mocks.publicarMidiaCanaisSociaisCrm).not.toHaveBeenCalled();
+  });
+
+  it("a recusa local não inicia retentativa e a nova aprovação preserva o destino já publicado", async () => {
+    const observar: { video?: Linha; job?: Linha } = {};
+    const destinos = ["fb_1", "fb_2"].map((accountId) => ({ platform: "facebook", accountId, contentType: "reel" }));
+    const db = criarDbPublicacao({
+      trackingEnabled: false, observar, parcial: true,
+      video: { target_accounts: destinos, retry_count: 1 },
+    });
+    mocks.publicarMidiaCanaisSociaisCrm.mockRejectedValueOnce(new RecusaDeContaAntesDoEnvio("Conta inativa.", 403));
+    expect(await publicarVideoDaFila(db, ORG_A, VIDEO_1)).toMatchObject({
+      ok: false, status: "failed", error: REVER_CONTA,
+    });
+    expect(observar.video).toMatchObject({
+      status: "failed", retry_count: 1, last_error: REVER_CONTA, next_retry_at: null,
+    });
+    expect(observar.job).toMatchObject({
+      status: "failed", error_message: REVER_CONTA, attempts: 1, submitted_at: null, external_post_id: null,
+    });
+    expect(await publicarVideoDaFila(db, ORG_A, VIDEO_1)).toMatchObject({ ok: false, status: "skipped" });
+    expect(mocks.publicarMidiaCanaisSociaisCrm).toHaveBeenCalledOnce();
+
+    // A pessoa corrigiu a conta e aprovou de novo. Apenas o destino recusado pode ser enviado.
+    const reaberto = criarDbPublicacao({
+      trackingEnabled: false, observar, parcial: true, vinculo: () => "agent",
+      video: { ...observar.video, status: "approved", last_error: null, approved_by: USER_ID },
+      job: observar.job,
+    });
+    expect(await publicarVideoDaFila(reaberto, ORG_A, VIDEO_1)).toMatchObject({ ok: true, status: "published" });
+    expect(observar.job).toMatchObject({ status: "published", attempts: 2, error_message: null });
+    expect(mocks.publicarMidiaCanaisSociaisCrm).toHaveBeenCalledTimes(2);
+    for (const [, orgId, envio] of mocks.publicarMidiaCanaisSociaisCrm.mock.calls) {
+      expect(orgId).toBe(ORG_A);
+      expect(envio.targets).toEqual([expect.objectContaining({ accountId: "fb_1", contentType: "reel" })]);
+    }
+  });
+
+  it.each([
+    new SocialError("Conta inativa.", 403),
+    new SocialError("Conta inativa.", 422),
+    new SocialError("Sem resposta", 502, 408),
+    new SocialError("Sem resposta", 502, 409),
+    new Error("Conexão encerrada"),
+  ])("um erro comum não prova recusa prévia, mesmo com mensagem ou código iguais (%s)", async (erro) => {
+    const observar: { video?: Linha; job?: Linha } = {};
+    const db = criarDbPublicacao({ trackingEnabled: false, observar });
+    mocks.publicarMidiaCanaisSociaisCrm.mockRejectedValueOnce(erro);
+    expect(await publicarVideoDaFila(db, ORG_A, VIDEO_1)).toMatchObject({
+      ok: false, status: "failed", error: CONFERIR_ENVIO,
+    });
+    expect(observar.video).toMatchObject({ last_error: CONFERIR_ENVIO, next_retry_at: null });
+    expect(observar.job).toMatchObject({ status: "failed", error_message: CONFERIR_ENVIO });
+    expect((await publicarVideoDaFila(db, ORG_A, VIDEO_1)).status).toBe("skipped");
+    expect(mocks.publicarMidiaCanaisSociaisCrm).toHaveBeenCalledOnce();
+  });
+
+  it("a recusa sem confirmação de gravação mantém a conferência e não tenta outra vez", async () => {
+    const observar: { video?: Linha; job?: Linha } = {};
+    const db = criarDbPublicacao({ trackingEnabled: false, observar, falha: "recusa-sem-recibo" });
+    mocks.publicarMidiaCanaisSociaisCrm.mockRejectedValueOnce(new RecusaDeContaAntesDoEnvio("Rede incorreta.", 422));
+    expect(await publicarVideoDaFila(db, ORG_A, VIDEO_1)).toMatchObject({
+      ok: false, status: "publishing", error: CONFERIR_ENVIO,
+    });
+    expect(observar.job?.status).toBe("submitting");
+    expect(observar.video).toMatchObject({ last_error: CONFERIR_ENVIO, next_retry_at: null });
+    expect((await publicarVideoDaFila(db, ORG_A, VIDEO_1)).status).toBe("skipped");
+    expect(mocks.publicarMidiaCanaisSociaisCrm).toHaveBeenCalledOnce();
+  });
+
+  it.each([true, false])("só reage a uma recusa confirmada com nova tentativa (incerto=%s)", async (incerto) => {
+    const observar: { video?: Record<string, unknown>; job?: Record<string, unknown> } = {};
+    mocks.publicarMidiaCanaisSociaisCrm.mockResolvedValueOnce({
+      ok: false,
+      postId: "id-de-outro-lote",
+      submittedAt: new Date().toISOString(),
+      results: [{
+        platform: "facebook", accountId: "fb_1", contentType: "reel", status: "failed",
+        error: "Falhou", resultadoIncerto: incerto, postId: null, permalink: null,
+      }],
+    });
+    const res = await publicarVideoDaFila(criarDbPublicacao({ trackingEnabled: false, observar }), ORG_A, VIDEO_1);
+    expect(res.status).toBe("failed");
+    expect(mocks.publicarMidiaCanaisSociaisCrm).toHaveBeenCalledOnce();
+    expect(observar.job?.external_post_id).toBeNull();
+    if (incerto) {
+      expect(observar.video?.next_retry_at).toBeNull();
+      expect(observar.video?.last_error).toContain("Confira a publicação");
+    } else {
+      expect(observar.video?.retry_count).toBe(1);
+      expect(observar.video?.next_retry_at).toEqual(expect.any(String));
+    }
+  });
 
   it("omite link rastreável da legenda quando ad_tracking_links.enabled=false ou NEXT_PUBLIC_APP_URL é localhost", async () => {
     process.env.NEXT_PUBLIC_APP_URL = "https://app.helena.com.br";
@@ -311,7 +694,7 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
         if (table === "social_video_queue") {
           return {
             select: (cols: string) => {
-              if (cols.includes("retry_count, updated_at")) {
+              if (cols === "id, organization_id, retry_count, updated_at, target_accounts") {
                 return {
                   eq: () => ({
                     lte: () => ({
@@ -332,11 +715,11 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
                   }),
                 };
               }
-              if (cols === "retry_count") {
+              if (cols === "retry_count, updated_at, status, target_accounts") {
                 return {
                   eq: () => ({
                     eq: () => ({
-                      maybeSingle: async () => ({ data: { retry_count: 1 }, error: null }),
+                      maybeSingle: async () => ({ data: { retry_count: 1, status: "publishing", updated_at: tresHorasAtras }, error: null }),
                     }),
                   }),
                 };
@@ -359,9 +742,11 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
                 if (col === "id") targetId = val;
                 return chain;
               };
-              chain.then = (resolve: (v: unknown) => void) => {
+              chain.select = () => chain;
+              chain.is = () => chain;
+              chain.maybeSingle = async () => {
                 videoUpdates.push({ id: targetId, patch });
-                resolve({ error: null });
+                return { data: { id: targetId }, error: null };
               };
               return chain;
             },
@@ -371,21 +756,22 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
           return {
             select: (cols: string) => {
               jobSelectStage += 1;
-              if (cols.includes("external_post_id, submitted_at") && jobSelectStage === 1) {
+              if (cols.includes("account_label, content_type") && jobSelectStage === 1) {
                 // travado VIDEO_1 com external_post_id = null há 3h
                 return {
                   eq: () => ({
                     eq: async () => ({
                       data: [
                         {
-                          id: "job_null_post",
+                          id: "job_null_post", organization_id: ORG_A, video_id: VIDEO_1,
+                          account_id: "ig_1", platform: "instagram", content_type: "reel",
                           status: "submitted",
                           external_post_id: null,
                           submitted_at: tresHorasAtras,
                           updated_at: tresHorasAtras,
                         },
                       ],
-                      error: null,
+                      error: null, count: 1,
                     }),
                   }),
                 };
@@ -400,7 +786,7 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
                 chain.then = (resolve: (v: unknown) => void) => resolve({ data: [], error: null });
                 return chain;
               }
-              if (cols.includes("external_post_id, permalink")) {
+              if (cols.includes("external_post_id, permalink") && !cols.includes("account_label")) {
                 // queryJobs com external_post_id travado em 404 há 3h (VIDEO_2)
                 const chain: Record<string, unknown> = {};
                 chain.eq = () => chain;
@@ -432,10 +818,12 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
               return {
                 eq: () => ({
                   eq: async () => ({
-                    data: [
+                    count: 1, data: [
                       {
+                        id: "job_404_post", organization_id: ORG_A, video_id: VIDEO_2,
+                        account_id: "ig_1", platform: "instagram", content_type: "reel",
                         status: "failed",
-                        error_message: "Falha persistente ao consultar status da publicação após 2h",
+                        error_message: jobUpdates.find((u) => u.id === "job_404_post")?.patch.error_message,
                       },
                     ],
                     error: null,
@@ -450,9 +838,11 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
                 if (col === "id") targetId = val;
                 return chain;
               };
-              chain.then = (resolve: (v: unknown) => void) => {
+              chain.select = () => chain;
+              chain.is = () => chain;
+              chain.maybeSingle = async () => {
                 jobUpdates.push({ id: targetId, patch });
-                resolve({ error: null });
+                return { data: { id: targetId }, error: null };
               };
               return chain;
             },
@@ -482,6 +872,10 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
       [VIDEO_1, "failed"],
       [VIDEO_2, "failed"],
     ]);
+    for (const { patch } of videoUpdates) {
+      expect(patch.next_retry_at).toBeNull();
+      expect(patch.last_error).toContain("Confira a publicação");
+    }
     // Ambos os arquivos temporários MP4 foram limpos do storage
     expect(removedPaths).toContain(`${ORG_A}/video-approval/${VIDEO_1}.mp4`);
     expect(removedPaths).toContain(`${ORG_A}/video-approval/${VIDEO_2}.mp4`);
@@ -500,6 +894,14 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
       { id: VIDEO_1, organization_id: ORG_A },
     ];
 
+    const conferiuReserva = vi.fn();
+    const envio = criarDbPublicacao({
+      trackingEnabled: false, conferirReserva: conferiuReserva,
+      video: {
+        status: "scheduled", publish_mode: "manual", scheduled_for: new Date(Date.now() - 60_000).toISOString(),
+        tracking_link_id: null,
+      },
+    }) as unknown as SupabaseClient;
     const db = {
       storage: {
         getBucket: async () => ({ data: { id: "social-media" }, error: null }),
@@ -516,37 +918,8 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
         if (table === "social_video_queue") {
           return {
             select: (cols: string) => {
-              if (cols.includes("drive_file_id")) {
-                return {
-                  eq: () => ({
-                    eq: () => ({
-                      maybeSingle: async () => ({
-                        data: {
-                          id: VIDEO_1,
-                          organization_id: ORG_A,
-                          drive_file_id: "drive_1",
-                          drive_file_name: "v1.mp4",
-                          character_name: "Ana",
-                          title: "Vídeo Org A",
-                          caption_instagram: "Legenda",
-                          caption_tiktok: "Legenda",
-                          status: "scheduled",
-                          publish_mode: "auto_grid",
-                          target_accounts: [
-                            { platform: "facebook", accountId: "fb_1", contentType: "reel" },
-                          ],
-                          tiktok_options: {},
-                          cover_timestamp_ms: 1800,
-                          tracking_link_id: null,
-                          scheduled_for: new Date(Date.now() - 60_000).toISOString(),
-                          retry_count: 0,
-                          next_retry_at: null,
-                        },
-                        error: null,
-                      }),
-                    }),
-                  }),
-                };
+              if (cols.includes("drive_file_id") || cols === "id" || cols === "id, approved_by") {
+                return envio.from(table).select(cols);
               }
               let excludedIds = new Set<string>();
               let lim = 20;
@@ -572,7 +945,7 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
               chain.not = (col: string, op: string, val: string) => {
                 if (col === "organization_id" && op === "in") {
                   filtrosNotInAplicados.push({
-                    tabela: isRetries ? "social_video_queue:retries" : "social_video_queue:vencidos",
+                    tabela: isRetries ? "social_video_queue:retries" : isVencidos ? "social_video_queue:vencidos" : "social_video_queue:travados",
                     valor: val,
                   });
                   excludedIds = new Set(val.replace(/^\(|\)$/g, "").split(",").filter(Boolean));
@@ -591,18 +964,7 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
               };
               return chain;
             },
-            update: () => ({
-              eq: () => ({
-                eq: () => ({
-                  in: () => ({
-                    select: () => ({
-                      maybeSingle: async () => ({ data: { id: VIDEO_1 }, error: null }),
-                    }),
-                  }),
-                  then: (resolve: (v: unknown) => void) => resolve({ error: null }),
-                }),
-              }),
-            }),
+            update: (patch: Linha) => envio.from(table).update(patch),
           };
         }
         if (table === "social_drive_sources") {
@@ -626,44 +988,11 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
           return chain;
         }
         if (table === "social_publish_jobs") {
-          let jobSelectForVideo = 0;
           return {
             upsert: async () => ({ error: null }),
             select: (cols: string) => {
               if (cols.includes("external_post_id, permalink, error_message")) {
-                jobSelectForVideo += 1;
-                return {
-                  eq: () => ({
-                    eq: async () => ({
-                      data:
-                        jobSelectForVideo === 1
-                          ? [
-                              {
-                                id: "job_fb",
-                                organization_id: ORG_A,
-                                video_id: VIDEO_1,
-                                platform: "facebook",
-                                account_id: "fb_1",
-                                content_type: "reel",
-                                status: "queued",
-                                attempts: 0,
-                              },
-                            ]
-                          : [{ status: "published", error_message: null }],
-                      error: null,
-                    }),
-                  }),
-                };
-              }
-              if (cols === "status, error_message") {
-                return {
-                  eq: () => ({
-                    eq: async () => ({
-                      data: [{ status: "published", error_message: null }],
-                      error: null,
-                    }),
-                  }),
-                };
+                return envio.from(table).select(cols);
               }
               const isOrfaos = cols.includes("submitted_at, created_at, updated_at") && !cols.includes("platform");
               const chain: Record<string, unknown> = {};
@@ -684,12 +1013,7 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
               chain.then = (resolve: (v: unknown) => void) => resolve({ data: [], error: null });
               return chain;
             },
-            update: () => {
-              const chain: Record<string, unknown> = {};
-              chain.eq = () => chain;
-              chain.then = (resolve: (v: unknown) => void) => resolve({ error: null });
-              return chain;
-            },
+            update: (patch: Linha) => envio.from(table).update(patch),
           };
         }
         throw new Error(`Unexpected table ${table}`);
@@ -701,7 +1025,14 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
     // Org A NÃO sofreu starvation apesar de 5 vídeos vencidos da ORG_SUSPENDED
     expect(resumo.processados).toBe(1);
     expect(resumo.publicados).toBe(1);
+    expect(conferiuReserva).toHaveBeenCalledTimes(1);
+    expect(conferiuReserva).toHaveBeenCalledWith({
+      id: VIDEO_1, organization_id: ORG_A, status: "publishing", updated_at: expect.any(String),
+    });
+    expect(mocks.publicarMidiaCanaisSociaisCrm).toHaveBeenCalledTimes(1);
+    expect(mocks.publicarMidiaCanaisSociaisCrm.mock.calls[0]?.[1]).toBe(ORG_A);
     expect(filtrosNotInAplicados).toEqual([
+      { tabela: "social_video_queue:travados", valor: `(${ORG_SUSPENDED})` },
       { tabela: "social_video_queue:vencidos", valor: `(${ORG_SUSPENDED})` },
       { tabela: "social_video_queue:retries", valor: `(${ORG_SUSPENDED})` },
       { tabela: "social_publish_jobs:sem_post_id", valor: `(${ORG_SUSPENDED})` },
@@ -727,6 +1058,7 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
         filePath,
         contentType: "video/mp4",
         sizeBytes: 19,
+        md5: "2972b8a1316ac8ad2618ad58ab39c0ba",
         cleanup: async () => {
           await unlink(filePath).catch(() => undefined);
         },
@@ -734,47 +1066,12 @@ describe("publisher.ts — bloqueio de link desativado/localhost e recuperação
     });
 
     const criarDbUpload = (opts: { falharUpload?: boolean; atrasoMs?: number }) => {
-      const base = criarDbPublicacao({ trackingEnabled: false }) as unknown as {
+      const base = criarDbPublicacao({ trackingEnabled: false, video: { drive_md5: "2972b8a1316ac8ad2618ad58ab39c0ba" } }) as unknown as {
         from: (t: string) => unknown;
         storage: Record<string, unknown>;
       };
       return {
-        from: (table: string) => {
-          if (table === "social_publish_jobs") {
-            return {
-              upsert: async () => ({ error: null }),
-              select: (cols: string) => ({
-                eq: () => ({
-                  eq: async () => ({
-                    data:
-                      cols === "status, error_message"
-                        ? [{ status: "published", error_message: null }]
-                        : [
-                            {
-                              id: "job_fb",
-                              organization_id: ORG_A,
-                              video_id: VIDEO_1,
-                              platform: "facebook",
-                              account_id: "fb_1",
-                              content_type: "reel",
-                              status: "queued",
-                              attempts: 0,
-                            },
-                          ],
-                    error: null,
-                  }),
-                }),
-              }),
-              update: () => {
-                const chain: Record<string, unknown> = {};
-                chain.eq = () => chain;
-                chain.then = (resolve: (v: unknown) => void) => resolve({ error: null });
-                return chain;
-              },
-            };
-          }
-          return base.from(table);
-        },
+        from: base.from,
         storage: {
           getBucket: async () => ({ data: { id: "social-media" }, error: null }),
           from: () => ({
@@ -867,7 +1164,7 @@ describe("API Routes — proteção IDOR em trackingLinkId e limite diário incl
                       id: VIDEO_1,
                       organization_id: ORG_A,
                       character_name: "Ana",
-                      status: "pending_approval",
+                      status: "pending_approval", drive_md5: "e".repeat(32),
                       target_accounts: [{ platform: "instagram", accountId: "ig_1" }],
                     },
                     error: null,
@@ -980,7 +1277,7 @@ describe("API Routes — proteção IDOR em trackingLinkId e limite diário incl
                           organization_id: ORG_A,
                           title: "Vídeo 1",
                           character_name: "Ana",
-                          status: "pending_approval",
+                          status: "pending_approval", drive_md5: "e".repeat(32), updated_at: "2026-11-15T14:00:00Z",
                           target_accounts: [{ platform: "instagram", accountId: "ig_1" }],
                         },
                         error: null,
@@ -995,7 +1292,7 @@ describe("API Routes — proteção IDOR em trackingLinkId e limite diário incl
                               organization_id: ORG_A,
                               title: "Vídeo 2",
                               character_name: "Ana",
-                              status: "pending_approval",
+                              status: "pending_approval", drive_md5: "e".repeat(32), updated_at: "2026-11-15T14:00:00Z",
                               target_accounts: [{ platform: "instagram", accountId: "ig_1" }],
                             },
                           ],
@@ -1016,25 +1313,22 @@ describe("API Routes — proteção IDOR em trackingLinkId e limite diário incl
                 resolve({ data: publishedToday, error: null });
               return chain;
             },
-            update: (patch: Record<string, unknown>) => ({
-              eq: () => ({
-                eq: () => ({
-                  select: () => ({
-                    single: async () => {
-                      savedScheduledForSingle = String(patch.scheduled_for);
-                      return {
-                        data: { id: VIDEO_1, scheduled_for: patch.scheduled_for },
-                        error: null,
-                      };
-                    },
-                  }),
-                  then: (resolve: (v: unknown) => void) => {
-                    savedScheduledForBulk.push(String(patch.scheduled_for));
-                    resolve({ error: null });
-                  },
-                }),
-              }),
-            }),
+            update: (patch: Record<string, unknown>) => {
+              const filtros: Record<string, unknown> = {};
+              const q = {
+                eq(k: string, v: unknown) { filtros[k] = v; return q; },
+                select: () => q,
+                single: () => q.maybeSingle(),
+                then: (resolve: (valor: unknown) => void) => q.maybeSingle().then(resolve),
+                maybeSingle: async () => {
+                  expect(patch.approved_by).toBe(USER_ID);
+                  if (filtros.id === VIDEO_1) savedScheduledForSingle = String(patch.scheduled_for);
+                  else savedScheduledForBulk.push(String(patch.scheduled_for));
+                  return { data: { id: filtros.id, organization_id: ORG_A, ...patch }, error: null };
+                },
+              };
+              return q;
+            },
           };
         }
         throw new Error(`Unexpected table ${table}`);
@@ -1109,7 +1403,7 @@ describe("API Routes — proteção IDOR em trackingLinkId e limite diário incl
                           organization_id: ORG_A,
                           title: "Vídeo 1",
                           character_name: "Ana",
-                          status: "pending_approval",
+                          status: "pending_approval", drive_md5: "e".repeat(32),
                           target_accounts: [],
                         },
                         error: null,
@@ -1124,7 +1418,7 @@ describe("API Routes — proteção IDOR em trackingLinkId e limite diário incl
                               organization_id: ORG_A,
                               title: "Vídeo 1",
                               character_name: "Ana",
-                              status: "pending_approval",
+                              status: "pending_approval", drive_md5: "e".repeat(32),
                               target_accounts: [],
                             },
                           ],
@@ -1251,6 +1545,11 @@ describe("API Routes — proteção IDOR em trackingLinkId e limite diário incl
             }),
           };
         }
+        if (table === "social_publish_jobs") {
+          return {
+            select: () => ({ eq: () => ({ in: async () => ({ data: [], count: 0, error: null }) }) }),
+          };
+        }
         if (table === "social_video_queue") {
           return {
             select: (cols: string) => {
@@ -1266,7 +1565,7 @@ describe("API Routes — proteção IDOR em trackingLinkId e limite diário incl
                               organization_id: ORG_A,
                               title: "Vídeo Failed",
                               character_name: "Ana",
-                              status: "failed",
+                              status: "failed", drive_md5: "e".repeat(32), updated_at: "2026-11-15T14:00:00Z",
                               retry_count: 3,
                               next_retry_at: null,
                               target_accounts: [{ platform: "instagram", accountId: "ig_1" }],
@@ -1286,14 +1585,18 @@ describe("API Routes — proteção IDOR em trackingLinkId e limite diário incl
               chain.then = (resolve: (v: unknown) => void) => resolve({ data: [], error: null });
               return chain;
             },
-            update: (patch: Record<string, unknown>) => ({
-              eq: () => ({
-                eq: async () => {
+            update: (patch: Record<string, unknown>) => {
+              const q = {
+                eq: () => q,
+                select: () => q,
+                then: (resolve: (valor: unknown) => void) => q.maybeSingle().then(resolve),
+                maybeSingle: async () => {
                   patchesGravados.push(patch);
-                  return { error: null };
+                  return { data: { id: VIDEO_1, organization_id: ORG_A, ...patch }, error: null };
                 },
-              }),
-            }),
+              };
+              return q;
+            },
           };
         }
         throw new Error(`Unexpected table ${table}`);

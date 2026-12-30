@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { createClient } from "@/lib/supabase/server";
@@ -522,6 +523,128 @@ describe("POST /api/v1/leads/[id]/clone", () => {
     expect(body.error.code).toBe("pipeline_no_lost_stage");
     expect(db.tables.crm_leads).toHaveLength(1);
     expect((db.tables.crm_leads ?? [])[0]?.status).toBe("open");
+  });
+
+  function prepararExigenciaDaOrigem(
+    obrigatorioEm: Row,
+    tipo: "text" | "file",
+    reabertura = "mesmo_registro",
+  ) {
+    const origem = db.tables.crm_leads![0]!;
+    const funil = db.tables.crm_pipelines!.find((item) => item.id === P1)!;
+    funil.settings = {
+      reabertura,
+      fields: [{ key: "parecer", label: "Parecer", type: tipo, obrigatorio_em: obrigatorioEm }],
+    };
+    return origem;
+  }
+
+  it.each([
+    ["perda", { ao_perder: true }, "text"],
+    ["etapa de perda", { etapas: [S1_LOST] }, "text"],
+    ["anexo de outra empresa ou negócio", { ao_perder: true }, "file"],
+  ] as const)(
+    "recusa antes de criar o clone se falta um campo na origem (%s)",
+    async (_, regra, tipo) => {
+      prepararExigenciaDaOrigem(regra, tipo);
+      db.tables.crm_lead_attachments = [
+        { organization_id: "outra", lead_id: LEAD_ID, field_key: "parecer" },
+        { organization_id: ORG_ID, lead_id: "outro", field_key: "parecer" },
+      ];
+      const { POST } = await import("./route");
+      const response = await POST(cloneRequest({ pipeline_id: P2 }), params);
+
+      expect(response.status).toBe(422);
+      const body = await response.json();
+      expect(body.error.code).toBe("required_fields_missing");
+      expect(body.error.details.faltando).toEqual([{ chave: "parecer", rotulo: "Parecer", tipo }]);
+      expect(db.tables.crm_leads).toHaveLength(1);
+      expect(db.tables.crm_leads).toEqual(seed().crm_leads);
+      expect(emitLeadActivity).not.toHaveBeenCalled();
+      expect(audit).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["text", "file"] as const)(
+    "transfere com o campo %s já atendido na origem",
+    async (tipo) => {
+      const origem = prepararExigenciaDaOrigem({ ao_perder: true }, tipo);
+      if (tipo === "file") {
+        db.tables.crm_lead_attachments = [
+          { organization_id: ORG_ID, lead_id: LEAD_ID, field_key: "parecer" },
+        ];
+      } else {
+        origem.custom_fields = { parecer: "Aprovado" };
+      }
+      const { POST } = await import("./route");
+      const response = await POST(cloneRequest({ pipeline_id: P2 }), params);
+
+      expect(response.status).toBe(201);
+      expect(origem.status).toBe("lost");
+      expect(db.tables.crm_leads).toHaveLength(2);
+    },
+  );
+
+  it("não exige campos de perda ao retomar um negócio já encerrado em novo_negocio", async () => {
+    const origem = prepararExigenciaDaOrigem({ ao_perder: true }, "text", "novo_negocio");
+    origem.status = "won";
+    const { POST } = await import("./route");
+    const response = await POST(cloneRequest({ pipeline_id: P2 }), params);
+
+    expect(response.status).toBe(201);
+    expect(origem.status).toBe("won");
+    expect(db.tables.crm_leads).toHaveLength(2);
+  });
+
+  it("consulta a mesma etapa de perda de menor posição que encerraDemanda", async () => {
+    const primeiraPerda = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    prepararExigenciaDaOrigem({ etapas: [primeiraPerda] }, "text");
+    const outraEtapa = db.tables.crm_stages!.find((item) => item.id === S1_LOST)!;
+    db.tables.crm_stages!.push({ ...outraEtapa, id: primeiraPerda, position: 8000 });
+    const { POST } = await import("./route");
+    const response = await POST(cloneRequest({ pipeline_id: P2 }), params);
+
+    expect(response.status).toBe(422);
+    expect(db.tables.crm_leads).toEqual(seed().crm_leads);
+    expect(emitLeadActivity).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Limpeza", 201],
+    ["Outro", 422],
+  ] as const)("só exige o campo de perda visível por mostrar_quando (%s)", async (tipo, status) => {
+    const origem = db.tables.crm_leads![0]!;
+    origem.custom_fields = { tipo_servico: tipo };
+    db.tables.crm_pipelines!.find((item) => item.id === P1)!.settings = {
+      fields: [
+        { key: "tipo_servico", label: "Tipo de serviço", type: "select" },
+        {
+          key: "outro_servico",
+          label: "Outro serviço",
+          type: "text",
+          obrigatorio_em: { etapas: [S1_LOST] },
+          mostrar_quando: { campo: "tipo_servico", contem: "Outro" },
+        },
+      ],
+    };
+    const { POST } = await import("./route");
+    const response = await POST(cloneRequest({ pipeline_id: P2 }), params);
+
+    expect(response.status).toBe(status);
+    expect(db.tables.crm_leads).toHaveLength(status === 201 ? 2 : 1);
+    expect(origem.status).toBe(status === 201 ? "lost" : "open");
+  });
+
+  it("respeita a recusa de acesso antes de informar campos da origem", async () => {
+    prepararExigenciaDaOrigem({ ao_perder: true }, "text");
+    const negada = new Response(null, { status: 403 });
+    vi.mocked(requireRole).mockResolvedValueOnce({ ok: false, response: negada } as never);
+    const { POST } = await import("./route");
+    const response = await POST(cloneRequest({ pipeline_id: P2 }), params);
+
+    expect(response).toBe(negada);
+    expect(db.tables.crm_leads).toEqual(seed().crm_leads);
+    expect(emitLeadActivity).not.toHaveBeenCalled();
   });
 
   it("o clone leva os campos personalizados INTEIROS, inclusive os que o destino não declara", async () => {

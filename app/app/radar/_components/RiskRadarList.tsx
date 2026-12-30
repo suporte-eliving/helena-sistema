@@ -78,12 +78,12 @@ export function RiskRadarList() {
   if (!data || (data.total === 0 && semPasso.length === 0 && vencidas.length === 0 && esperandoRevisao.length === 0)) {
     return (
       <div
-        className="flex flex-1 flex-col items-center justify-center gap-2 py-16 text-center"
+        className="flex flex-1 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-surface/50 px-6 py-16 text-center"
         data-testid="radar-empty"
       >
         <CheckCircle size={28} className="text-success-fg/70" aria-hidden />
         <p className="text-sm font-medium">{t("Nenhuma demanda em risco")}</p>
-        <p className="text-xs text-muted-foreground">
+        <p className="max-w-md text-xs text-muted-foreground">
           {t("Toda demanda aberta teve atividade recente ou já tem um retorno agendado.")}
         </p>
       </div>
@@ -97,26 +97,26 @@ export function RiskRadarList() {
           viola o invariante 5. Esta é a lista que responde "e daí?". */}
       {semPasso.length > 0 ? (
         <section
-          className="rounded-lg border border-warning-border bg-warning-bg/40 p-3"
+          className="rounded-xl border border-warning/35 bg-warning-bg/50 p-4"
           data-testid="radar-sem-proximo-passo"
         >
-          <p className="text-sm font-medium">
+          <p className="text-sm font-medium tabular-nums">
             {semPasso.length}{" "}
             {semPasso.length === 1
               ? t("demanda aberta sem próximo passo")
               : t("demandas abertas sem próximo passo")}
           </p>
-          <p className="mb-2 text-xs text-muted-foreground">
+          <p className="mb-2.5 text-xs text-muted-foreground">
             {t(
               "Ninguém marcou o que acontece a seguir. Cada uma é alguém esperando sem que nada esteja combinado.",
             )}
           </p>
-          <ul className="flex flex-col gap-1">
+          <ul className="flex flex-col divide-y divide-warning/15">
             {semPasso.slice(0, 8).map((d) => (
-              <li key={d.id} className="flex items-baseline justify-between gap-3 text-xs max-md:items-center">
+              <li key={d.id} className="flex items-baseline justify-between gap-3 py-1.5 text-xs first:pt-0 last:pb-0 max-md:items-center">
                 <Link
                   href={destinoDaDemandaSemPasso(d)}
-                  className="truncate hover:underline max-md:block max-md:min-w-0 max-md:flex-1 max-md:py-3.5"
+                  className="truncate font-medium hover:underline max-md:block max-md:min-w-0 max-md:flex-1 max-md:py-3"
                   data-testid="radar-sem-passo-link"
                 >
                   {d.contact_name ?? t("Contato sem nome")}
@@ -135,22 +135,22 @@ export function RiskRadarList() {
           paralela, não misturada nos itens do radar). */}
       {vencidas.length > 0 ? (
         <section
-          className="rounded-lg border border-warning-border bg-warning-bg/40 p-3"
+          className="rounded-xl border border-warning/35 bg-warning-bg/50 p-4"
           data-testid="radar-propostas-vencidas"
         >
-          <p className="text-sm font-medium">
+          <p className="text-sm font-medium tabular-nums">
             {vencidas.length}{" "}
             {vencidas.length === 1
               ? t("proposta vencida sem retomada")
               : t("propostas vencidas sem retomada")}
           </p>
-          <p className="mb-2 text-xs text-muted-foreground">
+          <p className="mb-2.5 text-xs text-muted-foreground">
             {t("O cliente recebeu e não decidiu. Retome antes que esfrie de vez.")}
           </p>
-          <ul className="flex flex-col gap-1">
+          <ul className="flex flex-col divide-y divide-warning/15">
             {vencidas.slice(0, 8).map((p) => (
-              <li key={p.proposal_id} className="flex items-baseline justify-between gap-3 text-xs max-md:items-center">
-                <Link href={`/app/proposals/${p.proposal_id}`} className="truncate hover:underline max-md:block max-md:min-w-0 max-md:flex-1 max-md:py-3.5">
+              <li key={p.proposal_id} className="flex items-baseline justify-between gap-3 py-1.5 text-xs first:pt-0 last:pb-0 max-md:items-center">
+                <Link href={`/app/proposals/${p.proposal_id}`} className="truncate font-medium tabular-nums hover:underline max-md:block max-md:min-w-0 max-md:flex-1 max-md:py-3">
                   {p.numero != null && p.ano != null ? `${String(p.numero).padStart(4, "0")}/${p.ano}` : t("Proposta sem número")}
                 </Link>
                 <span className="shrink-0 tabular-nums text-muted-foreground">
@@ -167,22 +167,22 @@ export function RiskRadarList() {
           não misturada nos itens do radar). */}
       {esperandoRevisao.length > 0 ? (
         <section
-          className="rounded-lg border border-warning-border bg-warning-bg/40 p-3"
+          className="rounded-xl border border-warning/35 bg-warning-bg/50 p-4"
           data-testid="radar-propostas-esperando-revisao"
         >
-          <p className="text-sm font-medium">
+          <p className="text-sm font-medium tabular-nums">
             {esperandoRevisao.length}{" "}
             {esperandoRevisao.length === 1
               ? t("proposta esperando revisão")
               : t("propostas esperando revisão")}
           </p>
-          <p className="mb-2 text-xs text-muted-foreground">
+          <p className="mb-2.5 text-xs text-muted-foreground">
             {t("Rascunhos que a IA terminou e ninguém revisou. Confira antes de enviar.")}
           </p>
-          <ul className="flex flex-col gap-1">
+          <ul className="flex flex-col divide-y divide-warning/15">
             {esperandoRevisao.slice(0, 8).map((p) => (
-              <li key={p.proposal_id} className="flex items-baseline justify-between gap-3 text-xs max-md:items-center">
-                <Link href={`/app/proposals/${p.proposal_id}`} className="truncate hover:underline max-md:block max-md:min-w-0 max-md:flex-1 max-md:py-3.5">
+              <li key={p.proposal_id} className="flex items-baseline justify-between gap-3 py-1.5 text-xs first:pt-0 last:pb-0 max-md:items-center">
+                <Link href={`/app/proposals/${p.proposal_id}`} className="truncate font-medium hover:underline max-md:block max-md:min-w-0 max-md:flex-1 max-md:py-3">
                   {p.titulo ?? t("Proposta sem título")}
                 </Link>
                 <span className="shrink-0 truncate text-muted-foreground">
@@ -194,23 +194,25 @@ export function RiskRadarList() {
         </section>
       ) : null}
 
-      <div className="flex flex-wrap gap-2" data-testid="radar-counts">
-        <Badge variant="error">
+      <div className="flex flex-wrap items-center gap-2" data-testid="radar-counts">
+        <Badge variant="error" className="tabular-nums">
           {data.counts.critico} {t("crítico")}
         </Badge>
-        <Badge variant="warning">
+        <Badge variant="warning" className="tabular-nums">
           {data.counts.em_risco} {t("em risco")}
         </Badge>
-        <Badge variant="info">
+        <Badge variant="info" className="tabular-nums">
           {data.counts.em_voo} {t("em voo")}
         </Badge>
       </div>
 
-      <ul className="divide-y divide-border rounded-lg border border-border">
-        {data.items.map((lead) => (
-          <RadarRow key={lead.id} lead={lead} />
-        ))}
-      </ul>
+      {data.items.length > 0 ? (
+        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
+          {data.items.map((lead) => (
+            <RadarRow key={lead.id} lead={lead} />
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }
@@ -264,9 +266,9 @@ function RadarRow({ lead }: { lead: AtRiskLead }) {
     <li
       data-testid="radar-item"
       data-risk={lead.risk}
-      className="flex items-start gap-2 pr-3 transition-colors hover:bg-accent/50 max-md:flex-wrap"
+      className="flex items-start gap-2 pr-3 transition-colors duration-fast ease-out hover:bg-surface-elevated max-md:flex-wrap"
     >
-      <Link href={href} className="flex min-w-0 flex-1 items-start gap-3 px-4 py-3">
+      <Link href={href} className="flex min-w-0 flex-1 items-start gap-3 px-4 py-3.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
         <Badge variant={meta.variant} className="mt-0.5 shrink-0">
           {t(meta.label)}
         </Badge>
@@ -274,7 +276,7 @@ function RadarRow({ lead }: { lead: AtRiskLead }) {
           <p className="truncate text-sm font-medium">{lead.title}</p>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
             {lead.contact_name ? <span className="truncate">{lead.contact_name}</span> : null}
-            <span className="inline-flex items-center gap-1">
+            <span className="inline-flex items-center gap-1 tabular-nums">
               <ClockCountdown size={13} aria-hidden />
               {coldFor(lead.hours_since_activity, t)}
             </span>
@@ -285,7 +287,7 @@ function RadarRow({ lead }: { lead: AtRiskLead }) {
           {lead.agenda?.appointment_id ? (
             <p className="mt-1 text-xs text-info-fg">{t(lead.agenda.motivo === "presenca_vencida" ? "Presença não confirmada · revise o compromisso" : lead.agenda.motivo === "presenca_pendente" ? "Confirme a presença · cobrança aguardando" : "Compromisso agendado · cobrança aguardando")}</p>
           ) : lead.in_flight && lead.next_followup_at ? (
-            <p className="mt-1 inline-flex items-center gap-1 text-xs text-info-fg">
+            <p className="mt-1 inline-flex items-center gap-1 text-xs tabular-nums text-info-fg">
               <PaperPlaneTilt size={13} aria-hidden />
               {t("Assistente retorna")} {followupWhen(lead.next_followup_at, t)}
             </p>

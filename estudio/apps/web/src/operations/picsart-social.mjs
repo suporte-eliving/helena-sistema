@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import {
 	baseDataRoot,
 	changeWorkspace,
@@ -94,7 +95,7 @@ const SOCIAL_CACHE_TTL_MS = 30_000;
 const SOCIAL_POLL_THROTTLE_MS = 45_000;
 const MAX_BRIDGE_OUTPUT_BYTES = 256 * 1024;
 
-const socialCache = (globalThis.__estudioPicsartSocialCache ??= new Map());
+const socialCache = (globalThis.__estudioPicsartBaseSocialCache ??= new Map());
 const socialPollThrottle = (globalThis.__estudioSocialPollThrottle ??=
 	new Map());
 const socialPollInflight = (globalThis.__estudioSocialPollInflight ??=
@@ -612,6 +613,7 @@ function mergeCrmSocialIntoSnapshot(snapshot, crmResponse) {
 		supportedPlatforms: [...supportedSet],
 		accounts: mergedAccounts,
 		crmSocialConfigured,
+		canOpenMarketing: data.canOpenMarketing === true,
 	};
 }
 
@@ -630,30 +632,34 @@ export async function getPicsartSocialStatus({
 		return emptyPicsartSocialStatus(new Date(now()).toISOString());
 	}
 
+	// O CRM filtra por usuário e pela concessão vigente. A cache da empresa
+	// reaproveita somente os outros motores, mesmo durante chamadas concorrentes.
+	const skipImplicitNetworkInUnitMock =
+		spawnImpl !== spawnSafe && typeof fetchImpl !== "function";
+	const crmPromise = skipImplicitNetworkInUnitMock
+		? Promise.resolve(null)
+		: callCrmEstudioEndpoint("/api/v1/estudio/social?accounts=1", {
+				method: "GET",
+				orgId: cacheKey,
+				timeoutMs: 4_000,
+				fetchImpl,
+				env,
+			}).catch(() => null);
+	const withCrm = async (base) => mergeCrmSocialIntoSnapshot(await base, await crmPromise);
+
 	const existing = socialCache.get(cacheKey);
 	if (
 		!force &&
 		existing?.value &&
 		now() - existing.at < SOCIAL_CACHE_TTL_MS
 	) {
-		return existing.value;
+		return withCrm(existing.value);
 	}
 	if (!force && existing?.inflight) {
-		return existing.inflight;
+		return withCrm(existing.inflight);
 	}
 
 	const inflight = (async () => {
-		const skipImplicitNetworkInUnitMock =
-			spawnImpl !== spawnSafe && typeof fetchImpl !== "function";
-		const crmPromise = skipImplicitNetworkInUnitMock
-			? Promise.resolve(null)
-			: callCrmEstudioEndpoint("/api/v1/estudio/social", {
-					method: "GET",
-					orgId: cacheKey,
-					timeoutMs: 4_000,
-					fetchImpl,
-					env,
-				}).catch(() => null);
 
 		let baseSnapshot = emptyPicsartSocialStatus(new Date(now()).toISOString());
 		try {
@@ -677,15 +683,13 @@ export async function getPicsartSocialStatus({
 			baseSnapshot = emptyPicsartSocialStatus(new Date(now()).toISOString());
 		}
 
-		const crmRes = await crmPromise;
-		const finalSnapshot = mergeCrmSocialIntoSnapshot(baseSnapshot, crmRes);
 
 		socialCache.set(cacheKey, {
 			at: now(),
-			value: finalSnapshot,
+			value: baseSnapshot,
 			inflight: null,
 		});
-		return finalSnapshot;
+		return baseSnapshot;
 	})();
 
 	socialCache.set(cacheKey, {
@@ -694,7 +698,7 @@ export async function getPicsartSocialStatus({
 		inflight,
 	});
 
-	return inflight;
+	return withCrm(inflight);
 }
 
 export function extractMatonConnectionId(accountId) {
@@ -976,6 +980,9 @@ export async function getPicsartTikTokOptions(
 }
 
 const PENDING_SOCIAL_PUBLICATION_STATUSES = new Set([
+	"review",
+	"draft",
+	"unconfirmed",
 	"scheduled",
 	"queued",
 	"publishing",
@@ -1706,81 +1713,45 @@ function resolveWhatsappGroupTargets(waRes, groupItems, fallbackErrorMsg) {
 			? waData.items
 			: [];
 
-	const rootMsgId =
-		perConvResults.length === 0
-			? nonEmptyIdentifier(waData?.message_id ?? waData?.messageId)
-			: null;
-	const hasRootSentConfirmation =
-		!isWaRootFailure &&
-		perConvResults.length === 0 &&
-		Boolean(
-			rootMsgId ||
-				waData?.sent === true ||
-				(typeof waData?.sent_count === "number" &&
-					waData.sent_count >= groupItems.length &&
-					(waData.failed_count ?? 0) === 0) ||
-				["sent", "delivered", "published", "completed", "queued"].includes(
-					normalizeSocialStatusToken(waData?.status || waData?.state),
-				),
-		);
-
 	const resolvedItems = [];
 	const groupErrors = [];
-	if (!waRes?.ok || isWaRootFailure) {
-		groupErrors.push(rootError || fallbackErrorMsg);
-	}
-
 	for (const item of groupItems) {
 		const convId = cleanWhatsappConversationId(item.accountId);
-		const matchedWa = perConvResults.find(
-			(r) =>
-				r &&
-				typeof r === "object" &&
-				(r.conversation_id === convId ||
-					r.conversationId === convId ||
-					r.id === convId),
+		const matches = perConvResults.filter(
+			(r) => r && typeof r === "object" &&
+				(r.conversation_id ?? r.conversationId ?? r.id) === convId,
 		);
-
-		const matchedErr = extractExplicitErrorFromObject(matchedWa);
-		const isMatchedWaFailure = Boolean(
-			matchedWa && hasExplicitObjectFailure(matchedWa),
+		const receipt = matches.length === 1 ? matches[0] : null;
+		const msgId = nonEmptyIdentifier(
+			receipt?.message_id ?? receipt?.messageId ??
+				(receipt?.id !== convId ? receipt?.id : null),
 		);
-		const matchedMsgId = nonEmptyIdentifier(
-			matchedWa?.message_id ??
-				matchedWa?.messageId ??
-				(matchedWa?.id && matchedWa.id !== convId ? matchedWa.id : null),
-		);
-		const hasMatchedPositiveConfirmation = Boolean(
-			matchedWa &&
-				!isMatchedWaFailure &&
-				(matchedMsgId ||
-					matchedWa.ok === true ||
-					matchedWa.success === true ||
-					matchedWa.sent === true ||
-					POSITIVE_SOCIAL_CONFIRMATION_STATUSES.has(
-						normalizeSocialStatusToken(matchedWa.status || matchedWa.state),
-					)),
-		);
-
-		const itemOk =
-			!isWaRootFailure &&
-			!isMatchedWaFailure &&
-			(hasMatchedPositiveConfirmation || hasRootSentConfirmation);
-
-		const msgId = itemOk ? matchedMsgId || rootMsgId : null;
-		const itemError = itemOk
-			? null
-			: matchedErr ||
-				rootError ||
-				(!isWaRootFailure && !isMatchedWaFailure
-					? NO_CONFIRMATION_ERROR_MESSAGE
-					: null) ||
-				fallbackErrorMsg;
-
-		if (!itemOk && itemError && !groupErrors.includes(itemError)) {
-			groupErrors.push(itemError);
+		const state = normalizeSocialStatusToken(receipt?.status ?? receipt?.state);
+		// Em versões anteriores ok:true também acompanhava a fila e o erro.
+		// Um total agregado não comprova a entrega desta conversa.
+		let status = "pending";
+		if (!isWaRootFailure && receipt && !receipt.confirmation_required) {
+			if (
+				["not_found", "upload_failed"].includes(state) ||
+				(state === "failed" && receipt.confirmation_required === false)
+			) {
+				status = "failed";
+			} else if (msgId && state === "queued" && !extractExplicitErrorFromObject(receipt)) {
+				status = "queued";
+			} else if (
+				msgId && !hasExplicitObjectFailure(receipt) &&
+				(["sent", "delivered", "read", "published"].includes(state) ||
+					(!state && receipt.ok === true))
+			) {
+				status = "published";
+			}
 		}
-
+		const itemError = status === "pending"
+			? "Envio sem confirmação. Confira a conversa no WhatsApp antes de reenviar."
+			: status === "failed"
+				? extractExplicitErrorFromObject(receipt) || rootError || fallbackErrorMsg
+				: null;
+		if (itemError && !groupErrors.includes(itemError)) groupErrors.push(itemError);
 		resolvedItems.push({
 			item,
 			targetResult: {
@@ -1790,7 +1761,7 @@ function resolveWhatsappGroupTargets(waRes, groupItems, fallbackErrorMsg) {
 				captionUsed: item.captionUsed,
 				...(item.username ? { username: item.username } : {}),
 				postId: msgId ? String(msgId) : null,
-				status: itemOk ? "published" : "failed",
+				status,
 				permalink: null,
 				error: itemError,
 			},
@@ -1907,14 +1878,17 @@ export async function publishPicsartSocial(
 		}
 	}
 
-	try {
-		socialStatus = await getPicsartSocialStatus({
-			orgId: binding?.orgId || orgId,
-			binding,
-			...deps,
-		});
-	} catch {
-		// Continua com lista vazia caso a leitura de enriquecimento oscile.
+	// Destinos explícitos do CRM dispensam consulta ou upload em outro motor.
+	if (!targets.every((t) => inferTargetProvider(t, []) === "crm_social")) {
+		try {
+			socialStatus = await getPicsartSocialStatus({
+				orgId: binding?.orgId || orgId,
+				binding,
+				...deps,
+			});
+		} catch {
+			// Continua com lista vazia caso a leitura de enriquecimento oscile.
+		}
 	}
 
 	const accountMap = new Map(
@@ -1943,6 +1917,15 @@ export async function publishPicsartSocial(
 	const crmTargets = indexedTargets.filter((t) => t.provider === "crm_social");
 	const waTargets = indexedTargets.filter((t) => t.provider === "whatsapp");
 
+	if (crmTargets.length > 0) {
+		if (crmTargets.length !== indexedTargets.length) {
+			throw new Error("Solicite a revisão do Marketing separadamente dos envios diretos.");
+		}
+		if (!orgId || (binding?.orgId && binding.orgId !== orgId)) {
+			throw new Error("A organização do Estúdio mudou. Confira a empresa ativa antes de continuar.");
+		}
+	}
+
 	if (picsartTargets.length > 0 || matonTargets.length > 0) {
 		if (binding.status !== "bound" || !UUID_RE.test(binding.orgId)) {
 			throw new Error(
@@ -1953,8 +1936,7 @@ export async function publishPicsartSocial(
 
 	const needsCloudUpload =
 		picsartTargets.length > 0 ||
-		(!cleanScheduledFor && matonTargets.length > 0) ||
-		crmTargets.length > 0;
+		(!cleanScheduledFor && matonTargets.length > 0);
 
 	let uploaded = null;
 	const resolvedByIndex = new Map();
@@ -1962,6 +1944,7 @@ export async function publishPicsartSocial(
 	let primarySubmittedAt = null;
 	let primaryContentHash = null;
 	let primaryPostId = null;
+	let marketingPostId = null;
 	let lastRawResult = null;
 
 	try {
@@ -2129,29 +2112,18 @@ export async function publishPicsartSocial(
 			}
 		}
 
-		// 3) Motor CRM Social (suporta imediato e agendado nativamente)
+		// 3) Canais CRM. O Marketing decide a aprovação e o agendamento.
 		if (crmTargets.length > 0) {
 			const crmRes = await callCrmEstudioEndpoint("/api/v1/estudio/social", {
 				method: "POST",
 				body: {
 					action: "publish",
 					asset_id: assetId,
-					assetId,
-					...(uploaded?.url
-						? {
-								media_url: uploaded.url,
-								mediaUrl: uploaded.url,
-								mediaItems: [{ type: mediaType, url: uploaded.url }],
-							}
-						: {}),
 					content: cleanCaption,
-					caption: cleanCaption,
 					captionsByPlatform: cleanCaptionsByPlatform,
 					targets: crmTargets.map((t) => ({
 						platform: t.platform,
 						accountId: t.accountId,
-						provider: "crm_social",
-						caption: t.captionUsed,
 						...(t.instagram ? { instagram: t.instagram } : {}),
 						...(t.tiktok ? { tiktok: t.tiktok } : {}),
 						...(t.youtube ? { youtube: t.youtube } : {}),
@@ -2160,39 +2132,45 @@ export async function publishPicsartSocial(
 					...(cleanScheduledFor ? { scheduledFor: cleanScheduledFor } : {}),
 					timezone: effectiveTimezone,
 				},
-				orgId: binding?.orgId || orgId,
+				orgId,
 				timeoutMs: 90_000,
 				fetchImpl: deps.fetchImpl,
 				env,
 			});
-			lastRawResult = crmRes.data;
-
-			const outcome = extractSocialPublishOutcome({
-				rawResult: crmRes.data || { message: crmRes.error },
-				ok: crmRes.ok,
-				scheduledFor: cleanScheduledFor,
-				inputTargets: crmTargets,
-				knownAccounts: socialStatus.accounts,
-			});
-			if (outcome.postId && !primaryPostId) {
-				primaryPostId = outcome.postId;
+			const receipt = crmRes.data;
+			const validId =
+				crmRes.ok && typeof receipt?.postId === "string" &&
+				UUID_RE.test(receipt.postId) && receipt.postId === receipt.post_id &&
+				receipt.queued === false;
+			const review = validId && receipt.ok === true &&
+				receipt.action === "review" && receipt.status === "review";
+			const draft = validId && receipt.ok === false &&
+				receipt.action === "draft" && receipt.status === "draft";
+			const refused = !crmRes.ok && crmRes.status >= 400 && crmRes.status < 500 &&
+				![408, 409, 429].includes(crmRes.status) && Boolean(receipt?.error?.code);
+			const status = review ? "review" : draft ? "draft" : refused ? "failed" : "unconfirmed";
+			const error = review ? null : draft
+				? "Rascunho criado. Confira a solicitação de revisão no Marketing antes de repetir."
+				: refused ? crmRes.error
+					: "Solicitação não confirmada. Confira as postagens no Marketing antes de repetir.";
+			if (error) errors.push(error);
+			if (review || draft) {
+				marketingPostId = receipt.postId;
+				lastRawResult = receipt;
 			}
-			if (!crmRes.ok || !outcome.ok) {
-				errors.push(
-					crmRes.error ||
-						outcome.errorMessage ||
-						"Falha ao publicar pelo CRM Social.",
-				);
-			}
-			outcome.targets.forEach((outTarget, idx) => {
-				resolvedByIndex.set(crmTargets[idx]._index, {
-					...outTarget,
-					error:
-						outTarget.status === "failed"
-							? outTarget.error || crmRes.error || outcome.errorMessage
-							: outTarget.error,
+			for (const item of crmTargets) {
+				resolvedByIndex.set(item._index, {
+					platform: item.platform,
+					accountId: item.accountId,
+					provider: "crm_social",
+					captionUsed: item.captionUsed,
+					...(item.username ? { username: item.username } : {}),
+					postId: null,
+					status,
+					permalink: null,
+					error,
 				});
-			});
+			}
 		}
 
 		// 4) Motor WhatsApp (imediato via CRM; agendado fica no scheduler local)
@@ -2281,6 +2259,7 @@ export async function publishPicsartSocial(
 			? { captionsByPlatform: cleanCaptionsByPlatform }
 			: {}),
 		...(primaryPostId ? { postId: primaryPostId } : {}),
+		...(marketingPostId ? { marketingPostId } : {}),
 		...(uploaded?.url ? { mediaUrl: uploaded.url } : {}),
 		scheduledFor: cleanScheduledFor,
 		timezone: effectiveTimezone,
@@ -2289,7 +2268,7 @@ export async function publishPicsartSocial(
 		submittedAt: primarySubmittedAt,
 		contentHash: primaryContentHash,
 		targets: finalTargets,
-		error: overallStatus === "failed" ? combinedError : null,
+		error: ["failed", "draft", "unconfirmed"].includes(overallStatus) ? combinedError : null,
 	};
 
 	changeWorkspaceImpl((state) => {
@@ -2301,14 +2280,14 @@ export async function publishPicsartSocial(
 		);
 	});
 
-	if (overallStatus === "failed") {
+	if (overallStatus === "failed" && crmTargets.length === 0) {
 		throw new Error(
 			record.error || "A publicação social foi recusada pelas plataformas.",
 		);
 	}
 
 	return {
-		ok: true,
+		ok: crmTargets.length === 0 || overallStatus === "review",
 		publication: record,
 		result: lastRawResult,
 	};
@@ -2317,6 +2296,9 @@ export async function publishPicsartSocial(
 function deriveOverallPublicationStatus(targets, fallbackStatus) {
 	if (!Array.isArray(targets) || targets.length === 0) return fallbackStatus;
 	const statuses = targets.map((t) => normalizeSocialStatusToken(t.status));
+	if (statuses.includes("unconfirmed")) return "unconfirmed";
+	if (statuses.includes("draft")) return "draft";
+	if (statuses.includes("review")) return "review";
 	const isPublished = (s) =>
 		[
 			"published",
@@ -2336,6 +2318,9 @@ function deriveOverallPublicationStatus(targets, fallbackStatus) {
 
 	if (statuses.every(isPublished)) return "published";
 	if (statuses.every(isFailed)) return "failed";
+	// O agendador só dispara "scheduled". A fila do WhatsApp já foi entregue
+	// ao CRM e aguarda confirmação do canal, inclusive em um lote parcial.
+	if (targets.some((t, i) => t.platform === "whatsapp" && statuses[i] === "queued")) return "publishing";
 	if (statuses.some(isPublishing)) return "publishing";
 	if (statuses.some(isScheduled)) return "scheduled";
 	if (statuses.some(isPublished)) return "published";
@@ -2363,6 +2348,11 @@ export async function refreshPicsartSocialPostStatus(
 		throw new Error("Publicação social não encontrada nesta organização.");
 	}
 
+	if (["review", "draft", "unconfirmed"].includes(existing.status)) {
+		// O identificador interno do Marketing nunca é um ID de publicação do provedor.
+		return { ok: existing.status === "review", publication: existing };
+	}
+
 	const hasAnyRefreshableHandle = Boolean(
 		(existing.submittedAt && existing.contentHash) ||
 			existing.postId ||
@@ -2380,7 +2370,8 @@ export async function refreshPicsartSocialPostStatus(
 	const orgId = deps.orgId ?? currentOrgId();
 	const env = deps.env || process.env;
 	const refreshedTargets = [];
-	for (const target of existing.targets || []) {
+	const queriedTargets = structuredClone(existing.targets || []);
+	for (const target of queriedTargets) {
 		if (target.provider === "crm_social") {
 			const effectivePostId = target.postId || existing.postId;
 			if (!effectivePostId) {
@@ -2711,33 +2702,29 @@ export async function refreshPicsartSocialPostStatus(
 		}
 	}
 
-	const nextOverallStatus = deriveOverallPublicationStatus(
-		refreshedTargets,
-		existing.status,
-	);
-	const firstError = refreshedTargets.find((t) => t.error)?.error || null;
-
-	let updatedRecord = {
-		...existing,
-		status: nextOverallStatus,
-		targets: refreshedTargets,
-		error: nextOverallStatus === "failed" ? firstError || existing.error : null,
-	};
-
+	let updatedRecord = existing;
 	changeWorkspaceImpl((state) => {
 		state.socialPublications ||= [];
 		const idx = state.socialPublications.findIndex(
 			(item) => item.id === cleanId,
 		);
 		if (idx >= 0) {
+			const current = state.socialPublications[idx];
+			// Enquanto a rede respondia, o agendador pode ter disparado uma
+			// mensagem. Só aplique a consulta ao destino que continua igual
+			// dentro da transação. Repor "scheduled" repetiria o envio.
+			const targets = (current.targets || []).map((target, index) =>
+				refreshedTargets[index] && isDeepStrictEqual(target, queriedTargets[index])
+					? refreshedTargets[index]
+					: target,
+			);
+			const status = deriveOverallPublicationStatus(targets, current.status);
+			const firstError = targets.find((t) => t.error)?.error;
 			updatedRecord = {
-				...state.socialPublications[idx],
-				status: nextOverallStatus,
-				targets: refreshedTargets,
-				error:
-					nextOverallStatus === "failed"
-						? firstError || state.socialPublications[idx].error || null
-						: null,
+				...current,
+				status,
+				targets,
+				error: status === "failed" ? firstError || current.error || null : null,
 			};
 			state.socialPublications[idx] = updatedRecord;
 		}
@@ -2890,6 +2877,7 @@ export async function pollPendingSocialPublications(deps = {}) {
 
 	for (const record of publications) {
 		if (!record?.id) continue;
+		if (["review", "draft", "unconfirmed"].includes(record.status)) continue;
 		const lockKey = `${orgId || "__default__"}::${record.id}`;
 		if (socialPollInflight.has(lockKey)) continue;
 		socialPollInflight.add(lockKey);

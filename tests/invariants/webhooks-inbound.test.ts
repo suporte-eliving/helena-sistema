@@ -5,6 +5,17 @@ import { NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import type * as moduloEnv from "@/lib/env";
+
+// Mesmo com Redis disponível na máquina, esta suíte só mede o contador do
+// processo. O validador da configuração e o limitador continuam sendo os reais.
+vi.mock("@/lib/env", async (original) => {
+  const real = await original<typeof moduloEnv>();
+  return {
+    ...real,
+    env: { ...real.env, UPSTASH_REDIS_REST_URL: "", UPSTASH_REDIS_REST_TOKEN: "" },
+  };
+});
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -606,11 +617,54 @@ describe("POST /api/v1/webhooks/in/[token] (Task 6)", () => {
     expect((eventos[0]!.payload as Record<string, unknown>).phone_number).toBe(telefone);
   });
 
-  // ponytail: rate limit cai no fallback in-memory sem Upstash (sem env
-  // configurada no vitest.db.config.ts) — esse fallback já é coberto por
-  // unit test em lib/ai/dispatcher/rate-limit.ts. Provar o 429 aqui exigiria
-  // 61 chamadas sequenciais só pra exercitar um path já testado; pulado.
-  it.skip("rate limit 429 após estourar a janela — coberto por unit test do fallback in-memory", () => {});
+  it("por token, a 61ª chamada recebe 429 sem consultar a fonte e o minuto seguinte libera", async () => {
+    // Fonte inexistente com chave inédita. Cada 404 comprova que o pedido passou
+    // pelo limite sem chegar a criar evento, contato ou negócio.
+    const token = randomUUID();
+    const inicio = Date.UTC(2027, 0, 1, 12);
+    const relogio = vi.spyOn(Date, "now").mockReturnValue(inicio);
+    const consultar = (chave: string) => POST(jsonReq(chave, {}), reqCtx(chave));
+    try {
+      // Não abrir 59 processos de psql no aquecimento. Só a resposta de leitura
+      // é simulada. Cada chamada percorre o POST e o contador reais.
+      const ausente = vi.spyOn(FakeQuery.prototype, "maybeSingle")
+        .mockResolvedValue({ data: null, error: null });
+      try {
+        for (let i = 1; i <= 59; i++) {
+          expect((await consultar(token)).status).toBe(404);
+        }
+        expect(ausente).toHaveBeenCalledTimes(59);
+      } finally {
+        ausente.mockRestore();
+      }
+
+      // A 60ª, a de outro token e a do novo minuto usam o banco da suíte.
+      const antes = vi.mocked(createAdminClient).mock.calls.length;
+      const ultima = await consultar(token);
+      expect(ultima.status).toBe(404);
+      expect(await ultima.json()).toMatchObject({ error: { code: "not_found" } });
+      expect(createAdminClient).toHaveBeenCalledTimes(antes + 1);
+
+      for (const instante of [inicio, inicio + 59_999]) {
+        relogio.mockReturnValue(instante);
+        const req = jsonReq(token, {});
+        const res = await POST(req, reqCtx(token));
+        expect(res.status).toBe(429);
+        expect(res.headers.get("Retry-After")).toBe("60");
+        expect(await res.json()).toMatchObject({ error: { code: "rate_limited" } });
+        expect(req.bodyUsed).toBe(false);
+        expect(createAdminClient).toHaveBeenCalledTimes(antes + 1);
+      }
+
+      expect((await consultar(randomUUID())).status).toBe(404);
+      expect(createAdminClient).toHaveBeenCalledTimes(antes + 2);
+      relogio.mockReturnValue(inicio + 60_000);
+      expect((await consultar(token)).status).toBe(404);
+      expect(createAdminClient).toHaveBeenCalledTimes(antes + 3);
+    } finally {
+      relogio.mockRestore();
+    }
+  });
 });
 
 describe("POST /api/v1/webhooks/in/[token] — Respondi (payload aninhado, achado 2026-08-25)", () => {

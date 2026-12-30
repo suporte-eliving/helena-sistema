@@ -52,7 +52,7 @@ export async function PUT(req: NextRequest): Promise<Response> {
   const authz = await requireRole("admin", { requestId, resource: "marca_dossie" });
   if (!authz.ok) return authz.response;
 
-  const lido = dossieMarcaInputSchema.safeParse(await req.json().catch(() => ({})));
+  const lido = dossieMarcaInputSchema.strict().safeParse(await req.json().catch(() => null));
   if (!lido.success) {
     return fail("validation_failed", lido.error.issues[0]?.message ?? "Dados inválidos.", 422, {
       requestId,
@@ -63,38 +63,28 @@ export async function PUT(req: NextRequest): Promise<Response> {
   const agora = new Date().toISOString();
   const { approve, ...campos } = lido.data;
 
-  const payload = {
-    organization_id: authz.org.orgId,
-    purpose: campos.purpose ?? null,
-    positioning: campos.positioning ?? null,
-    brand_promise: campos.brand_promise ?? null,
-    target_audience: campos.target_audience ?? null,
-    archetype: campos.archetype ?? null,
-    tone_of_voice: campos.tone_of_voice ?? null,
-    recommended_vocabulary: campos.recommended_vocabulary ?? null,
-    forbidden_words: campos.forbidden_words ?? null,
-    key_differentials: campos.key_differentials ?? null,
-    common_objections: campos.common_objections ?? null,
-    social_proof: campos.social_proof ?? null,
-    flagship_offer: campos.flagship_offer ?? null,
-    default_cta: campos.default_cta ?? null,
-    palette_json: campos.palette_json ?? null,
-    typography_json: campos.typography_json ?? null,
-    ...(approve === true
-      ? { approved_at: agora, approved_by: authz.user.id }
-      : approve === false
-        ? { approved_at: null, approved_by: null }
-        : {}),
+  const semConteudo = Object.keys(campos).length === 0;
+  if (semConteudo && approve !== false) {
+    return fail("validation_failed", "Informe os campos do dossiê.", 422, { requestId });
+  }
+  // Pausar não deve gravar as alterações do formulário. Um rascunho nunca
+  // herda a autorização que pertencia ao texto anteriormente aprovado.
+  const alteracao = {
+    approved_at: approve === true ? agora : null,
+    approved_by: approve === true ? authz.user.id : null,
     updated_at: agora,
   };
+  const tabela = supabase.from("organization_brand_identities");
+  const gravacao = semConteudo
+    ? tabela.update(alteracao).eq("organization_id", authz.org.orgId)
+    : tabela.upsert(
+        { organization_id: authz.org.orgId, ...campos, ...alteracao },
+        { onConflict: "organization_id" },
+      );
+  const { data, error } = await gravacao.select("*").maybeSingle();
 
-  const { data, error } = await supabase
-    .from("organization_brand_identities")
-    .upsert(payload, { onConflict: "organization_id" })
-    .select("*")
-    .single();
-
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+  if (error) return fail("internal_error", "Não foi possível gravar o dossiê.", 500, { requestId });
+  if (!data) return fail("not_found", "Dossiê não encontrado.", 404, { requestId });
 
   const prontidao = calcularProntidaoDossie(data as unknown as DossieMarcaRegistro);
   audit({

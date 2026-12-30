@@ -53,13 +53,13 @@ export default async function AgentsListPage() {
   const idioma = user.idioma;
 
   return (
-    <div className="flex h-full flex-col gap-6 p-6">
+    <div className="flex h-full min-w-0 flex-col gap-6 md:p-2">
       <header className="flex flex-wrap items-end justify-between gap-2">
-        <div>
+        <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">
             {traduzir("Agentes de IA", idioma)}
           </h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="max-w-3xl text-sm text-muted-foreground">
             {traduzir("Configure o comportamento dos agentes que respondem no WhatsApp.", idioma)}
           </p>
         </div>

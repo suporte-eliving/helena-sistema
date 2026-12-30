@@ -77,7 +77,7 @@ function BotaoVoltar({
           "Os seus dados seguem intactos: a cópia de segurança feita antes da tentativa continua guardada no servidor.",
         )}
       </p>
-      {erro && <p className="mt-3 text-sm text-error-fg">{erro}</p>}
+      {erro && <p role="alert" className="mt-3 text-sm text-error-fg">{erro}</p>}
     </>
   );
 }
@@ -942,7 +942,7 @@ function BotaoAtualizar({
           )}
         </span>
       </div>
-      {erro && <p className="mt-3 text-sm text-error-fg">{erro}</p>}
+      {erro && <p role="alert" className="mt-3 text-sm text-error-fg">{erro}</p>}
     </>
   );
 }
@@ -1050,7 +1050,7 @@ function BotaoForcar({
           )}
         </span>
       </div>
-      {erro && <p className="mt-3 text-sm text-error-fg">{erro}</p>}
+      {erro && <p role="alert" className="mt-3 text-sm text-error-fg">{erro}</p>}
     </>
   );
 }
@@ -1120,9 +1120,9 @@ function Layout({
 }) {
   const t = useT();
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-6 p-6">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight">
+        <h1 className="text-balance text-2xl font-semibold tracking-tight">
           {titulo ?? t("Atualização do sistema")}
         </h1>
       </header>
@@ -1200,7 +1200,7 @@ function InstalledVersion() {
   const identity = data.identity;
   return (
     <section className="rounded-md border p-3 text-sm" aria-label={t("Versão instalada")}>
-      <p className="font-medium">
+      <p className="font-medium tabular-nums">
         {t("Versão instalada")}: {semV(data.current_version) || t("Ainda não confirmada")}
         {identity?.customized === true ? ` · ${t("Personalizada")}` : ""}
       </p>
@@ -1241,7 +1241,7 @@ function InstalledVersion() {
         </p>
       )}
       {data.is_owner && identity?.confirmed_at && (
-        <p className="mt-1">
+        <p className="mt-1 tabular-nums">
           {t("Última confirmação")}: {new Date(identity.confirmed_at).toLocaleString()}
         </p>
       )}

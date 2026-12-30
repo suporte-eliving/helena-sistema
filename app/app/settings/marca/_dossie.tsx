@@ -1,10 +1,21 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useT } from "@/hooks/i18n/useT";
@@ -79,12 +90,12 @@ function rotuloDoItem(
   }
 }
 
-export function AbaDossieDaMarca() {
+export function AbaDossieDaMarca({ orgId }: { orgId: string }) {
   const t = useT();
   const qc = useQueryClient();
 
   const consulta = useQuery({
-    queryKey: ["marca", "dossie"],
+    queryKey: ["marca", "dossie", orgId],
     queryFn: async () =>
       (await apiClient.get<{ data: RespostaDossie }>("/api/v1/marca/dossie")).data,
   });
@@ -106,8 +117,9 @@ export function AbaDossieDaMarca() {
   const [tipografia, setTipografia] = useState<BrandTypography>(TIPOGRAFIA_INICIAL);
   const [hidratado, setHidratado] = useState(false);
 
-  useEffect(() => {
-    if (hidratado || !consulta.data) return;
+  // Inicializa uma única vez por empresa, antes de mostrar os campos editáveis.
+  // Atualizações da consulta não devem descartar o texto digitado.
+  if (!hidratado && consulta.data) {
     const d = consulta.data.dossie;
     if (d) {
       setPurpose(d.purpose ?? "");
@@ -127,7 +139,7 @@ export function AbaDossieDaMarca() {
       if (d.typography_json) setTipografia(d.typography_json);
     }
     setHidratado(true);
-  }, [consulta.data, hidratado]);
+  }
 
   const carregarPresetELiving = () => {
     setPurpose(DOSSIE_ELIVING_PADRAO.purpose ?? "");
@@ -145,15 +157,19 @@ export function AbaDossieDaMarca() {
     setDefaultCta(DOSSIE_ELIVING_PADRAO.default_cta ?? "");
     if (DOSSIE_ELIVING_PADRAO.palette_json) setPaleta(DOSSIE_ELIVING_PADRAO.palette_json);
     if (DOSSIE_ELIVING_PADRAO.typography_json) setTipografia(DOSSIE_ELIVING_PADRAO.typography_json);
-    toast.success(t("Base oficial carregada nos campos. Revise e salve para gravar."));
+    toast.success(t("Exemplo carregado no formulário. Revise os campos antes de salvar."));
   };
 
   const podeSalvar = hidratado && !consulta.isPending && !consulta.isError;
 
+  type AcaoDossie = "aprovar" | "rascunho" | "pausar";
   const salvar = useMutation({
-    mutationFn: async (aprovar: boolean | undefined) => {
+    mutationFn: async (acao: AcaoDossie) => {
       if (!hidratado || consulta.isPending || consulta.isError) {
         throw new Error(t("Aguarde o carregamento do dossiê antes de salvar."));
+      }
+      if (acao === "pausar") {
+        return apiClient.put("/api/v1/marca/dossie", { approve: false });
       }
       return apiClient.put("/api/v1/marca/dossie", {
         purpose: purpose || null,
@@ -171,15 +187,17 @@ export function AbaDossieDaMarca() {
         default_cta: defaultCta || null,
         palette_json: paleta,
         typography_json: tipografia,
-        ...(aprovar !== undefined ? { approve: aprovar } : {}),
+        approve: acao === "aprovar",
       });
     },
-    onSuccess: (_res, aprovar) => {
-      void qc.invalidateQueries({ queryKey: ["marca", "dossie"] });
+    onSuccess: (_res, acao) => {
+      void qc.invalidateQueries({ queryKey: ["marca", "dossie", orgId] });
       toast.success(
-        aprovar === true
+        acao === "aprovar"
           ? t("Dossiê aprovado e ativo nos agentes de IA.")
-          : t("Rascunho do dossiê salvo."),
+          : acao === "pausar"
+            ? t("Uso do dossiê na IA pausado. O formulário não foi salvo.")
+            : t("Rascunho do dossiê salvo."),
       );
     },
     onError: showApiError,
@@ -187,9 +205,9 @@ export function AbaDossieDaMarca() {
 
   const desabilitarSalvar = !podeSalvar || salvar.isPending;
 
-  const handleSalvar = (aprovar: boolean | undefined) => {
+  const handleSalvar = (acao: AcaoDossie) => {
     if (!podeSalvar || salvar.isPending) return;
-    salvar.mutate(aprovar);
+    salvar.mutate(acao);
   };
 
   if (consulta.isPending) {
@@ -201,9 +219,9 @@ export function AbaDossieDaMarca() {
       >
         <section className="rounded-lg border border-border bg-surface-elevated p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-2">
-              <Skeleton className="h-5 w-64" />
-              <Skeleton className="h-3.5 w-80" />
+            <div className="min-w-0 space-y-2">
+              <Skeleton className="h-5 w-64 max-w-full" />
+              <Skeleton className="h-3.5 w-80 max-w-full" />
             </div>
             <Skeleton className="h-8 w-44" />
           </div>
@@ -233,10 +251,10 @@ export function AbaDossieDaMarca() {
       <div className="flex max-w-4xl flex-col gap-4" data-testid="aba-dossie-marca">
         <section
           role="alert"
-          className="flex flex-col gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm"
+          className="flex flex-col gap-3 rounded-lg border border-error/40 bg-error-bg p-4 text-sm"
         >
           <div className="space-y-1">
-            <h2 className="font-semibold text-destructive">
+            <h2 className="font-semibold text-error-fg">
               {t("Não foi possível carregar o dossiê da marca")}
             </h2>
             <p className="text-xs text-text-muted">
@@ -244,7 +262,7 @@ export function AbaDossieDaMarca() {
                 "Para evitar a perda de dados já cadastrados, o salvamento fica bloqueado até que o dossiê seja carregado com sucesso.",
               )}
             </p>
-            {detalheErro && <p className="text-xs text-destructive/90">{detalheErro}</p>}
+            {detalheErro && <p className="text-xs text-error-fg">{detalheErro}</p>}
           </div>
           <div>
             <Button
@@ -277,7 +295,7 @@ export function AbaDossieDaMarca() {
       <section className="rounded-lg border border-border bg-surface-elevated p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold">
+            <h2 className="text-base font-semibold tabular-nums">
               {t("Prontidão Estratégica da Marca")} ({prontidao.preenchidos}/16)
             </h2>
             <p className="text-xs text-text-muted">
@@ -286,21 +304,46 @@ export function AbaDossieDaMarca() {
                 : t("Enquanto não aprovado, este dossiê fica em rascunho e não altera o atendimento da IA.")}
             </p>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={desabilitarSalvar}
-            onClick={carregarPresetELiving}
-            data-testid="btn-preset-eliving"
-          >
-            {t("Carregar base oficial eLiving")}
-          </Button>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={desabilitarSalvar}
+                data-testid="btn-preset-eliving"
+              >
+                {t("Ver dossiê de exemplo")}
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{t("Usar o exemplo da eLiving?")}</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {t("O exemplo substituirá os textos, as cores e a tipografia do formulário. Alterações não salvas serão perdidas. O dossiê gravado só muda quando você salvar.")}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <p className="text-sm text-text-muted">{DOSSIE_ELIVING_PADRAO.purpose}</p>
+              <AlertDialogFooter>
+                <AlertDialogCancel>{t("Cancelar")}</AlertDialogCancel>
+                <AlertDialogAction disabled={desabilitarSalvar} onClick={carregarPresetELiving}>
+                  {t("Preencher formulário")}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </div>
 
-        <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-surface">
+        <div
+          role="progressbar"
+          aria-valuenow={prontidao.preenchidos}
+          aria-valuemin={0}
+          aria-valuemax={16}
+          aria-label={t("Prontidão Estratégica da Marca")}
+          className="mt-3 h-2 w-full overflow-hidden rounded-full bg-surface"
+        >
           <div
-            className="h-full rounded-full bg-accent transition-all"
+            className="h-full rounded-full bg-accent transition-[width] duration-200 ease-out"
             style={{ width: `${pct}%` }}
           />
         </div>
@@ -326,7 +369,7 @@ export function AbaDossieDaMarca() {
             rows={3}
             value={purpose}
             onChange={(e) => setPurpose(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -335,7 +378,7 @@ export function AbaDossieDaMarca() {
             rows={3}
             value={positioning}
             onChange={(e) => setPositioning(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -344,7 +387,7 @@ export function AbaDossieDaMarca() {
             rows={2}
             value={brandPromise}
             onChange={(e) => setBrandPromise(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -353,7 +396,7 @@ export function AbaDossieDaMarca() {
             rows={2}
             value={targetAudience}
             onChange={(e) => setTargetAudience(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -362,7 +405,7 @@ export function AbaDossieDaMarca() {
             type="text"
             value={archetype}
             onChange={(e) => setArchetype(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -371,7 +414,7 @@ export function AbaDossieDaMarca() {
             type="text"
             value={toneOfVoice}
             onChange={(e) => setToneOfVoice(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -380,7 +423,7 @@ export function AbaDossieDaMarca() {
             rows={2}
             value={recommendedVocabulary}
             onChange={(e) => setRecommendedVocabulary(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -389,7 +432,7 @@ export function AbaDossieDaMarca() {
             rows={2}
             value={forbiddenWords}
             onChange={(e) => setForbiddenWords(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -398,7 +441,7 @@ export function AbaDossieDaMarca() {
             rows={2}
             value={keyDifferentials}
             onChange={(e) => setKeyDifferentials(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -407,7 +450,7 @@ export function AbaDossieDaMarca() {
             rows={2}
             value={commonObjections}
             onChange={(e) => setCommonObjections(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -416,7 +459,7 @@ export function AbaDossieDaMarca() {
             rows={2}
             value={socialProof}
             onChange={(e) => setSocialProof(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -425,7 +468,7 @@ export function AbaDossieDaMarca() {
             rows={2}
             value={flagshipOffer}
             onChange={(e) => setFlagshipOffer(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-muted md:col-span-2">
@@ -434,7 +477,7 @@ export function AbaDossieDaMarca() {
             type="text"
             value={defaultCta}
             onChange={(e) => setDefaultCta(e.target.value)}
-            className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
       </section>
@@ -523,7 +566,7 @@ export function AbaDossieDaMarca() {
               type="text"
               value={tipografia.heading_font}
               onChange={(e) => setTipografia({ ...tipografia, heading_font: e.target.value })}
-              className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+              className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             />
           </label>
           <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -532,25 +575,44 @@ export function AbaDossieDaMarca() {
               type="text"
               value={tipografia.body_font}
               onChange={(e) => setTipografia({ ...tipografia, body_font: e.target.value })}
-              className="rounded-md border border-border bg-surface p-2 text-sm text-text"
+              className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             />
           </label>
         </div>
       </section>
 
       <div className="flex flex-wrap items-center gap-3">
+        {prontidao.aprovado ? (
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button type="button" variant="outline" disabled={desabilitarSalvar}>
+                {t("Salvar rascunho")}
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{t("Salvar rascunho e pausar o uso na IA?")}</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {t("O rascunho substituirá a versão aprovada. Os agentes deixarão de usar o dossiê até uma nova aprovação.")}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>{t("Cancelar")}</AlertDialogCancel>
+                <AlertDialogAction disabled={desabilitarSalvar} onClick={() => handleSalvar("rascunho")}>
+                  {t("Salvar e pausar")}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        ) : (
+          <Button type="button" variant="outline" disabled={desabilitarSalvar} onClick={() => handleSalvar("rascunho")}>
+            {t("Salvar rascunho")}
+          </Button>
+        )}
         <Button
           type="button"
-          variant="outline"
           disabled={desabilitarSalvar}
-          onClick={() => handleSalvar(undefined)}
-        >
-          {t("Salvar rascunho")}
-        </Button>
-        <Button
-          type="button"
-          disabled={desabilitarSalvar}
-          onClick={() => handleSalvar(true)}
+          onClick={() => handleSalvar("aprovar")}
           data-testid="btn-aprovar-dossie"
         >
           {t("Salvar e aprovar para a IA")}
@@ -560,7 +622,7 @@ export function AbaDossieDaMarca() {
             type="button"
             variant="ghost"
             disabled={desabilitarSalvar}
-            onClick={() => handleSalvar(false)}
+            onClick={() => handleSalvar("pausar")}
           >
             {t("Pausar uso na IA")}
           </Button>

@@ -22,10 +22,10 @@ export default async function LgpdRequestsPage() {
   const t = (texto: string) => traduzir(texto, idioma);
 
   return (
-    <div className="flex h-full flex-col gap-6 md:p-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{t("Solicitações LGPD")}</h1>
-        <p className="text-sm text-muted-foreground">
+    <div className="mx-auto flex h-full w-full max-w-5xl flex-col gap-6 p-4 sm:p-6">
+      <header className="space-y-1">
+        <h1 className="text-balance text-2xl font-semibold tracking-tight">{t("Solicitações LGPD")}</h1>
+        <p className="max-w-2xl text-sm text-muted-foreground">
           {t("Anonimizações e solicitações de dados de titulares. Apenas admins.")}
         </p>
       </header>

@@ -145,8 +145,8 @@ describe("sintetizar-google-chirp3 — catálogo, WAV e motor de síntese do Mae
     expect(lerPreferenciaDeVozDoMaestro(null)).toEqual({
       voiceName: "Kore",
       speakingRate: 1,
-      autoListen: true,
-      alwaysSpeak: true,
+      autoListen: false,
+      alwaysSpeak: false,
     });
 
     expect(
@@ -175,8 +175,8 @@ describe("sintetizar-google-chirp3 — catálogo, WAV e motor de síntese do Mae
     ).toEqual({
       voiceName: "Aoede",
       speakingRate: 0.75,
-      autoListen: true,
-      alwaysSpeak: true,
+      autoListen: false,
+      alwaysSpeak: false,
     });
 
     expect(
@@ -299,45 +299,15 @@ describe("sintetizar-google-chirp3 — catálogo, WAV e motor de síntese do Mae
     expect(insertsLlmCalls[0]?.model).toBe("gemini-2.5-pro-preview-tts");
   });
 
-  it("faz fallback para OpenAI TTS (openai_tts_fallback) quando não há chave Google e ignora openai-assinatura", async () => {
-    const mp3OpenAi = Buffer.from("ID3-openai-fallback-mp3");
-    const { admin, insertsLlmCalls } = criarAdminMock({
-      settings: { maestro_voice: { voice_name: "Aoede", speaking_rate: 1.05 } },
-      credentials: [
-        criarCredencialCifrada("openai-assinatura", '{"access_token":"tok"}'),
-        criarCredencialCifrada("openai", "sk-proj-chaveOpenAiReal5678"),
-      ],
-    });
-
-    const fetchMock = vi.fn<typeof fetch>(async (url, init) => {
-      expect(String(url)).toBe("https://api.openai.com/v1/audio/speech");
-      const headers = init?.headers as Record<string, string>;
-      expect(headers.Authorization).toBe("Bearer sk-proj-chaveOpenAiReal5678");
-      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
-      expect(body.model).toBe("gpt-4o-mini-tts");
-      expect(body.voice).toBe("nova");
-      expect(body.response_format).toBe("mp3");
-      expect(body.speed).toBe(1.05);
-
-      return new Response(mp3OpenAi, {
-        status: 200,
-        headers: { "Content-Type": "audio/mpeg" },
-      });
-    });
-
-    const res = await sintetizarVozDoMaestro(admin, "org-3", {
-      texto: "Três compromissos confirmados para amanhã cedo.",
-      fetchImpl: fetchMock,
-    });
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(res).not.toBeNull();
-    expect(res?.engineUsed).toBe("openai_tts_fallback");
-    expect(res?.voiceName).toBe("nova");
-    expect(res?.mimeType).toBe("audio/mpeg");
-    expect(res?.audio.equals(mp3OpenAi)).toBe(true);
-    expect(insertsLlmCalls).toHaveLength(1);
-    expect(insertsLlmCalls[0]?.provider).toBe("openai");
-    expect(insertsLlmCalls[0]?.purpose).toBe("sintese_de_voz");
+  it("não usa OpenAI nem ElevenLabs quando Google está ausente", async () => {
+    const {admin, insertsLlmCalls} = criarAdminMock({credentials: [
+      criarCredencialCifrada("openai", "sk-test"),
+      criarCredencialCifrada("openai-assinatura", "assinatura-teste"),
+      criarCredencialCifrada("elevenlabs", "eleven-test"),
+    ]});
+    const fetchMock = vi.fn<typeof fetch>();
+    expect(await sintetizarVozDoMaestro(admin, "org-1", {texto: "Olá", fetchImpl: fetchMock})).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(insertsLlmCalls).toHaveLength(0);
   });
 });

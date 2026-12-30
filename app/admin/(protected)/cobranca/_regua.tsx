@@ -40,12 +40,24 @@ export function ReguaDaCobranca({ tolerancia }: { tolerancia: number }) {
 
   return (
     <Card className="max-w-2xl space-y-4 p-6">
-      <div className="space-y-1">
+      <div className="space-y-1.5">
         <Label htmlFor="tolerancia">{t("Dias de tolerância")}</Label>
-        <Input id="tolerancia" type="number" min={MINIMO} max={MAXIMO} value={dias} onChange={(e) => setDias(e.target.value)} className="w-28" />
-        <p className="text-xs text-muted-foreground">{t("De 5 a 30 dias. Abaixo de 5, quem paga boleto na sexta seria suspenso antes de o pagamento compensar.")}</p>
+        <Input
+          id="tolerancia"
+          type="number"
+          min={MINIMO}
+          max={MAXIMO}
+          value={dias}
+          onChange={(e) => setDias(e.target.value)}
+          className="w-28 tabular-nums"
+          aria-invalid={!valido}
+          aria-describedby="tolerancia-ajuda"
+        />
+        <p id="tolerancia-ajuda" className="text-xs text-muted-foreground">
+          {t("De 5 a 30 dias. Abaixo de 5, quem paga boleto na sexta seria suspenso antes de o pagamento compensar.")}
+        </p>
       </div>
-      <ol className="space-y-1 text-sm">
+      <ol className="space-y-1.5 text-sm tabular-nums">
         <li>{t("Dia 0: aviso de pagamento não identificado, com o link para pagar.")}</li>
         <li>{t("Dia {n}: aviso final, com a data da suspensão.").replace("{n}", String(efetivo - 2))}</li>
         <li>{t("Dia {n} (e pelo menos 48 horas depois do aviso final): a empresa é suspensa.").replace("{n}", String(efetivo))}</li>

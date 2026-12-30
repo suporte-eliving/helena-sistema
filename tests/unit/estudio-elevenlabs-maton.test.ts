@@ -4,6 +4,16 @@ import path from "node:path";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as Ambiente from "@/lib/env";
+
+vi.mock("@/lib/env", async (importOriginal) => {
+  const real = await importOriginal<typeof Ambiente>();
+  return {
+    ...real,
+    env: { ...real.env, ESTUDIO_PROXY_SECRET: "assinatura-sintetica-de-teste-local-0001" },
+  };
+});
+
 const adminMockState = vi.hoisted(() => ({
   credSafeRows: [] as Record<string, unknown>[],
   credRows: [] as Record<string, unknown>[],

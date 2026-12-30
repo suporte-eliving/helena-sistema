@@ -11,6 +11,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  autorizar: vi.fn(),
+  consultarCanal: vi.fn(),
+  consultarProvedor: vi.fn(),
   createSession: vi.fn(),
   deleteSession: vi.fn(),
   listSessions: vi.fn(),
@@ -27,7 +30,7 @@ const mocks = vi.hoisted(() => ({
 }));
 const ORG = "11111111-1111-4111-8111-111111111111";
 vi.mock("@/lib/auth/require-role", () => ({
-  requireRole: async () => ({ ok: true, user: { id: "admin" }, org: { orgId: ORG } }),
+  requireRole: mocks.autorizar,
 }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
 vi.mock("@/lib/voice/guarda", () => ({ exigirVozLigada: mocks.guarda }));
@@ -40,12 +43,16 @@ vi.mock("@/lib/env", () => ({
   },
 }));
 vi.mock("@/lib/wacalls/client", () => ({
-  getWacallsClient: () => mocks,
+  getWacallsClient: () => {
+    mocks.consultarProvedor();
+    return mocks;
+  },
   wacallsFriendlyError: () => "Falha no serviço de voz.",
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: () => {
+      mocks.consultarCanal();
       const query = {
         select: () => query,
         eq: () => query,
@@ -72,6 +79,11 @@ vi.mock("@/lib/supabase/server", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.autorizar.mockResolvedValue({
+    ok: true,
+    user: { id: "admin", idioma: "pt-BR" },
+    org: { orgId: ORG },
+  });
   mocks.canal = null;
   mocks.inseridas = [];
   mocks.atualizadas = [];
@@ -86,7 +98,9 @@ const NOME = `org_${ORG}`;
 function noWacalls(id: string, over: Partial<{ name: string; jid: string; paired: boolean; state: string }> = {}) {
   return { id, name: NOME, jid: "", state: "qr", paired: false, ...over };
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 function pedido(body: unknown) {
   return new Request("http://crm.invalid/api/v1/voice/sessions/pair", {
@@ -401,4 +415,68 @@ it("QR vencido encerra a espera — mas só o da sessão cujo QR está na tela",
   const texto = await (await GET()).text();
   const tipos = [...texto.matchAll(/"type":"(\w+)"/g)].map((m) => m[1]);
   expect(tipos).toEqual(["qr", "expired"]);
+});
+
+describe("empresa declarada na abertura dos eventos de pareamento", () => {
+  const outra = "22222222-2222-4222-8222-222222222222";
+  const eventos = (query: string) => new Request("https://crm.invalid/api/v1/voice/events" + query);
+
+  it.each([
+    ["?org_da_aba=", 400],
+    ["?org_da_aba=empresa", 400],
+    ["?org_da_aba=" + ORG + "&org_da_aba=" + ORG, 400],
+    ["?org_da_aba=" + ORG + "&org_da_aba=" + outra, 400],
+    ["?org_da_aba=" + outra, 409],
+  ] as const)("rejeita %s antes de consultar o canal ou o serviço", async (query, status) => {
+    const rede = vi.fn();
+    vi.stubGlobal("fetch", rede);
+    const { GET } = await import("@/app/api/v1/voice/events/route");
+    const res = await GET(eventos(query));
+    expect(res.status).toBe(status);
+    expect((await res.json()).error.code).toBe(status === 409 ? "org_divergente" : "invalid_request");
+    expect(mocks.autorizar).toHaveBeenCalledWith("admin", expect.objectContaining({
+      allowPlatformAdmin: true,
+      resource: "channel_sessions",
+    }));
+    expect(mocks.consultarCanal).not.toHaveBeenCalled();
+    expect(mocks.consultarProvedor).not.toHaveBeenCalled();
+    expect(rede).not.toHaveBeenCalled();
+  });
+
+  it.each([401, 403])("sem acesso, nem o UUID correto contorna a recusa %i", async (status) => {
+    mocks.autorizar.mockResolvedValueOnce({ ok: false, response: new Response(null, { status }) });
+    const rede = vi.fn();
+    vi.stubGlobal("fetch", rede);
+    const { GET } = await import("@/app/api/v1/voice/events/route");
+    expect((await GET(eventos("?org_da_aba=" + ORG))).status).toBe(status);
+    expect(mocks.consultarCanal).not.toHaveBeenCalled();
+    expect(mocks.consultarProvedor).not.toHaveBeenCalled();
+    expect(rede).not.toHaveBeenCalled();
+  });
+
+  it.each(["", "?org_da_aba=" + ORG])("mantém o relay autorizado sem parâmetro ou com o UUID da sessão (%s)", async (query) => {
+    const rede = vi.fn(async () => new Response(""));
+    vi.stubGlobal("fetch", rede);
+    const { GET } = await import("@/app/api/v1/voice/events/route");
+    const res = await GET(eventos(query));
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain(": conectado");
+    expect(rede).toHaveBeenCalledExactlyOnceWith("http://voz.invalid/api/events", expect.any(Object));
+  });
+
+  it("uma reconexão da mesma aba revalida a sessão antes de abrir outra stream", async () => {
+    const rede = vi.fn(async () => new Response(""));
+    vi.stubGlobal("fetch", rede);
+    const { GET } = await import("@/app/api/v1/voice/events/route");
+    const query = "?org_da_aba=" + ORG;
+    expect(await (await GET(eventos(query))).text()).toContain(": conectado");
+    mocks.autorizar.mockResolvedValueOnce({
+      ok: true,
+      user: { id: "admin", idioma: "pt-BR" },
+      org: { orgId: outra },
+    });
+    expect((await GET(eventos(query))).status).toBe(409);
+    expect(mocks.autorizar).toHaveBeenCalledTimes(2);
+    expect(rede).toHaveBeenCalledTimes(1);
+  });
 });

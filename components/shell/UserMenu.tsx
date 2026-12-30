@@ -33,15 +33,22 @@ export function UserMenu() {
   const [isPending, startTransition] = useTransition();
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-1 md:gap-1.5">
       <SeletorDeIdioma />
       <ThemeToggle />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="rounded-full" aria-label={`${t("Menu do usuário")}: ${initials(user.full_name, user.email)}`}>
-            <Avatar className="h-8 w-8">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="rounded-full"
+            aria-label={`${t("Menu do usuário")}: ${initials(user.full_name, user.email)}`}
+          >
+            <Avatar className="h-8 w-8 ring-1 ring-border">
               {user.avatar_url && <AvatarImage src={user.avatar_url} alt="" />}
-              <AvatarFallback>{initials(user.full_name, user.email)}</AvatarFallback>
+              <AvatarFallback className="bg-surface-elevated text-xs font-semibold text-text">
+                {initials(user.full_name, user.email)}
+              </AvatarFallback>
             </Avatar>
           </Button>
         </DropdownMenuTrigger>

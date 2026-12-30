@@ -20,7 +20,7 @@ export function TabNav({ basePath, tabs }: TabNavProps) {
   const pathname = usePathname();
 
   return (
-    <div className="flex gap-0 border-b">
+    <nav className="flex gap-1 overflow-x-auto border-b border-border" aria-label={t("Tenants")}>
       {tabs.map((tab) => {
         const href = basePath + tab.href;
         // Overview matches exactly; others match as prefix
@@ -28,31 +28,37 @@ export function TabNav({ basePath, tabs }: TabNavProps) {
           ? pathname === basePath || pathname === basePath + "/"
           : pathname.startsWith(href);
 
+        if (tab.disabled) {
+          return (
+            <span
+              key={tab.label}
+              aria-disabled="true"
+              className="-mb-px inline-flex shrink-0 cursor-not-allowed items-center border-b-2 border-transparent px-4 py-2.5 text-sm font-medium whitespace-nowrap text-muted-foreground"
+            >
+              {t(tab.label)}
+              <span className="ml-1.5 text-xs font-normal text-text-subtle">
+                {t("em breve")}
+              </span>
+            </span>
+          );
+        }
+
         return (
           <Link
             key={tab.label}
-            href={tab.disabled ? "#" : href}
-            aria-disabled={tab.disabled}
+            href={href}
+            aria-current={isActive ? "page" : undefined}
             className={[
-              "px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors",
-              tab.disabled
-                ? "cursor-not-allowed text-muted-foreground border-transparent"
-                : isActive
-                  ? "border-foreground text-foreground"
-                  : "border-transparent text-muted-foreground hover:text-foreground hover:border-muted-foreground/40",
-            ]
-              .filter(Boolean)
-              .join(" ")}
+              "-mb-px inline-flex shrink-0 items-center border-b-2 px-4 py-2.5 text-sm font-medium whitespace-nowrap transition-[color,border-color] duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+              isActive
+                ? "border-accent text-foreground"
+                : "border-transparent text-muted-foreground hover:border-border-strong hover:text-foreground",
+            ].join(" ")}
           >
             {t(tab.label)}
-            {tab.disabled && (
-              <span className="ml-1.5 text-[10px] font-normal opacity-60">
-                {t("em breve")}
-              </span>
-            )}
           </Link>
         );
       })}
-    </div>
+    </nav>
   );
 }

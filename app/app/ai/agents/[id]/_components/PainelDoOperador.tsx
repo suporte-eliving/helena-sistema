@@ -76,7 +76,7 @@ function ComoOPapelEstaIndo({ agentId }: { agentId: string | null }) {
   }
 
   return (
-    <Card className="space-y-2 p-4" data-testid="operador-como-esta-indo">
+    <Card className="space-y-2 p-4 tabular-nums" data-testid="operador-como-esta-indo">
       <h4 className="text-sm font-medium">
         {t("Como está indo (últimos")} {dias} {t("dias)")}
       </h4>
@@ -115,7 +115,7 @@ export function PainelDoOperador(props: Props) {
   const desabilitado = props.disabled ?? false;
 
   return (
-    <div className="space-y-4">
+    <div className="max-w-4xl space-y-4">
       {props.enabled ? <ComoOPapelEstaIndo agentId={props.agentId} /> : null}
       <Card className="space-y-3 p-4">
         <div className="flex items-start gap-3">

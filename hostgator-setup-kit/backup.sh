@@ -3,8 +3,10 @@
 # Supabase free NÃO tem backup automático — rode isto num cron diário.
 #
 #   crontab -e →  0 3 * * *  cd /caminho/deskcommcrm && bash hostgator-setup-kit/backup.sh
-source "$(dirname "$0")/_common.sh"
+diretorio_kit="$(cd "$(dirname "$0")" && pwd)"
+source "$diretorio_kit/_common.sh"
 enter_project
+consulta_acl="$diretorio_kit/backup-permissoes-v1.sql"
 
 BACKUP_DIR="${BACKUP_DIR:-$PROJECT_DIR/backups}"
 # Backup é o banco inteiro, a sessão do WhatsApp (quem a lê fala pelo número da
@@ -36,14 +38,32 @@ step "Dump do banco → $BACKUP_DIR/db-$ts.sql.gz"
 #   2. o pipe sai com zero mas o arquivo não se lê: `gzip -t` percorre o arquivo
 #      inteiro e confere o CRC. BACKUP QUE NINGUÉM CONSEGUE LER NÃO É BACKUP.
 parcial_db="$BACKUP_DIR/.db-$ts.sql.gz.parcial"
-if ! pg_container postgres:17-alpine pg_dump "$(url_do_schema)" --no-owner --no-privileges \
-     | gzip > "$parcial_db"; then
+# GRANT e REVOKE acompanham os objetos. O dono continua sendo o da
+# conexão de restauração. O comentário não executa SQL.
+if ! acl_origem="$(manifesto_de_permissoes "$consulta_acl" "$(url_do_schema)")"; then
+  die "Não consegui conferir as permissões do banco. Nenhum backup novo foi publicado."
+fi
+if ! {
+  printf '%s\n' "-- helena-permissoes-v1 $acl_origem" &&
+    pg_container postgres:17-alpine pg_dump "$(url_do_schema)" --no-owner | {
+      # Um gzip contendo só o registro de permissões também passaria no CRC.
+      IFS= read -r primeira_linha || exit 1
+      printf '%s\n' "$primeira_linha"
+      cat
+    }
+} | gzip > "$parcial_db"; then
   rm -f "$parcial_db"
   die "o dump do banco falhou no meio (disco cheio? pg_dump interrompido?) — removi o arquivo incompleto. Sem backup válido, não siga com atualização."
 fi
 if ! gzip -t "$parcial_db" 2>/dev/null; then
   rm -f "$parcial_db"
   die "o dump do banco saiu corrompido (gzip -t reprovou) — removi o arquivo para ninguém confiar nele. Sem backup válido, não siga com atualização."
+fi
+# Não publicar uma cópia tirada enquanto as permissões estavam mudando.
+if ! acl_final="$(manifesto_de_permissoes "$consulta_acl" "$(url_do_schema)")" ||
+   [ "$acl_origem" != "$acl_final" ]; then
+  rm -f "$parcial_db"
+  die "A leitura das permissões mudou durante o backup ou falhou. Confira o banco e repita a cópia."
 fi
 mv "$parcial_db" "$BACKUP_DIR/db-$ts.sql.gz"
 c_grn "✓ banco: $(du -h "$BACKUP_DIR/db-$ts.sql.gz" | awk '{print $1}') (conferido)"

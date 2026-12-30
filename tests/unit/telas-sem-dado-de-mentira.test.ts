@@ -143,24 +143,33 @@ function resolverLocal(especificador: string, deOndeVeio: string): string | null
  * `vistos` corta ciclo — import circular entre componentes existe e não pode
  * pendurar a suíte.
  */
+// Cada arquivo é imutável nesta suíte. Guardamos só as arestas diretas.
+// A busca continua separada por tela, inclusive nos ciclos e nas exceções.
+const diretos = new Map<string, { proibidos: string[]; locais: string[] }>();
 function cadeiaDeImports(arquivo: string, vistos = new Set<string>()): string[] {
   if (vistos.has(arquivo)) return [];
   vistos.add(arquivo);
-  const achados: string[] = [];
-  let fonte: string;
-  try {
-    fonte = readFileSync(arquivo, "utf8");
-  } catch {
-    return [];
-  }
-  for (const especificador of importesDe(fonte)) {
-    if (PROIBIDOS.test(especificador)) {
-      achados.push(`${relativoEmBarraNormal(RAIZ, arquivo)} → ${especificador}`);
-      continue;
+  let entrada = diretos.get(arquivo);
+  if (!entrada) {
+    let fonte: string;
+    try {
+      fonte = readFileSync(arquivo, "utf8");
+    } catch {
+      return [];
     }
-    const local = resolverLocal(especificador, arquivo);
-    if (local) achados.push(...cadeiaDeImports(local, vistos));
+    entrada = { proibidos: [], locais: [] };
+    for (const especificador of importesDe(fonte)) {
+      if (PROIBIDOS.test(especificador)) {
+        entrada.proibidos.push(`${relativoEmBarraNormal(RAIZ, arquivo)} → ${especificador}`);
+      } else {
+        const local = resolverLocal(especificador, arquivo);
+        if (local) entrada.locais.push(local);
+      }
+    }
+    diretos.set(arquivo, entrada);
   }
+  const achados = [...entrada.proibidos];
+  for (const local of entrada.locais) achados.push(...cadeiaDeImports(local, vistos));
   return achados;
 }
 

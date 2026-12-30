@@ -68,7 +68,7 @@ export function LgpdRequestDetail({ id, hrefDaLista = "/app/lgpd/requests" }: Pr
 
   if (error || !data) {
     return (
-      <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+      <div role="alert" className="rounded-md border border-error/40 bg-error-bg px-4 py-3 text-sm text-error-fg">
         {t("Falha ao carregar solicitação.")}
       </div>
     );
@@ -106,7 +106,7 @@ export function LgpdRequestDetail({ id, hrefDaLista = "/app/lgpd/requests" }: Pr
           )}
         </div>
 
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm tabular-nums text-muted-foreground">
           {t("Recebido em")}{" "}
           {format(new Date(request.received_at), `dd/MM/yyyy '${t("às")}' HH:mm`, { locale: localeDaData })}
           {request.due_at && (
@@ -199,9 +199,9 @@ export function LgpdRequestDetail({ id, hrefDaLista = "/app/lgpd/requests" }: Pr
               />
             )}
             {request.error_message && (
-              <div className="rounded-md border border-destructive/30 bg-destructive/5 px-2 py-1">
+              <div role="alert" className="rounded-md border border-error/40 bg-error-bg px-3 py-2">
                 <p className="text-xs text-muted-foreground">{t("Erro")}</p>
-                <p className="text-destructive text-xs">{request.error_message}</p>
+                <p className="text-xs text-error-fg">{request.error_message}</p>
               </div>
             )}
           </CardContent>
@@ -210,7 +210,7 @@ export function LgpdRequestDetail({ id, hrefDaLista = "/app/lgpd/requests" }: Pr
         {/* Audit trail (spans both cols) */}
         <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle className="text-sm font-medium">
+            <CardTitle className="text-sm font-medium tabular-nums">
               {t("Trilha de auditoria")} ({audit_trail.length})
             </CardTitle>
           </CardHeader>
@@ -239,7 +239,7 @@ function Row({
           (id do contato, id externo) virava informação irrecuperável na
           tela, justo num relatório que existe pra ser conferido. */}
       <span
-        className={`text-right truncate ${mono ? "font-mono text-xs" : ""}`}
+        className={`truncate text-right tabular-nums ${mono ? "font-mono text-xs" : ""}`}
         title={value}
       >
         {value}

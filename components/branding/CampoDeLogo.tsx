@@ -135,7 +135,10 @@ export function CampoDeLogo({
   const t = useT();
   const router = useRouter();
   const entrada = useRef<HTMLInputElement>(null);
+  const entradaEscura = useRef<HTMLInputElement>(null);
   const [enviando, setEnviando] = useState(false);
+  const [arquivoClaroNome, setArquivoClaroNome] = useState<string | null>(null);
+  const [arquivoEscuroNome, setArquivoEscuroNome] = useState<string | null>(null);
   /**
    * Marcador de HIDRATAÇÃO, lido pelo e2e antes de `setInputFiles`.
    *
@@ -274,6 +277,8 @@ export function CampoDeLogo({
        */
       const { arquivo, recusar } = await ajustarLogo(arquivoEscolhido, lonaDoNavegador);
       if (recusar) {
+        if (tema === "escuro") setArquivoEscuroNome(null);
+        else setArquivoClaroNome(null);
         toast.error(t(RAZAO_DO_TETO));
         return;
       }
@@ -284,6 +289,8 @@ export function CampoDeLogo({
       corpo.set("file", arquivo);
       const resposta = await fetch("/api/v1/marca/logo", { method: "POST", body: corpo });
       if (!resposta.ok) {
+        if (tema === "escuro") setArquivoEscuroNome(null);
+        else setArquivoClaroNome(null);
         toast.error(await razaoDaFalha(resposta));
         return;
       }
@@ -299,6 +306,7 @@ export function CampoDeLogo({
       // Sem isto, escolher o MESMO arquivo de novo (depois de uma falha) não
       // dispara `change` e a tela parece travada.
       if (entrada.current) entrada.current.value = "";
+      if (entradaEscura.current) entradaEscura.current.value = "";
     }
   }
 
@@ -317,8 +325,13 @@ export function CampoDeLogo({
       // e é isso que faz a prévia cair no herdado sem esperar o refresh.
       const gravado = await logoDaResposta(resposta);
       if (gravado !== undefined) {
-        if (tema === "escuro") setLogoEscuroGravado(gravado);
-        else setLogoGravado(gravado);
+        if (tema === "escuro") {
+          setLogoEscuroGravado(gravado);
+          setArquivoEscuroNome(null);
+        } else {
+          setLogoGravado(gravado);
+          setArquivoClaroNome(null);
+        }
       }
       startTransition(() => router.refresh());
     } finally {
@@ -346,10 +359,36 @@ export function CampoDeLogo({
             disabled={enviando}
             onChange={(e) => {
               const arquivo = e.target.files?.[0];
-              if (arquivo) void enviar(arquivo);
+              if (arquivo) {
+                setArquivoClaroNome(arquivo.name);
+                void enviar(arquivo);
+              }
             }}
-            className="max-w-xs text-sm file:mr-3 file:cursor-pointer file:rounded-sm file:border file:border-border file:bg-surface-elevated file:px-3 file:py-1.5 file:text-sm"
+            className="sr-only"
           />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={enviando}
+            onClick={() => entrada.current?.click()}
+          >
+            {enviando
+              ? t("Enviando…")
+              : logoGravado
+                ? t("Trocar imagem")
+                : t("Subir imagem (JPG/PNG)")}
+          </Button>
+          {arquivoClaroNome ? (
+            <span
+              className="max-w-[14rem] truncate text-xs text-text-muted"
+              title={arquivoClaroNome}
+            >
+              {arquivoClaroNome}
+            </span>
+          ) : !logoGravado ? (
+            <span className="text-xs text-text-muted">{t("Nenhum arquivo anexado")}</span>
+          ) : null}
           {logoGravado ? (
             <Button
               type="button"
@@ -373,17 +412,44 @@ export function CampoDeLogo({
         <Label htmlFor={`logo-escuro-${escopo}`}>{t("Logo para o tema escuro (opcional)")}</Label>
         <div className="flex flex-wrap items-center gap-3">
           <input
+            ref={entradaEscura}
             id={`logo-escuro-${escopo}`}
             type="file"
             accept="image/png,image/jpeg"
             disabled={enviando}
             onChange={(e) => {
               const arquivo = e.target.files?.[0];
-              if (arquivo) void enviar(arquivo, "escuro");
+              if (arquivo) {
+                setArquivoEscuroNome(arquivo.name);
+                void enviar(arquivo, "escuro");
+              }
               e.target.value = "";
             }}
-            className="max-w-xs text-sm file:mr-3 file:cursor-pointer file:rounded-sm file:border file:border-border file:bg-surface-elevated file:px-3 file:py-1.5 file:text-sm"
+            className="sr-only"
           />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={enviando}
+            onClick={() => entradaEscura.current?.click()}
+          >
+            {enviando
+              ? t("Enviando…")
+              : logoEscuroGravado
+                ? t("Trocar imagem")
+                : t("Subir imagem (JPG/PNG)")}
+          </Button>
+          {arquivoEscuroNome ? (
+            <span
+              className="max-w-[14rem] truncate text-xs text-text-muted"
+              title={arquivoEscuroNome}
+            >
+              {arquivoEscuroNome}
+            </span>
+          ) : !logoEscuroGravado ? (
+            <span className="text-xs text-text-muted">{t("Nenhum arquivo anexado")}</span>
+          ) : null}
           {logoEscuroGravado ? (
             <Button
               type="button"

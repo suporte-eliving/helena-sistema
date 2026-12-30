@@ -53,8 +53,13 @@ export function EditLeadTagForm({
         placeholder={t("ex.: vip, orcamento-aberto")}
         onChange={(e) => gravar(e.target.value)}
         aria-invalid={erro !== null}
+        aria-describedby={erro ? "edit-lead-tag-error" : undefined}
       />
-      {erro && <p className="text-xs text-error-fg">{erro}</p>}
+      {erro && (
+        <p id="edit-lead-tag-error" role="alert" className="text-xs text-error-fg">
+          {erro}
+        </p>
+      )}
       <p className="text-xs text-text-muted">
         {t("Separe por vírgula. Tags que o lead já tem são mantidas e nada é apagado.")}
       </p>

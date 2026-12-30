@@ -249,7 +249,7 @@ describe("o preâmbulo do CI não come o orçamento dos testes", () => {
   });
 
   it("o orçamento vale para TODAS as partes da matrix, não só para uma", () => {
-    // `verify-parte` é uma `matrix` (8 partes desde 03/11/2026), e o
+    // `verify-parte` é uma `matrix`, e o
     // `ORCAMENTO_MIN` vive num passo ÚNICO que todas as partes executam. Os passos vizinhos (`Cercas`,
     // `Typecheck`, `Lint`, `Kit self-host`) são todos `if: matrix.parte == N` —
     // então pôr um `if:` de parte neste aqui é uma edição de uma linha, natural
@@ -305,12 +305,8 @@ describe("o preâmbulo do CI não come o orçamento dos testes", () => {
     // Mexer na divisão (reequilibrar passos, criar a parte 3) tem dois erros
     // VERDES: `--shard=N/3` com matrix [1, 2] deixa um terço da suíte sem rodar,
     // e `if: matrix.parte == 3` com matrix [1, 2] deixa o passo sem parte.
-    // Desde 08/10/2026 há parte SEM unit (a última — 4 até 23/10/2026, 7 até 03/11/2026; hoje 7 e 8:
-    // cercas + as duas fatias do kit), excluídas por
-    // `if: matrix.parte != 7 && matrix.parte != 8` no passo de unit — então o N do shard é o número de
-    // partes que RODAM unit, não o tamanho da matrix. Os dois erros verdes novos:
-    // tirar a exclusão (a parte 7 roda `--shard=7/6`, que o vitest recusa ou
-    // duplica) e excluir uma parte do meio (um sexto da suíte sem rodar).
+    // As partes que executam verificações inteiras ficam fora da divisão
+    // do produto. Uma exclusão no meio da lista deixaria arquivos sem teste.
     // Que o `--shard` do vitest corta em fatias disjuntas que somam tudo foi
     // provado com o sequenciador dele no PR que moveu o lint (1108 = 554 + 554).
     const texto = readFileSync(join(DIR_WORKFLOWS, "ci.yml"), "utf8");
@@ -347,9 +343,52 @@ describe("o preâmbulo do CI não come o orçamento dos testes", () => {
       comUnit.length,
     ]);
 
+    // Uma parte sem produto precisa executar uma verificação. Se tipos ou
+    // lint voltarem a dividir o tempo com um shard, o teto volta a ser atingido.
+    const passos = job.split(/^\s+- (?:name|uses): /m);
+    const outras: number[] = [];
+    for (const comando of ["typecheck", "lint", "cercas"]) {
+      const encontrados = passos.filter((p) => p.split("\n").some((l) => l.trim() === "run: pnpm " + comando));
+      expect(encontrados, comando).toHaveLength(1);
+      const alvo = encontrados[0]!.match(/^\s+if: matrix\.parte == (\d+)\s*$/m)?.[1];
+      expect(alvo, comando).toBeDefined();
+      outras.push(Number(alvo));
+    }
+    const kit = passos.filter((p) => p.startsWith("Kit self-host (bash)\n"));
+    expect(kit).toHaveLength(1);
+    const par = kit[0]!.match(/^\s+if: matrix\.parte == (\d+) \|\| matrix\.parte == (\d+)\s*$/m);
+    expect(par).not.toBeNull();
+    outras.push(Number(par![1]), Number(par![2]));
+    expect(new Set(outras).size).toBe(outras.length);
+    expect(outras.sort((a, b) => a - b)).toEqual(excluidas.sort((a, b) => a - b));
+
     const alvos = [...job.matchAll(/matrix\.parte [!=]= (\d+)/g)].map((m) => Number(m[1]));
     expect(alvos.length, "nenhum `if: matrix.parte == N` — o regex cegou").toBeGreaterThan(0);
     expect(alvos.filter((n) => !partes!.includes(n)), "passo preso a uma parte que não existe").toEqual([]);
+  });
+
+  it.each([
+    ["perf.yml", "pnpm build"],
+    ["e2e.yml", "pnpm e2e:build"],
+  ])("o build de %s preserva a verificação de tipos e recebe o mesmo heap do tsc", (arquivo, comando) => {
+    const ler = (nome: string) =>
+      readFileSync(join(DIR_WORKFLOWS, nome), "utf8")
+        .split("\n")
+        .filter((l) => !l.trimStart().startsWith("#"))
+        .join("\n");
+    const passo = (texto: string, run: string) => {
+      const achados = texto
+        .split(/^      - (?:name|uses): /m)
+        .filter((p) => p.split("\n").some((l) => l.trim() === "run: " + run));
+      expect(achados, run).toHaveLength(1);
+      return achados[0]!;
+    };
+    const heap = (bloco: string) => bloco.match(/^          NODE_OPTIONS: --max-old-space-size=(\d+)\s*$/m)?.[1];
+    const tsc = heap(passo(ler("ci.yml"), "pnpm typecheck"));
+    expect(tsc).toBeDefined();
+    const workflow = ler(arquivo);
+    expect(heap(passo(workflow, comando))).toBe(tsc);
+    expect(workflow).not.toContain("SKIP_BUILD_TYPECHECK");
   });
 
   it("a action preparada tira o registry npm do caminho crítico", () => {

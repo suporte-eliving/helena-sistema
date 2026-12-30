@@ -143,7 +143,7 @@ beforeEach(() => {
   podeMock.mockReset();
   podeMock.mockReturnValue(true);
   fetchMock.mockReset();
-  postMock.mockResolvedValue({ data: {} });
+  postMock.mockResolvedValue({ data: { id: "mensagem", conversation_id: "conv-9", status: "sent" } });
   fetchMock.mockResolvedValue({
     ok: true,
     json: async () => ({ data: { conversation_id: "conv-9" } }),
@@ -255,6 +255,37 @@ describe("Painel Iniciar conversa no Inbox (#2813)", () => {
     );
     expect(cliquesDoPost()).toHaveLength(2);
     expect(pushMock).toHaveBeenCalledWith("/app/inbox?id=conv-9");
+    expect(toastInfo).not.toHaveBeenCalled();
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["na fila", { status: "queued" }, "fila"],
+    ["recusada antes do canal", { status: "failed", error_code: "channel_disabled" }, "recusa"],
+    ["timeout", { status: "failed", error_code: "timeout" }, "incerta"],
+    ["recibo de outra conversa", { status: "sent", conversation_id: "outra" }, "incerta"],
+    ["sem identificador", { status: "sent", id: "" }, "incerta"],
+    ["sem resposta", null, "incerta"],
+  ] as const)("abre a conversa e distingue a primeira mensagem %s", async (_, recibo, estado) => {
+    lerCanaisE([canal({ id: "canal-numero", display_name: "Peças", phone_number: "+5511999990001" })], []);
+    postMock.mockImplementation(async (url: string) => {
+      if (url !== "/api/v1/messages") return { data: {} };
+      if (!recibo) throw new Error("Conexão interrompida");
+      return { data: { id: "msg", conversation_id: "conv-9", ...recibo } };
+    });
+    await abrirComTelefone("(11) 99999-0001");
+    fireEvent.change(screen.getByLabelText("Primeira mensagem"), { target: { value: "Bom dia!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Criar conversa" }));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/app/inbox?id=conv-9"));
+    expect(cliquesDoPost().map(([caminho]) => caminho)).toEqual(["/api/v1/conversations/conv-9/claim", "/api/v1/messages"]);
+    if (estado === "fila") {
+      expect(toastInfo).toHaveBeenCalledWith("A mensagem está na fila e sai assim que o canal aceitar.");
+      expect(toastError).not.toHaveBeenCalled();
+    } else {
+      expect(toastError).toHaveBeenCalledWith(estado === "recusa"
+        ? "A conversa abriu, mas a primeira mensagem não pôde ser enviada."
+        : "Não foi possível confirmar o envio. Confira a conversa antes de reenviar.");
+    }
   });
 
   it("claim recusado por outro motivo que não 409: a primeira mensagem NÃO sai e o erro aparece", async () => {

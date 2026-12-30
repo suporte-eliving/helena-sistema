@@ -203,10 +203,10 @@ export function DiasBloqueados({ podeEditar }: { podeEditar: boolean }) {
       {podeEditar ? (
         <div className="flex flex-wrap items-end gap-2">
           <label className="block">
-            <span className="block text-sm">{t("O que fazer")}</span>
+            <span className="block text-xs font-medium text-text">{t("O que fazer")}</span>
             <select
               aria-label={t("O que fazer")}
-              className="mt-1 rounded-md border p-2"
+              className="mt-1 h-10 rounded-md border border-input bg-surface px-3 text-sm text-text transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               data-testid="modo-do-dia"
               value={modo}
               onChange={(e) =>
@@ -225,10 +225,10 @@ export function DiasBloqueados({ podeEditar }: { podeEditar: boolean }) {
             </select>
           </label>
           <label className="block">
-            <span className="block text-sm">{t("Dia")}</span>
+            <span className="block text-xs font-medium text-text">{t("Dia")}</span>
             <input
               aria-label={t("Dia")}
-              className="mt-1 rounded-md border p-2"
+              className="mt-1 h-10 rounded-md border border-input bg-surface px-3 text-sm tabular-nums text-text transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               type="date"
               value={data}
               onChange={(e) => {
@@ -240,20 +240,20 @@ export function DiasBloqueados({ podeEditar }: { podeEditar: boolean }) {
           {comFaixa ? (
             <>
               <label className="block">
-                <span className="block text-sm">{t("Das")}</span>
+                <span className="block text-xs font-medium text-text">{t("Das")}</span>
                 <input
                   aria-label={t("Das")}
-                  className="mt-1 rounded-md border p-2"
+                  className="mt-1 h-10 rounded-md border border-input bg-surface px-3 text-sm tabular-nums text-text transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   type="time"
                   value={de}
                   onChange={(e) => setDe(e.target.value)}
                 />
               </label>
               <label className="block">
-                <span className="block text-sm">{t("Até")}</span>
+                <span className="block text-xs font-medium text-text">{t("Até")}</span>
                 <input
                   aria-label={t("Até")}
-                  className="mt-1 rounded-md border p-2"
+                  className="mt-1 h-10 rounded-md border border-input bg-surface px-3 text-sm tabular-nums text-text transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   type="time"
                   value={ate}
                   onChange={(e) => setAte(e.target.value)}
@@ -261,11 +261,11 @@ export function DiasBloqueados({ podeEditar }: { podeEditar: boolean }) {
               </label>
             </>
           ) : null}
-          <label className="block flex-1">
-            <span className="block text-sm">{t("Motivo (opcional)")}</span>
+          <label className="block min-w-[12rem] flex-1">
+            <span className="block text-xs font-medium text-text">{t("Motivo (opcional)")}</span>
             <input
               aria-label={t("Motivo (opcional)")}
-              className="mt-1 w-full rounded-md border p-2"
+              className="mt-1 h-10 w-full rounded-md border border-input bg-surface px-3 text-sm text-text transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               maxLength={200}
               placeholder={t("Ex.: feriado")}
               value={motivo}
@@ -273,10 +273,10 @@ export function DiasBloqueados({ podeEditar }: { podeEditar: boolean }) {
             />
           </label>
           <label className="block">
-            <span className="block text-sm">{t("Repetir toda semana até (opcional)")}</span>
+            <span className="block text-xs font-medium text-text">{t("Repetir toda semana até (opcional)")}</span>
             <input
               aria-label={t("Repetir toda semana até (opcional)")}
-              className="mt-1 rounded-md border p-2"
+              className="mt-1 h-10 rounded-md border border-input bg-surface px-3 text-sm tabular-nums text-text transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               type="date"
               min={data || undefined}
               value={repetirAte}
@@ -329,10 +329,10 @@ export function DiasBloqueados({ podeEditar }: { podeEditar: boolean }) {
       ) : lista.length === 0 ? (
         <p className="text-sm text-text-muted">{t("Nenhum dia fora da rotina daqui para a frente.")}</p>
       ) : (
-        <ul className="space-y-1">
+        <ul className="divide-y divide-border">
           {lista.map((e) => (
-            <li key={e.id} className="flex items-center justify-between gap-2 text-sm">
-              <span>
+            <li key={e.id} className="flex items-center justify-between gap-2 py-1.5 text-sm first:pt-0 last:pb-0">
+              <span className="tabular-nums">
                 {new Date(`${e.exception_date}T12:00:00`).toLocaleDateString()} · {faixa(e, t)}
                 {/* Com o fechamento parcial, "14:00–15:00" sozinho não diz se a
                     faixa foi aberta ou fechada; o dia inteiro fechado já se lê. */}

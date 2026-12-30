@@ -56,7 +56,9 @@ export function CaseList({ heading }: { heading?: ReactNode } = {}) {
 
           <Tabs value={tab} onValueChange={(v) => setTab(v as "open" | "resolved")}>
             <TabsList>
-              <TabsTrigger value="open">{t("Abertos")}{data ? ` (${data.open_count})` : ""}</TabsTrigger>
+              <TabsTrigger value="open" className="tabular-nums">
+                {t("Abertos")}{data ? ` (${data.open_count})` : ""}
+              </TabsTrigger>
               <TabsTrigger value="resolved">{t("Concluídos")}</TabsTrigger>
             </TabsList>
           </Tabs>
@@ -128,7 +130,7 @@ function CaseRow({
         aria-current={selected ? "true" : undefined}
         data-testid="case-item"
         className={cn(
-          "flex w-full flex-col items-start gap-1 px-4 py-3 text-left transition-colors hover:bg-accent-soft",
+          "flex w-full flex-col items-start gap-1 px-4 py-3 text-left transition-colors hover:bg-accent-soft focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           selected && "bg-accent-soft",
         )}
       >
@@ -138,7 +140,7 @@ function CaseRow({
             {t(STATUS_LABEL[item.status])}
           </Badge>
         </div>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground tabular-nums">
           {/* O assunto vem ANTES do nome: quem tria a fila decide por ele, e o
               nome só importa depois de escolher o caso. */}
           {t(tipoDeCasoLabel(item.kind))} · {item.contact_name ?? t("Contato sem nome")} · {when}

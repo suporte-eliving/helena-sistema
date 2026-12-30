@@ -52,11 +52,11 @@ export function TenantAgentClient({ id }: TenantAgentClientProps) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold tracking-wider text-muted-foreground uppercase">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-foreground">
           {t("Agente")}
         </h2>
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
           {isFetching && <ArrowsClockwise size={13} className="animate-spin" aria-hidden />}
           {atualizadoEm && (
             <span>
@@ -73,7 +73,7 @@ export function TenantAgentClient({ id }: TenantAgentClientProps) {
       ) : (
         <ul className="space-y-3">
           {agentes.map((agente) => (
-            <li key={agente.id} className="rounded-xl border px-5 py-4">
+            <li key={agente.id} className="rounded-xl border bg-card px-5 py-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-medium">{agente.name}</span>
                 <span className="text-xs text-muted-foreground">
@@ -83,24 +83,24 @@ export function TenantAgentClient({ id }: TenantAgentClientProps) {
 
               <dl className="mt-3 grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
                 <div>
-                  <dt className="tracking-wider text-muted-foreground uppercase">{t("Tipo")}</dt>
-                  <dd className="mt-1">{agente.kind}</dd>
+                  <dt className="font-medium text-muted-foreground">{t("Tipo")}</dt>
+                  <dd className="mt-1 text-foreground">{agente.kind}</dd>
                 </div>
                 <div>
-                  <dt className="tracking-wider text-muted-foreground uppercase">
+                  <dt className="font-medium text-muted-foreground">
                     {t("Versão publicada")}
                   </dt>
-                  <dd className="mt-1">
+                  <dd className="mt-1 text-foreground tabular-nums">
                     {agente.published_version
                       ? `v${agente.published_version.version_number} · ${agente.published_version.provider} · ${agente.published_version.model}`
                       : t("Nenhum agente publicado")}
                   </dd>
                 </div>
                 <div>
-                  <dt className="tracking-wider text-muted-foreground uppercase">
+                  <dt className="font-medium text-muted-foreground">
                     {t("Publicado em")}
                   </dt>
-                  <dd className="mt-1">
+                  <dd className="mt-1 text-foreground tabular-nums">
                     {agente.published_version?.published_at
                       ? new Intl.DateTimeFormat(tagDoIdioma, {
                           dateStyle: "short",

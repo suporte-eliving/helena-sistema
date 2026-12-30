@@ -38,7 +38,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
@@ -79,7 +79,9 @@ vi.mock("@/lib/ai/agents/escopo", () => ({
   codigoDoEscopo: () => "validation_failed",
 }));
 
+import type * as AcoesAgente from "@/app/app/ai/agents/[id]/_actions";
 import { AgentForm } from "@/app/app/ai/agents/[id]/_components/AgentForm";
+import { cacheDoEditor } from "@/tests/helpers/cache-do-editor";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { audit } from "@/lib/audit";
@@ -150,7 +152,7 @@ const VERSAO = {
 };
 
 function abrirEditor(locale?: string) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const qc = cacheDoEditor();
   const { container } = render(
     <IdiomaProvider locale={locale}>
     <QueryClientProvider client={qc}>
@@ -256,7 +258,7 @@ describe("editor de agente — skills por agente (9107)", () => {
 
   async function versaoSalva(skillNames: string[] | null | undefined) {
     const versao = skillNames === undefined ? VERSAO : { ...VERSAO, skill_names: skillNames };
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const qc = cacheDoEditor();
     const { container } = render(
       <QueryClientProvider client={qc}>
         <AgentForm
@@ -297,7 +299,7 @@ describe("editor de agente — ver as fotos que o cliente envia (9108)", () => {
 
   async function salvar(visao: boolean | undefined, clicarNaChave: boolean) {
     const versao = visao === undefined ? VERSAO : { ...VERSAO, image_vision_enabled: visao };
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const qc = cacheDoEditor();
     const { container } = render(
       <QueryClientProvider client={qc}>
         <AgentForm
@@ -326,7 +328,7 @@ describe("editor de agente — ver as fotos que o cliente envia (9108)", () => {
   }
 
   it("a ajuda diz o custo e o que acontece desligado", () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const qc = cacheDoEditor();
     render(
       <QueryClientProvider client={qc}>
         <AgentForm
@@ -461,11 +463,11 @@ const VERSION_PAYLOAD = {
 // receber `undefined` e mediria um caminho que a produção não tem.
 const CADASTRO_ATUAL = { id: AGENTE, kind: "mcp_agent", archived_at: null, name: "Recepção", description: "atende quem chega", priority: 3, published_version_id: null };
 
+// Carrega a ação real uma vez. Cada caso ainda configura seu próprio banco de teste.
+const real = await vi.importActual<typeof AcoesAgente>("@/app/app/ai/agents/[id]/_actions");
+
 async function salvarNoServidor(cadastro: unknown, agente = CADASTRO_ATUAL) {
   vi.mocked(createAdminClient).mockReturnValue(adminDuble(agente) as never);
-  const real = await vi.importActual<typeof import("@/app/app/ai/agents/[id]/_actions")>(
-    "@/app/app/ai/agents/[id]/_actions",
-  );
   return (real.saveAgentDraftAction as (a: string, b: unknown, c: unknown) => Promise<unknown>)(
     AGENTE,
     VERSION_PAYLOAD,

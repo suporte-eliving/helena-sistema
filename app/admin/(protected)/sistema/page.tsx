@@ -129,10 +129,10 @@ export default async function Page() {
   const doServidor = RECURSOS_OPCIONAIS.filter((r) => r.nivel === "servidor");
 
   return (
-    <div className="space-y-8">
+    <div className="max-w-4xl space-y-8">
       <div className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">{traduzir("Recursos opcionais", idioma)}</h1>
-        <p className="text-sm text-muted-foreground">
+        <p className="max-w-2xl text-sm text-muted-foreground">
           {traduzir(
             "Tudo o que se liga e desliga nesta instalação, num lugar só. Vale para todas as empresas hospedadas aqui.",
             idioma,

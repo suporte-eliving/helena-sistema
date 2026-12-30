@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import {
   conectarLoginCodex,
   desconectarLoginCodexAgora,
+  usarContaChatGpt,
 } from "@/app/actions/settings/conectarLoginCodex";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,11 +20,11 @@ import {
 
 /**
  * O PAINEL SIWC — o link, o campo de colagem, o aviso e o estado
- * da conta DESTE empresa.
+ * da conta DESTA empresa.
  *
  * ─── Por que ele mora em Credenciais e não mais em /admin/sistema ──────────
  *
- * A decisão do mantenedor (PR #1672) foi "uma conta ChatGPT por empresa": o
+ * O cofre e a conta principal são da empresa. O
  * interruptor continua sendo o da instalação, em `/admin/sistema`, mas quem
  * CONECTA é o admin da empresa, no mesmo lugar onde ela já guarda as outras
  * credenciais de IA. Quem revende escolhe se conecta a conta dele em cada
@@ -38,12 +39,15 @@ import {
  * reserva continua sendo a chave de API da própria organização.
  */
 export function PainelDeLoginCodex({
+  organizationId,
   url,
   codeVerifier,
   conectado,
   validada,
   siwcAutorizado,
+  contas = [],
 }: {
+  organizationId: string;
   url: string;
   codeVerifier: string;
   /** Há linha de login nesta empresa? Vem do servidor, já filtrado por módulo. */
@@ -52,9 +56,13 @@ export function PainelDeLoginCodex({
   validada: boolean;
   /** A credencial salva autoriza os scopes SIWC para usar a assinatura. */
   siwcAutorizado: boolean;
+  contas?: { subject: string; nome: string; principal: boolean }[];
 }) {
   const t = useT();
   const [codigo, setCodigo] = useState("");
+  // RSC refresh não pode trocar o verifier do link que a pessoa já abriu.
+  const [sessao] = useState({ url, codeVerifier });
+  const [tentativaUsada, setTentativaUsada] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [conectouAgora, setConectouAgora] = useState(false);
   const [pendente, startTransition] = useTransition();
@@ -64,13 +72,14 @@ export function PainelDeLoginCodex({
     invalid_input:
       "O código colado não tem cara de código. Cole o endereço inteiro que o navegador mostrou.",
     troca_recusada:
-      "A OpenAI recusou o código. Ele é de uso único: gere o link de novo e cole o código novo.",
+      "A OpenAI não concluiu a troca. O código pode ter expirado, já ter sido usado ou pertencer a outra tentativa. Clique em Gerar novo link de autorização, autorize e cole o retorno nesta mesma aba.",
     plano_nao_autorizado:
       "Esta conta não concedeu os escopos necessários para usar modelos pela assinatura. Gere um link novo, autorize o acesso e conecte novamente.",
     identidade_invalida:
       "Não foi possível validar a identidade devolvida pela OpenAI. Gere um link novo e tente conectar outra vez.",
     conta_diferente:
-      "Esta empresa já está vinculada a outra conta ChatGPT. Desconecte a conta atual antes de vincular uma conta diferente.",
+      "Use Adicionar conta para preservar a assinatura atual e conectar outra.",
+    conta_nao_encontrada: "Esta conta não está salva nesta empresa. Atualize a página.",
     registro_incompleto:
       "A OpenAI não concluiu o cadastro desta instalação. Recarregue a tela e tente de novo.",
     host_siwc:
@@ -82,6 +91,7 @@ export function PainelDeLoginCodex({
       "O recurso está desligado nesta instalação. Só quem administra a instalação pode ligá-lo, em Recursos opcionais.",
     forbidden_role: "Somente o administrador desta empresa pode conectar a conta.",
     forbidden_tenant: "Você não tem uma empresa ativa para gravar esta conta.",
+    empresa_alterada: "A empresa ativa mudou. Recarregue a página antes de continuar.",
     unauthenticated: "Sessão expirada. Entre de novo.",
     somente_leitura: "Acompanhamento somente leitura ou encerrado.",
     retorno_sem_estado:
@@ -94,7 +104,14 @@ export function PainelDeLoginCodex({
     setErro(null);
     const limpo = codigo.trim();
     startTransition(async () => {
-      const r = await conectarLoginCodex({ codigo: limpo, codeVerifier });
+      setTentativaUsada(true);
+      let r: Awaited<ReturnType<typeof conectarLoginCodex>>;
+      try {
+        r = await conectarLoginCodex({ codigo: limpo, codeVerifier: sessao.codeVerifier, adicionarConta: true });
+      } catch {
+        setErro(t("A conexão com o servidor foi interrompida. Atualize a página para conferir se a conta foi salva antes de autorizar novamente."));
+        return;
+      }
       if (r.ok) {
         setConectouAgora(true);
         setCodigo("");
@@ -114,7 +131,7 @@ export function PainelDeLoginCodex({
   function desconectar() {
     setErro(null);
     startTransition(async () => {
-      const r = await desconectarLoginCodexAgora();
+      const r = await desconectarLoginCodexAgora(organizationId);
       if (r.ok) {
         setConectouAgora(false);
         return;
@@ -127,26 +144,48 @@ export function PainelDeLoginCodex({
   const jaConectado = (conectado && !conectouAgora) || conectouAgora;
 
   return (
-    <Card data-testid="painel-login-codex">
+    <Card className="min-w-0 max-w-full overflow-hidden" data-testid="painel-login-codex">
       <CardHeader>
-        <CardTitle>{t("Conectar a assinatura do ChatGPT")}</CardTitle>
+        <CardTitle>{t("Contas ChatGPT desta empresa")}</CardTitle>
         <CardDescription>
           {t(
             "Cada empresa conecta a própria conta do ChatGPT. Abra o link e entre com a conta que tem a assinatura. No fim, o navegador vai para http://127.0.0.1:1455/auth/callback, que pode não abrir — é esperado. Copie esse endereço inteiro, da barra do navegador, e cole aqui.",
           )}
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="max-w-3xl space-y-4">
+        <p className="text-sm">{t("Adicione outra conta sem apagar a atual. A nova conta será a principal. Para usar outra empresa, selecione-a no menu superior antes de conectar.")}</p>
+        {contas.map((conta) => (
+          <div key={conta.subject} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+            <span className="min-w-0 break-all text-sm">{conta.nome} · {conta.principal ? t("Principal") : t("Salva")}</span>
+            {!conta.principal && conta.subject && <Button variant="outline" disabled={pendente} onClick={() => startTransition(async () => {
+              setErro(null);
+              try {
+                const r = await usarContaChatGpt(conta.subject, organizationId);
+                if (!r.ok) {
+                  if (r.error === "mfa_required") return irAoDesafioDeMfa();
+                  setErro(t(NOSSAS_MENSAGENS[r.error] ?? "Não foi possível selecionar a conta."));
+                }
+              } catch {
+                setErro(t("Não foi possível confirmar a gravação. Recarregue a página antes de tentar novamente."));
+              }
+            })}>{t("Usar como principal")}</Button>}
+          </div>
+        ))}
         <div className="space-y-1">
-          <Label htmlFor="codex-link" className="text-base">
+          <Label htmlFor="codex-link" className="text-sm">
             {t("Link de acesso")}
           </Label>
-          <Input id="codex-link" readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
+          <Input className="min-w-0 w-full" id="codex-link" readOnly value={sessao.url} onFocus={(e) => e.currentTarget.select()} />
+          <div className="flex flex-wrap gap-2 pt-2">
+            {!tentativaUsada && <Button asChild><a href={sessao.url} target="_blank" rel="noopener noreferrer">{t("Autorizar nova conta ChatGPT")}</a></Button>}
+            <Button variant="outline" disabled={pendente} onClick={() => window.location.reload()}>{t("Gerar novo link de autorização")}</Button>
+          </div>
         </div>
 
-        <div className="flex items-end gap-3">
-          <div className="flex-1 space-y-1">
-            <Label htmlFor="codex-codigo" className="text-base">
+        <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-end">
+          <div className="min-w-0 flex-1 space-y-1">
+            <Label htmlFor="codex-codigo" className="text-sm">
               {t("Endereço em que o navegador parou")}
             </Label>
             <Input
@@ -158,16 +197,16 @@ export function PainelDeLoginCodex({
               spellCheck={false}
             />
           </div>
-          <Button onClick={conectar} disabled={pendente || codigo.trim() === ""}>
-            {t("Conectar")}
+          <Button onClick={conectar} disabled={pendente || tentativaUsada || codigo.trim() === ""}>
+            {t("Adicionar conta")}
           </Button>
         </div>
 
         <div
-          className="space-y-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-4 text-sm"
+          className="space-y-2 rounded-lg border border-warning/40 bg-warning-bg p-4 text-sm text-text"
           data-testid="aviso-login-codex"
         >
-          <p className="font-medium">{t("Antes de ligar")}</p>
+          <p className="font-medium text-warning-fg">{t("Antes de ligar")}</p>
           <ul className="list-disc space-y-1 pl-5">
             <li>
               {t(
@@ -181,7 +220,7 @@ export function PainelDeLoginCodex({
             </li>
             <li>
               {t(
-                "A assinatura é pessoal e tem limites por janela de uso. Não compartilhe esta conta entre organizações nem tente contornar os limites.",
+                "A assinatura tem limites de uso. Compartilhar exige permissão do plano e autorização por empresa. Isso não aumenta a cota.",
               )}
             </li>
             <li>
@@ -192,7 +231,7 @@ export function PainelDeLoginCodex({
           </ul>
         </div>
 
-        <div className="flex items-center justify-between gap-3 rounded-lg border p-4 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 text-sm">
           <p data-testid="estado-login-codex">
             {jaConectado && !siwcAutorizado && !conectouAgora
               ? t("Há um login anterior salvo, mas ele ainda não autorizou o uso do plano ChatGPT. Conecte novamente por este link para listar modelos e usar a assinatura.")
@@ -207,7 +246,7 @@ export function PainelDeLoginCodex({
           </p>
           {jaConectado && (
             <Button variant="outline" onClick={desconectar} disabled={pendente}>
-              {t("Desconectar")}
+              {t("Desconectar todas as contas desta empresa")}
             </Button>
           )}
         </div>

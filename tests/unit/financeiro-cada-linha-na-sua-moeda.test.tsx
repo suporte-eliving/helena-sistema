@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
  * propósito: ela é a prova de que quem opera só em real não vê diferença.
  */
 
+vi.mock("@/hooks/auth/AuthProvider", () => import("@/tests/helpers/identidade-aba"));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 
 import { ListaDeLancamentos, type Lancamento } from "@/app/app/faturamento/_lancamentos";
@@ -50,6 +51,30 @@ function linhaDe(texto: string): string {
 }
 
 describe("lançamentos do período", () => {
+  it("distingue as origens sem apresentar uma recorrência como comanda", () => {
+    render(
+      <ListaDeLancamentos
+        lancamentos={[
+          { ...lancamento("r", "BRL", "Aluguel mensal"), origin: "recurring" },
+          { ...lancamento("v", "BRL", "Sessão"), origin: "sale" },
+          { ...lancamento("e", "BRL", "Devolução"), origin: "reversal" },
+          lancamento("m", "BRL", "Avulso"),
+        ]}
+        contas={[]}
+        moeda="BRL"
+        podeLancar={false}
+        onCriar={vi.fn()}
+        onPagar={vi.fn()}
+        onRemover={vi.fn()}
+      />,
+    );
+    expect(linhaDe("Aluguel mensal")).toContain("recorrente");
+    expect(linhaDe("Aluguel mensal")).not.toContain("comanda");
+    expect(linhaDe("Sessão")).toContain("de comanda");
+    expect(linhaDe("Devolução")).toContain("estorno");
+    expect(linhaDe("Avulso")).not.toMatch(/comanda|recorrente|estorno|automático/);
+  });
+
   const montar = () =>
     render(
       <ListaDeLancamentos

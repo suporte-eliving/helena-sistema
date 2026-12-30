@@ -57,6 +57,13 @@ export type AlvoDeFunil =
   | "sem_funil";
 
 export const ALVO_DE_FUNIL: Record<string, AlvoDeFunil> = {
+  // Escrita editorial: campanhas, rascunhos, revisão e fila social não alteram
+  // cards de CRM. O RBAC dos destinos e a aprovação são validados no Marketing.
+  crm_marketing_planejar_campanha: "sem_funil",
+  crm_marketing_criar_ou_adaptar_rascunho: "sem_funil",
+  crm_marketing_solicitar_aprovacao: "sem_funil",
+  crm_marketing_agendar_postagem_aprovada: "sem_funil",
+
   // ---- escrevem em crm_leads: o coração do escopo ----
   crm_create_lead: "pipeline_no_argumento",
   crm_update_lead: "funil_vem_do_lead",

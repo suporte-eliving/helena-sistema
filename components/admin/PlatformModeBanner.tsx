@@ -34,20 +34,20 @@ export function PlatformModeBanner() {
   const t = useT();
   return (
     <div role="region" aria-label={t("Modo Plataforma")} className="sticky top-0 z-40 w-full bg-bg">
-      <div className="flex h-10 w-full items-center justify-between border-b border-warning/35 bg-warning-bg px-4 text-warning-fg">
-        <div className="flex items-center gap-2 text-sm">
-          <Buildings size={18} weight="fill" aria-hidden />
-          <span className="font-semibold tracking-tight">{t("MODO PLATAFORMA")}</span>
-          <span className="hidden opacity-80 sm:inline">{t("— operação cross-tenant")}</span>
+      <div className="flex min-h-10 w-full items-center justify-between gap-2 border-b border-warning/35 bg-warning-bg px-4 py-1.5 text-warning-fg sm:px-6">
+        <div className="flex min-w-0 items-center gap-2 text-sm">
+          <Buildings size={18} weight="fill" className="shrink-0" aria-hidden />
+          <span className="truncate font-semibold tracking-tight">{t("MODO PLATAFORMA")}</span>
+          <span className="hidden truncate opacity-85 sm:inline">{t("— operação cross-tenant")}</span>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1.5">
           {/* 40px de tarja não comportam os 44px de alvo de toque do `size="icon"`.
               O mesmo já valia para o link ao lado, que é `text-xs`: quem opera o
               modo plataforma está num desktop, com cursor. */}
           <ThemeToggle className="h-7 w-7 text-warning-fg lg:h-7 lg:w-7" />
           <Link
             href="/app"
-            className="rounded-md px-2 py-1 text-xs font-medium underline-offset-2 hover:underline"
+            className="whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium underline-offset-2 transition-colors duration-fast ease-out hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             {t("Sair pra app pessoal")}
           </Link>

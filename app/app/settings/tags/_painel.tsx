@@ -293,11 +293,11 @@ export function PainelDeTags({ tags, idioma, paginado = false }: { tags: LinhaDe
             <thead className="bg-muted/50 text-left">
               <tr>
                 <th className="p-3 font-medium">{t("Etiqueta")}</th>
-                <th className="p-3 font-medium">{t("Contatos")}</th>
-                <th className="p-3 font-medium max-md:hidden">{t("Leads")}</th>
-                <th className="p-3 font-medium max-md:hidden">{t("Conversas")}</th>
-                <th className="p-3 font-medium max-md:hidden">{t("Regras de agente")}</th>
-                <th className="p-3 font-medium">{t("Ações")}</th>
+                <th className="p-3 text-right font-medium">{t("Contatos")}</th>
+                <th className="p-3 text-right font-medium max-md:hidden">{t("Leads")}</th>
+                <th className="p-3 text-right font-medium max-md:hidden">{t("Conversas")}</th>
+                <th className="p-3 text-right font-medium max-md:hidden">{t("Regras de agente")}</th>
+                <th className="p-3 text-right font-medium">{t("Ações")}</th>
               </tr>
             </thead>
             <tbody>
@@ -319,29 +319,31 @@ export function PainelDeTags({ tags, idioma, paginado = false }: { tags: LinhaDe
                       </span>
                     )}
                   </td>
-                  <td className="p-3 tabular-nums">{linha.uso_em_contatos}</td>
-                  <td className="p-3 tabular-nums max-md:hidden">{linha.uso_em_leads}</td>
-                  <td className="p-3 tabular-nums max-md:hidden">{linha.uso_em_conversas}</td>
-                  <td className="p-3 tabular-nums max-md:hidden">
+                  <td className="p-3 text-right tabular-nums">{linha.uso_em_contatos}</td>
+                  <td className="p-3 text-right tabular-nums max-md:hidden">{linha.uso_em_leads}</td>
+                  <td className="p-3 text-right tabular-nums max-md:hidden">{linha.uso_em_conversas}</td>
+                  <td className="p-3 text-right tabular-nums max-md:hidden">
                     {linha.em_regras > 0 ? (
                       <span className="font-medium">{linha.em_regras}</span>
                     ) : (
                       <span className="text-muted-foreground">0</span>
                     )}
                   </td>
-                  <td className="flex flex-wrap gap-2 p-3">
-                    <Button size="sm" variant="outline" onClick={() => abrir(linha, "definir_cor")}>
-                      {t("Cor")}
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={() => abrir(linha, "renomear")}>
-                      {t("Renomear")}
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={() => abrir(linha, "juntar")}>
-                      {t("Juntar")}
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={() => abrir(linha, "excluir")}>
-                      {t("Excluir")}
-                    </Button>
+                  <td className="p-3">
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <Button size="sm" variant="outline" onClick={() => abrir(linha, "definir_cor")}>
+                        {t("Cor")}
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => abrir(linha, "renomear")}>
+                        {t("Renomear")}
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => abrir(linha, "juntar")}>
+                        {t("Juntar")}
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => abrir(linha, "excluir")}>
+                        {t("Excluir")}
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -389,7 +391,7 @@ export function PainelDeTags({ tags, idioma, paginado = false }: { tags: LinhaDe
 
           {acao === "excluir" ? (
             alvo.em_regras > 0 && (
-              <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+              <p role="alert" className="rounded-md border border-warning/40 bg-warning-bg p-3 text-sm text-warning-fg">
                 {t("Atenção:")} {alvo.em_regras}{" "}
                 {t(
                   "regra(s) de agente continuam escrevendo esta etiqueta. Excluir aqui não apaga a regra — o agente vai recriar a etiqueta no próximo atendimento.",
@@ -402,17 +404,19 @@ export function PainelDeTags({ tags, idioma, paginado = false }: { tags: LinhaDe
               {paginado ? <>
                 <Input id="destino-da-juncao" list="destinos-da-juncao" value={destino}
                   onChange={e=>setDestino(e.target.value)} maxLength={60}
+                  aria-invalid={destinoDaJuncaoInexistente}
+                  aria-describedby={destinoDaJuncaoInexistente ? "destino-juncao-erro" : undefined}
                   placeholder={t("Digite o nome exato da etiqueta de destino")}/>
                 <datalist id="destinos-da-juncao">{destinos.map(linha=><option key={linha.tag} value={linha.tag}/>)}</datalist>
                 {destinoDaJuncaoInexistente && (
-                  <p role="alert" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+                  <p id="destino-juncao-erro" role="alert" className="rounded-md border border-warning/40 bg-warning-bg p-3 text-sm text-warning-fg">
                     {t(DESTINO_INEXISTENTE)}
                   </p>
                 )}
               </> :
               <select
                 id="destino-da-juncao"
-                className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                className="h-9 rounded-md border border-input bg-background px-2.5 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 value={destino}
                 onChange={(evento) => setDestino(evento.target.value)}
               >
@@ -474,6 +478,7 @@ export function PainelDeTags({ tags, idioma, paginado = false }: { tags: LinhaDe
                 onChange={(evento) => setDestino(evento.target.value)}
                 maxLength={60}
                 placeholder={alvo.tag}
+                aria-describedby={destinoJaExiste ? "novo-nome-tag-aviso" : undefined}
               />
               {destinoJaExiste && (
                 // O AVISO ANTES DO CLIQUE (issue #2801). Renomear para um nome
@@ -483,7 +488,7 @@ export function PainelDeTags({ tags, idioma, paginado = false }: { tags: LinhaDe
                 // desfazer — então quem lê este aviso ainda pode escolher
                 // "Juntar" de propósito, ou outro nome. Mesma régua visual do
                 // aviso de `excluir` abaixo: a frase diz o que vai acontecer.
-                <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+                <p id="novo-nome-tag-aviso" role="status" className="rounded-md border border-warning/40 bg-warning-bg p-3 text-sm text-warning-fg">
                   {t(
                     "Este nome já existe no vocabulário — confirmar vai juntar as duas etiquetas numa só.",
                   )}

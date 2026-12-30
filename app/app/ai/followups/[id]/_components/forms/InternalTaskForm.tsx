@@ -88,6 +88,7 @@ export function InternalTaskForm({
           type="number"
           min={0}
           max={365}
+          className="tabular-nums"
           value={config.vence_em_dias}
           onChange={(e) => gravar({ ...config, vence_em_dias: Number(e.target.value) })}
         />

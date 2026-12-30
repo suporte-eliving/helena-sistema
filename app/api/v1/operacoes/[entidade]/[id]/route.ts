@@ -45,14 +45,12 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   const authz = await requireRole(config.minRoleWrite, { requestId, resource: config.tabela });
   if (!authz.ok) return authz.response;
 
-  const parsed = config.patchSchema.safeParse(await req.json().catch(() => ({})));
+  const corpo = await req.json().catch(() => null);
+  const parsed = config.patchSchema.safeParse(corpo);
   if (!parsed.success) {
-    return fail(
-      "validation_failed",
-      parsed.error.issues[0]?.message ?? "Dados inválidos.",
-      422,
-      { requestId },
-    );
+    return fail("validation_failed", parsed.error.issues[0]?.message ?? "Dados inválidos.", 422, {
+      requestId,
+    });
   }
 
   const supabase = await createClient();
@@ -65,17 +63,19 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (erroVinculo) return erroVinculo;
 
   const updatePayload: Record<string, unknown> = {
-    ...parsed.data,
+    ...Object.fromEntries(Object.entries(parsed.data).filter(([key]) => Object.hasOwn(corpo, key))),
     updated_at: new Date().toISOString(),
   };
 
-  const { data, error } = await supabase
+  let edicao = supabase
     .from(config.tabela)
     .update(updatePayload as never)
     .eq("id", idValidado.data)
-    .eq("organization_id", authz.org.orgId)
-    .select("*")
-    .maybeSingle();
+    .eq("organization_id", authz.org.orgId);
+  if (entidade === "obrigacoes") {
+    edicao = edicao.is("financial_entry_id", null).in("status", ["pendente", "cancelada"]);
+  }
+  const { data, error } = await edicao.select("*").maybeSingle();
 
   if (error) {
     if (erroTabelaModuloAusente(error)) {
@@ -91,11 +91,21 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     });
   }
 
+  if (!data && entidade === "obrigacoes") {
+    return fail(
+      "conflict",
+      "Obrigação indisponível ou já vinculada ao caixa. Atualize a lista.",
+      409,
+      { requestId },
+    );
+  }
   if (!data) {
     return fail("not_found", "Registro operacional não encontrado.", 404, { requestId });
   }
 
   await audit({
+    organizationId: authz.org.orgId,
+    actorUserId: authz.user.id,
     action: config.auditSaved,
     resourceType: config.tabela,
     resourceId: recordId,
@@ -130,28 +140,16 @@ export async function DELETE(_req: NextRequest, ctx: Ctx): Promise<Response> {
 
   const supabase = await createClient();
 
-  if (entidade === "obrigacoes") {
-    const { data: existente } = await supabase
-      .from("erp_tax_obligations")
-      .select("status")
-      .eq("id", idValidado.data)
-      .eq("organization_id", authz.org.orgId)
-      .maybeSingle();
-    if (existente?.status === "paga") {
-      return fail(
-        "validation_failed",
-        "Obrigação já liquidada no caixa não pode ser apagada.",
-        422,
-        { requestId },
-      );
-    }
-  }
-
-  const { error } = await supabase
+  // Mesmo filtro na escrita: uma provisão concorrente não pode deixar o caixa órfão.
+  let exclusao = supabase
     .from(config.tabela)
     .delete()
     .eq("id", idValidado.data)
     .eq("organization_id", authz.org.orgId);
+  if (entidade === "obrigacoes") {
+    exclusao = exclusao.is("financial_entry_id", null).in("status", ["pendente", "cancelada"]);
+  }
+  const { data: removido, error } = await exclusao.select("id").maybeSingle();
 
   if (error) {
     if (erroTabelaModuloAusente(error)) {
@@ -162,7 +160,20 @@ export async function DELETE(_req: NextRequest, ctx: Ctx): Promise<Response> {
     });
   }
 
+  if (!removido) {
+    return entidade === "obrigacoes"
+      ? fail(
+          "conflict",
+          "Obrigação indisponível ou já vinculada ao caixa. Atualize a lista.",
+          409,
+          { requestId },
+        )
+      : fail("not_found", "Registro operacional não encontrado.", 404, { requestId });
+  }
+
   await audit({
+    organizationId: authz.org.orgId,
+    actorUserId: authz.user.id,
     action: config.auditDeleted,
     resourceType: config.tabela,
     resourceId: recordId,

@@ -49,7 +49,7 @@ export function OrigemPorHorario({ ligada, idioma }: { ligada: boolean; idioma: 
           <Label htmlFor="site_origin_by_click_time">
             {t("Deduzir a origem do site pelo horário do clique")}
           </Label>
-          <p className="max-w-2xl text-xs text-muted-foreground">
+          <p id="site_origin_by_click_time_hint" className="max-w-2xl text-xs text-muted-foreground">
             {t(
               "Quando o cliente apaga o código da mensagem, a origem se perde. Ligada, o primeiro contato novo que escrever até 10 minutos depois de um clique sem dono num link deste número recebe a origem desse clique. É um palpite, não uma prova: quem escreve na mesma hora sem ter visto o site pode receber a campanha de outra pessoa. A ficha do contato marca a origem como provável. Vem desligada.",
             )}
@@ -57,9 +57,11 @@ export function OrigemPorHorario({ ligada, idioma }: { ligada: boolean; idioma: 
         </div>
         <Switch
           id="site_origin_by_click_time"
+          aria-label={t("Deduzir a origem do site pelo horário do clique")}
           checked={valor}
           disabled={isPending}
           onCheckedChange={mudar}
+          aria-describedby="site_origin_by_click_time_hint"
         />
       </div>
     </Card>

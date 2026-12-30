@@ -135,8 +135,8 @@ export function PublishBar({
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface px-4 py-3">
-      <div className="flex items-center gap-1">
-        <h1 className="text-sm font-semibold text-text">{flow.name}</h1>
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <h1 className="truncate text-sm font-semibold text-text">{flow.name}</h1>
         <RenameFollowupFlowButton
           flowId={flowId}
           flowName={flow.name}
@@ -160,7 +160,7 @@ export function PublishBar({
 
         {!deRoteiro && (
           <Select value={flow.handoff_policy} onValueChange={(v) => handoffPolicy.mutate(v as FollowupFlowDetailRow["handoff_policy"])}>
-            <SelectTrigger className="w-56" aria-label={t("Política de handoff")}>
+            <SelectTrigger className="w-full sm:w-56" aria-label={t("Política de handoff")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

@@ -1,7 +1,12 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { usePendenciaDeGrupos } from "@/hooks/channels/usePendenciaDeGrupos";
+import { definirOrgDaAba, HEADER_ORG_DA_ABA } from "@/lib/auth/org-da-aba";
 import { GruposSheet } from "./GruposSheet";
 
+// Node e jsdom podem expor implementações diferentes de Storage.
+const prototipoDaSessao = () => Object.getPrototypeOf(window.sessionStorage) as Storage;
 const fetchMock = vi.fn();
 beforeEach(() => {
   fetchMock.mockReset();
@@ -11,6 +16,102 @@ const resposta = (data: unknown, status = 200) =>
   Promise.resolve(
     new Response(JSON.stringify(status < 400 ? { data } : { error: data }), { status }),
   );
+
+describe("Conferência das importações de grupos", () => {
+  it("hidrata o mesmo HTML do servidor e só então lê a pendência da sessão", async () => {
+    const chave = "grupos:conferir:empresa:hidratacao";
+    sessionStorage.setItem(chave, "1");
+    const leitura = vi.spyOn(prototipoDaSessao(), "getItem");
+    const container = document.createElement("div");
+    function Estado() {
+      const { pendenteRevisao } = usePendenciaDeGrupos("empresa", "hidratacao");
+      return <span>{pendenteRevisao ? "pendente" : "livre"}</span>;
+    }
+    try {
+      container.innerHTML = renderToString(<Estado />);
+      expect(container.textContent).toBe("livre");
+      expect(leitura).not.toHaveBeenCalledWith(chave);
+      const recuperou = vi.fn();
+      const tela = render(<Estado />, { container, hydrate: true, onRecoverableError: recuperou });
+      await waitFor(() => expect(container.textContent).toBe("pendente"));
+      expect(recuperou).not.toHaveBeenCalled();
+      tela.unmount();
+    } finally {
+      leitura.mockRestore();
+      sessionStorage.removeItem(chave);
+    }
+  });
+
+  it("notifica a mesma aba, impede uma segunda reserva e reflete mudanças de sessão", () => {
+    const chave = "grupos:conferir:empresa:duplo";
+    const primeira = renderHook(() => usePendenciaDeGrupos("empresa", "duplo"));
+    const outra = renderHook(() => usePendenciaDeGrupos("empresa", "duplo"));
+    const confirmarDepois = outra.result.current.iniciarImportacao;
+    act(() => {
+      expect(primeira.result.current.iniciarImportacao()).toBe(true);
+      expect(confirmarDepois()).toBe(false);
+    });
+    expect(outra.result.current.pendenteRevisao).toBe(true);
+    expect(sessionStorage.getItem(chave)).toBe("1");
+    act(() => outra.result.current.liberarRevisao());
+    expect(primeira.result.current.pendenteRevisao).toBe(false);
+    act(() => {
+      sessionStorage.setItem(chave, "1");
+      window.dispatchEvent(new StorageEvent("storage", { key: chave, newValue: "1" }));
+    });
+    expect(primeira.result.current.pendenteRevisao).toBe(true);
+    act(() => {
+      sessionStorage.removeItem(chave);
+      window.dispatchEvent(new StorageEvent("storage", { key: null }));
+    });
+    expect(outra.result.current.pendenteRevisao).toBe(false);
+  });
+
+  it("isola empresa e canal mesmo ao reabrir o painel sem permissão para gravar", () => {
+    const escrita = vi.spyOn(prototipoDaSessao(), "setItem").mockImplementation(() => {
+      throw new Error("armazenamento indisponível");
+    });
+    try {
+      const inicio = renderHook(() => usePendenciaDeGrupos("uma", "a"));
+      act(() => { expect(inicio.result.current.iniciarImportacao()).toBe(true); });
+      expect(escrita).toHaveBeenCalledWith("grupos:conferir:uma:a", "1");
+      expect(sessionStorage.getItem("grupos:conferir:uma:a")).toBeNull();
+      inicio.unmount();
+      const tela = renderHook(({ empresa, canal }) => usePendenciaDeGrupos(empresa, canal), {
+        initialProps: { empresa: "uma", canal: "a" },
+      });
+      expect(tela.result.current.pendenteRevisao).toBe(true);
+      tela.rerender({ empresa: "outra", canal: "a" });
+      expect(tela.result.current.pendenteRevisao).toBe(false);
+      tela.rerender({ empresa: "uma", canal: "b" });
+      expect(tela.result.current.pendenteRevisao).toBe(false);
+      tela.rerender({ empresa: "uma", canal: "a" });
+      expect(tela.result.current.pendenteRevisao).toBe(true);
+      act(() => tela.result.current.liberarRevisao());
+      expect(tela.result.current.pendenteRevisao).toBe(false);
+    } finally {
+      escrita.mockRestore();
+    }
+  });
+
+  it("respeita a conferência explícita mesmo quando a remoção do item é recusada", () => {
+    const chave = "grupos:conferir:empresa:remoção";
+    sessionStorage.setItem(chave, "1");
+    const remover = vi.spyOn(prototipoDaSessao(), "removeItem").mockImplementation(() => {
+      throw new Error("remoção recusada");
+    });
+    const tela = renderHook(() => usePendenciaDeGrupos("empresa", "remoção"));
+    try {
+      expect(tela.result.current.pendenteRevisao).toBe(true);
+      act(() => tela.result.current.liberarRevisao());
+      expect(sessionStorage.getItem(chave)).toBe("1");
+      expect(tela.result.current.pendenteRevisao).toBe(false);
+    } finally {
+      remover.mockRestore();
+      act(() => tela.result.current.liberarRevisao());
+    }
+  });
+});
 
 describe("GruposSheet", () => {
   it("lista os grupos com o estado de cada um", async () => {
@@ -25,6 +126,49 @@ describe("GruposSheet", () => {
     expect(screen.getByText("Família")).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: /Cliente A/ })).toBeChecked();
     expect(screen.getByRole("switch", { name: /Família/ })).not.toBeChecked();
+  });
+
+  it("ignora a resposta atrasada do número anterior após trocar de canal", async () => {
+    let liberar!: (resposta: Response) => void;
+    const antiga = new Promise<Response>((resolve) => { liberar = resolve; });
+    fetchMock.mockReturnValueOnce(antiga).mockReturnValueOnce(resposta([
+      { chatId: "2@g.us", subject: "Canal atual", enabled: true, presente: true },
+    ]));
+    const painel = render(<GruposSheet channelId="anterior" onClose={() => {}} />);
+    painel.rerender(<GruposSheet channelId="atual" onClose={() => {}} />);
+    expect(await screen.findByText("Canal atual")).toBeInTheDocument();
+    await act(async () => {
+      liberar(await resposta([{ chatId: "1@g.us", subject: "Canal anterior", enabled: true, presente: true }]));
+    });
+    expect(screen.queryByText("Canal anterior")).toBeNull();
+    expect(screen.getByText("Canal atual")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("não troca a leitura atual por um erro de uma consulta anterior do mesmo canal", async () => {
+    let liberar!: (resposta: Response) => void;
+    const antiga = new Promise<Response>((resolve) => { liberar = resolve; });
+    fetchMock.mockReturnValueOnce(antiga).mockReturnValueOnce(resposta([
+      { chatId: "3@g.us", subject: "Lista nova", enabled: true, presente: true },
+    ]));
+    render(<GruposSheet channelId="s3" onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Atualizar lista" }));
+    expect(await screen.findByText("Lista nova")).toBeInTheDocument();
+    await act(async () => { liberar(await resposta({}, 502)); });
+    expect(screen.queryByText(/WhatsApp deste número não respondeu/)).toBeNull();
+    expect(screen.getByText("Lista nova")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("retira o erro de leitura depois de atualizar com sucesso", async () => {
+    fetchMock.mockReturnValueOnce(resposta({}, 502)).mockReturnValueOnce(resposta([
+      { chatId: "4@g.us", subject: "Recuperado", enabled: true, presente: true },
+    ]));
+    render(<GruposSheet channelId="s4" onClose={() => {}} />);
+    expect(await screen.findByText(/WhatsApp deste número não respondeu/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Atualizar lista" }));
+    expect(await screen.findByText("Recuperado")).toBeInTheDocument();
+    expect(screen.queryByText(/WhatsApp deste número não respondeu/)).toBeNull();
   });
 
   it("ao ligar o primeiro grupo, avisa sobre o volume antes de enviar", async () => {
@@ -143,7 +287,7 @@ describe("GruposSheet", () => {
         return new Promise((resolve) => {
           estado.resolver = () => {
             ordem.push(body.group_chat_id);
-            resolve(new Response(JSON.stringify({ data: {} }), { status: 200 }));
+            resolve(new Response(JSON.stringify({ data: { enabled: false } }), { status: 200 }));
           };
         });
       }
@@ -210,7 +354,7 @@ describe("GruposSheet", () => {
       ]),
     );
     fetchMock.mockImplementation((url: string, init?: RequestInit) => {
-      if (init?.method === "PUT") return resposta({});
+      if (init?.method === "PUT") return resposta({ enabled: true });
       return resposta([
         { chatId: "1@g.us", subject: "Cliente A", enabled: true, enabledAt: "x", presente: true },
         { chatId: "2@g.us", subject: "Cliente B", enabled: true, enabledAt: "x", presente: true },
@@ -292,7 +436,7 @@ describe("GruposSheet", () => {
         return new Promise((resolve) => {
           estado.resolver = () => {
             ordem.push(body.group_chat_id);
-            resolve(new Response(JSON.stringify({ data: {} }), { status: 200 }));
+            resolve(new Response(JSON.stringify({ data: { enabled: true } }), { status: 200 }));
           };
         });
       }
@@ -415,7 +559,7 @@ describe("GruposSheet", () => {
     expect(chave).not.toBeChecked();
 
     fetchMock.mockImplementation((url: string, init?: RequestInit) => {
-      if (init?.method === "PUT") return resposta({});
+      if (init?.method === "PUT") return resposta({ ia_responde: true });
       return resposta([{ chatId: "1@g.us", subject: "A", enabled: true, enabledAt: "x", presente: true, iaResponde: true }]);
     });
 
@@ -452,5 +596,294 @@ describe("GruposSheet", () => {
     fireEvent.click(chave);
     expect(await screen.findByText(/Não foi possível salvar/i)).toBeInTheDocument();
     expect(chave).not.toBeChecked();
+  });
+
+  it("extrai contatos de um grupo para o CRM em múltiplos lotes e mostra o resumo", async () => {
+    fetchMock
+      .mockReturnValueOnce(
+        resposta([
+          {
+            chatId: "1@g.us",
+            subject: "Domingou",
+            enabled: false,
+            enabledAt: null,
+            presente: true,
+            participantsCount: 350,
+            phonesAvailableCount: 350,
+          },
+        ]),
+      )
+      .mockReturnValueOnce(
+        resposta({
+          modo: "importar",
+          resumo: {
+            grupos_processados: 1,
+            total_participantes: 350,
+            com_telefone: 350,
+            sem_telefone: 0,
+            proprio_numero: 0,
+            duplicados_no_lote: 0,
+            importados: 300,
+            atualizados_com_tag: 0,
+            ja_existentes: 0,
+            ignorados_lgpd: 0,
+            erros: 0,
+            truncado: true,
+            proximo_offset: 300,
+            tags_aplicadas: ["grupo-domingou"],
+          },
+        }),
+      )
+      .mockReturnValueOnce(
+        resposta({
+          modo: "importar",
+          resumo: {
+            grupos_processados: 1,
+            total_participantes: 350,
+            com_telefone: 350,
+            sem_telefone: 0,
+            proprio_numero: 0,
+            duplicados_no_lote: 0,
+            importados: 50,
+            atualizados_com_tag: 0,
+            ja_existentes: 0,
+            ignorados_lgpd: 0,
+            erros: 0,
+            truncado: false,
+            proximo_offset: null,
+            tags_aplicadas: ["grupo-domingou"],
+          },
+        }),
+      );
+
+    render(<GruposSheet channelId="s1" onClose={() => {}} />);
+    expect(await screen.findByText(/350 com telefone · 350 membros/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Importar CRM" }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar importação" }));
+
+    expect(await screen.findByText(/350 novos contatos/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver contatos no CRM" })).toHaveAttribute("href", "/app/contacts");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(["interrupção", "sem recibo", "lote sem avanço", "erros", "sem contagem"] as const)(
+    "não repete importação após %s até conferência do operador",
+    async (caso) => {
+      fetchMock.mockReturnValueOnce(resposta([
+        { chatId: "1@g.us", subject: "Clientes", enabled: false, presente: true },
+      ]));
+      if (caso === "interrupção") fetchMock.mockRejectedValueOnce(new Error("desconectado"));
+      else fetchMock.mockReturnValueOnce(resposta(caso === "sem recibo" ? {} : {
+        modo: "importar", resumo: {
+          grupos_processados: 1, total_participantes: 1, com_telefone: 1,
+          sem_telefone: caso === "sem contagem" ? undefined : 0,
+          proprio_numero: 0, duplicados_no_lote: 0, importados: caso === "sem contagem" ? 1 : 0, atualizados_com_tag: 0,
+          ja_existentes: 0, ignorados_lgpd: 0, erros: caso === "erros" ? 1 : 0,
+          truncado: caso === "lote sem avanço", proximo_offset: caso === "lote sem avanço" ? 0 : null,
+          tags_aplicadas: [],
+        },
+      }));
+      render(<GruposSheet channelId="s1" onClose={() => {}} />);
+      const importar = await screen.findByRole("button", { name: "Importar CRM" });
+      fireEvent.click(importar);
+      const confirmar = screen.getByRole("button", { name: "Confirmar importação" });
+      fireEvent.click(confirmar);
+      fireEvent.click(confirmar);
+      expect(await screen.findByText(/Confira os contatos antes de tentar novamente/)).toBeInTheDocument();
+      expect(importar).toBeDisabled();
+      fireEvent.click(importar);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText(/Extração concluída/)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Conferi os contatos" }));
+      expect(importar).toBeEnabled();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("baixa apenas o CSV confirmado e mostra o número de linhas permitidas", async () => {
+    fetchMock.mockReturnValueOnce(resposta([
+      { chatId: "1@g.us", subject: "Clientes", enabled: false, presente: true },
+    ])).mockReturnValueOnce(resposta({
+      modo: "csv", csv: "name,phone_number\nFictício,+5500000000000", filename: "lista.csv",
+      resumo: {
+        grupos_processados: 1, total_participantes: 3, com_telefone: 2, sem_telefone: 1,
+        proprio_numero: 0, duplicados_no_lote: 0, importados: 0, atualizados_com_tag: 0,
+        ja_existentes: 0, ignorados_lgpd: 1, erros: 0, truncado: false, proximo_offset: null,
+        tags_aplicadas: ["clientes"],
+      },
+    }));
+    const baixar = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      render(<GruposSheet channelId="s1" onClose={() => {}} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Baixar CSV" }));
+      expect(baixar).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Confirmar download" }));
+      expect(await screen.findByText(/^CSV baixado com 1 contato$/)).toBeInTheDocument();
+      expect(screen.getByText(/1 sem telefone visível/)).toBeInTheDocument();
+      expect(baixar).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(JSON.parse(fetchMock.mock.calls[1]?.[1].body)).toMatchObject({ modo: "csv", group_chat_ids: ["1@g.us"] });
+    } finally {
+      baixar.mockRestore();
+    }
+  });
+
+  it("não transporta uma confirmação aberta para outro canal", async () => {
+    const lista = [{ chatId: "1@g.us", subject: "Clientes", enabled: false, presente: true }];
+    fetchMock.mockReturnValueOnce(resposta(lista)).mockReturnValueOnce(resposta([]));
+    const painel = render(<GruposSheet channelId="antes" onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Importar CRM" }));
+    const confirmar = screen.getByRole("button", { name: "Confirmar importação" });
+    painel.rerender(<GruposSheet channelId="depois" onClose={() => {}} />);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByText("Clientes")).toBeNull();
+    fireEvent.click(confirmar);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(fetchMock.mock.calls).toEqual([
+      ["/api/v1/channel-sessions/antes/groups", { cache: "no-store", redirect: "manual", headers: {} }],
+      ["/api/v1/channel-sessions/depois/groups", { cache: "no-store", redirect: "manual", headers: {} }],
+    ]);
+  });
+
+  it("mantém a exigência de conferência ao reabrir o painel após erro de rede", async () => {
+    const lista = [{ chatId: "1@g.us", subject: "Clientes", enabled: false, presente: true }];
+    fetchMock.mockReturnValueOnce(resposta(lista)).mockRejectedValueOnce(new Error("interrompido"))
+      .mockReturnValueOnce(resposta(lista));
+    const painel = render(<GruposSheet channelId="s2" onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Importar CRM" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar importação" }));
+    expect(await screen.findByRole("button", { name: "Conferi os contatos" })).toBeInTheDocument();
+    painel.unmount();
+    render(<GruposSheet channelId="s2" onClose={() => {}} />);
+    expect(await screen.findByRole("button", { name: "Importar CRM" })).toBeDisabled();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    fireEvent.click(screen.getByRole("button", { name: "Conferi os contatos" }));
+  });
+
+  it("não baixa CSV nem importa sem confirmação explícita para o grupo escolhido", async () => {
+    fetchMock.mockReturnValueOnce(resposta([
+      { chatId: "1@g.us", subject: "Clientes", enabled: false, presente: true },
+    ]));
+    render(<GruposSheet channelId="s1" onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Baixar CSV" }));
+    const alerta = within(screen.getByRole("alertdialog"));
+    expect(alerta.getByText(/Clientes/)).toBeInTheDocument();
+    fireEvent.click(alerta.getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("empresa e confirmação das chaves de grupos", () => {
+  const grupo = { chatId: "1@g.us", subject: "Teste", enabled: true, presente: true, iaResponde: false };
+  const outro = { ...grupo, chatId: "2@g.us", subject: "Outro" };
+  const puts = () => fetchMock.mock.calls.filter((c) => c[1]?.method === "PUT");
+  const empresa = (orgId: string) => definirOrgDaAba({ orgId, nome: "Demonstração", idioma: "pt-BR" });
+
+  beforeEach(() => { empresa("empresa-a"); });
+  afterEach(() => { definirOrgDaAba(null); });
+
+  it("carimba a leitura e a gravação, confirma o retorno e não repete um clique em curso", async () => {
+    let concluir!: (r: Response) => void;
+    fetchMock.mockReturnValueOnce(resposta([grupo]))
+      .mockReturnValueOnce(new Promise<Response>((resolve) => { concluir = resolve; }));
+    render(<GruposSheet channelId="numero" onClose={() => {}} />);
+    const chave = await screen.findByRole("switch", { name: "Teste" });
+    fireEvent.click(chave);
+    expect(chave).toBeDisabled();
+    fireEvent.click(chave);
+    expect(puts()).toHaveLength(1);
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(new Headers(init.headers).get(HEADER_ORG_DA_ABA)).toBe("empresa-a");
+      expect(init.redirect).toBe("manual");
+    }
+    await act(async () => { concluir(await resposta({ enabled: false })); });
+    expect(chave).not.toBeChecked();
+    expect(chave).toBeEnabled();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["leitura", "gravação"])("em recusa da empresa na %s, esconde a lista e oferece recarga", async (etapa) => {
+    if (etapa === "gravação") fetchMock.mockReturnValueOnce(resposta([grupo]));
+    fetchMock.mockReturnValueOnce(resposta({ code: "org_divergente" }, 409));
+    render(<GruposSheet channelId="numero" onClose={() => {}} />);
+    if (etapa === "gravação") fireEvent.click(await screen.findByRole("switch", { name: "Teste" }));
+    expect(await screen.findByRole("button", { name: "Recarregar a página" })).toBeEnabled();
+    expect(screen.queryByText("Teste")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(etapa === "gravação" ? 2 : 1);
+  });
+
+  it("não manda o PUT com a empresa alterada depois da leitura", async () => {
+    fetchMock.mockReturnValueOnce(resposta([grupo]));
+    render(<GruposSheet channelId="numero" onClose={() => {}} />);
+    const chave = await screen.findByRole("switch", { name: "Teste" });
+    empresa("empresa-b");
+    fireEvent.click(chave);
+    expect(await screen.findByRole("button", { name: "Recarregar a página" })).toBeEnabled();
+    expect(puts()).toHaveLength(0);
+  });
+
+  it.each(["rede", "sem recibo", "valor contrário", "502 genérico"])("na dúvida (%s), relê sem repetir PUT", async (causa) => {
+    fetchMock.mockReturnValueOnce(resposta([grupo]));
+    if (causa === "rede") fetchMock.mockRejectedValueOnce(new TypeError("sem resposta"));
+    if (causa === "sem recibo") fetchMock.mockReturnValueOnce(resposta({}));
+    if (causa === "valor contrário") fetchMock.mockReturnValueOnce(resposta({ enabled: true }));
+    if (causa === "502 genérico") fetchMock.mockReturnValueOnce(resposta({ code: "channel_unavailable" }, 502));
+    fetchMock.mockReturnValueOnce(resposta([{ ...grupo, enabled: false }]));
+    render(<GruposSheet channelId="numero" onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("switch", { name: "Teste" }));
+    expect(await screen.findByText(/Não foi possível confirmar o salvamento/)).toBeVisible();
+    expect(screen.queryByText(/Nada foi alterado/)).toBeNull();
+    expect(screen.getByRole("switch", { name: "Teste" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Teste" })).toBeEnabled();
+    expect(puts()).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("um recibo da outra chave não confirma a IA e uma releitura indisponível exige atualização", async () => {
+    fetchMock.mockReturnValueOnce(resposta([grupo]))
+      .mockReturnValueOnce(resposta({ enabled: true }))
+      .mockRejectedValueOnce(new TypeError("sem resposta"))
+      .mockReturnValueOnce(resposta([{ ...grupo, iaResponde: true }]));
+    render(<GruposSheet channelId="numero" onClose={() => {}} />);
+    const nome = /Permitir que a IA responda neste grupo/i;
+    fireEvent.click(await screen.findByRole("switch", { name: nome }));
+    expect(await screen.findByText(/Não foi possível confirmar o salvamento/)).toBeVisible();
+    expect(screen.queryByRole("switch", { name: nome })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Atualizar lista" }));
+    expect(await screen.findByRole("switch", { name: nome })).toBeChecked();
+    expect(puts()).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("para no primeiro recibo errado do lote, conta somente confirmações e relê uma vez", async () => {
+    const lista = [grupo, outro, { ...grupo, chatId: "3@g.us", subject: "Último" }];
+    fetchMock.mockReturnValueOnce(resposta(lista))
+      .mockReturnValueOnce(resposta({ enabled: false }))
+      .mockReturnValueOnce(resposta({ ia_responde: false }))
+      .mockReturnValueOnce(resposta([{ ...grupo, enabled: false }, outro]));
+    render(<GruposSheet channelId="numero" onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Desligar todos" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Desligar todos mesmo assim" }));
+    expect(await screen.findByText(/Falhou em "Outro" depois de desligar 1/)).toHaveTextContent(
+      /Não foi possível confirmar o salvamento/,
+    );
+    expect(puts().map((c) => JSON.parse(c[1].body).group_chat_id)).toEqual([grupo.chatId, outro.chatId]);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(screen.getByRole("switch", { name: "Teste" })).not.toBeChecked();
+  });
+
+  it("ao fechar o painel no primeiro PUT não dispara o resto do lote", async () => {
+    let concluir!: (r: Response) => void;
+    fetchMock.mockReturnValueOnce(resposta([grupo, outro]))
+      .mockReturnValueOnce(new Promise<Response>((resolve) => { concluir = resolve; }));
+    const painel = render(<GruposSheet channelId="numero" onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Desligar todos" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Desligar todos mesmo assim" }));
+    painel.unmount();
+    await act(async () => { concluir(await resposta({ enabled: false })); });
+    expect(puts()).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

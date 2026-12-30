@@ -960,7 +960,7 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
                   key={opcao.id}
                   type="button"
                   onClick={() => escolherReceita(opcao)}
-                  className="block w-full rounded-md border bg-background p-2 text-left text-sm hover:bg-accent"
+                  className="block w-full rounded-md border border-border bg-surface p-2 text-left text-sm transition-colors duration-150 ease-out hover:bg-surface-elevated focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <span className="block font-medium">{t(opcao.rotulo)}</span>
                   <span className="block text-xs text-muted-foreground">
@@ -1196,7 +1196,7 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
                                   onChange={(e) =>
                                     mudarCampo(i, { tipo: e.target.value as TipoDeCampo })
                                   }
-                                  className="mt-1 block w-full rounded-md border bg-background p-2 text-sm"
+                                  className="mt-1 block w-full rounded-md border border-input bg-surface p-2 text-sm text-text transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                                 >
                                   <option value="texto">{t("Texto")}</option>
                                   <option value="numero">{t("Número")}</option>
@@ -1213,7 +1213,7 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
                                   onChange={(e) =>
                                     mudarCampo(i, { filtro: e.target.value as FiltroDeCampo })
                                   }
-                                  className="mt-1 block w-full rounded-md border bg-background p-2 text-sm"
+                                  className="mt-1 block w-full rounded-md border border-input bg-surface p-2 text-sm text-text transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                                 >
                                   <option value="nenhum">{t("Nenhum")}</option>
                                   {/* Sem "Igual": o schema da receita WordPress só aceita
@@ -1332,7 +1332,7 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
                                       nivel: e.target.value as NivelDaTaxonomia,
                                     })
                                   }
-                                  className="mt-1 block w-full rounded-md border bg-background p-2 text-sm"
+                                  className="mt-1 block w-full rounded-md border border-input bg-surface p-2 text-sm text-text transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                                 >
                                   <option value="qualquer">{t("Qualquer")}</option>
                                   <option value="filho">{t("Tem categoria acima")}</option>
@@ -1349,7 +1349,7 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
                                   onChange={(e) =>
                                     mudarCategoria(i, { filtro: e.target.value as FiltroDeCategoria })
                                   }
-                                  className="mt-1 block w-full rounded-md border bg-background p-2 text-sm"
+                                  className="mt-1 block w-full rounded-md border border-input bg-surface p-2 text-sm text-text transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                                 >
                                   <option value="nenhum">{t("Nenhum")}</option>
                                   <option value="contem">{t("Contém")}</option>
@@ -1620,7 +1620,7 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
                                       tipo: e.target.value as TipoDeCampo,
                                     })
                                   }
-                                  className="mt-1 block w-full rounded-md border bg-background p-2 text-sm"
+                                  className="mt-1 block w-full rounded-md border border-input bg-surface p-2 text-sm text-text transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                                 >
                                   <option value="texto">{t("Texto")}</option>
                                   <option value="numero">{t("Número")}</option>
@@ -1639,7 +1639,7 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
                                       filtro: e.target.value as FiltroDeCampo,
                                     })
                                   }
-                                  className="mt-1 block w-full rounded-md border bg-background p-2 text-sm"
+                                  className="mt-1 block w-full rounded-md border border-input bg-surface p-2 text-sm text-text transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                                 >
                                   <option value="nenhum">{t("Nenhum")}</option>
                                   {campo.tipo === "texto" && (

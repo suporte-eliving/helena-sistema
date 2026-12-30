@@ -27,15 +27,15 @@ export interface HealthCardProps {
 // ---------------------------------------------------------------------------
 
 const STATUS_BORDER: Record<HealthStatus, string> = {
-  ok: "border-emerald-500/60 dark:border-emerald-600/50",
-  warning: "border-amber-400/70 dark:border-amber-500/50",
-  critical: "border-red-500/70 dark:border-red-600/60",
+  ok: "border-success/50",
+  warning: "border-warning/60",
+  critical: "border-error/60",
 };
 
 const STATUS_BADGE_BG: Record<HealthStatus, string> = {
-  ok: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400",
-  warning: "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400",
-  critical: "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400",
+  ok: "bg-success-bg text-success-fg",
+  warning: "bg-warning-bg text-warning-fg",
+  critical: "bg-error-bg text-error-fg",
 };
 
 const STATUS_LABEL: Record<HealthStatus, string> = {
@@ -45,9 +45,9 @@ const STATUS_LABEL: Record<HealthStatus, string> = {
 };
 
 const STATUS_DOT: Record<HealthStatus, string> = {
-  ok: "bg-emerald-500",
-  warning: "bg-amber-400",
-  critical: "bg-red-500",
+  ok: "bg-success",
+  warning: "bg-warning",
+  critical: "bg-error",
 };
 
 // ---------------------------------------------------------------------------
@@ -68,34 +68,34 @@ export function HealthCard({
   return (
     <div
       className={[
-        "rounded-xl border-2 bg-card p-5 flex flex-col gap-4 transition-colors",
+        "flex flex-col gap-4 rounded-xl border bg-card p-5 transition-colors duration-fast ease-out",
         STATUS_BORDER[status],
       ].join(" ")}
     >
       {/* Header row */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-muted-foreground">
-          <span className="w-5 h-5 shrink-0" aria-hidden>
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center" aria-hidden>
             {icon}
           </span>
-          <span className="text-xs font-semibold uppercase tracking-wider leading-none">
+          <span className="text-sm font-medium leading-none text-foreground">
             {title}
           </span>
         </div>
 
-        {/* Status badge + pulse */}
+        {/* Status badge + indicator */}
         <div className="flex items-center gap-1.5">
           {isCritical && (
             <span className="relative flex h-2 w-2" aria-hidden>
               <span
                 className={[
-                  "animate-ping absolute inline-flex h-full w-full rounded-full opacity-75",
+                  "absolute inline-flex h-full w-full rounded-full opacity-75 motion-safe:animate-ping",
                   STATUS_DOT[status],
                 ].join(" ")}
               />
               <span
                 className={[
-                  "relative inline-flex rounded-full h-2 w-2",
+                  "relative inline-flex h-2 w-2 rounded-full",
                   STATUS_DOT[status],
                 ].join(" ")}
               />
@@ -103,7 +103,7 @@ export function HealthCard({
           )}
           <span
             className={[
-              "rounded-full px-2 py-0.5 text-xs font-medium",
+              "rounded-full px-2.5 py-0.5 text-xs font-medium",
               STATUS_BADGE_BG[status],
             ].join(" ")}
           >
@@ -113,22 +113,22 @@ export function HealthCard({
       </div>
 
       {/* Primary value */}
-      <div className="text-2xl font-bold tracking-tight leading-none">
+      <div className="text-2xl font-semibold leading-none tracking-tight tabular-nums">
         {primaryValue}
       </div>
 
       {/* Details */}
       {details && details.length > 0 && (
-        <div className="space-y-1.5 border-t pt-3">
+        <div className="space-y-1.5 border-t border-border/75 pt-3">
           {details.map((d) => (
             <div
               key={d.label}
-              className="flex items-baseline justify-between gap-3 text-sm"
+              className="flex items-baseline justify-between gap-3 text-xs"
             >
-              <span className="text-muted-foreground text-xs whitespace-nowrap">
+              <span className="whitespace-nowrap text-muted-foreground">
                 {d.label}
               </span>
-              <span className="font-medium text-right text-xs">{d.value}</span>
+              <span className="text-right font-medium tabular-nums">{d.value}</span>
             </div>
           ))}
         </div>
@@ -136,7 +136,7 @@ export function HealthCard({
 
       {/* Last updated */}
       {lastUpdated && (
-        <p className="text-[11px] text-muted-foreground mt-auto">
+        <p className="mt-auto text-xs text-muted-foreground tabular-nums">
           {lastUpdated}
         </p>
       )}

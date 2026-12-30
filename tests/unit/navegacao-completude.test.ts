@@ -61,7 +61,9 @@ function rotasNoDisco(dir: string, prefixo = "/app"): string[] {
     // `_components` e afins não são segmentos de rota; `[id]` é tela de detalhe,
     // alcançada a partir de uma lista — nunca um item de menu.
     if (entrada.name.startsWith("_") || entrada.name.startsWith("[")) continue;
-    rotas.push(...rotasNoDisco(path.join(dir, entrada.name), `${prefixo}/${entrada.name}`));
+    // Grupos do App Router, como (editorial), organizam layouts sem criar um segmento da URL.
+    const destino = /^\(.+\)$/.test(entrada.name) ? prefixo : `${prefixo}/${entrada.name}`;
+    rotas.push(...rotasNoDisco(path.join(dir, entrada.name), destino));
   }
   return rotas;
 }

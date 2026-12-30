@@ -32,6 +32,9 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("reenvioDaMensagem", () => {
+  it("recusa anterior ao canal com ID externo contraditório exige conferência", () => {
+    expect(reenvioDaMensagem(msg({ error_code: "channel_disabled", external_id: "canal" }), agente)).toBe("confirmar");
+  });
   it.each([
     ["storage_sign_failed", "seguro"],
     ["channel_disabled", "seguro"],

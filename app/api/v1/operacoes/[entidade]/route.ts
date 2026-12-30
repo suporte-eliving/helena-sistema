@@ -5,8 +5,9 @@ import type { NextRequest } from "next/server";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
-import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { moedaConfirmadaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { lerConjunto } from "@/lib/operacoes/paginas";
 import { ENTIDADES_OPERACOES, ehEntidadeOperacoes } from "@/lib/operacoes/schemas";
 import { createClient } from "@/lib/supabase/server";
 
@@ -40,22 +41,27 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   const somenteAtivos = url.searchParams.get("ativos") === "true";
 
   const supabase = await createClient();
-  let query = supabase
-    .from(config.tabela)
-    .select("*")
-    .eq("organization_id", authz.org.orgId)
-    .order(config.ordenarPor, { ascending: config.ordenarAsc })
-    .limit(300);
+  const { data, error } = await lerConjunto((inicio, fim) => {
+    let query = supabase
+      .from(config.tabela)
+      .select("*", { count: "exact" })
+      .eq("organization_id", authz.org.orgId)
+      .order(config.ordenarPor, { ascending: config.ordenarAsc })
+      .order("id");
 
-  if (statusFiltro) {
-    query = query.eq("status", statusFiltro);
-  }
-  if (somenteAtivos && (entidade === "fornecedores" || entidade === "socios")) {
-    query = query.eq("is_active", true);
-  }
+    if (statusFiltro) {
+      query = query.eq("status", statusFiltro);
+    }
+    if (somenteAtivos && (entidade === "fornecedores" || entidade === "socios")) {
+      query = query.eq("is_active", true);
+    }
 
-  const { data, error } = await query;
+    return query.range(inicio, fim);
+  });
   if (error) {
+    if (error.code === "LIMITE") {
+      return fail("validation_failed", "O conjunto ultrapassa 10.000 registros. Nenhum total parcial foi exibido.", 422, { requestId });
+    }
     if (erroTabelaModuloAusente(error)) {
       return fail("module_not_installed", MENSAGEM_MODULO_DESLIGADO, 409, { requestId });
     }
@@ -86,12 +92,9 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
 
   const parsed = config.createSchema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) {
-    return fail(
-      "validation_failed",
-      parsed.error.issues[0]?.message ?? "Dados inválidos.",
-      422,
-      { requestId },
-    );
+    return fail("validation_failed", parsed.error.issues[0]?.message ?? "Dados inválidos.", 422, {
+      requestId,
+    });
   }
 
   const supabase = await createClient();
@@ -109,7 +112,11 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   };
 
   if (config.temMoeda) {
-    insertPayload.currency = await moedaDaOrganizacao(supabase, authz.org.orgId);
+    const moeda = await moedaConfirmadaDaOrganizacao(supabase, authz.org.orgId);
+    if (!moeda) {
+      return fail("internal_error", "Não foi possível confirmar a moeda da organização.", 500, { requestId });
+    }
+    insertPayload.currency = moeda;
   }
 
   const { data, error } = await supabase
@@ -134,6 +141,8 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
 
   const criado = data as { id: string };
   await audit({
+    organizationId: authz.org.orgId,
+    actorUserId: authz.user.id,
     action: config.auditSaved,
     resourceType: config.tabela,
     resourceId: criado.id,
@@ -143,4 +152,3 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
 
   return ok(data, { requestId });
 }
-

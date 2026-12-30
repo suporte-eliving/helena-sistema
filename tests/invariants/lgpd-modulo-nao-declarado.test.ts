@@ -29,12 +29,13 @@
  * real para `contacts`, coluna real com nome de dado pessoal. Símbolo no texto
  * mostra INTENÇÃO; o catálogo mostra o que existe.
  *
- * ─── O estado real hoje: honorários, e ele passa de propósito ───────────────
- * O único módulo na `main` é honorários (migration 0480): cria
+ * ─── O precedente de honorários e o catálogo atual ─────────────────────────
+ * O módulo de honorários (migration 0480) cria
  * `honorarios_contratos` e `honorarios_parcelas`, nenhuma com FK para `contacts`
  * (referenciam `organizations`, `crm_leads` e `financial_entries`) nem coluna de
  * dado pessoal (valores, percentuais e datas do NEGÓCIO). Não precisa registrar
- * seção — decisão escrita na própria 0480. O conjunto de violações nasce VAZIO.
+ * seção — decisão escrita na própria 0480. Financeiro e ERP declaram suas
+ * seções e as exceções justificadas abaixo delimitam os campos restantes.
  * Gate que nasce verde só é aceitável com controle positivo que prove que o
  * instrumento ainda enxerga o que deve reprovar — é o que os casos `sonda_*`
  * fazem, exatamente como `provisionadora-de-modulo.test.ts` nasce com o conjunto
@@ -77,15 +78,19 @@ interface Violacao {
  * ALLOWLIST — tabela de módulo com dado da pessoa que a VARREdura enxerga e que
  * fica FORA da anonimização por decisão escrita. A mesmíssima régua do catálogo
  * de recursos opcionais (#1876): o poder de deixar de fora não é silencioso,
- * precisa de motivo. Hoje: as duas tabelas do financeiro que a régua enxerga e
- * que já tem decisão escrita no repositório (as razões dizem de onde cada uma
- * vem — nada entra aqui só porque caía na régua).
+ * precisa de motivo. O ERP ainda exige conferir o campo exato no catálogo.
  *
  * Formato da chave: `<modulo>.<tabela>`. O motivo precisa de ≥ 60 caracteres
  * (a mesma régua de `manter` do redact-unificado, #1504): deixar de fora por
  * padrão é o mesmo defeito de não decidir.
  */
 const ALLOWLIST: Record<string, string> = {
+  "erp_operacoes.erp_assets":
+    "A coluna name identifica o ativo da organização (licença, equipamento, domínio ou marca). " +
+    "O responsável em assigned_to_name é texto livre, sem vínculo com o titular do CRM. " +
+    "A cascata por contato não alcança esse texto e o fornecedor não identifica o responsável. " +
+    "Usar só a empresa apagaria o inventário de terceiros. A exceção vale apenas para name " +
+    "sem vínculo a contacts e sem outra coluna sinalizada.",
   "financeiro.commission_rules":
     "commission_rules não tem ligação nenhuma com a pessoa: guarda a regra de " +
     "comissão (tipo, evento, percentual, atendente/serviço) e a coluna `name` é o " +
@@ -111,7 +116,7 @@ const ALLOWLIST: Record<string, string> = {
 const PII_COLUNAS_RE =
   "\\m(name|nome|apelido|sobrenome|email|telefone|phone|celular|whatsapp|cpf|cnpj|rg|cep|endereco|address|nascimento|birthdate|documento)";
 
-function tabelaExigeRegistroLGPD(tabela: string): { exige: boolean; razoes: string[] } {
+function tabelaExigeRegistroLGPD(tabela: string) {
   const razoes: string[] = [];
 
   const temFkParaContacts =
@@ -131,10 +136,11 @@ function tabelaExigeRegistroLGPD(tabela: string): { exige: boolean; razoes: stri
    where n.nspname = 'public'
      and c.relname = '${tabela}'
      and a.attnum > 0 and not a.attisdropped
-     and a.attname ~ '${PII_COLUNAS_RE}';`);
+     and (a.attname ~ '${PII_COLUNAS_RE}'
+          or (c.relname = 'erp_assets' and a.attname = 'contact_id'));`);
   if (pii.trim() !== "") razoes.push(`coluna(s) nomeando dado pessoal: ${pii.trim()}`);
 
-  return { exige: razoes.length > 0, razoes };
+  return { exige: razoes.length > 0, razoes, apenasNameSemVinculo: !temFkParaContacts && pii.trim() === "name" };
 }
 
 /** `modulo_secoes_lgpd` já tem a seção para `modulo/tabela`? */
@@ -146,7 +152,8 @@ function estaRegistrada(modulo: string, tabela: string): boolean {
 }
 
 /** `modulo.tabela` está na allowlist com motivo suficiente escrito? */
-function estaNaAllowlist(modulo: string, tabela: string): boolean {
+function estaNaAllowlist(modulo: string, tabela: string, achado: ReturnType<typeof tabelaExigeRegistroLGPD>): boolean {
+  if (modulo === "erp_operacoes" && tabela === "erp_assets" && !achado.apenasNameSemVinculo) return false;
   const motivo = ALLOWLIST[`${modulo}.${tabela}`];
   return typeof motivo === "string" && motivo.trim().length >= 60;
 }
@@ -173,15 +180,15 @@ function violacoesDoCatalogo(): Violacao[] {
   const v: Violacao[] = [];
   for (const [modulo, tabelas] of novasTabelasPorModulo()) {
     for (const tabela of tabelas) {
-      const { exige, razoes } = tabelaExigeRegistroLGPD(tabela);
-      if (!exige) continue;
+      const achado = tabelaExigeRegistroLGPD(tabela);
+      if (!achado.exige) continue;
       const registrada = estaRegistrada(modulo, tabela);
-      const allow = estaNaAllowlist(modulo, tabela);
+      const allow = estaNaAllowlist(modulo, tabela, achado);
       if (registrada || allow) continue;
       v.push({
         modulo,
         tabela,
-        razoes,
+        razoes: achado.razoes,
         faltou: registrada ? "modulo_secoes_lgpd" : "modulo_secoes_lgpd ou allowlist",
       });
     }
@@ -236,8 +243,9 @@ describe("LGPD — módulo que cria tabela com dado da pessoa tem que declarar a
       sql(`select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where n.nspname = 'public' and p.proname = 'fn_lgpd_redigir_secoes_de_modulo';`),
     ).toBe("1");
-    // O conjunto real do catálogo: só honorários na main. A varredura tem que enxergá-lo.
+    // A varredura deve continuar enxergando o precedente de honorários e o ERP.
     const catalogadas = provisionadorasDoCatalogo();
+    expect(catalogadas.some((p) => p.nome === "fn_erp_operacoes_provisionar")).toBe(true);
     expect(catalogadas.some((p) => p.nome === "fn_honorarios_provisionar"), "a varredura não enxergou fn_honorarios_provisionar").toBe(true);
   });
 
@@ -253,6 +261,26 @@ describe("LGPD — módulo que cria tabela com dado da pessoa tem que declarar a
     // E confirmou que nenhuma delas tem FK para contacts nem coluna de dado pessoal.
     expect(tabelaExigeRegistroLGPD("honorarios_contratos").exige).toBe(false);
     expect(tabelaExigeRegistroLGPD("honorarios_parcelas").exige).toBe(false);
+  });
+
+  it("ERP: só o nome do ativo é excluído e o catálogo acusa qualquer novo vínculo ou dado sinalizado", () => {
+    // Banco descartável do arquivo. As sondas modificam uma coluna por vez e a removem ao fim.
+    sql("select public.fn_erp_operacoes_provisionar();");
+    const permitida = () => estaNaAllowlist("erp_operacoes", "erp_assets", tabelaExigeRegistroLGPD("erp_assets"));
+    expect(permitida()).toBe(true);
+    for (const [coluna, tipo] of [
+      ["email_sonda_lgpd", "text"],
+      ["sonda_lgpd_titular", "uuid references public.contacts(id)"],
+      ["contact_id", "uuid"],
+    ] as const) {
+      sql(`alter table public.erp_assets add column ${coluna} ${tipo};`);
+      try {
+        expect(permitida(), `a exceção do rótulo encobriu ${coluna}`).toBe(false);
+      } finally {
+        sql(`alter table public.erp_assets drop column ${coluna};`);
+      }
+    }
+    expect(permitida()).toBe(true);
   });
 
   it("SABOTAGEM prevista: tabela de módulo com FK para contacts e coluna de dado pessoal SEM seção REPROVA", () => {

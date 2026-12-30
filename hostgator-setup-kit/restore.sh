@@ -22,11 +22,19 @@
 # atualização (url_do_restore → url_do_schema, #2381): o dono esperado.
 #
 #   bash hostgator-setup-kit/restore.sh backups/db-20260702-030000.sql.gz
-source "$(dirname "$0")/_common.sh"
+diretorio_kit="$(cd "$(dirname "$0")" && pwd)"
+source "$diretorio_kit/_common.sh"
 enter_project
+consulta_acl="$diretorio_kit/backup-permissoes-v1.sql"
 
 DUMP="${1:-}"
-[ -n "$DUMP" ] && [ -f "$DUMP" ] || die "Uso: restore.sh <arquivo-db-*.sql.gz>"
+[ -n "$DUMP" ] && [ -f "$DUMP" ] && [ "$#" -le 2 ] ||
+  die "Uso: restore.sh <arquivo-db-*.sql.gz> [--legado-isolado]"
+case "${2:-}" in
+  "") legado=0 ;;
+  --legado-isolado) legado=1 ;;
+  *) die "Opção desconhecida. Use --legado-isolado somente para uma cópia antiga em destino vazio isolado." ;;
+esac
 
 # Confira os arquivos ANTES de escrever no banco ou limpar um volume. Descobrir
 # um .tgz cortado só no `tar xzf` já teria apagado as sessões/anexos anteriores;
@@ -60,6 +68,24 @@ if [ "${SINGLE_SERVER:-0}" = "1" ]; then
   conferir_snapshot "$STORAGE_TAR"
 fi
 
+# O registro de permissões ocupa a primeira linha. Ler até o fim preserva o CRC.
+if ! cabecalho="$(gunzip -c "$DUMP" | LC_ALL=C awk 'NR == 1 && /^-- helena-permissoes-/ { print }')"; then
+  die "Não consegui conferir o cabeçalho das permissões. Nada foi restaurado."
+fi
+case "$cabecalho" in
+  "-- helena-permissoes-v1 "*)
+    acl_origem="${cabecalho#-- helena-permissoes-v1 }"
+    manifesto_valido "$acl_origem" || die "O registro das permissões está inválido. Nada foi restaurado."
+    [ "$legado" = 0 ] || die "A cópia já possui conferência de permissões. Retire --legado-isolado."
+    [ -s "$consulta_acl" ] || die "Falta o verificador de permissões do kit. Nada foi restaurado."
+    ;;
+  "")
+    [ "$legado" = 1 ] || die "Esta cópia antiga não traz a prova das permissões. Nada foi restaurado. Para recuperação assistida em destino vazio e isolado, use --legado-isolado. Veja o README do kit."
+    c_ylw "⚠ Recuperação parcial em destino isolado. As permissões não podem ser confirmadas. Mantenha o aplicativo desconectado."
+    ;;
+  *) die "O formato das permissões é incompatível com esta versão do kit. Nada foi restaurado." ;;
+esac
+
 c_ylw "⚠ Isto vai restaurar o backup no banco em $NEXT_PUBLIC_SUPABASE_URL (só se ele estiver vazio)."
 c_ylw "⚠ O dump do backup.sh sai SEM --clean: ele não restaura por cima de um banco que já tem o schema."
 c_ylw "   Ele também traz auth, storage e extensões — os erros de \"already exists\" aparecem até em banco novo."
@@ -92,6 +118,11 @@ fi
 
 read -r -p "Digite 'RESTAURAR' para confirmar: " a
 [ "$a" = "RESTAURAR" ] || die "Cancelado."
+
+if [ "$legado" = 1 ]; then
+  read -r -p "Digite 'ISOLADO' para confirmar que o destino está sem acesso do aplicativo e dos usuários: " resposta
+  [ "$resposta" = "ISOLADO" ] || die "Recuperação parcial cancelada."
+fi
 
 step "Restaurando $DUMP"
 # Sem `-v ON_ERROR_STOP=1 --single-transaction` (medição do mantenedor em
@@ -264,6 +295,16 @@ rm -rf "$conf_dir"; rm -f "$psql_log"
 if [ "${erros_impressos:-0}" -gt 0 ]; then
   c_dim "  (o psql imprimiu $erros_impressos erro(s) acima — nenhum deles custou uma linha: quem decide o veredito é a conferência do resultado)"
 fi
+if [ "$legado" = 1 ]; then
+  c_ylw "Recuperação parcial. Conferi $tabelas_conferidas tabelas e $linhas_conferidas linhas. As permissões não foram comprovadas."
+  c_ylw "Não conecte o aplicativo a este banco. Sessões e anexos permaneceram intactos. Consulte a recuperação assistida no README."
+  exit 2
+fi
+if ! acl_destino="$(manifesto_de_permissoes "$consulta_acl" "$(url_do_restore)")" ||
+   ! permissoes_preservadas "$acl_origem" "$acl_destino"; then
+  die "As linhas já foram restauradas, mas as permissões de origem não conferem ou não puderam ser verificadas. Não conecte o aplicativo. Sessões e anexos permaneceram intactos. Não repita sobre o banco preenchido."
+fi
+c_grn "✓ permissões dos objetos de origem conferidas"
 c_grn "✓ banco restaurado — $tabelas_conferidas tabela(s) de public/auth.users conferidas contra os COPY do dump ($linhas_conferidas linha(s))"
 
 # Restaura o estado das sessões do WhatsApp (WAHA) se o snapshot emparelhado existir

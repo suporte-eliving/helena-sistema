@@ -278,7 +278,7 @@ export function ChatThread({
   return (
     <div {...sinalDoCanal} className="relative flex h-full min-h-0 min-w-0 flex-col">
       {termo && (
-        <div className="px-4 py-1 text-xs text-muted-foreground" role="status">
+        <div className="border-b border-border bg-surface-elevated/60 px-4 py-1.5 text-xs tabular-nums text-muted-foreground" role="status">
           {t("Resultados nas mensagens carregadas")}: {resultados.size}
         </div>
       )}
@@ -303,7 +303,7 @@ export function ChatThread({
         {groups.map((g) => (
           <div key={g.key} className="space-y-1">
             <div className="sticky top-0 z-10 flex justify-center py-1">
-              <span className="rounded-full bg-background/80 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground backdrop-blur">
+              <span className="rounded-full border border-border/60 bg-background/85 px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground shadow-xs backdrop-blur-xs">
                 {dayLabel(g.date, t, localeDaData)}
               </span>
             </div>

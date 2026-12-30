@@ -7,6 +7,7 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { gravarRascunho } from "@/lib/propostas/gravar-rascunho";
 import { resolverItensDaProposta } from "@/lib/propostas/itens";
 import { propostaItemSchema } from "@/lib/schemas/propostas";
 import { resolverAvisoDeRevisaoSeProntaOuEncerrada } from "@/lib/propostas/aviso-de-revisao";
@@ -51,19 +52,22 @@ export async function GET(_req: NextRequest, ctx: Ctx): Promise<Response> {
   if (propostaError) return fail("internal_error", t("Falha ao carregar a proposta."), 500, { requestId });
   if (!proposta) return fail("not_found", t("Proposta não encontrada."), 404, { requestId });
 
-  const { data: itens, error: itensError } = await supabase
+  // Até uma linha de cortesia pode faltar sem alterar o total. O editor substitui a lista inteira ao salvar.
+  const { data: itens, error: itensError, count: totalItens } = await supabase
     .from("crm_proposal_items")
-    .select("*")
+    .select("*", { count: "exact" })
     .eq("organization_id", authz.org.orgId)
     .eq("proposal_id", id)
     .order("position", { ascending: true });
 
-  if (itensError) return fail("internal_error", t("Falha ao carregar os itens."), 500, { requestId });
+  if (itensError || !Array.isArray(itens) || totalItens !== itens.length) {
+    return fail("internal_error", t("Falha ao carregar os itens."), 500, { requestId });
+  }
 
   // N4 — preço ATUAL do catálogo junto do item, para o editor detectar drift.
   // Uma consulta em lote (não N): item manual (product_id nulo) nunca participa;
   // produto apagado desde então contribui com null, sem quebrar.
-  const idsDeProduto = [...new Set((itens ?? []).map((it) => it.product_id).filter((pid): pid is string => pid !== null))];
+  const idsDeProduto = [...new Set(itens.map((it) => it.product_id).filter((pid): pid is string => pid !== null))];
   const precoAtualPorProduto = new Map<string, number>();
   if (idsDeProduto.length > 0) {
     const { data: produtos } = await supabase
@@ -75,7 +79,7 @@ export async function GET(_req: NextRequest, ctx: Ctx): Promise<Response> {
       precoAtualPorProduto.set(p.id, p.preco_cents);
     }
   }
-  const itensComDrift = (itens ?? []).map((it) => ({
+  const itensComDrift = itens.map((it) => ({
     ...it,
     preco_catalogo_atual_cents: it.product_id ? (precoAtualPorProduto.get(it.product_id) ?? null) : null,
   }));
@@ -106,15 +110,16 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   const supabase = await createClient();
   // D11 — a edição não muda a moeda da proposta (fora de escopo); os itens
   // são resolvidos contra a moeda JÁ GRAVADA. A leitura que falta devolve o
-  // MESMO 409 ambíguo do UPDATE abaixo (convenção desta rota: nunca vazar a
+  // MESMO 409 ambíguo da gravação abaixo (convenção desta rota: nunca vazar a
   // existência para outra organização — ver teste "não altera proposta de
   // outra organização"), não o 404 do plano, de propósito.
-  const { data: propostaAtual } = await supabase
+  const { data: propostaAtual, error: erroLeitura } = await supabase
     .from("crm_proposals")
     .select("moeda")
     .eq("organization_id", authz.org.orgId)
     .eq("id", id)
     .maybeSingle();
+  if (erroLeitura) return fail("internal_error", t("Falha ao carregar a proposta."), 500, { requestId });
   if (!propostaAtual) {
     return fail(
       "proposal_context_stale",
@@ -127,9 +132,11 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (!resolvido.ok) {
     return fail("validation_failed", t(resolvido.motivo), 422, { requestId });
   }
-  const { data: proposta, error } = await supabase
-    .from("crm_proposals")
-    .update({
+  const salvo = await gravarRascunho(
+    supabase,
+    authz.org.orgId,
+    { id, revision: input.revision },
+    {
       ...(input.titulo !== undefined ? { titulo: input.titulo } : {}),
       ...(input.condicoes !== undefined ? { condicoes: input.condicoes } : {}),
       ...(input.valid_until !== undefined ? { valid_until: input.valid_until } : {}),
@@ -137,46 +144,17 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
       ...(input.pagamento !== undefined ? { pagamento: input.pagamento === "" ? null : input.pagamento } : {}),
       total_cents: resolvido.totalCents,
       pricing_status: resolvido.pricingStatus,
-      revision: input.revision + 1,
-    })
-    .eq("organization_id", authz.org.orgId)
-    .eq("id", id)
-    .eq("revision", input.revision)
-    .eq("status", "rascunho")
-    .select("id, revision")
-    .maybeSingle();
-
-  if (error) return fail("internal_error", t("Falha ao editar a proposta."), 500, { requestId });
-  if (!proposta) {
+    },
+    resolvido.itens,
+  );
+  if (!salvo.ok) {
+    if (!salvo.conflito) return fail("internal_error", t("Falha ao editar a proposta."), 500, { requestId });
     return fail(
       "proposal_context_stale",
       t("A proposta mudou (ou não está mais em rascunho). Recarregue antes de editar."),
       409,
       { requestId },
     );
-  }
-
-  const { error: deleteError } = await supabase
-    .from("crm_proposal_items")
-    .delete()
-    .eq("organization_id", authz.org.orgId)
-    .eq("proposal_id", id);
-  if (deleteError) return fail("internal_error", t("Falha ao remover os itens anteriores."), 500, { requestId });
-
-  if (input.itens.length > 0) {
-    const { error: insertError } = await supabase.from("crm_proposal_items").insert(
-      resolvido.itens.map((it) => ({
-        organization_id: authz.org.orgId,
-        proposal_id: id,
-        product_id: it.product_id,
-        descricao: it.descricao,
-        quantidade: it.quantidade,
-        preco_unitario_cents: it.preco_unitario_cents,
-        desconto_cents: it.desconto_cents,
-        position: it.position,
-      })),
-    );
-    if (insertError) return fail("internal_error", t("Falha ao gravar os itens."), 500, { requestId });
   }
 
   void resolverAvisoDeRevisaoSeProntaOuEncerrada(supabase, authz.org.orgId, id);
@@ -190,7 +168,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     requestId,
   });
 
-  return ok({ id, revision: proposta.revision, total_cents: resolvido.totalCents }, { requestId });
+  return ok({ id, revision: salvo.proposta.revision, total_cents: salvo.proposta.total_cents, itens: salvo.itens }, { requestId });
 }
 
 /**

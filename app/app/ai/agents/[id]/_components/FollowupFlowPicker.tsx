@@ -42,7 +42,10 @@ export function FollowupFlowPicker({ value, onChange, disabled }: Props) {
     return (
       <p className="text-xs text-muted-foreground">
         {t("Nenhum fluxo publicado ainda.")}{" "}
-        <Link href="/app/ai/followups" className="underline underline-offset-2 hover:text-foreground">
+        <Link
+          href="/app/ai/followups"
+          className="rounded-xs underline underline-offset-2 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        >
           {t("Publique um fluxo de follow-up")}
         </Link>{" "}
         {t("para vinculá-lo.")}
@@ -52,7 +55,7 @@ export function FollowupFlowPicker({ value, onChange, disabled }: Props) {
 
   return (
     <fieldset className="space-y-2 rounded-md border border-border/60 p-3">
-      <legend className="px-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <legend className="px-1 text-xs font-medium text-muted-foreground">
         {t("Fluxos publicados")}
       </legend>
       {publishedFlows.map((f) => {

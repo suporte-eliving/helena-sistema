@@ -332,10 +332,10 @@ export function KanbanBoard({
 
   if (isError) {
     return (
-      <Card className="m-4 p-6 text-sm text-text-muted">
+      <div role="alert" className="m-4 rounded-lg border border-error/30 bg-error-bg p-4 text-sm text-error-fg">
         {t("Falha ao carregar o board.")}
         {error instanceof Error ? ` ${error.message}` : null}
-      </Card>
+      </div>
     );
   }
 

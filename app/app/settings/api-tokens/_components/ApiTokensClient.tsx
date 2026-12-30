@@ -99,14 +99,18 @@ export function ApiTokensClient() {
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<string[]>([]);
   const [expiresInDays, setExpiresInDays] = useState<string>("");
+  const [scopeError, setScopeError] = useState<string | null>(null);
   const [created, setCreated] = useState<CreatedApiToken | null>(null);
 
   const tokens = data?.data ?? [];
 
   const onCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    setScopeError(null);
     if (scopes.length === 0) {
-      toast.error(t("Selecione ao menos um escopo."));
+      const msg = t("Selecione ao menos um escopo.");
+      setScopeError(msg);
+      toast.error(msg);
       return;
     }
     try {
@@ -126,6 +130,7 @@ export function ApiTokensClient() {
   };
 
   const toggleScope = (s: string) => {
+    setScopeError(null);
     setScopes((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
   };
 
@@ -142,7 +147,7 @@ export function ApiTokensClient() {
       ) : tokens.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("Nenhum token criado ainda.")}</p>
       ) : (
-        <div className="rounded-md border">
+        <div className="overflow-x-auto rounded-lg border border-border bg-surface">
           <Table>
             <TableHeader>
               <TableRow>
@@ -150,15 +155,15 @@ export function ApiTokensClient() {
                 <TableHead>{t("Prefixo")}</TableHead>
                 <TableHead>{t("Escopos")}</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead>{t("Expira")}</TableHead>
-                <TableHead className="w-[120px]" />
+                <TableHead className="text-right">{t("Expira")}</TableHead>
+                <TableHead className="w-[120px] text-right" />
               </TableRow>
             </TableHeader>
             <TableBody>
               {tokens.map((tok) => (
                 <TableRow key={tok.id}>
                   <TableCell className="font-medium">{tok.name}</TableCell>
-                  <TableCell>
+                  <TableCell className="tabular-nums">
                     <code className="text-xs">{tok.prefix}…</code>
                   </TableCell>
                   <TableCell>
@@ -177,12 +182,12 @@ export function ApiTokensClient() {
                       <Badge variant="default">{t("Ativo")}</Badge>
                     )}
                   </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
+                  <TableCell className="text-right text-sm tabular-nums text-muted-foreground">
                     {tok.expires_at
                       ? new Date(tok.expires_at).toLocaleDateString(tagDoIdioma)
                       : "—"}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="text-right">
                     {!tok.revoked_at ? (
                       <Button
                         variant="ghost"
@@ -223,18 +228,21 @@ export function ApiTokensClient() {
                 required
               />
             </div>
-            <div className="space-y-2">
-              <Label>{t("Escopos")}</Label>
-              <div className="flex flex-wrap gap-2">
+            <fieldset className="space-y-2" aria-describedby={scopeError ? "t-scopes-error" : undefined}>
+              <legend className="text-sm font-medium">{t("Escopos")}</legend>
+              <div className="flex max-h-60 flex-wrap gap-2 overflow-y-auto pr-1">
                 {SCOPES.map((s) => (
                   <button
                     type="button"
                     key={s.id}
                     onClick={() => toggleScope(s.id)}
                     title={t(s.label)}
+                    aria-pressed={scopes.includes(s.id)}
                     aria-label={`${s.id} — ${t(s.label)}`}
-                    className={`rounded-md border px-2 py-1 text-xs ${
-                      scopes.includes(s.id) ? "border-primary bg-primary/10" : "border-border"
+                    className={`rounded-md border px-2.5 py-1.5 text-left text-xs transition-[color,background-color,border-color] duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
+                      scopes.includes(s.id)
+                        ? "border-primary bg-primary/10 text-foreground"
+                        : "border-border hover:bg-muted/50"
                     }`}
                   >
                     {s.id}
@@ -242,12 +250,18 @@ export function ApiTokensClient() {
                   </button>
                 ))}
               </div>
-            </div>
+              {scopeError ? (
+                <p id="t-scopes-error" role="alert" className="text-xs text-error-fg">
+                  {scopeError}
+                </p>
+              ) : null}
+            </fieldset>
             <div className="space-y-2">
               <Label htmlFor="t-exp">{t("Expira em (dias) — opcional")}</Label>
               <Input
                 id="t-exp"
                 type="number"
+                className="tabular-nums"
                 min={1}
                 max={365}
                 value={expiresInDays}

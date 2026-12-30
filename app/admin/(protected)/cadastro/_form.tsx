@@ -48,10 +48,10 @@ export function FormularioDeCadastro({ modoInicial }: { modoInicial: ModoDeCadas
           )}
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="flex items-start justify-between gap-4 rounded-lg border p-4">
-          <div className="space-y-1">
-            <Label htmlFor="so-convite" className="text-base">
+      <CardContent className="divide-y divide-border pt-0">
+        <div className="flex items-start justify-between gap-4 py-4 first:pt-0">
+          <div className="min-w-0 flex-1 space-y-1">
+            <Label htmlFor="so-convite" className="text-sm font-medium">
               {t("Cadastro apenas por convite")}
             </Label>
             <p className="text-sm text-muted-foreground">
@@ -80,9 +80,9 @@ export function FormularioDeCadastro({ modoInicial }: { modoInicial: ModoDeCadas
         {/* A chave do recorte do PR #714 (migration 0383). Nasce desligada, e
             fica inerte com o convite obrigatório: nesse modo ninguém sem
             convite chega a pedir empresa. */}
-        <div className="flex items-start justify-between gap-4 rounded-lg border p-4">
-          <div className="space-y-1">
-            <Label htmlFor="com-aprovacao" className="text-base">
+        <div className="flex items-start justify-between gap-4 py-4 last:pb-0">
+          <div className="min-w-0 flex-1 space-y-1">
+            <Label htmlFor="com-aprovacao" className="text-sm font-medium">
               {t("Cadastro com aprovação")}
             </Label>
             <p className="text-sm text-muted-foreground">
@@ -105,17 +105,19 @@ export function FormularioDeCadastro({ modoInicial }: { modoInicial: ModoDeCadas
         </div>
 
         {erro && (
-          <p className="text-sm text-destructive" role="alert">
+          <p className="pt-4 text-sm text-error-fg" role="alert">
             {erro}
           </p>
         )}
 
         {modo === "so_convite" && (
-          <p className="rounded-md border border-amber-300/60 bg-amber-50 px-4 py-3 text-sm dark:border-amber-500/30 dark:bg-amber-950/20">
-            {t(
-              "Com isto ligado, a única porta de entrada é o convite — inclusive para você, se um dia precisar de uma conta nova. Convide pela tela de Equipe antes de precisar.",
-            )}
-          </p>
+          <div className="pt-4">
+            <p className="rounded-md border border-warning/35 bg-warning-bg px-4 py-3 text-sm text-warning-fg">
+              {t(
+                "Com isto ligado, a única porta de entrada é o convite — inclusive para você, se um dia precisar de uma conta nova. Convide pela tela de Equipe antes de precisar.",
+              )}
+            </p>
+          </div>
         )}
       </CardContent>
     </Card>

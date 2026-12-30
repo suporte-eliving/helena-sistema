@@ -57,7 +57,7 @@ export function FormularioDoGoogle({
     (temSegredoSalvo || clientSecret.trim().length >= 10);
 
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-6 p-6">
+    <div className="flex max-w-3xl flex-col gap-6">
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">{t("Google Agenda desta instalação")}</h1>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -65,7 +65,7 @@ export function FormularioDoGoogle({
         </p>
       </header>
 
-      <Card className="flex flex-col gap-4 p-4">
+      <Card className="flex flex-col gap-4 p-5 sm:p-6">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="redirect">{t("Endereço de retorno")}</Label>
           {/*
@@ -74,8 +74,8 @@ export function FormularioDoGoogle({
             mão é a origem clássica do `redirect_uri_mismatch` — um erro que
             aponta para o Google e não para a divergência.
           */}
-          <Input id="redirect" readOnly value={enderecoDeRetorno} data-testid="google-redirect" />
-          <p className="text-xs text-muted-foreground">
+          <Input id="redirect" readOnly value={enderecoDeRetorno} data-testid="google-redirect" className="font-mono text-xs" aria-describedby="google-redirect-ajuda" />
+          <p id="google-redirect-ajuda" className="text-xs text-muted-foreground">
             Cole exatamente isto em &ldquo;URIs de redirecionamento autorizados&rdquo;, na tela
             de credenciais do Google Cloud.
           </p>
@@ -101,13 +101,15 @@ export function FormularioDoGoogle({
             value={clientSecret}
             onChange={(e) => setClientSecret(e.target.value)}
             placeholder={temSegredoSalvo ? "••••••••  (já cadastrada)" : "GOCSPX-…"}
+            aria-invalid={secretComFormatoRuim}
+            aria-describedby={secretComFormatoRuim ? "google-secret-erro" : "google-secret-ajuda"}
           />
           {secretComFormatoRuim ? (
-            <p data-testid="google-secret-formato-ruim" className="text-xs text-warning">
+            <p id="google-secret-erro" role="alert" data-testid="google-secret-formato-ruim" className="text-xs text-warning-fg">
               {t("Essa chave tem aspas, vírgula ou espaço — sinal de que veio colada junto com o resto do arquivo. Copie só o valor que começa com GOCSPX-, sem nada colado depois.")}
             </p>
           ) : (
-            <p className="text-xs text-muted-foreground">
+            <p id="google-secret-ajuda" className="text-xs text-muted-foreground">
               {temSegredoSalvo
                 ? t("Já existe uma chave cadastrada. Deixe em branco para mantê-la, ou digite uma nova para substituir.")
                 : t("Ela é guardada cifrada e nunca volta a aparecer nesta tela.")}
@@ -142,8 +144,8 @@ export function FormularioDoGoogle({
           {t("quem já conectou a agenda vai precisar conectar de novo. O Google invalida as autorizações antigas quando o aplicativo muda — não há como evitar, e ninguém perde compromisso por isso.")}
         </p>
 
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <span className="text-xs text-muted-foreground tabular-nums">
             {atualizadoEm ? `Última alteração em ${atualizadoEm}.` : t("Nunca configurado por aqui.")}
           </span>
           <Button

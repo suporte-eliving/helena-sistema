@@ -16,15 +16,6 @@ const TONE_VALUE_CLASS: Record<KpiTone, string> = {
   info: "text-[color:var(--color-info-fg)]",
 };
 
-const TONE_DOT_CLASS: Record<KpiTone, string> = {
-  default: "bg-border-strong",
-  accent: "bg-accent",
-  success: "bg-[color:var(--color-success)]",
-  warning: "bg-[color:var(--color-warning)]",
-  error: "bg-[color:var(--color-error)]",
-  info: "bg-[color:var(--color-info)]",
-};
-
 export interface KpiMetricCardProps {
   label: string;
   value: React.ReactNode;
@@ -56,19 +47,13 @@ export function KpiMetricCard({
     <div
       data-testid={testId}
       className={cn(
-        "group relative flex flex-col justify-between gap-2 rounded-lg border border-border bg-surface p-4 shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-border-strong hover:shadow-sm",
-        prominent && "bg-surface-elevated/60",
+        "relative flex flex-col justify-between gap-2 rounded-lg border border-border bg-surface p-4 shadow-xs",
+        prominent && "bg-surface-elevated/55",
         className,
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="flex min-w-0 items-center gap-2 text-xs font-medium text-text-muted">
-          <span
-            aria-hidden
-            className={cn("h-1.5 w-1.5 shrink-0 rounded-full", TONE_DOT_CLASS[tone])}
-          />
-          <span className="truncate">{label}</span>
-        </span>
+        <span className="min-w-0 truncate text-xs font-medium text-text-muted">{label}</span>
         {icon ? (
           <span className="shrink-0 text-text-muted/80" aria-hidden>
             {icon}
@@ -127,7 +112,7 @@ export function ChartCard({
     <Card className={cn("overflow-hidden", className)} data-testid={testId}>
       <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 space-y-0 pb-4">
         <div className="min-w-0 space-y-1">
-          <CardTitle className="text-base">{title}</CardTitle>
+          <CardTitle className="text-base text-balance">{title}</CardTitle>
           {description ? (
             <CardDescription className="text-xs">{description}</CardDescription>
           ) : null}
@@ -180,7 +165,7 @@ export function ChartTooltip({
       : null;
 
   return (
-    <div className="min-w-[152px] rounded-lg border border-border bg-surface/95 px-3 py-2 text-xs text-text shadow-md backdrop-blur-xs">
+    <div className="min-w-[152px] max-w-xs rounded-lg border border-border bg-surface/95 px-3 py-2 text-xs text-text shadow-md backdrop-blur-xs">
       {titulo ? (
         <p className="mb-1.5 border-b border-border/70 pb-1 font-medium text-text">{titulo}</p>
       ) : null}

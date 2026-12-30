@@ -278,6 +278,17 @@ describe("conectarLoginCodex confere a identidade, o plano e o cliente devolvido
     expect(guardar).not.toHaveBeenCalled();
   });
 
+  it("adiciona uma segunda conta somente após autorização validada", async () => {
+    vi.mocked(lerLoginCodex).mockResolvedValueOnce({
+      ...tokensBons, client_id: "dynamic-client-test", subject: "conta-ja-ligada",
+    });
+    const r = await conectarLoginCodex({
+      codigo: retorno("code-bom", estadoPara(ORG, PESSOA)), codeVerifier: VERIFIER, adicionarConta: true,
+    });
+    expect(r).toEqual({ ok: true });
+    expect(guardar).toHaveBeenCalled();
+  });
+
   it("consentimento recusado na OpenAI não chega à troca", async () => {
     const r = await conectarLoginCodex({
       codigo: `http://127.0.0.1:1455/auth/callback?error=access_denied&state=${encodeURIComponent(estadoPara(ORG, PESSOA))}`,

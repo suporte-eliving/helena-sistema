@@ -73,10 +73,10 @@ export function SeletorDeCorDaEtiqueta({ cor, onChange, tag, disabled, rotulo }:
             <span
               className="size-3 rounded-full"
               style={{ backgroundColor: cor }}
-              aria-hidden
+              aria-hidden="true"
             />
           ) : (
-            <Palette size={12} weight="regular" aria-hidden />
+            <Palette size={12} weight="regular" aria-hidden="true" />
           )}
         </Button>
       </PopoverTrigger>
@@ -97,7 +97,7 @@ export function SeletorDeCorDaEtiqueta({ cor, onChange, tag, disabled, rotulo }:
               aria-label={t(NOME_DO_TOM[tom] ?? tom)}
               title={tom}
               className={cn(
-                "size-7 rounded-full border-2 transition-transform",
+                "size-7 rounded-full border-2 transition-transform duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
                 cor === tom
                   ? "border-foreground ring-2 ring-ring ring-offset-1 ring-offset-background"
                   : "border-transparent hover:scale-110",

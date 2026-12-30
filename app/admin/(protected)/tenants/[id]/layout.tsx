@@ -77,7 +77,7 @@ export default async function TenantDetailLayout({ children, params }: TenantLay
       {/* Back nav */}
       <Link
         href="/admin/tenants"
-        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+        className="inline-flex items-center gap-1.5 rounded-sm text-sm text-muted-foreground transition-colors duration-fast ease-out hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       >
         <CaretLeft size={14} aria-hidden />
         {traduzir("Tenants", idioma)}
@@ -85,7 +85,7 @@ export default async function TenantDetailLayout({ children, params }: TenantLay
 
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <h1 className="text-2xl font-semibold tracking-tight">{org?.display_name ?? id}</h1>
           {org?.slug && (
             <code className="rounded-md bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground">

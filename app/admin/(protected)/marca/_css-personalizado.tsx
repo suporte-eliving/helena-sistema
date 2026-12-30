@@ -52,8 +52,9 @@ export function CssPersonalizado({
 
         {erroAtual ? (
           <p
+            id="custom-css-erro"
             role="alert"
-            className="rounded-md border border-error/30 bg-error/10 p-3 text-sm text-error-fg"
+            className="rounded-md border border-error/30 bg-error-bg p-3 text-sm text-error-fg"
           >
             {t("O CSS salvo não foi aplicado porque contém uma regra inválida.")} {erroAtual}
           </p>
@@ -71,7 +72,8 @@ export function CssPersonalizado({
             autoCapitalize="off"
             autoComplete="off"
             className="font-mono text-xs"
-            aria-describedby="custom-css-ajuda"
+            aria-invalid={Boolean(erroAtual)}
+            aria-describedby={erroAtual ? "custom-css-erro custom-css-ajuda" : "custom-css-ajuda"}
           />
           <p id="custom-css-ajuda" className="text-xs text-text-muted">
             {t(
@@ -81,7 +83,9 @@ export function CssPersonalizado({
         </div>
 
         <details className="text-sm">
-          <summary className="cursor-pointer font-medium">{t("Ver exemplo")}</summary>
+          <summary className="cursor-pointer rounded-sm font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+            {t("Ver exemplo")}
+          </summary>
           <pre className="mt-2 overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs">
             {EXEMPLO}
           </pre>

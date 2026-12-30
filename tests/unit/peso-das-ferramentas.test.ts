@@ -195,6 +195,30 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_manage_tracking_links": { tokens: 476, motivo: MAESTRO },
   "crm_get_estudio_status_and_assets": { tokens: 90, motivo: MAESTRO },
   "crm_estudio_create_or_publish_content": { tokens: 650, motivo: MAESTRO },
+  "crm_marketing_contexto_marca_e_contas": {
+    tokens: 207,
+    motivo: "Marketing editorial — confere a marca, as contas e os destinos permitidos por empresa",
+  },
+  "crm_marketing_planejar_campanha": {
+    tokens: 965,
+    motivo: "Marketing editorial — define canais, modelo, período e parâmetros de acompanhamento",
+  },
+  "crm_marketing_criar_ou_adaptar_rascunho": {
+    tokens: 1891,
+    motivo: "Marketing editorial — mantém versões por canal, mídia da empresa e a revisão humana",
+  },
+  "crm_marketing_solicitar_aprovacao": {
+    tokens: 265,
+    motivo: "Marketing editorial — pede revisão da versão atual antes do agendamento",
+  },
+  "crm_marketing_agendar_postagem_aprovada": {
+    tokens: 344,
+    motivo: "Marketing editorial — valida a revisão aprovada, a data local e o fuso",
+  },
+  "crm_marketing_diagnosticar_entregas_e_metricas": {
+    tokens: 405,
+    motivo: "Marketing editorial — distingue entregas de métricas ausentes por canal",
+  },
   "crm_list_video_approval_queue": { tokens: 154, motivo: MAESTRO },
   "crm_manage_video_approval_queue": {
     tokens: 870,
@@ -244,7 +268,11 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "schedule_followup (com negócio)": { tokens: 314, motivo: BASE },
 };
 
-const TETO_TOTAL = 73204;
+// As seis ferramentas editoriais entram no orçamento com o peso medido
+// e não abrem margem para o restante do catálogo (antes, 73.204).
+const TETO_ANTERIORES = 73085;
+const TETO_MARKETING = 4077;
+const TETO_TOTAL = TETO_ANTERIORES + TETO_MARKETING;
 
 const VARIANTE = "schedule_followup (com negócio)";
 
@@ -317,6 +345,15 @@ describe("o peso de cada ferramenta tem teto", () => {
       if (!medidas.has(chave)) problemas.push(`${chave}: teto sem ferramenta — apague a linha`);
     }
     expect(problemas, tabelaSugerida(medidas)).toEqual([]);
+  });
+
+  it("as seis ferramentas de Marketing e as demais respeitam orçamentos separados", async () => {
+    const medidas = await medir();
+    const editoriais = [...medidas].filter(([nome]) => nome.startsWith("crm_marketing_"));
+    const anteriores = [...medidas].filter(([nome]) => !nome.startsWith("crm_marketing_"));
+    expect(editoriais).toHaveLength(6);
+    expect(editoriais.reduce((soma, [, n]) => soma + n, 0)).toBeLessThanOrEqual(TETO_MARKETING);
+    expect(anteriores.reduce((soma, [, n]) => soma + n, 0)).toBeLessThanOrEqual(TETO_ANTERIORES);
   });
 
   it("a soma cabe em TETO_TOTAL", async () => {

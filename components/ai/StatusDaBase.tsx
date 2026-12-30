@@ -51,7 +51,7 @@ export function StatusDaBase({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-0.5">
           <h3 className="text-sm font-medium">{t("Estado da base de conhecimento")}</h3>
-          <p className="text-xs text-text-muted" data-testid="status-da-base-resumo">
+          <p className="text-xs text-text-muted tabular-nums" data-testid="status-da-base-resumo">
             {r.total} {t("materiais")} ·{" "}
             <span className="text-success-fg">
               {r.prontos} {t("prontos")}

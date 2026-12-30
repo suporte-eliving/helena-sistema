@@ -3,6 +3,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -25,6 +26,17 @@ interface AuthCtx {
 
 const Ctx = createContext<AuthCtx | null>(null);
 
+// Este irmão é montado antes dos consumidores. O efeito do pai, mesmo de
+// layout, chegaria depois do efeito de layout dos filhos. Não publique dados
+// de uma renderização especulativa no estado compartilhado durante o render.
+function RegistroDaAba({ org, idioma }: { org: ActiveOrg | null; idioma: AuthUser["idioma"] }) {
+  useLayoutEffect(() => {
+    definirOrgDaAba(org ? { orgId: org.orgId, nome: org.name, idioma } : null);
+    return () => definirOrgDaAba(null);
+  }, [org, idioma]);
+  return null;
+}
+
 export function AuthProvider({
   user,
   activeOrg,
@@ -41,18 +53,6 @@ export function AuthProvider({
     resetRealtimeAuthentication();
     return resetRealtimeAuthentication;
   }, [user.id, activeOrg?.orgId, user.support?.id, user.support?.access_mode]);
-
-  // A organização que ESTA aba acha que é — a mesma das props, fixas durante a
-  // vida do documento. Registrada para o `apiClient` carimbá-la em toda
-  // mutação (#2335, metade 2): o servidor compara com o cookie e recusa a
-  // divergência. É estado POR DOCUMENTO, e por isso não pode morar no cookie —
-  // duas abas do mesmo navegador discordam justamente nele.
-  useEffect(() => {
-    definirOrgDaAba(
-      activeOrg ? { orgId: activeOrg.orgId, nome: activeOrg.name, idioma: user.idioma } : null,
-    );
-    return () => definirOrgDaAba(null);
-  }, [activeOrg, user.idioma]);
 
   // Revogação/scope no banco também derrubam o snapshot aberto de UI/realtime.
   useEffect(() => {
@@ -103,6 +103,7 @@ export function AuthProvider({
   );
 
   return <Ctx.Provider value={value}>
+    <RegistroDaAba org={activeOrg} idioma={user.idioma} />
     <Providers key={`${user.id}:${activeOrg?.orgId ?? "none"}:${user.support?.id ?? "normal"}:${user.support?.access_mode ?? ""}`}>{children}</Providers>
   </Ctx.Provider>;
 }

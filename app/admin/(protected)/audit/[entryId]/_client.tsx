@@ -99,9 +99,9 @@ export function AuditDetailClient({ entryId }: AuditDetailClientProps) {
   const deepLink = resourceDeepLink(entry.resource_type, entry.resource_id);
 
   return (
-    <div className="space-y-6">
+    <div className="max-w-5xl space-y-6">
       {/* Back */}
-      <Button asChild variant="ghost" size="sm" className="gap-1.5 -ml-2">
+      <Button asChild variant="ghost" size="sm" className="-ml-2 gap-1.5">
         <Link href="/admin/audit">
           <CaretLeft size={14} aria-hidden />
           {t("Audit Log")}
@@ -111,7 +111,7 @@ export function AuditDetailClient({ entryId }: AuditDetailClientProps) {
       {/* Header */}
       <div className="space-y-1">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="font-mono text-xl font-semibold">{entry.action}</h1>
+          <h1 className="break-all font-mono text-xl font-semibold">{entry.action}</h1>
           {tenant && (
             <Badge variant="neutral" className="font-mono text-xs">
               {tenant.slug}
@@ -123,7 +123,7 @@ export function AuditDetailClient({ entryId }: AuditDetailClientProps) {
             </Badge>
           )}
         </div>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground tabular-nums">
           {formatDate(entry.created_at, localeDaData)}&nbsp;·&nbsp;{relativeDate(entry.created_at, localeDaData)}
         </p>
       </div>

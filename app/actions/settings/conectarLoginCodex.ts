@@ -6,6 +6,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
 
 import { desconectarLoginCodex, guardarLoginCodex, lerLoginCodex } from "@/lib/ai/credenciais/login-codex";
+import { selecionarContaDaAssinatura } from "@/lib/ai/credenciais/contas-da-assinatura";
 import { fecharAvisoDaAssinatura } from "@/lib/ai/credenciais/aviso-da-assinatura";
 import {
   FalhaAoListarModelosDaAssinatura,
@@ -15,6 +16,7 @@ import { logger } from "@/lib/logger";
 import { lerOuCriarHostIdSiwc } from "@/lib/ai/credenciais/host-siwc";
 import {
   CLIENTE_DINAMICO_SIWC,
+  ErroDeToken,
   ENDPOINT_DE_JWKS,
   lerRetornoColado,
   trocarCodigoPorTokens,
@@ -33,7 +35,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
  *
  * ─── O portão é o da EMPRESA, não o da instalação (#1672, item 6) ──────────
  *
- * A decisão do mantenedor foi "uma conta ChatGPT por empresa": quem conecta é
+ * A empresa mantém uma conta principal e pode guardar outras. Quem conecta é
  * o `admin` da empresa, em Credenciais, e a empresa vem da SESSÃO
  * (`resolveActiveOrg`), nunca do corpo do pedido. O portão antigo,
  * `escritaDeAdminOuRecusa()` (admin da PLATAFORMA), saiu.
@@ -59,6 +61,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 const entradaSchema = z.object({
   codigo: z.string().min(1).max(4096),
   codeVerifier: z.string().min(43).max(128),
+  adicionarConta: z.boolean().optional(),
 });
 
 export type ConectarLoginCodexResult = { ok: true } | { ok: false; error: string };
@@ -124,9 +127,14 @@ export async function conectarLoginCodex(
       codeVerifier: parsed.data.codeVerifier,
       clientId,
     });
-  } catch {
+  } catch (erro) {
     // Sem detalhe na resposta: o corpo do provedor pode carregar material da
     // credencial, e a tela só precisa saber que a troca não deu.
+    logger.warn("[assinatura] troca de autorização recusada", {
+      organization_id: activeOrg.orgId,
+      status: erro instanceof ErroDeToken ? erro.status : null,
+      codigo: erro instanceof ErroDeToken ? erro.codigoOAuth ?? erro.motivo : "desconhecido",
+    });
     return { ok: false, error: "troca_recusada" };
   }
 
@@ -159,7 +167,7 @@ export async function conectarLoginCodex(
   }
 
   const credencialAnterior = await lerLoginCodex({ admin, orgId: activeOrg.orgId });
-  if (credencialAnterior?.subject && credencialAnterior.subject !== identidade.subject) {
+  if (credencialAnterior?.subject && credencialAnterior.subject !== identidade.subject && !parsed.data.adicionarConta) {
     return { ok: false, error: "conta_diferente" };
   }
   tokens = {
@@ -176,6 +184,7 @@ export async function conectarLoginCodex(
     orgId: activeOrg.orgId,
     userId: authUser.id,
     tokens,
+    preservarContas: parsed.data.adicionarConta === true,
   });
   if (!gravado.ok) return { ok: false, error: gravado.motivo };
 
@@ -219,8 +228,32 @@ export async function conectarLoginCodex(
 
 export type DesconectarLoginCodexResult = { ok: true } | { ok: false; error: string };
 
+/** Seleção manual, sempre limitada à empresa da sessão. Nunca alterna por limite de uso. */
+export async function usarContaChatGpt(subject: string, organizationId: string | undefined): Promise<ConectarLoginCodexResult> {
+  if (!z.string().min(1).max(512).safeParse(subject).success) return { ok: false, error: "invalid_input" };
+  const user = await loadAuthUser();
+  if (!user) return { ok: false, error: "unauthenticated" };
+  const org = await resolveActiveOrg(user);
+  if (!org) return { ok: false, error: "forbidden_tenant" };
+  if (!podeAdministrarEmpresa(user, org)) return { ok: false, error: "forbidden_role" };
+  if (supportWriteError(user.support)) return { ok: false, error: "somente_leitura" };
+  if (await mfaEmDivida()) return { ok: false, error: "mfa_required" };
+  if (!organizationId || organizationId !== org.orgId) return { ok: false, error: "empresa_alterada" };
+  const admin = createAdminClient();
+  const atual = await lerLoginCodex({ admin, orgId: org.orgId });
+  const tokens = atual && selecionarContaDaAssinatura(atual, subject);
+  if (!tokens) return { ok: false, error: "conta_nao_encontrada" };
+  if (tokens === atual) return { ok: true };
+  const r = await guardarLoginCodex({ admin, orgId: org.orgId, userId: user.id, tokens, selecionarConta: subject });
+  if (!r.ok) return { ok: false, error: r.motivo };
+  // Não conservar modelos da conta anterior. A consulta renova se necessário.
+  await listarModelosDaAssinatura(org.orgId).catch(() => null);
+  revalidatePath("/app/ai/credentials");
+  return { ok: true };
+}
+
 /** DESCONECTAR a conta da empresa — apaga a linha dela. */
-export async function desconectarLoginCodexAgora(): Promise<DesconectarLoginCodexResult> {
+export async function desconectarLoginCodexAgora(organizationId: string | undefined): Promise<DesconectarLoginCodexResult> {
   const authUser = await loadAuthUser();
   if (!authUser) return { ok: false, error: "unauthenticated" };
   const activeOrg = await resolveActiveOrg(authUser);
@@ -229,6 +262,7 @@ export async function desconectarLoginCodexAgora(): Promise<DesconectarLoginCode
   // Suporte em leitura (ou já encerrado) não grava nem apaga a conta da empresa.
   if (supportWriteError(authUser.support)) return { ok: false, error: "somente_leitura" };
   if (await mfaEmDivida()) return { ok: false, error: "mfa_required" };
+  if (!organizationId || organizationId !== activeOrg.orgId) return { ok: false, error: "empresa_alterada" };
 
   const admin = createAdminClient();
   const { data: linha } = await admin

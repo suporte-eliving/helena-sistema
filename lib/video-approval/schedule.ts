@@ -280,6 +280,41 @@ function localParaUtc(
   return new Date(guessUtcMs - offset2Ms);
 }
 
+/** O calendário da aprovação segue o mesmo fuso da grade automática. */
+export function fusoDaGrade(timezone?: string | null): string {
+  return criarFormatter(timezone || "America/Sao_Paulo").resolvedOptions().timeZone;
+}
+
+export function horarioNaGrade(instante: Date, timezone: string): string {
+  const p = extrairPartesLocais(instante, criarFormatter(timezone));
+  return formatarChaveDia(p.year, p.month, p.day) + "T" + formatarHoraMinuto(p.hour, p.minute);
+}
+
+/** Rejeita lacunas e horas repetidas na troca de horário de verão. */
+export function agendamentoManualUtc(valor: string, timezone: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(valor)) return null;
+  const year = Number(valor.slice(0, 4));
+  const month = Number(valor.slice(5, 7));
+  const day = Number(valor.slice(8, 10));
+  const hour = Number(valor.slice(11, 13));
+  const minute = Number(valor.slice(14, 16));
+  const formatter = criarFormatter(timezone);
+  const utc = localParaUtc(year, month, day, hour, minute, formatter);
+  if (horarioNaGrade(utc, timezone) !== valor) return null;
+
+  // Se o deslocamento mudou no dia, verificar também a outra ocorrência possível.
+  const offset = (ms: number) => {
+    const p = extrairPartesLocais(new Date(ms), formatter);
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - ms;
+  };
+  const ms = utc.getTime();
+  for (const vizinho of [ms - 86_400_000, ms + 86_400_000]) {
+    const diferenca = offset(ms) - offset(vizinho);
+    if (diferenca && horarioNaGrade(new Date(ms + diferenca), timezone) === valor) return null;
+  }
+  return utc.toISOString();
+}
+
 function normalizarSlots(publishSlots: readonly string[], dailyLimit: number): SlotHorario[] {
   const fonte = publishSlots.length > 0 ? publishSlots : DEFAULT_PUBLISH_SLOTS;
   const vistos = new Set<string>();

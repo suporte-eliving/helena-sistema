@@ -55,6 +55,7 @@ vi.mock("@/lib/webhooks/secrets", () => ({ decryptWebhookSecret: vi.fn(async () 
 vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
 import { audit } from "@/lib/audit";
+import { comCacheCurto, etiquetaDeOrg, esquecerTudo } from "@/lib/auth/cache-curto";
 import { desligarCanaisInventariados, inventarioDaLapide } from "@/lib/channels/desligar-da-organizacao";
 
 import { excluirOrganizacao, ExclusaoInterrompida, ExclusaoRecusada } from "./exclusao";
@@ -229,6 +230,27 @@ describe("recusas — nada é tocado", () => {
     await expect(
       excluirOrganizacao(admin as never, { ...entrada, motivo: "curto" }),
     ).rejects.toMatchObject({ codigo: "motivo_curto" });
+  });
+});
+
+describe("o vínculo após a cascata", () => {
+  it.each([true, false])("cai apenas o cache da empresa atingida, resposta recebida=%s", async (resposta) => {
+    esquecerTudo();
+    const ler = (org: string, estado: string) => comCacheCurto({
+      chave: "papel:teste:" + org, etiquetas: [etiquetaDeOrg(org)], carregar: async () => estado,
+    });
+    const admin = adminFalso({ status: "suspended" });
+    await ler(ORG, "antigo");
+    await ler("outra", "inalterado");
+    if (resposta) {
+      await excluirOrganizacao(admin as never, entrada);
+    } else {
+      admin.rpc.mockRejectedValueOnce(new Error("sem resposta"));
+      await expect(excluirOrganizacao(admin as never, entrada)).rejects.toBeInstanceOf(ExclusaoInterrompida);
+    }
+    expect(admin.rpc).toHaveBeenCalledWith("fn_excluir_organizacao", expect.objectContaining({ p_org: ORG }));
+    expect(await ler(ORG, "recarregado")).toBe("recarregado");
+    expect(await ler("outra", "recarregado")).toBe("inalterado");
   });
 });
 

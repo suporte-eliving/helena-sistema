@@ -426,6 +426,22 @@ async function telefonesSuprimidos(
   phones: string[],
 ): Promise<Set<string>> {
   if (phones.length === 0) return new Set();
+
+  // O pool da aplicação pode não enxergar "extensions" no search_path.
+  // O baseline instala pgcrypto ali, mas uma instalação anterior em public
+  // permanece em public. Nunca altere a sessão do pool nem ignore a supressão
+  // quando a extensão não puder ser localizada. Só interpolamos SQL fixo.
+  const extensao = await db.query<{ esquema: string }>(
+    `select n.nspname as esquema
+       from pg_catalog.pg_extension e
+       join pg_catalog.pg_namespace n on n.oid = e.extnamespace
+      where e.extname = 'pgcrypto'`,
+  );
+  const esquema = extensao.rows[0]?.esquema;
+  if (esquema !== "extensions" && esquema !== "public") {
+    throw new Error("prospecting_suppression_unavailable");
+  }
+  const funcao = esquema === "extensions" ? "extensions.hmac" : "public.hmac";
   const { rows } = await db.query<{ phone: string }>(
     `select t.phone
        from unnest($2::text[]) as t(phone)
@@ -433,7 +449,7 @@ async function telefonesSuprimidos(
         select 1 from prospecting_candidates p
          where p.organization_id = $1
            and p.suppression_salt is not null
-           and p.suppression_phone = hmac(convert_to(t.phone,'UTF8'), p.suppression_salt, 'sha256')
+           and p.suppression_phone = ${funcao}(convert_to(t.phone,'UTF8'), p.suppression_salt, 'sha256')
       )`,
     [org, phones],
   );

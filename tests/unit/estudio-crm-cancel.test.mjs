@@ -1,3 +1,5 @@
+// @vitest-environment node
+// O executor importa a persistência do Estúdio, que depende de node:sqlite.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveCrmInternalBaseUrl } from "../../estudio/apps/web/src/operations/crm-internal.mjs";
 import { notifyCrmCancelEditorAgent } from "../../estudio/apps/web/src/operations/local-agent-runner.mjs";

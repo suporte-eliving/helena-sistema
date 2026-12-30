@@ -50,7 +50,7 @@ describe("ProposalEditorClient — desfecho do envio (D3)", () => {
   });
 
   it("mostra 'na fila do WhatsApp' quando enviando", async () => {
-    responderProposta({ data: { ...PROPOSTA_BASE, status: "enviando", ultima_falha_envio: null } });
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "enviando", message_id: "m1", ultima_falha_envio: null } });
     render(<ProposalEditorClient id="p1" podeEditar={true} />);
     await waitFor(() => expect(screen.getByText(/na fila do whatsapp/i)).toBeInTheDocument());
   });
@@ -143,14 +143,14 @@ describe("ProposalEditorClient — drift de preço do catálogo (N4)", () => {
 describe("ProposalEditorClient — C1: enviar exige modelo confirmado", () => {
   it("sem template_slug: o botão 'Enviar ao cliente' fica desabilitado e o motivo aparece na tela", async () => {
     responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, template_slug: null } });
-    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    render(<ProposalEditorClient id="p1" podeEditar podeRevisar />);
     await waitFor(() => expect(screen.getByRole("button", { name: /enviar ao cliente/i })).toBeDisabled());
     expect(screen.getByText(/escolha e confirme o modelo da proposta antes de enviar/i)).toBeInTheDocument();
   });
 
   it("com template_slug: o botão fica disponível e o aviso some", async () => {
     responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null, template_slug: "site_institucional" } });
-    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    render(<ProposalEditorClient id="p1" podeEditar podeRevisar />);
     await waitFor(() => expect(screen.getByRole("button", { name: /enviar ao cliente/i })).toBeEnabled());
     expect(screen.queryByText(/escolha e confirme o modelo da proposta antes de enviar/i)).not.toBeInTheDocument();
   });
@@ -226,14 +226,14 @@ describe("ProposalEditorClient — C2: ver como o cliente recebe", () => {
 describe("ProposalEditorClient — revisar cria a v2 (D4)", () => {
   it("proposta enviada mostra o botão 'Revisar esta proposta'", async () => {
     responderProposta({ data: { ...PROPOSTA_BASE, status: "enviada", ultima_falha_envio: null } });
-    render(<ProposalEditorClient id="prop-1" podeEditar={false} />);
+    render(<ProposalEditorClient id="prop-1" podeEditar podeRevisar />);
     expect(await screen.findByRole("button", { name: /revisar esta proposta/i })).toBeInTheDocument();
   });
 
   it("clicar em 'Revisar esta proposta' chama a rota e navega para a v2", async () => {
     responderProposta({ data: { ...PROPOSTA_BASE, id: "prop-1", status: "enviada", ultima_falha_envio: null } });
     const mockPost = vi.mocked(apiClient.post).mockResolvedValue({ data: { id: "v2-id" } } as never);
-    render(<ProposalEditorClient id="prop-1" podeEditar={false} />);
+    render(<ProposalEditorClient id="prop-1" podeEditar podeRevisar />);
     const botao = await screen.findByRole("button", { name: /revisar esta proposta/i });
     fireEvent.click(botao);
     await waitFor(() => expect(mockPost).toHaveBeenCalledWith("/api/v1/proposals/prop-1/revise", {}));
@@ -242,7 +242,7 @@ describe("ProposalEditorClient — revisar cria a v2 (D4)", () => {
   it("proposta rascunho/aceita/recusada/vencida: NÃO mostra o botão de revisar", async () => {
     for (const status of ["rascunho", "aceita", "recusada", "vencida"]) {
       responderProposta({ data: { ...PROPOSTA_BASE, status, ultima_falha_envio: null } });
-      const { unmount } = render(<ProposalEditorClient id="prop-1" podeEditar={false} />);
+      const { unmount } = render(<ProposalEditorClient id="prop-1" podeEditar podeRevisar />);
       await waitFor(() => expect(screen.getByDisplayValue("Proposta X")).toBeInTheDocument());
       expect(screen.queryByRole("button", { name: /revisar esta proposta/i })).not.toBeInTheDocument();
       unmount();
@@ -286,6 +286,28 @@ describe("ProposalEditorClient — o que realmente sai no PATCH", () => {
     get.mockReset();
     vi.mocked(apiClient.patch).mockReset();
     vi.mocked(apiClient.post).mockReset();
+  });
+
+  it("exibe a fração e o total em centavos tal como o banco os arredonda", async () => {
+    rascunhoComItens([{ ...ITEM_DE_REFERENCIA, quantidade: 0.29, preco_unitario_cents: 50 }]);
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    expect(await screen.findByLabelText("Qtd 1")).toHaveAttribute("step", "any");
+    expect(screen.getAllByText(/0,15/).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("após salvar usa os identificadores e os preços que a API devolveu", async () => {
+    const item = { ...ITEM_DE_REFERENCIA, product_id: "prod-1", preco_unitario_cents: 5000 };
+    rascunhoComItens([item]);
+    const gravado = { ...item, id: "novo-id", preco_unitario_cents: 6200 };
+    const patch = vi.mocked(apiClient.patch).mockResolvedValue({
+      data: { id: "p1", revision: 2, total_cents: 6200, itens: [gravado] },
+    } as never);
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Salvar$/ }));
+    await waitFor(() => expect(screen.getByLabelText("Preço unit. 1")).toHaveValue(62));
+    fireEvent.click(screen.getByRole("button", { name: /^Salvar$/ }));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
+    expect(patch.mock.calls[1]?.[1]).toMatchObject({ revision: 2, itens: [gravado] });
   });
 
   it("linha em branco (sem descrição e sem preço) é DESCARTADA: o PATCH não a leva", async () => {
@@ -371,12 +393,13 @@ describe("ProposalEditorClient — Enviar envia o que está NA TELA", () => {
       return { data: { id: "p1", numero: 1, ano: 2026, message_id: "m1" } } as never;
     });
 
-    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    render(<ProposalEditorClient id="p1" podeEditar podeRevisar />);
     fireEvent.change(await screen.findByPlaceholderText("A definir"), { target: { value: "1200" } });
     fireEvent.click(screen.getByRole("button", { name: "Enviar ao cliente" }));
 
     await waitFor(() => expect(post).toHaveBeenCalled());
     expect(ordem).toEqual(["patch", "post /api/v1/proposals/p1/send"]);
+    expect(post.mock.calls[0]?.[2]).toMatchObject({ retryOn503: false, headers: { "X-Proposal-Revision": "2" } });
     const gravado = patch.mock.calls[0]![1] as { itens: Array<{ preco_unitario_cents: number }> };
     expect(gravado.itens[0]!.preco_unitario_cents).toBe(120000);
   });
@@ -390,12 +413,44 @@ describe("ProposalEditorClient — Enviar envia o que está NA TELA", () => {
       return { data: { id: "p1", numero: 1, ano: 2026, message_id: "m1" } } as never;
     });
 
-    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    render(<ProposalEditorClient id="p1" podeEditar podeRevisar />);
     fireEvent.click(await screen.findByRole("button", { name: "Enviar ao cliente" }));
 
     await waitFor(() => expect(post).toHaveBeenCalled());
     expect(patch).not.toHaveBeenCalled();
     expect(ordem).toEqual(["post /api/v1/proposals/p1/send"]);
+    expect(post.mock.calls[0]?.[2]).toMatchObject({ retryOn503: false, headers: { "X-Proposal-Revision": "1" } });
+  });
+
+  it.each(["503", "sem corpo", "outra proposta", "sem mensagem", "409"])(
+    "se o envio retorna %s, a única recuperação imediata é uma leitura", async (modo) => {
+      rascunhoComItens([ITEM_DE_REFERENCIA]);
+      const post = vi.mocked(apiClient.post).mockImplementationOnce(async () => {
+        if (modo === "503" || modo === "409") throw new ApiError(Number(modo), "unknown_error", undefined, "req-x");
+        if (modo === "sem corpo") return { data: null } as never;
+        return { data: { status: "enviada", id: modo === "outra proposta" ? "outra" : "p1",
+          message_id: modo === "sem mensagem" ? null : "m1" } } as never;
+      });
+      render(<ProposalEditorClient id="p1" podeEditar podeRevisar />);
+      const botao = await screen.findByRole("button", { name: "Enviar ao cliente" });
+      fireEvent.click(botao);
+      fireEvent.click(botao);
+      const conferir = await screen.findByRole("button", { name: "Consultar proposta" });
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("button", { name: "Enviar ao cliente" })).toBeNull();
+      responderProposta({ data: { ...PROPOSTA_BASE, status: "enviada", message_id: "m1" } });
+      fireEvent.click(conferir);
+      expect(await screen.findByText("Marcar como aceita")).toBeInTheDocument();
+      expect(post).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("o processamento sem confirmação de fila não promete disparo automático", async () => {
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "enviando", message_id: null, ultima_falha_envio: "Pendente" } });
+    render(<ProposalEditorClient id="p1" podeEditar podeRevisar />);
+    expect(await screen.findByRole("button", { name: "Consultar proposta" })).toBeInTheDocument();
+    expect(screen.queryByText(/na fila do whatsapp/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Enviar ao cliente" })).toBeNull();
   });
 
   it("se a gravação falha, o envio NÃO sai — mandar o rascunho velho é pior que não mandar", async () => {
@@ -405,11 +460,222 @@ describe("ProposalEditorClient — Enviar envia o que está NA TELA", () => {
     );
     const post = vi.mocked(apiClient.post);
 
-    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    render(<ProposalEditorClient id="p1" podeEditar podeRevisar />);
     fireEvent.change(await screen.findByPlaceholderText("A definir"), { target: { value: "1200" } });
     fireEvent.click(screen.getByRole("button", { name: "Enviar ao cliente" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/recarregue antes de editar/i);
     expect(post).not.toHaveBeenCalled();
+  });
+});
+
+describe("ProposalEditorClient — perfis, confirmações e recuperação", () => {
+  beforeEach(() => {
+    get.mockReset();
+    vi.mocked(apiClient.post).mockReset();
+    vi.mocked(apiClient.patch).mockReset();
+  });
+
+  it.each([
+    ["rascunho", false, false, false, false],
+    ["rascunho", true, false, true, false],
+    ["rascunho", true, true, true, true],
+    ["enviada", false, false, false, false],
+    ["enviada", true, false, true, false],
+    ["enviada", true, true, true, true],
+  ] as const)("ações de %s com edição %s e revisão %s", async (status, podeEditar, podeRevisar, edita, gerencia) => {
+    responderProposta({ data: { ...PROPOSTA_BASE, status, template_slug: "site_institucional" } });
+    render(<ProposalEditorClient id="p1" podeEditar={podeEditar} podeRevisar={podeRevisar} />);
+    await screen.findByDisplayValue("Proposta X");
+    const tem = (name: string) => Boolean(screen.queryByRole("button", { name }));
+    expect(tem("Ver como o cliente recebe")).toBe(edita);
+    expect(tem("Salvar")).toBe(edita && status === "rascunho");
+    expect(tem("Enviar ao cliente")).toBe(gerencia && status === "rascunho");
+    expect(tem("Descartar rascunho")).toBe(gerencia && status === "rascunho");
+    expect(tem("Marcar como aceita")).toBe(edita && status === "enviada");
+    expect(tem("Marcar como recusada")).toBe(edita && status === "enviada");
+    expect(tem("Revisar esta proposta")).toBe(gerencia && status === "enviada");
+  });
+
+  it("Cancelar no motivo da recusa mantém a proposta enviada sem postar uma decisão", async () => {
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "enviada" } });
+    const pergunta = vi.spyOn(window, "prompt").mockReturnValue(null);
+    try {
+      render(<ProposalEditorClient id="p1" podeEditar podeRevisar />);
+      fireEvent.click(await screen.findByRole("button", { name: "Marcar como recusada" }));
+      expect(pergunta).toHaveBeenCalledOnce();
+      expect(apiClient.post).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Marcar como aceita" })).toBeEnabled();
+    } finally {
+      pergunta.mockRestore();
+    }
+  });
+
+  it("confirma recusa sem motivo, bloqueia nova decisão e só repete a leitura se ela falhar", async () => {
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "enviada" } });
+    let confirmar!: () => void;
+    const post = vi.mocked(apiClient.post).mockImplementationOnce(() =>
+      new Promise((resolve) => { confirmar = () => resolve({ data: { id: "p1", status: "recusada" } }); }),
+    );
+    const pergunta = vi.spyOn(window, "prompt").mockReturnValue("");
+    try {
+      render(<ProposalEditorClient id="p1" podeEditar podeRevisar />);
+      const recusar = await screen.findByRole("button", { name: "Marcar como recusada" });
+      get.mockRejectedValueOnce(new Error("Leitura interrompida"));
+      fireEvent.click(recusar);
+      expect(post).toHaveBeenCalledWith("/api/v1/proposals/p1/decide", { decisao: "recusada", motivo: undefined });
+      expect(recusar).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Marcar como aceita" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Revisar esta proposta" })).toBeDisabled();
+      confirmar();
+      const novamente = await screen.findByRole("button", { name: "Tentar novamente" });
+      expect(screen.queryByRole("button", { name: "Marcar como aceita" })).toBeNull();
+      responderProposta({ data: { ...PROPOSTA_BASE, status: "recusada" } });
+      fireEvent.click(novamente);
+      await screen.findByDisplayValue("Proposta X");
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("button", { name: "Marcar como recusada" })).toBeNull();
+    } finally {
+      pergunta.mockRestore();
+    }
+  });
+
+  it("oferece nova tentativa se a proposta não abrir", async () => {
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho" } });
+    get.mockRejectedValueOnce(new Error("Sem conexão"));
+    render(<ProposalEditorClient id="p1" podeEditar />);
+    const botao = await screen.findByRole("button", { name: "Tentar novamente" });
+    expect(screen.queryByText("Carregando…")).toBeNull();
+    fireEvent.click(botao);
+    expect(await screen.findByDisplayValue("Proposta X")).toBeEnabled();
+    expect(apiClient.post).not.toHaveBeenCalled();
+  });
+
+  it("uma falha interna de gravação preserva a digitação e não é tratada como conflito", async () => {
+    rascunhoComItens([ITEM_DE_REFERENCIA]);
+    vi.mocked(apiClient.patch).mockRejectedValueOnce(new ApiError(500, "internal_error", undefined, "teste"));
+    render(<ProposalEditorClient id="p1" podeEditar />);
+    fireEvent.change(await screen.findByLabelText("Título da proposta"), { target: { value: "Minha edição" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).not.toHaveTextContent(/recarregue/i);
+    expect(alerta).toHaveTextContent(/salvamento/i);
+    expect(screen.getByDisplayValue("Minha edição")).toBeEnabled();
+  });
+});
+
+describe("ProposalEditorClient — itens e edição de documento", () => {
+  beforeEach(() => {
+    get.mockReset();
+    vi.mocked(apiClient.patch).mockReset();
+    vi.mocked(apiClient.post).mockReset();
+  });
+
+  it("a remoção exige confirmação para item preenchido e só chega ao servidor ao salvar", async () => {
+    rascunhoComItens([ITEM_DE_REFERENCIA, { ...ITEM_DE_REFERENCIA, id: "i2", descricao: "Outra entrega", position: 2000 }]);
+    const patch = vi.mocked(apiClient.patch).mockResolvedValue({ data: { id: "p1", revision: 2, total_cents: 500000 } } as never);
+    const confirma = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    try {
+      render(<ProposalEditorClient id="p1" podeEditar />);
+      const tirar = await screen.findByRole("button", { name: "Remover item 2" });
+      fireEvent.click(tirar);
+      expect(screen.getByDisplayValue("Outra entrega")).toBeInTheDocument();
+      fireEvent.click(tirar);
+      expect(screen.queryByDisplayValue("Outra entrega")).toBeNull();
+      expect(patch).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+      await waitFor(() => expect(patch).toHaveBeenCalledOnce());
+      expect((patch.mock.calls[0]?.[1] as { itens: unknown[] }).itens).toEqual([ITEM_DE_REFERENCIA]);
+    } finally {
+      confirma.mockRestore();
+    }
+  });
+
+  it("bloqueia envio, prévia e recarga do documento se o texto de uma seção estiver sendo escrito", async () => {
+    get.mockImplementation(async (url: string) => {
+      if (url.endsWith("/documento")) return { data: {
+        modeloSlug: "site_institucional",
+        secoes: [{ id: "escopo", title: "Escopo", body: "Entrega mensal", faltantes: [] }],
+      } };
+      if (url.includes("/settings/proposal-templates")) return { data: [] };
+      return { data: { ...PROPOSTA_BASE, status: "rascunho", template_slug: "site_institucional" } };
+    });
+    render(<ProposalEditorClient id="p1" podeEditar podeRevisar />);
+    fireEvent.change(await screen.findByLabelText("Escopo"), { target: { value: "Ajuste manual" } });
+    const envio = screen.getByRole("button", { name: "Enviar ao cliente" });
+    await waitFor(() => expect(envio).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled();
+    const previa = screen.getByRole("button", { name: "Ver como o cliente recebe" });
+    expect(previa).toBeDisabled();
+    expect(previa.parentElement).toHaveClass("justify-start");
+    fireEvent.click(envio);
+    expect(apiClient.post).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Escopo"), { target: { value: "Entrega mensal" } });
+    await waitFor(() => expect(envio).toBeEnabled());
+    expect(apiClient.patch).not.toHaveBeenCalled();
+  });
+});
+
+describe("ProposalEditorClient — revisão do briefing", () => {
+  it.each([[2, 2], [4, 1]])("ao gravar o briefing com retorno %i, mantém as edições e salva os itens com revisão %i", async (retorno, esperada) => {
+    get.mockReset();
+    const patch = vi.mocked(apiClient.patch).mockReset().mockImplementation(async (url) =>
+      String(url).endsWith("/documento") ? { data: { campo: "project.name", revision: retorno } }
+        : { data: { id: "p1", revision: esperada + 1, total_cents: 1000 } },
+    );
+    get.mockImplementation(async (url: string) => {
+      if (url.endsWith("/documento")) return { data: {
+        modeloSlug: "site_institucional",
+        camposFaltando: [{ caminho: "project.name", rotulo: "Nome do projeto", onde: "briefing", secoes: ["resumo"] }],
+        secoes: [],
+      } };
+      if (url.includes("/settings/proposal-templates")) return { data: [] };
+      return { data: { ...PROPOSTA_BASE, revision: 1, status: "rascunho", template_slug: "site_institucional" } };
+    });
+    render(<ProposalEditorClient id="p1" podeEditar podeRevisar />);
+    fireEvent.change(await screen.findByLabelText("Título da proposta"), { target: { value: "Título local" } });
+    fireEvent.change(await screen.findByLabelText("Nome do projeto"), { target: { value: "Fase 1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Preencher" }));
+    const salvar = screen.getByRole("button", { name: "Salvar" });
+    await waitFor(() => expect(salvar).toBeEnabled());
+    expect(screen.getByLabelText("Título da proposta")).toHaveValue("Título local");
+    fireEvent.click(salvar);
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
+    expect(patch.mock.calls[1]?.[1]).toMatchObject({ titulo: "Título local", revision: esperada });
+  });
+});
+
+describe("Navegação por teclado no editor de propostas", () => {
+  async function montarRascunho() {
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: null } });
+    render(<ProposalEditorClient id="p1" podeEditar podeRevisar />);
+    await screen.findByDisplayValue("Proposta X");
+  }
+
+  it("revela o foco nas duas direções sem mover um botão durante o clique", async () => {
+    await montarRascunho();
+    const salvar = screen.getByRole("button", { name: "Salvar" });
+    salvar.scrollIntoView = vi.fn();
+    const seletor = vi.spyOn(salvar, "matches");
+    try {
+      seletor.mockImplementation((regra) => regra === ":active" || regra === ":focus-visible");
+      fireEvent.focusIn(salvar);
+      expect(salvar.scrollIntoView).not.toHaveBeenCalled();
+      seletor.mockImplementation((regra) => regra === ":focus-visible");
+      fireEvent.focusIn(salvar);
+      expect(salvar.scrollIntoView).toHaveBeenCalledWith({ block: "nearest", inline: "nearest", behavior: "instant" });
+    } finally {
+      seletor.mockRestore();
+    }
+  });
+
+  it("preserva o destaque da data nativa e contém a última coluna na área rolável", async () => {
+    await montarRascunho();
+    const validade = screen.getByLabelText("Válido até");
+    validade.scrollIntoView = vi.fn();
+    fireEvent.focusIn(validade);
+    expect(validade.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(validade).toHaveClass("focus-within:ring-2");
+    expect(screen.getByRole("columnheader", { name: "Remover item" }).closest("table")?.parentElement).toHaveClass("relative", "overflow-x-auto");
   });
 });

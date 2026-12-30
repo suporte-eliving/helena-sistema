@@ -72,7 +72,9 @@ case " $* " in
       # restore que entrou mesmo, e a conferência fecha.
       *"/*conf-tabelas*/"*) printf 'public.contacts\n' ;;
       *"/*conf-linhas*/"*)  printf 'public.contacts|1\n' ;;
-      *" pg_dump "*) echo "-- dump" ;;
+      *" HELENA_ACL_V1=1 "*) printf '%s\n' 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' ;;
+      *" pg_dump "*) printf '%s\n' 'COPY public.contacts (id) FROM stdin;' \
+        '11111111-1111-1111-1111-111111111111' '\.' ;;
       *" tar czf - "*)
         # o snapshot sai pela saída padrão; quem grava o arquivo é o host
         [ "${STORAGE_FALHA:-0}" = "1" ] && case " $* " in *volumes/storage:*) printf 'cortado'; exit 1;; esac
@@ -94,7 +96,8 @@ kit() {  # kit <código bash> — roda com o _common.sh carregado, numa subshell
 # restore.sh mede (#2381, reescrita de 16/10) — um dump sem COPY não tem como
 # ser conferido, e o restore falha fechado.
 dump_de_mentira() {
-  { printf '%s\n' 'CREATE TABLE public.contacts (' '  id uuid NOT NULL PRIMARY KEY' ');' \
+  { printf '%s\n' '-- helena-permissoes-v1 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' \
+    'CREATE TABLE public.contacts (' '  id uuid NOT NULL PRIMARY KEY' ');' \
     'COPY public.contacts (id) FROM stdin;' \
     '11111111-1111-1111-1111-111111111111' \
     '\.'; } | gzip > "$1"

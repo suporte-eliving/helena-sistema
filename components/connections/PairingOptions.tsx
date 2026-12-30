@@ -115,6 +115,7 @@ export function PairingOptions({
             id={id}
             type="tel"
             autoComplete="tel"
+            className="tabular-nums"
             placeholder={telefoneExemplo ?? exemploDoPais}
             required
             maxLength={32}
@@ -128,6 +129,7 @@ export function PairingOptions({
           />
           <Button
             type="submit"
+            className="tabular-nums"
             disabled={busy || cooldown > 0 || phone.replace(/\D/g, "").length < 8}
           >
             {busy
@@ -146,7 +148,7 @@ export function PairingOptions({
           {code && (
             <div role="status" className="space-y-2 rounded-md border bg-muted/40 p-4 text-center">
               <p
-                className="font-mono text-2xl font-semibold tracking-widest"
+                className="font-mono text-2xl font-semibold tracking-widest tabular-nums"
                 aria-label={t("Código de pareamento")}
               >
                 {code}

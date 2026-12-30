@@ -102,9 +102,9 @@ export function InteligenciaDele({ inicial }: { inicial: EstadoDaChave }) {
 
   if (!temChave) {
     return (
-      <section className="space-y-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-5">
+      <section className="space-y-3 rounded-lg border border-warning/40 bg-warning-bg p-5 text-warning-fg">
         <div>
-          <h3 className="text-sm font-medium">{t("Ele ainda não tem cérebro")}</h3>
+          <h3 className="text-sm font-medium text-warning-fg">{t("Ele ainda não tem cérebro")}</h3>
           <p className="mt-1 text-sm text-muted-foreground">
             {t(
               "Seu funcionário pensa com a inteligência artificial que você contratar. A instalação não trouxe nenhuma chave — cole a sua aqui e ele já nasce funcionando.",
@@ -112,14 +112,14 @@ export function InteligenciaDele({ inicial }: { inicial: EstadoDaChave }) {
           </p>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,180px)_1fr]">
+        <div className="grid gap-3 text-text sm:grid-cols-[minmax(0,180px)_1fr]">
           <div className="space-y-1.5">
             <Label htmlFor="provedor_da_ia">{t("Qual você contratou")}</Label>
             <select
               id="provedor_da_ia"
               value={provedor}
               onChange={(e) => setProvedor(e.target.value)}
-              className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+              className="h-9 w-full rounded-md border bg-background px-3 text-sm text-text"
             >
               {/* A assinatura do ChatGPT nunca: ela não se cola, conecta-se pelo login em Credenciais. */}
               {PROVEDORES.filter((p) => p.id !== PROVEDOR_POR_ASSINATURA || p.id === provedor).map((p) => (
@@ -222,7 +222,7 @@ export function InteligenciaDele({ inicial }: { inicial: EstadoDaChave }) {
         {prova?.estado === "problema" && (
           <>
             {t("A chave foi aceita, mas o teste não passou:")}{" "}
-            <span className="text-amber-700 dark:text-amber-500">
+            <span className="text-warning-fg">
               {t(explicacaoParaQuemInstala(prova.codigo))}
             </span>
           </>

@@ -46,7 +46,26 @@ cat > "$WORK/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 set -uo pipefail
 case " $* " in *" run "*) ;; *) exit 0 ;; esac          # compose ps/inspect: nada a dizer
-case " $* " in *" pg_dump "*) echo "-- dump"; exit 0 ;; esac
+case " $* " in
+  *" HELENA_ACL_V1=1 "*)
+    a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    b=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+    case "${FALHA_ACL:-}" in
+      inacessivel) exit 4 ;;
+      vazia) exit 0 ;;
+      invalida) printf '%s\n' "$a,inválido"; exit 0 ;;
+      repetida) printf '%s\n' "$a,$a"; exit 0 ;;
+      mudou) [ ! -f "$SESSOES/consultada" ] || b=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+             touch "$SESSOES/consultada" ;;
+    esac
+    printf '%s\n' "$a,$b"
+    exit 0 ;;
+esac
+case " $* " in
+  *" --no-privileges "*) exit 82 ;;
+  *" pg_dump "*" --no-owner "*) [ "${FALHA_ACL:-}" != sem_sql ] || exit 0; echo "-- dump"; [ "${FALHA_ACL:-}" != dump ] || exit 9; exit 0 ;;
+  *" pg_dump "*) exit 83 ;;
+esac
 shift                                                     # "run"
 declare -A monta=()
 while [ $# -gt 0 ]; do
@@ -91,7 +110,24 @@ for mascara in 022 077; do
     arq="$(ls "$PROJ"/backups/$tipo 2>/dev/null | head -1 || true)"
     if [ -z "$arq" ]; then check "$tipo existe" false; continue; fi
     check "${tipo%%-*} é 600" modo_e "$arq" 600
+    if [[ "$tipo" == db-* ]]; then
+      check "o dump contém o registro legível de permissões" \
+        bash -c 'gunzip -c "$1" | grep -q "^-- helena-permissoes-v1 "' _ "$arq"
+    fi
   done
+done
+
+# A saída deve continuar privada e parcial até a segunda leitura. Falhar no
+# controle de acesso jamais pode rotacionar ou substituir as cópias antigas.
+for falha in inacessivel vazia invalida repetida mudou dump sem_sql; do
+  antigo="$WORK/copia-$falha"
+  mkdir -p "$antigo"
+  printf 'origem preservada\n' > "$antigo/db-anterior.sql.gz"
+  ( cd "$PROJ" && BACKUP_DIR="$antigo" FALHA_ACL="$falha" bash "$KIT_DIR/backup.sh" ) \
+    > "$WORK/saida-$falha.txt" 2>&1; rc=$?
+  check "$falha rejeita a nova cópia" test "$rc" -ne 0
+  check "$falha preserva o arquivo antigo" grep -qx 'origem preservada' "$antigo/db-anterior.sql.gz"
+  check "$falha não deixa cópia nova ou parcial" test "$(ls -A "$antigo")" = db-anterior.sql.gz
 done
 
 # Pasta onde o `chmod` não pega (CIFS/NFS, BACKUP_DIR customizado): o backup é
@@ -121,9 +157,15 @@ echo "scripts/backup-db.sh chamado com umask 022:"
 mkdir -p "$WORK/bin-pg"
 cat > "$WORK/bin-pg/pg_dump" <<'STUB'
 #!/usr/bin/env bash
+case " $* " in *" --no-privileges "*|*" -x "*) exit 17 ;; esac
 for a in "$@"; do case "$a" in --file=*) echo "-- dump" > "${a#--file=}" ;; esac; done
+[ "${FALHA_DIARIA:-}" != interrompida ] || exit 7
 STUB
-chmod +x "$WORK/bin-pg/pg_dump"
+cat > "$WORK/bin-pg/pg_restore" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = --list ] && [ -s "$2" ] && [ "${FALHA_DIARIA:-}" != indice ]
+STUB
+chmod +x "$WORK/bin-pg/pg_dump" "$WORK/bin-pg/pg_restore"
 ( umask 022; PATH="$WORK/bin-pg:$PATH" SUPABASE_DB_URL="postgresql://postgres:x@localhost:5432/postgres" \
     bash "$ROOT/scripts/backup-db.sh" "$WORK/dumps" ) > "$WORK/saida-db.txt" 2>&1; rc=$?
 check "o backup termina bem" test "$rc" -eq 0
@@ -131,6 +173,18 @@ check "o backup termina bem" test "$rc" -eq 0
 check "a pasta nova é 700" modo_e "$WORK/dumps" 700
 arq="$(ls "$WORK"/dumps/deskcomm-*.dump 2>/dev/null | head -1 || true)"
 if [ -n "$arq" ]; then check "o dump é 600" modo_e "$arq" 600; else check "deskcomm-*.dump existe" false; fi
+
+for falha in interrompida indice; do
+  destino="$WORK/diaria-$falha"
+  mkdir "$destino"
+  printf 'origem preservada\n' > "$destino/deskcomm-anterior.dump"
+  ( PATH="$WORK/bin-pg:$PATH" SUPABASE_DB_ADMIN_URL="postgresql://postgres:x@localhost:5432/postgres" \
+      FALHA_DIARIA="$falha" bash "$ROOT/scripts/backup-db.sh" "$destino" ) \
+      > "$WORK/saida-diaria-$falha.txt" 2>&1; rc=$?
+  check "$falha rejeita o backup diário" test "$rc" -ne 0
+  check "$falha preserva o backup diário anterior" grep -qx 'origem preservada' "$destino/deskcomm-anterior.dump"
+  check "$falha não deixa arquivo diário parcial" test "$(ls -A "$destino")" = deskcomm-anterior.dump
+done
 
 [ "$FAILS" -eq 0 ] || { echo "✖ $FAILS falha(s)" >&2; exit 1; }
 echo 'ok: backup.sh e backup-db.sh guardam banco, sessão do WhatsApp e anexos só para o dono, qualquer que seja o umask'

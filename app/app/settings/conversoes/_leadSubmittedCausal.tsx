@@ -45,13 +45,20 @@ export function LeadSubmittedCausal({ ligado, idioma }: { ligado: boolean; idiom
           <Label htmlFor="meta_lead_birth">
             {t("Enviar LeadSubmitted por clique CTWA à Meta")}
           </Label>
-          <p className="max-w-2xl text-xs text-muted-foreground">
+          <p id="meta_lead_birth_hint" className="max-w-2xl text-xs text-muted-foreground">
             {t(
               "Quando alguém clicar em um anúncio Click-to-WhatsApp e efetivamente enviar uma mensagem, o sistema poderá registrar um LeadSubmitted na Meta. Apenas abrir a conversa não gera conversão.",
             )}
           </p>
         </div>
-        <Switch id="meta_lead_birth" checked={valor} disabled={isPending} onCheckedChange={mudar} />
+        <Switch
+          id="meta_lead_birth"
+          aria-label={t("Enviar LeadSubmitted por clique CTWA à Meta")}
+          checked={valor}
+          disabled={isPending}
+          onCheckedChange={mudar}
+          aria-describedby="meta_lead_birth_hint"
+        />
       </div>
     </Card>
   );

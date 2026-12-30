@@ -127,6 +127,9 @@ export function socialStatusDisplay(status?: string | null): {
 	badgeClass: string;
 } {
 	const normalized = (status ?? "").trim().toLowerCase();
+	if (normalized === "review") return { label: "Em revisão no Marketing", badgeClass: "queued" };
+	if (normalized === "draft") return { label: "Rascunho no Marketing", badgeClass: "queued" };
+	if (normalized === "unconfirmed") return { label: "Conferir no Marketing", badgeClass: "failed" };
 	if (
 		["published", "completed", "success", "live", "posted", "done"].includes(
 			normalized,
@@ -178,7 +181,7 @@ export interface SocialPublishInput {
 }
 
 export interface SocialPublishResponse {
-	ok: true;
+	ok: boolean;
 	publication: PicsartSocialPublishRecord;
 }
 

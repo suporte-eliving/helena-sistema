@@ -261,6 +261,12 @@ export const TEXTOS_ARQUITETURA_INTEGRADA: Traducoes = {
   "Salvar vínculo": { es: "Guardar vínculo" },
 
   // ─── Onda 3: Módulo Oficial `erp_operacoes` (6 Cadastros de Retaguarda) ───
+  "Selecione uma conta na moeda da obrigação.": {
+    es: "Selecciona una cuenta en la moneda de la obligación.",
+  },
+  "Não foi possível carregar os dados.": {
+    es: "No se pudieron cargar los datos.",
+  },
   "Operações e Retaguarda (ERP)": { es: "Operaciones y Retaguardia (ERP)" },
   "Gestão operacional integrada ao caixa: fornecedores, obrigações e impostos, contratos, ativos e licenças, entregas e quadro societário com registro de decisões.": {
     es: "Gestión operativa integrada a caja: proveedores, obligaciones e impuestos, contratos, activos y licencias, entregas y cuadro societario con registro de decisiones.",

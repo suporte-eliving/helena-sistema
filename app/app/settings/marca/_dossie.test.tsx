@@ -42,7 +42,7 @@ function renderDossie() {
   });
   return render(
     <QueryClientProvider client={qc}>
-      <AbaDossieDaMarca />
+      <AbaDossieDaMarca orgId="org-1" />
     </QueryClientProvider>,
   );
 }
@@ -164,6 +164,41 @@ describe("AbaDossieDaMarca — proteção contra overwrite destrutivo", () => {
     });
   });
 
+  it("preserva o rascunho no cancelamento e exige salvar após preencher o exemplo", async () => {
+    getMock.mockResolvedValue({
+      data: { dossie: null, prontidao: { preenchidos: 0, total: 16, aprovado: false, faltantes: [] } },
+    });
+    renderDossie();
+    const campo = await screen.findByLabelText(/Propósito da marca/);
+    fireEvent.change(campo, { target: { value: "Minha proposta" } });
+    const exemplo = screen.getByTestId("btn-preset-eliving");
+    fireEvent.click(exemplo);
+    fireEvent.click(await screen.findByRole("button", { name: "Cancelar" }));
+    expect((campo as HTMLTextAreaElement).value).toBe("Minha proposta");
+    fireEvent.click(exemplo);
+    fireEvent.click(await screen.findByRole("button", { name: "Preencher formulário" }));
+    expect((campo as HTMLTextAreaElement).value).not.toBe("Minha proposta");
+    expect((campo as HTMLTextAreaElement).value.length).toBeGreaterThan(10);
+    expect(putMock).not.toHaveBeenCalled();
+  });
+
+  it("avisa antes de substituir uma versão aprovada por um rascunho", async () => {
+    getMock.mockResolvedValue({ data: {
+      dossie: { purpose: "Original", approved_at: "2026-12-01" },
+      prontidao: { preenchidos: 2, total: 16, aprovado: true, faltantes: [] },
+    } });
+    putMock.mockResolvedValue({ data: {} });
+    renderDossie();
+    fireEvent.change(await screen.findByDisplayValue("Original"), { target: { value: "Novo texto" } });
+    fireEvent.click(screen.getByText("Salvar rascunho"));
+    fireEvent.click(await screen.findByText("Cancelar"));
+    expect(putMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Salvar rascunho"));
+    fireEvent.click(await screen.findByText("Salvar e pausar"));
+    await waitFor(() => expect(putMock).toHaveBeenCalledWith("/api/v1/marca/dossie",
+      expect.objectContaining({ purpose: "Novo texto", approve: false })));
+  });
+
   it("mantém botões de salvar bloqueados e ignora clique enquanto !hidratado (resposta sem payload)", async () => {
     getMock.mockResolvedValueOnce({ data: null });
 
@@ -178,6 +213,7 @@ describe("AbaDossieDaMarca — proteção contra overwrite destrutivo", () => {
     expect(btnSalvar.disabled).toBe(true);
     expect(btnAprovar.disabled).toBe(true);
     expect(btnPreset.disabled).toBe(true);
+    expect(btnPreset.textContent).toBe("Ver dossiê de exemplo");
 
     fireEvent.click(btnSalvar);
     fireEvent.click(btnAprovar);

@@ -29,6 +29,9 @@ function pedido(corpo: unknown): NextRequest {
 }
 
 interface MundoOpts {
+  contagemItens?: number | null;
+  semItens?: boolean;
+  falha?: "proposta" | "itens" | "escrita" | "conflito";
   revisionAtual?: number;
   suporteReadOnly?: boolean;
   /** D10: proposta órfã — o negócio foi apagado (lead_id virou null). */
@@ -114,53 +117,45 @@ function montarMundoDeAplicar(opts: MundoOpts = {}) {
       ];
 
   const supabase = {
+    rpc: async (nome: string, args: {
+      p_id: string; p_org: string; p_revision: number;
+      p_dados: Record<string, unknown>; p_itens: Array<Record<string, unknown>>;
+    }) => {
+      expect(nome).toBe("fn_proposta_gravar_rascunho");
+      expect(args).toMatchObject({ p_org: ORG_ID, p_id: PROPOSAL_ID, p_revision: revisionAtual });
+      if (opts.falha === "conflito") return { data: null, error: null };
+      if (opts.falha) return { data: null, error: { code: "23514" } };
+      itemAtualizado = args.p_itens[0] ?? null;
+      propostaAtualizada = { ...args.p_dados, revision: revisionAtual + 1 };
+      return { data: { proposal: { ...proposta, ...propostaAtualizada }, items: args.p_itens }, error: null };
+    },
     from: (tabela: string) => {
       if (tabela === "crm_proposals") {
         return {
           select: () => ({
             eq: () => ({
               eq: () => ({
-                maybeSingle: async () => ({ data: proposta, error: null }),
-              }),
-            }),
-          }),
-          update: (patch: Record<string, unknown>) => ({
-            eq: () => ({
-              eq: () => ({
-                eq: () => ({
-                  select: () => ({
-                    maybeSingle: async () => {
-                      propostaAtualizada = patch;
-                      return {
-                        data: { id: PROPOSAL_ID, revision: revisionAtual + 1 },
-                        error: null,
-                      };
-                    },
-                  }),
-                }),
+                maybeSingle: async () => opts.falha === "proposta"
+                  ? { data: null, error: { code: "XX000" } }
+                  : { data: proposta, error: null },
               }),
             }),
           }),
         };
       }
       if (tabela === "crm_proposal_items") {
+        const lista = opts.semItens ? [] : itens;
+        const { contagemItens = lista.length } = opts;
         return {
-          select: () => ({
+          select: (_colunas: string, opcoes?: { count?: string }) => ({
             eq: () => ({
               eq: () => ({
-                order: async () => ({ data: itens, error: null }),
+                order: async () => opts.falha === "itens"
+                  ? { data: null, error: { code: "XX000" } }
+                  : { data: lista, count: opcoes?.count === "exact" ? contagemItens : null, error: null },
               }),
             }),
           }),
-          delete: () => ({
-            eq: () => ({
-              eq: async () => ({ error: null }),
-            }),
-          }),
-          insert: async (linhas: Record<string, unknown>[]) => {
-            itemAtualizado = linhas.length > 0 ? (linhas[0] as Record<string, unknown>) : null;
-            return { error: null };
-          },
         };
       }
       if (tabela === "catalog_products") {
@@ -210,6 +205,108 @@ function montarMundoDeAplicar(opts: MundoOpts = {}) {
 
 describe("POST /api/v1/proposals/[id]/assistant/apply", () => {
   beforeEach(() => vi.restoreAllMocks());
+
+  it.each([null, 0, 2])("não aplica sugestões com um item recebido e contagem %s", async (contagemItens) => {
+    const mundo = montarMundoDeAplicar({ contagemItens });
+    vi.mocked(emitLeadActivity).mockClear();
+    vi.mocked(audit).mockClear();
+    const res = await mundo.POST({
+      revision: 1,
+      mudancas: [{ tipo: "editar_proposta", campo: "titulo", de: "Proposta Teste", para: "Novo" }],
+    });
+    expect(res.status).toBe(500);
+    expect(res.body.error.code).toBe("internal_error");
+    expect(mundo.propostaAtualizada).toBeNull();
+    expect(mundo.itemAtualizado).toBeNull();
+    expect(emitLeadActivity).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("aplica uma mudança de título quando a lista vazia foi confirmada", async () => {
+    const mundo = montarMundoDeAplicar({ semItens: true });
+    const res = await mundo.POST({
+      revision: 1,
+      mudancas: [{ tipo: "editar_proposta", campo: "titulo", de: "Proposta Teste", para: "Novo" }],
+    });
+    expect(res.status).toBe(200);
+    expect(mundo.propostaAtualizada).toMatchObject({ titulo: "Novo", total_cents: 0 });
+  });
+
+  it("recusa uma edição sem confirmação da moeda do documento", async () => {
+    const mundo = montarMundoDeAplicar({ moedaDaProposta: "" });
+    const res = await mundo.POST({
+      revision: 1,
+      mudancas: [{ tipo: "editar_proposta", campo: "titulo", de: "Proposta Teste", para: "Novo" }],
+    });
+    expect(res.status).toBe(500);
+    expect(mundo.propostaAtualizada).toBeNull();
+    expect(mundo.itemAtualizado).toBeNull();
+  });
+
+  it.each([
+    { tipo: "editar_item", item_id: "ausente", campo: "quantidade", de: 1, para: 2 },
+    { tipo: "remover_item", item_id: "ausente", descricao: "Item inexistente" },
+  ])("recusa o conjunto sem gravar o título se $tipo não tem mais alvo", async (mudanca) => {
+    const mundo = montarMundoDeAplicar();
+    vi.mocked(emitLeadActivity).mockClear();
+    vi.mocked(audit).mockClear();
+    const res = await mundo.POST({
+      revision: 1,
+      mudancas: [
+        { tipo: "editar_proposta", campo: "titulo", de: "Proposta Teste", para: "Novo" },
+        mudanca,
+      ],
+    });
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe("proposal_context_stale");
+    expect(mundo.propostaAtualizada).toBeNull();
+    expect(mundo.itemAtualizado).toBeNull();
+    expect(emitLeadActivity).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("permite ajustes sucessivos no mesmo item existente", async () => {
+    const mundo = montarMundoDeAplicar();
+    const res = await mundo.POST({
+      revision: 1,
+      mudancas: [
+        { tipo: "editar_item", item_id: mundo.itemId, campo: "quantidade", de: 1, para: 2 },
+        { tipo: "editar_item", item_id: mundo.itemId, campo: "desconto_cents", de: 0, para: 900 },
+      ],
+    });
+    expect(res.status).toBe(200);
+    expect(mundo.itemAtualizado).toMatchObject({ quantidade: 2, desconto_cents: 900 });
+    expect(res.body.data.total_cents).toBe(1599100);
+  });
+
+  it.each(["proposta", "itens", "escrita", "conflito"] as const)(
+    "não registra sucesso, atividade ou auditoria se falhar %s",
+    async (falha) => {
+      const mundo = montarMundoDeAplicar({ falha });
+      vi.mocked(emitLeadActivity).mockClear();
+      vi.mocked(audit).mockClear();
+      const res = await mundo.POST({
+        revision: 1,
+        mudancas: [{ tipo: "editar_proposta", campo: "titulo", de: "Proposta Teste", para: "Novo" }],
+      });
+      expect(res.status).toBe(falha === "conflito" ? 409 : 500);
+      expect(mundo.propostaAtualizada).toBeNull();
+      expect(mundo.itemAtualizado).toBeNull();
+      expect(emitLeadActivity).not.toHaveBeenCalled();
+      expect(audit).not.toHaveBeenCalled();
+    },
+  );
+
+  it("recusa quantidades inválidas sugeridas pelo assistente antes de gravar", async () => {
+    const mundo = montarMundoDeAplicar();
+    const res = await mundo.POST({
+      revision: 1,
+      mudancas: [{ tipo: "editar_item", item_id: mundo.itemId, campo: "quantidade", de: 1, para: "inválido" }],
+    });
+    expect(res.status).toBe(422);
+    expect(mundo.propostaAtualizada).toBeNull();
+    expect(mundo.itemAtualizado).toBeNull();
+  });
 
   it("aplica a lista recebida (não gera de novo) e incrementa revision", async () => {
     const mundo = montarMundoDeAplicar({ revisionAtual: 1 });

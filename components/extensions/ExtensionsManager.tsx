@@ -906,11 +906,11 @@ export function ExtensionsManager({
           className="absolute -top-16 -right-12 h-40 w-40 rounded-full bg-accent-soft/70 blur-2xl"
         />
         <div className="relative flex items-start gap-4">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-accent-200 bg-accent-soft text-accent">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-accent/30 bg-accent-soft text-accent">
             <PuzzlePiece size={24} weight="duotone" aria-hidden />
           </div>
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">{t("Extensões")}</h1>
+            <h1 className="text-balance text-2xl font-semibold tracking-tight">{t("Extensões")}</h1>
             <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted-foreground">
               {t(
                 "Adicione guias ao CRM sem entregar dados ou executar código de terceiros. Antes de abrir Tarefas, o acesso e a ativação são conferidos novamente.",
@@ -980,7 +980,7 @@ export function ExtensionsManager({
                       <p className="truncate text-sm font-medium">
                         {tituloDoPedido(receipt.kind, t)} · {receipt.label}
                       </p>
-                      <p className="font-mono text-[11px] text-muted-foreground">{receipt.id}</p>
+                      <p className="font-mono text-xs tabular-nums text-muted-foreground">{receipt.id}</p>
                       {receipt.id === uncertainReceiptId ? (
                         <p role="status" className="mt-1 text-xs text-warning-fg">
                           {t(

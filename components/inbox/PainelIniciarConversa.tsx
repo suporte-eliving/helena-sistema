@@ -64,6 +64,8 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { apiClient } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/types";
+import { resultadoDoEnvio, type ReciboDoCanal } from "@/lib/messaging/recibo-do-canal";
 import { normalizePhoneBR, phoneForDisplay, samePhone } from "@/lib/channels/phone-variants";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { assumirConversaAoAbrir } from "@/lib/inbox/assumir-conversa-ao-abrir";
@@ -179,7 +181,7 @@ function CorpoDoPainel({
           ) : telefone ? (
             <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">
               <UserCircle size={16} weight="regular" aria-hidden className="shrink-0" />
-              <span className="min-w-0 flex-1 truncate">
+              <span className="min-w-0 flex-1 truncate tabular-nums">
                 {t("Novo contato")}: {phoneForDisplay(telefone)}
               </span>
             </div>
@@ -192,7 +194,7 @@ function CorpoDoPainel({
                   key={c.id}
                   type="button"
                   className={cn(
-                    "flex w-full items-center gap-2 rounded-lg border border-border px-3 py-2 text-left text-sm",
+                    "flex w-full items-center gap-2 rounded-lg border border-border px-3 py-2 text-left text-sm transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                     "hover:border-accent hover:bg-accent-soft",
                   )}
                   onClick={() => setContatoEscolhido(c)}
@@ -200,7 +202,7 @@ function CorpoDoPainel({
                   <Users size={16} weight="regular" aria-hidden className="shrink-0" />
                   <span className="min-w-0 flex-1 truncate">{rotuloDoContato(c, t)}</span>
                   {c.phone_number && (
-                    <span className="shrink-0 text-xs text-muted-foreground">
+                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                       {phoneForDisplay(c.phone_number)}
                     </span>
                   )}
@@ -324,11 +326,24 @@ export function IniciarConversaDialog({
       const texto = primeiraMensagem.current.trim();
       if (texto && assumiu) {
         try {
-          await apiClient.post("/api/v1/messages", { conversation_id: conversationId, body: texto });
-        } catch {
-          // A conversa existe: perder a primeira frase é ruim, perder a tela é
-          // pior. O erro é dito, e o atendente continua onde precisa estar.
-          toast.error(t("A conversa abriu, mas a primeira mensagem não pôde ser enviada."));
+          const resposta = await apiClient.post<{ data: ReciboDoCanal }>(
+            "/api/v1/messages", { conversation_id: conversationId, body: texto },
+          );
+          const envio = resultadoDoEnvio(resposta?.data, conversationId);
+          if (envio === "fila") {
+            toast.info(t("A mensagem está na fila e sai assim que o canal aceitar."));
+          } else if (envio === "recusado") {
+            toast.error(t("A conversa abriu, mas a primeira mensagem não pôde ser enviada."));
+          } else if (envio !== "enviado") {
+            toast.error(t("Não foi possível confirmar o envio. Confira a conversa antes de reenviar."));
+          }
+        } catch (err) {
+          // O atendente continua na conversa aberta para poder conferir a entrega.
+          if (err instanceof ApiError && [400, 401, 403, 404, 422].includes(err.status)) {
+            toast.error(t("A conversa abriu, mas a primeira mensagem não pôde ser enviada."));
+          } else {
+            toast.error(t("Não foi possível confirmar o envio. Confira a conversa antes de reenviar."));
+          }
         }
       }
 

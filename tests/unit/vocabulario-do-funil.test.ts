@@ -22,6 +22,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
+import ts from "typescript";
 
 import { NAV_DESTINATIONS } from "@/lib/navigation/registry";
 
@@ -55,28 +56,67 @@ const ARQUIVOS = [...telas("app"), ...telas("components")];
 const PROIBIDAS = /\b(pipelines?|kanban)\b/i;
 
 /**
- * Texto que o usuário LÊ, extraído sem parser: conteúdo entre `>` e `<` de JSX,
- * e valores de props que são texto por contrato.
+ * Texto realmente renderizado em JSX. Ler entre `>` e `<` confundia genéricos
+ * TypeScript (`useState<boolean>` seguido de uma variável `pipelines`) com copy.
+ * O AST separa tags/atributos de tipos, identificadores e valores de API.
  */
 function textosVisiveis(src: string): string[] {
+  // O predicado final só procura estas palavras: evitar parsear arquivos que
+  // não as contêm mantém a varredura global barata, sem excluir candidatos.
+  if (!PROIBIDAS.test(src)) return [];
+  const fonte = ts.createSourceFile("tela.tsx", src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const achados: string[] = [];
-
-  for (const m of src.matchAll(/>([^<>{}\n][^<>{}]*)</g)) {
-    const t = (m[1] ?? "").trim();
-    // Comentário não é texto de tela. Sem este filtro, um `/** … do pipeline */`
-    // logo depois de um `>` (de um genérico ou de um JSX acima) entra como se
-    // fosse copy — e um teste que acusa o que não é defeito se aprende a ignorar.
-    if (/^[/*]|\*\//.test(t)) continue;
-    if (t.length > 2) achados.push(t);
-  }
-
-  const props = /\b(headline|subcopy|placeholder|title|label|aria-label|description|alt)\s*=\s*"([^"]+)"/g;
-  for (const m of src.matchAll(props)) achados.push(m[2] ?? "");
-
+  const propsVisiveis = new Set(["headline", "subcopy", "placeholder", "title", "label", "aria-label", "description", "alt"]);
+  const literalVisivel = (expr: ts.Expression | undefined): string | null => {
+    if (!expr) return null;
+    if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return expr.text;
+    // A tradução é texto de tela; os nomes/URLs de API fora de JSX não são.
+    if (ts.isCallExpression(expr) && ts.isIdentifier(expr.expression) && expr.expression.text === "t") {
+      const arg = expr.arguments[0];
+      if (arg && (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg))) return arg.text;
+    }
+    return null;
+  };
+  const visitar = (node: ts.Node): void => {
+    if (ts.isJsxText(node)) {
+      const texto = node.text.trim();
+      if (texto.length > 2) achados.push(texto);
+    } else if (ts.isJsxAttribute(node) && propsVisiveis.has(node.name.getText(fonte))) {
+      const init = node.initializer;
+      const texto = init && ts.isStringLiteral(init)
+        ? init.text
+        : init && ts.isJsxExpression(init) ? literalVisivel(init.expression) : null;
+      if (texto !== null) achados.push(texto);
+    } else if (ts.isJsxExpression(node) &&
+      (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))) {
+      const texto = literalVisivel(node.expression);
+      if (texto !== null) achados.push(texto);
+    }
+    ts.forEachChild(node, visitar);
+  };
+  visitar(fonte);
   return achados;
 }
 
 describe("o vocabulário do funil na interface", () => {
+  it("o extrator ignora genéricos, identificadores e URLs da API", () => {
+    expect(textosVisiveis(`
+      const [aberto, setAberto] = useState<boolean>(false);
+      const [pipelines, setPipelines] = useState<PipelineOption[]>([]);
+      const url = "/api/v1/pipelines";
+      const tela = <Link href="/app/kanban">Abrir funil</Link>;
+    `)).toEqual(["Abrir funil"]);
+  });
+
+  it("o extrator continua detectando texto JSX, atributos e traduções visíveis", () => {
+    expect(textosVisiveis(`
+      const tela = <section title="Kanban"><h1>Pipeline</h1>
+        <input placeholder={t("Escolha o pipeline")} />
+        <p>{t("Kanban de vendas")}</p>
+      </section>;
+    `)).toEqual(expect.arrayContaining(["Kanban", "Pipeline", "Escolha o pipeline", "Kanban de vendas"]));
+  });
+
   it("nenhuma tela mostra 'pipeline' ou 'kanban' ao usuário", () => {
     const infratores: string[] = [];
     for (const f of ARQUIVOS) {

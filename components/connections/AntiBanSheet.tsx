@@ -248,7 +248,7 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
               value={form.numero_em_uso_desde}
               onChange={(e) => set({ numero_em_uso_desde: e.target.value })}
               disabled={!canWrite || form.pular_aquecimento}
-              className="w-48"
+              className="w-48 tabular-nums"
             />
             <p className="text-xs text-muted-foreground">
               {t(
@@ -267,7 +267,7 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
                 {t("Este número já está aquecido — pular o aquecimento")}
               </Label>
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-muted-foreground tabular-nums">
               {form.pular_aquecimento
                 ? t(
                     "Vale só o teto diário abaixo. Use apenas se o número já envia há semanas: pular o aquecimento num número novo é o caminho mais rápido para o bloqueio.",
@@ -291,7 +291,7 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
                 onChange={(e) => set({ resposta_start_hour: e.target.value })}
                 disabled={!canWrite}
                 aria-label={t("Hora de início da janela de resposta")}
-                className="w-20"
+                className="w-20 tabular-nums"
               />
               <span className="text-sm text-muted-foreground">{t("h até")}</span>
               <Input
@@ -304,7 +304,7 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
                 onChange={(e) => set({ resposta_end_hour: e.target.value })}
                 disabled={!canWrite}
                 aria-label={t("Hora de fim da janela de resposta")}
-                className="w-20"
+                className="w-20 tabular-nums"
               />
               <span className="text-sm text-muted-foreground">h</span>
             </div>
@@ -328,7 +328,7 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
                 onChange={(e) => set({ window_start_hour: e.target.value })}
                 disabled={!canWrite}
                 aria-label={t("Hora de início da janela")}
-                className="w-20"
+                className="w-20 tabular-nums"
               />
               <span className="text-sm text-muted-foreground">{t("h até")}</span>
               <Input
@@ -341,7 +341,7 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
                 onChange={(e) => set({ window_end_hour: e.target.value })}
                 disabled={!canWrite}
                 aria-label={t("Hora de fim da janela")}
-                className="w-20"
+                className="w-20 tabular-nums"
               />
               <span className="text-sm text-muted-foreground">h</span>
             </div>
@@ -361,7 +361,7 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
                 return (
                   <label
                     key={dia}
-                    className={`flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-sm ${marcado ? "border-primary bg-primary/5" : "opacity-70"} ${canWrite ? "" : "pointer-events-none opacity-50"}`}
+                    className={`flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-sm transition-[background-color,border-color,color] duration-150 ease-out has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${marcado ? "border-primary bg-primary/5" : "opacity-70 hover:border-border-strong"} ${canWrite ? "" : "pointer-events-none opacity-50"}`}
                   >
                     <input
                       type="checkbox"
@@ -417,7 +417,7 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
                 onChange={(e) => set({ throttle_s: e.target.value })}
                 disabled={!canWrite}
                 aria-label={t("Intervalo mínimo entre envios em segundos")}
-                className="w-24"
+                className="w-24 tabular-nums"
               />
               <span className="text-sm text-muted-foreground">{t("+ variação de até")}</span>
               <Input
@@ -430,7 +430,7 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
                 onChange={(e) => set({ jitter_s: e.target.value })}
                 disabled={!canWrite}
                 aria-label={t("Variação aleatória máxima em segundos")}
-                className="w-24"
+                className="w-24 tabular-nums"
               />
               <span className="text-sm text-muted-foreground">s</span>
             </div>
@@ -456,7 +456,7 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
                   onChange={(e) => set({ atraso_notar_ms: e.target.value })}
                   disabled={!canWrite}
                   aria-label={t("Tempo para ver a notificação em ms")}
-                  className="w-24"
+                  className="w-24 tabular-nums"
                 />
               </label>
               <label className="flex flex-col gap-0.5">
@@ -471,7 +471,7 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
                   onChange={(e) => set({ ms_por_caractere: e.target.value })}
                   disabled={!canWrite}
                   aria-label={t("Milissegundos por caractere da resposta")}
-                  className="w-24"
+                  className="w-24 tabular-nums"
                 />
               </label>
               <label className="flex flex-col gap-0.5">
@@ -486,7 +486,7 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
                   onChange={(e) => set({ atraso_minimo_ms: e.target.value })}
                   disabled={!canWrite}
                   aria-label={t("Atraso humano mínimo em ms")}
-                  className="w-24"
+                  className="w-24 tabular-nums"
                 />
               </label>
               <label className="flex flex-col gap-0.5">
@@ -501,7 +501,7 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
                   onChange={(e) => set({ atraso_maximo_ms: e.target.value })}
                   disabled={!canWrite}
                   aria-label={t("Atraso humano máximo em ms")}
-                  className="w-24"
+                  className="w-24 tabular-nums"
                 />
               </label>
             </div>
@@ -524,7 +524,7 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
               onChange={(e) => set({ daily_message_limit: e.target.value })}
               disabled={!canWrite}
               aria-label={t("Teto diário de mensagens")}
-              className="w-32"
+              className="w-32 tabular-nums"
             />
             <p className="text-xs text-muted-foreground">
               {t(
@@ -544,7 +544,7 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
               onChange={(e) => set({ timezone: e.target.value })}
               disabled={!canWrite}
               aria-label={t("Fuso horário IANA")}
-              className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm disabled:opacity-50"
+              className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               <option value="">
                 {t("Usar o padrão")} ({eff.timezone})
@@ -560,9 +560,9 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
             </p>
           </fieldset>
 
-          <div className="rounded-md border border-border bg-muted/30 p-3">
-            <p className="text-xs font-medium">{t("Aquecimento automático de número novo")}</p>
-            <p className="mt-1 text-xs text-muted-foreground">
+          <div className="rounded-md bg-surface-elevated/70 p-3">
+            <p className="text-xs font-medium text-text">{t("Aquecimento automático de número novo")}</p>
+            <p className="mt-1 text-xs text-muted-foreground tabular-nums">
               {eff.warmupDailyCaps
                 .map((s) =>
                   s.cap === null

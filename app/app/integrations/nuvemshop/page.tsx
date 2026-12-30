@@ -55,18 +55,18 @@ export default async function NuvemshopIntegrationPage() {
   const isAdmin = activeOrg?.role === "admin" || (user?.is_platform_admin === true && !user.support);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 p-6">
+    <div className="mx-auto max-w-3xl space-y-6">
       <Suspense fallback={null}>
         <StatusToast />
       </Suspense>
 
       <header className="flex items-start gap-4">
-        <div className="rounded-md border border-border bg-surface p-3">
-          <Storefront size={28} weight="duotone" className="text-muted-foreground" />
+        <div className="shrink-0 rounded-md border border-border bg-surface p-3">
+          <Storefront size={28} weight="duotone" aria-hidden="true" className="text-muted-foreground" />
         </div>
         <div>
-          <h1 className="text-xl font-semibold">Nuvemshop</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <h1 className="text-2xl font-semibold tracking-tight text-text">Nuvemshop</h1>
+          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
             {traduzir("Sincroniza pedidos, produtos e clientes via OAuth + webhooks.", idioma)}
           </p>
         </div>
@@ -90,7 +90,7 @@ export default async function NuvemshopIntegrationPage() {
           <CardContent className="text-sm text-muted-foreground">
             {traduzir("Obtenha as credenciais em", idioma)}{" "}
             <a
-              className="underline"
+              className="rounded-sm underline underline-offset-4 transition-colors duration-150 ease-out hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               href="https://partners.tiendanube.com/"
               target="_blank"
               rel="noreferrer"
@@ -119,13 +119,13 @@ export default async function NuvemshopIntegrationPage() {
         </Card>
       ) : (
         <Card>
-          <CardHeader className="flex flex-row items-start justify-between gap-3">
+          <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
-              <CardTitle className="flex items-center gap-2">
+              <CardTitle className="flex flex-wrap items-center gap-2">
                 {traduzir("Conectado", idioma)}
                 <Badge variant="secondary">{integration.status}</Badge>
               </CardTitle>
-              <CardDescription>
+              <CardDescription className="tabular-nums">
                 {traduzir("Loja", idioma)} #{integration.store_metadata?.store_id ?? "—"} ·{" "}
                 {traduzir("última sync:", idioma)}{" "}
                 {integration.last_sync_at
@@ -146,7 +146,7 @@ export default async function NuvemshopIntegrationPage() {
             </div>
             <div>
               <span className="font-medium">{traduzir("Webhooks registrados:", idioma)}</span>{" "}
-              <span className="text-muted-foreground">
+              <span className="tabular-nums text-muted-foreground">
                 {integration.webhook_subscriptions
                   ? Object.entries(integration.webhook_subscriptions).filter(
                       ([, v]) => v.id !== null,

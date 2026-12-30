@@ -4,7 +4,6 @@ import { toast } from "sonner";
 import { format } from "date-fns";
 
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -339,7 +338,7 @@ function SugestaoDeTaxa({
   const sugestao = taxa.sugestao;
   return (
     <div className="space-y-1">
-      <p className="text-xs leading-snug text-text-muted" data-testid={`taxa-${taxa.etapa_id}`}>
+      <p className="text-xs leading-snug tabular-nums text-text-muted" data-testid={`taxa-${taxa.etapa_id}`}>
         {fraseDaTaxa(taxa, t)} {periodoDaTaxa(inicio, fim, t)}
         {truncado ? ` ${t("Amostra limitada: este número cobre só parte do período.")}` : ""}
       </p>
@@ -594,7 +593,7 @@ export function StagesSection({
                       tempo dela é tempo desde o desfecho, não espera. */}
                   {!etapa.is_won && !etapa.is_lost && fraseDeTempo ? (
                     <p
-                      className="text-xs leading-snug text-text-muted"
+                      className="text-xs leading-snug tabular-nums text-text-muted"
                       data-testid={`tempo-etapa-${etapa.id}`}
                     >
                       {fraseDeTempo}
@@ -628,7 +627,7 @@ export function StagesSection({
                       aplicar(etapa.id, { depois_de: vizinhoAoMover(etapas, i, "subir") })
                     }
                   >
-                    <CaretUp size={16} aria-hidden />
+                    <CaretUp size={16} aria-hidden="true" />
                   </Button>
                   <Button
                     variant="ghost"
@@ -640,7 +639,7 @@ export function StagesSection({
                       aplicar(etapa.id, { depois_de: vizinhoAoMover(etapas, i, "descer") })
                     }
                   >
-                    <CaretDown size={16} aria-hidden />
+                    <CaretDown size={16} aria-hidden="true" />
                   </Button>
                   </div>
                 </div>
@@ -681,7 +680,7 @@ export function StagesSection({
                     setArquivamento({ etapaId: etapa.id, negocios: null, destino: null, erro: null });
                   }}
                 >
-                  <Archive size={16} className="mr-1" aria-hidden />
+                  <Archive size={16} className="mr-1" aria-hidden="true" />
                   {t("Arquivar")}
                 </Button>
               </div>
@@ -750,11 +749,11 @@ export function StagesSection({
               )}
 
               {confirmandoAqui && (
-                <Card
-                  className="flex flex-col gap-3 border-warning bg-warning-bg p-4"
+                <div
+                  className="flex flex-col gap-3 rounded-md border border-warning/40 bg-warning-bg p-4"
                   data-testid={`confirmar-papel-${etapa.id}`}
                 >
-                  <p className="text-sm leading-relaxed">{confirmandoAqui.texto}</p>
+                  <p className="text-sm leading-relaxed text-warning-fg">{confirmandoAqui.texto}</p>
                   <div className="flex gap-2">
                     <Button
                       size="sm"
@@ -767,12 +766,12 @@ export function StagesSection({
                       {t("Cancelar")}
                     </Button>
                   </div>
-                </Card>
+                </div>
               )}
 
               {arquivandoAqui && (
-                <Card
-                  className="flex flex-col gap-3 border-border p-4"
+                <div
+                  className="flex flex-col gap-3 rounded-md border border-border bg-surface-elevated/40 p-4"
                   data-testid={`arquivar-painel-${etapa.id}`}
                 >
                   {arquivandoAqui.erro ? (
@@ -880,15 +879,15 @@ export function StagesSection({
                       {arquivandoAqui.erro ? t("Fechar") : t("Cancelar")}
                     </Button>
                   </div>
-                </Card>
+                </div>
               )}
 
               {erroDaLinha && (
-                <Card
-                  className="flex items-start gap-3 border-warning bg-warning-bg p-4"
+                <div
+                  className="flex items-start gap-3 rounded-md border border-warning/40 bg-warning-bg p-4 text-warning-fg"
                   data-testid={`etapa-erro-${etapa.id}`}
                 >
-                  <Warning size={18} className="mt-0.5 shrink-0 text-warning-fg" aria-hidden />
+                  <Warning size={18} className="mt-0.5 shrink-0 text-warning-fg" aria-hidden="true" />
                   <p className="text-sm leading-relaxed">
                     {erroDaLinha}
                     {passo && erro?.sobrePapel && (
@@ -901,7 +900,7 @@ export function StagesSection({
                       </>
                     )}
                   </p>
-                </Card>
+                </div>
               )}
             </li>
           );
@@ -910,7 +909,7 @@ export function StagesSection({
 
       {nova === null ? (
         <Button variant="ghost" size="sm" data-testid="nova-etapa" onClick={() => setNova("")}>
-          <Plus size={16} className="mr-1" aria-hidden />
+          <Plus size={16} className="mr-1" aria-hidden="true" />
           {t("Acrescentar etapa ao fim")}
         </Button>
       ) : (
@@ -944,13 +943,13 @@ export function StagesSection({
       )}
 
       {erro?.etapaId === null && (
-        <Card
-          className="flex items-start gap-3 border-warning bg-warning-bg p-4"
+        <div
+          className="flex items-start gap-3 rounded-md border border-warning/40 bg-warning-bg p-4 text-warning-fg"
           data-testid="etapas-erro"
         >
-          <Warning size={18} className="mt-0.5 shrink-0 text-warning-fg" aria-hidden />
+          <Warning size={18} className="mt-0.5 shrink-0 text-warning-fg" aria-hidden="true" />
           <p className="text-sm leading-relaxed">{erro.texto}</p>
-        </Card>
+        </div>
       )}
     </div>
   );
@@ -1056,9 +1055,9 @@ function JanelaDaEtapa({
           confirmar();
         }}
         onKeyDown={aoTeclar}
-        className="w-[76px]"
+        className="w-[76px] tabular-nums"
       />
-      <span aria-hidden>{t("dias")}</span>
+      <span aria-hidden="true">{t("dias")}</span>
       <Input
         ref={horaRef}
         type="number"
@@ -1076,9 +1075,9 @@ function JanelaDaEtapa({
           confirmar();
         }}
         onKeyDown={aoTeclar}
-        className="w-[64px]"
+        className="w-[64px] tabular-nums"
       />
-      <span aria-hidden>{t("horas")}</span>
+      <span aria-hidden="true">{t("horas")}</span>
     </span>
   );
 }
@@ -1163,7 +1162,7 @@ function ProbabilidadeDaEtapa({
           e.currentTarget.blur();
         }
       }}
-      className="w-full"
+      className="w-full tabular-nums"
     />
   );
 }

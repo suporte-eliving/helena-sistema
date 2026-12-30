@@ -45,6 +45,7 @@ export const CRON_ROUTES: readonly DevCronRoute[] = [
   { path: "/api/v1/cron/task-reminder", method: "POST", intervalMs: 60 * SEC },
   { path: "/api/v1/cron/snooze-watcher", method: "POST", intervalMs: 60 * SEC },
   { path: "/api/v1/cron/prospecting", method: "POST", intervalMs: 60 * SEC, timeoutMs: 60 * SEC },
+  { path: "/api/v1/cron/marketing-publish", method: "POST", intervalMs: 60 * SEC, timeoutMs: 180 * SEC },
   { path: "/api/v1/cron/social-publish", method: "POST", intervalMs: 60 * SEC, timeoutMs: 180 * SEC },
   { path: "/api/v1/cron/social-comments-automation", method: "POST", intervalMs: 60 * SEC, timeoutMs: 60 * SEC },
   { path: "/api/v1/cron/social-drive-sync", method: "POST", intervalMs: 5 * MIN, timeoutMs: 120 * SEC },

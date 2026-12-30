@@ -20,7 +20,14 @@ async function terminouAte(promessa: Promise<unknown>, prazo: number): Promise<b
 describe("turno isolado da prova: deadline e junção antes da limpeza", () => {
   it("encerra pelo prazo um filho parado, com streams fechados e PID ausente", async () => {
     const filho = iniciarFilhoDoTurno(
-      ["-e", 'process.stdout.write("PARADO\\n"); process.kill(process.pid, "SIGSTOP");'],
+      [
+        "-e",
+        // O Windows não oferece SIGSTOP. Bloquear a thread também deixa o filho
+        // parado até a expiração do prazo, com o mesmo SIGKILL obrigatório.
+        process.platform === "win32"
+          ? 'process.stdout.write("PARADO\\n"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);'
+          : 'process.stdout.write("PARADO\\n"); process.kill(process.pid, "SIGSTOP");',
+      ],
       1500,
     );
     const fechado = once(filho.processo, "close");

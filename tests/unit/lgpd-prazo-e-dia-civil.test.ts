@@ -306,6 +306,14 @@ describe("a coluna 'Vence em' conta até o FIM do dia, não até a meia-noite UT
     return `${Math.floor(horas / 24)}d restantes`;
   };
 
+  it.each([
+    ["2026-10-05T23:30:00Z", 0.5],
+    ["2026-10-06T00:00:00Z", 0],
+    ["2026-10-06T00:30:00Z", -0.5],
+  ] as const)("preserva a fração de hora na virada do prazo em %s", (agora, horas) => {
+    expect(horasAteOFimDoPrazo(prazo, new Date(agora))).toBe(horas);
+  });
+
   it("às 9h do dia do prazo: vence hoje, e não '12h em atraso'", () => {
     const manha = new Date("2026-10-05T12:00:00.000Z"); // 09:00 em São Paulo
     expect(emSaoPaulo(manha)).toBe("2026-10-05");
@@ -853,6 +861,9 @@ const REPASSA_O_VALOR: readonly string[] = [
   "lib/lgpd/types.ts",
   "lib/database.types.ts",
   "lib/mcp/tools/privacidade.ts",
+  // O prazo editorial de marketing_posts é outro campo homônimo. A adaptação
+  // do rascunho o repassa sem conversão, coberta em marketing-hermes.test.ts.
+  "lib/mcp/tools/marketing-hermes.ts",
   "app/api/v1/lgpd/requests/[id]/route.ts",
   "app/api/v1/lgpd/requests/[id]/approve/route.ts",
   "app/api/v1/webhooks/nuvemshop/customer-redact/route.ts",

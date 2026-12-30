@@ -59,14 +59,14 @@ export function RoutersClient({ initialState, channelSessions }: Props) {
       <div className="flex sm:justify-end">
         {canManagePerm && (
           <Button onClick={() => setCreateOpen(true)} className="w-full sm:w-auto">
-            <Plus /> {t("Novo roteador")}
+            <Plus aria-hidden="true" /> {t("Novo roteador")}
           </Button>
         )}
       </div>
 
       {routers.length === 0 ? (
         <Card className="flex flex-col items-center gap-3 p-10 text-center">
-          <Signpost size={32} className="text-muted-foreground" aria-hidden />
+          <Signpost size={32} className="text-muted-foreground" aria-hidden="true" />
           <p className="max-w-md text-sm text-muted-foreground">
             {t(
               "Um roteador entende o que o cliente quer e entrega a conversa para o agente certo — um número de vendas fala com quem quer comprar, um de suporte com quem já é cliente, tudo no mesmo WhatsApp. Crie um para o seu número e escolha quais agentes ele aciona.",
@@ -74,7 +74,7 @@ export function RoutersClient({ initialState, channelSessions }: Props) {
           </p>
           {canManagePerm && (
             <Button onClick={() => setCreateOpen(true)}>
-              <Plus /> {t("Criar meu primeiro roteador")}
+              <Plus aria-hidden="true" /> {t("Criar meu primeiro roteador")}
             </Button>
           )}
         </Card>
@@ -82,7 +82,10 @@ export function RoutersClient({ initialState, channelSessions }: Props) {
         <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           {routers.map((r) => (
             <li key={r.id}>
-              <Link href={`/app/ai/routers/${r.id}`}>
+              <Link
+                href={`/app/ai/routers/${r.id}`}
+                className="block h-full rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              >
                 <Card className="flex h-full flex-col gap-2 p-4 transition-colors hover:border-accent">
                   <div className="flex items-start justify-between gap-2">
                     <h3 className="truncate font-medium" title={r.name}>
@@ -95,7 +98,7 @@ export function RoutersClient({ initialState, channelSessions }: Props) {
                   <p className="truncate text-xs text-muted-foreground">
                     {channelLabel(channelSessions, r.channel_session_id, t)}
                   </p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs text-muted-foreground tabular-nums">
                     {r.member_count === 0
                       ? t("Sem intenções configuradas")
                       : `${r.member_count} ${r.member_count === 1 ? t("intenção") : t("intenções")}`}

@@ -24,7 +24,7 @@ import {
   KpiMetricCard,
 } from "@/components/charts";
 import { useT } from "@/hooks/i18n/useT";
-import { apiClient } from "@/lib/api/client";
+import { apiDoFaturamento } from "./_api";
 import { blocosPorMoedaGenerico } from "@/lib/financeiro/gerencial";
 import { formatCents } from "@/lib/money";
 
@@ -95,12 +95,21 @@ function formatarDiaCurto(diaIso: string): string {
   return diaIso;
 }
 
-export function AbaFluxoProjetado({ moedaDaOrg }: { moedaDaOrg: string }) {
+function formatarDataLegivel(diaIso: string): string {
+  const partes = diaIso.split("-");
+  if (partes.length === 3) {
+    return `${partes[2]}/${partes[1]}/${partes[0]}`;
+  }
+  return diaIso;
+}
+
+export function AbaFluxoProjetado({ moedaDaOrg, orgId }: { moedaDaOrg: string; orgId?: string }) {
+  const apiClient = apiDoFaturamento(orgId);
   const t = useT();
   const [dias, setDias] = useState<30 | 60 | 90>(30);
 
   const consulta = useQuery({
-    queryKey: ["relatorio", "fluxo-projetado", dias],
+    queryKey: ["relatorio", "fluxo-projetado", orgId, dias],
     queryFn: async () =>
       (
         await apiClient.get<{ data: RespostaFluxoProjetado }>(
@@ -132,9 +141,9 @@ export function AbaFluxoProjetado({ moedaDaOrg }: { moedaDaOrg: string }) {
               onClick={() => setDias(horizonte)}
               data-testid={`fluxo-dias-${horizonte}`}
               aria-pressed={dias === horizonte}
-              className={`rounded-sm px-3 py-1.5 text-xs font-medium transition-all ${
+              className={`rounded-sm px-3 py-1.5 text-xs font-medium transition-[color,background-color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
                 dias === horizonte
-                  ? "bg-accent text-white shadow-xs"
+                  ? "bg-accent text-accent-foreground shadow-xs"
                   : "text-text-muted hover:text-text"
               }`}
             >
@@ -163,14 +172,13 @@ export function AbaFluxoProjetado({ moedaDaOrg }: { moedaDaOrg: string }) {
           return (
             <section key={moeda} className="flex flex-col gap-4">
               {blocos.length > 1 ? (
-                <div className="flex items-center gap-2 border-b border-border/70 pb-1.5">
-                  <span className="h-2 w-2 rounded-full bg-accent" aria-hidden />
-                  <h3 className="text-base font-semibold tracking-tight">{moeda}</h3>
+                <div className="border-b border-border/70 pb-1.5">
+                  <h3 className="text-base font-semibold tracking-tight text-text">{moeda}</h3>
                 </div>
               ) : null}
 
               {fluxo.vencidas_qtd > 0 ? (
-                <div className="rounded-lg border border-[color:var(--color-warning)]/40 bg-[color:var(--color-warning-bg)] px-4 py-3 text-sm text-[color:var(--color-warning-fg)]">
+                <div className="rounded-lg border border-[color:var(--color-warning)]/40 bg-[color:var(--color-warning-bg)] px-4 py-3 text-sm tabular-nums text-[color:var(--color-warning-fg)]">
                   <strong>{fluxo.vencidas_qtd}</strong>{" "}
                   {t("compromisso(s) pendente(s) com vencimento anterior a hoje:")}{" "}
                   {t("a pagar")} {formatCents(fluxo.vencidas_pagar_cents, moeda)} ·{" "}
@@ -179,10 +187,12 @@ export function AbaFluxoProjetado({ moedaDaOrg }: { moedaDaOrg: string }) {
               ) : null}
 
               {fluxo.menor_saldo_projetado_cents < 0 ? (
-                <div className="rounded-lg border border-[color:var(--color-error)]/40 bg-[color:var(--color-error-bg)] px-4 py-3 text-sm text-[color:var(--color-error-fg)]">
+                <div className="rounded-lg border border-[color:var(--color-error)]/40 bg-[color:var(--color-error-bg)] px-4 py-3 text-sm tabular-nums text-[color:var(--color-error-fg)]">
                   {t("Atenção de tesouraria: projeção indica vale negativo em")}{" "}
-                  <strong>{fluxo.data_menor_saldo ?? "—"}</strong> (
-                  {formatCents(fluxo.menor_saldo_projetado_cents, moeda)}).
+                  <strong>
+                    {fluxo.data_menor_saldo ? formatarDataLegivel(fluxo.data_menor_saldo) : "—"}
+                  </strong>{" "}
+                  ({formatCents(fluxo.menor_saldo_projetado_cents, moeda)}).
                 </div>
               ) : null}
 
@@ -224,12 +234,12 @@ export function AbaFluxoProjetado({ moedaDaOrg }: { moedaDaOrg: string }) {
 
               <div className="grid gap-4 lg:grid-cols-2">
                 <section className="rounded-lg border border-border bg-surface p-4 shadow-xs">
-                  <div className="mb-3 flex items-center justify-between gap-2 border-b border-border/60 pb-2">
+                  <div className="mb-3 flex items-baseline justify-between gap-2 border-b border-border/60 pb-2">
                     <h3 className="text-sm font-semibold tracking-tight text-text">
                       {t("Saldo atual por conta")}
                     </h3>
                     {fluxo.contas.length > 0 ? (
-                      <span className="rounded-full bg-surface-elevated px-2 py-0.5 text-xs font-medium text-text-muted tabular-nums">
+                      <span className="text-xs font-medium text-text-muted tabular-nums">
                         {fluxo.contas.length}
                       </span>
                     ) : null}
@@ -286,12 +296,12 @@ export function AbaFluxoProjetado({ moedaDaOrg }: { moedaDaOrg: string }) {
                 </section>
 
                 <section className="rounded-lg border border-border bg-surface p-4 shadow-xs">
-                  <div className="mb-3 flex items-center justify-between gap-2 border-b border-border/60 pb-2">
+                  <div className="mb-3 flex items-baseline justify-between gap-2 border-b border-border/60 pb-2">
                     <h3 className="text-sm font-semibold tracking-tight text-text">
                       {t("Próximos compromissos e recorrências")}
                     </h3>
                     {fluxo.proximos_eventos.length > 0 ? (
-                      <span className="rounded-full bg-surface-elevated px-2 py-0.5 text-xs font-medium text-text-muted tabular-nums">
+                      <span className="text-xs font-medium text-text-muted tabular-nums">
                         {fluxo.proximos_eventos.length}
                       </span>
                     ) : null}
@@ -305,16 +315,16 @@ export function AbaFluxoProjetado({ moedaDaOrg }: { moedaDaOrg: string }) {
                       {fluxo.proximos_eventos.map((ev, idx) => (
                         <li
                           key={`${ev.vencimento}-${ev.titulo}-${idx}`}
-                          className="flex items-center justify-between gap-3 py-2 transition-colors hover:bg-surface-elevated/40"
+                          className="flex items-center justify-between gap-3 py-2.5 transition-colors hover:bg-surface-elevated/40"
                         >
-                          <div className="flex min-w-0 items-center gap-2">
-                            <span className="shrink-0 rounded-sm bg-surface-elevated px-1.5 py-0.5 font-mono text-[11px] text-text-muted tabular-nums">
-                              {ev.vencimento}
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span className="shrink-0 text-xs text-text-muted tabular-nums">
+                              {formatarDataLegivel(ev.vencimento)}
                             </span>
                             <span className="truncate font-medium text-text">{ev.titulo}</span>
                             {ev.origem === "recurring_forecast" ? (
-                              <span className="shrink-0 rounded-full border border-border bg-surface-elevated px-2 py-0.5 text-[11px] text-text-muted">
-                                {t("recorrência")}
+                              <span className="shrink-0 text-xs text-text-muted">
+                                · {t("recorrência")}
                               </span>
                             ) : null}
                           </div>
@@ -352,7 +362,6 @@ function CurvaDeSaldo({ serie, moeda }: { serie: PontoDiario[]; moeda: string })
 
   const dados = serie.map((p) => ({
     dia: p.dia,
-    diaCurto: formatarDiaCurto(p.dia),
     entradas: p.entradas_cents,
     saidas: -Math.abs(p.saidas_cents),
     saldo: p.saldo_projetado_cents,
@@ -364,8 +373,10 @@ function CurvaDeSaldo({ serie, moeda }: { serie: PontoDiario[]; moeda: string })
       description={t("Entradas, saídas previstas e evolução do saldo dia a dia")}
       action={
         <span className="rounded-md bg-surface-elevated px-2.5 py-1 text-xs text-text-muted tabular-nums">
-          {primeiro?.dia} ({formatCents(primeiro?.saldo_projetado_cents ?? 0, moeda)}) →{" "}
-          {ultimo?.dia} ({formatCents(ultimo?.saldo_projetado_cents ?? 0, moeda)})
+          {primeiro ? formatarDataLegivel(primeiro.dia) : "—"} (
+          {formatCents(primeiro?.saldo_projetado_cents ?? 0, moeda)}) →{" "}
+          {ultimo ? formatarDataLegivel(ultimo.dia) : "—"} (
+          {formatCents(ultimo?.saldo_projetado_cents ?? 0, moeda)})
         </span>
       }
       footer={
@@ -412,10 +423,12 @@ function CurvaDeSaldo({ serie, moeda }: { serie: PontoDiario[]; moeda: string })
             </defs>
             <CartesianGrid {...CHART_GRID_PROPS} />
             <XAxis
-              dataKey="diaCurto"
+              dataKey="dia"
+              tickFormatter={formatarDiaCurto}
               tick={CHART_AXIS_TICK}
               tickLine={false}
               axisLine={false}
+              minTickGap={28}
               interval="preserveStartEnd"
             />
             <YAxis
@@ -432,7 +445,12 @@ function CurvaDeSaldo({ serie, moeda }: { serie: PontoDiario[]; moeda: string })
             />
             <Tooltip
               cursor={CHART_CURSOR_LINE}
-              content={<ChartTooltip valueFormatter={(v) => formatCents(v, moeda)} />}
+              content={
+                <ChartTooltip
+                  labelFormatter={(label) => formatarDataLegivel(String(label))}
+                  valueFormatter={(v) => formatCents(v, moeda)}
+                />
+              }
             />
             <Bar
               dataKey="entradas"
@@ -441,6 +459,7 @@ function CurvaDeSaldo({ serie, moeda }: { serie: PontoDiario[]; moeda: string })
               fillOpacity={0.85}
               radius={[4, 4, 0, 0]}
               maxBarSize={18}
+              isAnimationActive={false}
             />
             <Bar
               dataKey="saidas"
@@ -449,6 +468,7 @@ function CurvaDeSaldo({ serie, moeda }: { serie: PontoDiario[]; moeda: string })
               fillOpacity={0.85}
               radius={[0, 0, 4, 4]}
               maxBarSize={18}
+              isAnimationActive={false}
             />
             <Area
               type="monotone"
@@ -459,6 +479,8 @@ function CurvaDeSaldo({ serie, moeda }: { serie: PontoDiario[]; moeda: string })
               fill={`url(#${gradId})`}
               dot={false}
               activeDot={{ r: 4, fill: CHART_COLORS.accent }}
+              connectNulls
+              isAnimationActive={false}
             />
           </ComposedChart>
         </ResponsiveContainer>

@@ -17,10 +17,9 @@
  */
 import type pg from 'pg';
 
-import { lerLoginCodexRenovandoSeProxima } from '@/lib/ai/credenciais/login-codex';
+import { lerLoginParaExecucao, resolverConexaoCompartilhada } from '@/lib/ai/credenciais/compartilhamento';
 import { PROVEDOR_POR_ASSINATURA } from '@/lib/ai/pontos/provedores';
 import { PROVEDOR_DE_RESERVA_DA_ASSINATURA } from '@/lib/ai/pontos/reserva-da-assinatura';
-import type { TokensDoCodex } from '@/lib/ai/pontos/pkce-da-assinatura';
 import { z } from 'zod';
 
 import { byteaToBuffer, decryptKey } from '@/lib/crypto/aes_gcm';
@@ -185,6 +184,8 @@ export interface OrgLlmConfig {
    * plaintext com as chaves do `.env`, e cada caminho fazia a sua comparação.
    */
   origemDaChave: OrigemDaChaveLlm;
+  /** Somente uma reserva entre empresas. O orçamento continua no chamador. */
+  compartilhamento?: { sourceOrgId: string; credentialId: string };
   defaultModel: string | null;
   params: Record<string, unknown>;
   enabledModels: string[];
@@ -393,9 +394,9 @@ export async function resolveOrgLlmConfig(
   // escada termina em `LlmNotConfiguredError` — o erro de sempre, sem inventar
   // outro.
   if (provider === PROVEDOR_POR_ASSINATURA) {
-    let tokens: TokensDoCodex | null = null;
+    let tokens: Awaited<ReturnType<typeof lerLoginParaExecucao>> = null;
     try {
-      tokens = await lerLoginCodexRenovandoSeProxima({ admin: createAdminClient(), orgId: organizationId });
+      tokens = await lerLoginParaExecucao({ admin: createAdminClient(), orgId: organizationId });
     } catch {
       // "Resolvedor nunca lança": se o Supabase não responder, a assinatura
       // está indisponível — e indisponível é justamente o caso que a reserva
@@ -407,7 +408,10 @@ export async function resolveOrgLlmConfig(
         provider,
         apiKey: tokens.access_token,
         baseUrl: null,
-        origemDaChave: 'credencial_da_organizacao',
+        origemDaChave: tokens.credentialId ? 'chave_da_instalacao' : 'credencial_da_organizacao',
+        ...(tokens.credentialId ? {
+          compartilhamento: { sourceOrgId: tokens.sourceOrgId, credentialId: tokens.credentialId },
+        } : {}),
         defaultModel: base.defaultModel,
         params: base.params,
         enabledModels: base.enabledModels,
@@ -497,6 +501,18 @@ export async function resolveOrgLlmConfig(
   } else if (provider === 'openrouter' && cfg.openrouterApiKey) {
     apiKey = cfg.openrouterApiKey;
     origemDaChave = 'chave_da_instalacao';
+  } else if (provider === 'openai' && !override?.credentialId) {
+    const shared = await resolverConexaoCompartilhada(createAdminClient(), organizationId, provider)
+      .catch(() => null);
+    if (!shared) throw new LlmNotConfiguredError();
+    return {
+      ...base,
+      provider,
+      apiKey: shared.apiKey,
+      baseUrl: null,
+      origemDaChave: 'chave_da_instalacao',
+      compartilhamento: { sourceOrgId: shared.sourceOrgId, credentialId: shared.credentialId },
+    };
   } else {
     throw new LlmNotConfiguredError();
   }

@@ -27,7 +27,18 @@ export async function POST(req: NextRequest): Promise<Response> {
   const authz = await requireRole("admin", { requestId, resource: "integrations" });
   if (!authz.ok) return authz.response;
 
-  const rawBody = await req.json().catch(() => ({}));
+  // Ausência de corpo usa o padrão. JSON truncado não deve disparar um lote.
+  const texto = await req.text();
+  let rawBody: unknown = {};
+  if (texto.trim()) {
+    try {
+      rawBody = JSON.parse(texto);
+    } catch {
+      return fail("validation_failed", "Envie parâmetros de sincronização válidos.", 422, {
+        requestId,
+      });
+    }
+  }
   const parsed = newLauncherSyncPushSchema.safeParse(rawBody);
   if (!parsed.success) {
     return fail("validation_failed", "Parâmetros de sincronização inválidos.", 422, {
@@ -53,7 +64,9 @@ export async function POST(req: NextRequest): Promise<Response> {
       pipeline_id: result.pipeline_id,
       total_in_pipeline: result.total_in_pipeline,
       selected: result.selected,
+      ok: result.ok,
       synced: result.synced,
+      reconciliation_failed: result.reconciliation_failed ?? 0,
       failed: result.failed,
       batches: result.batches,
     },

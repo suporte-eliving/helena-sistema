@@ -933,6 +933,7 @@ jobs:
         agenda-busca-cliente-pelo-nome-do-perfil.spec.ts
         agente-organiza-operacao.spec.ts
         central-de-avisos-capacidades.spec.ts
+        marketing-plataforma.spec.ts
         escalacao-ciclo.spec.ts
         distribuicao-atendimento.spec.ts
         cobranca-revendedor.spec.ts
@@ -2076,6 +2077,9 @@ jobs:
       - name: Build de produção (com o ambiente do E2E)
         run: pnpm e2e:build
         env:
+          # No Helena o worker do TypeScript esgotou o heap perto de 2 GiB.
+          # Mesmo limite do typecheck da CI, restrito a este passo.
+          NODE_OPTIONS: --max-old-space-size=8192
           NEXT_TELEMETRY_DISABLED: "1"
           # `off`, NÃO vazio. Vazio seleciona o Sentry DA COMUNIDADE — está
           # escrito em lib/sentry/dsn.ts:8-10, e é o default de propósito num

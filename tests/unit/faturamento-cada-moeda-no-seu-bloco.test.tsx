@@ -16,6 +16,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * Os outros quatro são o defeito, e vermelham contra o código anterior.
  */
 
+vi.mock("@/hooks/auth/AuthProvider", () => import("@/tests/helpers/identidade-aba"));
+
 vi.mock("@/lib/api/client", () => ({
   apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 }));

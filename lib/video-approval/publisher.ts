@@ -4,6 +4,8 @@ import { Readable } from "node:stream";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { roleAtLeast } from "@/lib/auth/types";
+import { RecusaDeContaAntesDoEnvio } from "@/lib/channels/social/client";
 import {
   consultarStatusPostCrm,
   publicarMidiaCanaisSociaisCrm,
@@ -15,7 +17,9 @@ import { MAX_MEDIA_BYTES } from "@/lib/messaging/media/types";
 import { idsDeOrgsParadas } from "@/lib/organizacao/operante";
 
 import { construirUrlLinkRastreavel, ehUrlPublicaSegura } from "./comment-automation";
+import { CONFERIR_ENVIO, REVER_CONTA, LIMITE_TENTATIVAS as MAX_RETRIES, erroSemConfirmacao, podeReservarVideo, vincularRecibo } from "./confirmacao";
 import { baixarArquivoDriveParaTemporario } from "./google-drive";
+import { PRESERVAR_PARCIAL, REVER_RESPONSAVEL, REVISAR_ARQUIVO, versaoDoDrive } from "./versao-do-drive";
 import { resolverContasDestino } from "./schedule";
 import {
   BUCKET_MIDIA_SOCIAL,
@@ -31,14 +35,20 @@ import {
 
 const BUCKET_FALLBACK_LEGADO = "whatsapp-media";
 const SIGNED_URL_TTL_SECONDS = 7200;
-const MAX_RETRIES = 3;
 const BACKOFF_MINUTOS = [15, 30, 60] as const;
 const LIMITE_PADRAO_CRON = 2;
 const LIMITE_POLLING_JOBS = 25;
 const STALE_PUBLISHING_MS = 10 * 60_000;
 const MAX_SUBMITTED_AGE_MS = 2 * 60 * 60_000;
+// Persistir o aviso no destino conserva a pausa em vídeos com entregas parciais.
 const MAX_CONCORRENCIA_UPLOAD_PESADO = 1;
 const MAX_FALLBACK_BUFFER_UPLOAD_BYTES = 50 * 1024 * 1024;
+
+// O destino conserva o motivo mesmo quando o último UPDATE do vídeo
+// se perde ou ainda resta conciliar outro envio da mesma publicação.
+function exigeRevisaoDaConta(jobs: ReadonlyArray<{ status: string; error_message: string | null }>) {
+  return jobs.some((job) => job.status === "failed" && job.error_message === REVER_CONTA);
+}
 
 let bucketSocialGarantido = false;
 let uploadsPesadosAtivos = 0;
@@ -171,9 +181,13 @@ export async function garantirBucketMidiaSocial(admin: SupabaseClient): Promise<
 }
 
 interface VideoQueueDbRow {
+  approved_by: string | null;
+  updated_at: string;
+  last_error: string | null;
   id: string;
   organization_id: string;
   drive_file_id: string;
+  drive_md5: string | null;
   drive_file_name: string;
   character_name: string;
   title: string;
@@ -199,7 +213,62 @@ interface DriveSourceConfigRow {
 }
 
 interface PublishJobDbRow extends SocialPublishJobRecord {
+  created_at?: string | null;
+  updated_at: string;
   organization_id: string;
+}
+
+const chaveJob = (platform: string, accountId: string, contentType?: string | null): string =>
+  `${platform.toLowerCase()}:${accountId.trim()}:${(contentType || (platform === "instagram" || platform === "facebook" ? "reel" : "video")).toLowerCase()}`;
+
+// A correção de um destino não apaga a tentativa anterior. Só retire da
+// consolidação a recusa local sem qualquer sinal de submissão, e apenas
+// quando a nova aprovação identifica todos os destinos que a substituem.
+async function lerDestinosDaAprovacao(
+  db: SupabaseClient, orgId: string, videoId: string, destinos: unknown,
+) {
+  const { data, error, count } = await db.from("social_publish_jobs")
+    .select(
+      "id, organization_id, video_id, platform, account_id, account_label, content_type, status, external_post_id, permalink, error_message, attempts, submitted_at, published_at, updated_at, created_at",
+      { count: "exact" },
+    )
+    .eq("organization_id", orgId).eq("video_id", videoId);
+  if (error || !data || count !== data.length) return null;
+
+  const alvos = parseTargetAccounts(destinos);
+  if (Array.isArray(destinos) && destinos.length !== alvos.length) return null;
+  const esperados = new Set(alvos.map((alvo) =>
+    chaveJob(alvo.platform, alvo.accountId, resolverPlacementDoAlvo(alvo))));
+  const jobs: PublishJobDbRow[] = [];
+  const historico = new Map<string, string>();
+  const chaves = new Set<string>();
+  const ids = new Set<string>();
+  let foraDaAprovacao = false;
+  for (const job of data as PublishJobDbRow[]) {
+    if (job.organization_id !== orgId || job.video_id !== videoId ||
+        !job.id || ids.has(job.id) || !job.platform || !job.account_id?.trim()) return null;
+    const chave = chaveJob(job.platform, job.account_id, job.content_type);
+    if (chaves.has(chave)) return null;
+    chaves.add(chave);
+    ids.add(job.id);
+    const recusado = job.status === "failed" && job.error_message === REVER_CONTA;
+    if (recusado && (!job.updated_at || !job.content_type ||
+        !Number.isSafeInteger(job.attempts) || job.attempts < 1 ||
+        job.external_post_id !== null || job.permalink !== null ||
+        job.submitted_at !== null || job.published_at !== null)) return null;
+    if (esperados.size > 0 && !esperados.has(chave)) {
+      if (recusado) {
+        historico.set(job.id, job.updated_at);
+        continue;
+      }
+      foraDaAprovacao = true;
+    }
+    jobs.push(job);
+  }
+  // Se a instância parou antes de criar o primeiro destino, o mecanismo
+  // de recuperação pode repetir o preparo. Um lote parcial exige conferência.
+  if (data.length && [...esperados].some((chave) => !chaves.has(chave))) return null;
+  return { jobs, historico, foraDaAprovacao };
 }
 
 export interface ResultadoPublicacaoVideo {
@@ -307,6 +376,23 @@ async function limparArquivoTemporario(
   }
 }
 
+// O token de API pode aprovar sem uma pessoa. A coluna também é nula
+// no legado e após ON DELETE SET NULL. Não inferir autoria nesses casos.
+// Erro ao ler o vínculo não comprova revogação, mas impede um novo envio.
+async function acessoDoResponsavel(
+  db: SupabaseClient, orgId: string, pessoa: string | null,
+): Promise<"ativo" | "negado" | "incerto"> {
+  if (pessoa === null) return "ativo";
+  if (!pessoa) return "incerto";
+  const { data, error } = await db.from("user_organizations")
+    .select("user_id, organization_id, role, revoked_at")
+    .eq("organization_id", orgId).eq("user_id", pessoa).is("revoked_at", null).maybeSingle();
+  if (error) return "incerto";
+  return data && data.organization_id === orgId && data.user_id === pessoa &&
+    data.revoked_at === null && data.role !== "ai_operator" && roleAtLeast(data.role, "agent")
+    ? "ativo" : "negado";
+}
+
 /**
  * Publica um vídeo da fila nas contas destino (Instagram/TikTok/etc.) com claim atômico,
  * idempotência por destino em `social_publish_jobs` e download/upload sob demanda.
@@ -322,7 +408,7 @@ export async function publicarVideoDaFila(
   const { data: videoData, error: videoErr } = await admin
     .from("social_video_queue")
     .select(
-      "id, organization_id, drive_file_id, drive_file_name, character_name, title, caption_instagram, caption_tiktok, status, publish_mode, target_accounts, tiktok_options, cover_timestamp_ms, tracking_link_id, scheduled_for, retry_count, next_retry_at",
+      "id, organization_id, approved_by, drive_file_id, drive_md5, drive_file_name, character_name, title, caption_instagram, caption_tiktok, status, publish_mode, target_accounts, tiktok_options, cover_timestamp_ms, tracking_link_id, scheduled_for, retry_count, next_retry_at, updated_at, last_error",
     )
     .eq("id", videoId)
     .eq("organization_id", orgId)
@@ -338,8 +424,34 @@ export async function publicarVideoDaFila(
   }
 
   const video = videoData as VideoQueueDbRow;
+  // A lista do cron é apenas uma indicação. O item pode ter sido adiado,
+  // cancelado ou reenviado por outra sessão entre a listagem e esta leitura.
+  const ignorar: ResultadoPublicacaoVideo = { ok: false, status: "skipped", videoId };
+  if (video.id !== videoId || video.organization_id !== orgId || !podeReservarVideo(video, agora)) {
+    return ignorar;
+  }
 
-  const { data: fonteData } = await admin
+  const acesso = await acessoDoResponsavel(admin, orgId, video.approved_by);
+  if (acesso === "incerto") return ignorar;
+  if (acesso === "negado" && video.approved_by) {
+    // Não tocar em tentativas já em curso ou com resultado incerto. O polling
+    // e a recuperação dos vídeos em publicação independem do aprovador.
+    const { data: jobs, count, error: leitura } = await admin.from("social_publish_jobs")
+      .select("organization_id, video_id, status, error_message", { count: "exact" })
+      .eq("organization_id", orgId).eq("video_id", videoId);
+    if (leitura || !jobs || count !== jobs.length || erroSemConfirmacao(jobs) ||
+        jobs.some((j) => j.organization_id !== orgId || j.video_id !== videoId ||
+          j.status === "submitted" || j.status === "submitting")) return ignorar;
+    const { data, error } = await admin.from("social_video_queue")
+      .update({ status: "failed", last_error: REVER_RESPONSAVEL, next_retry_at: null, updated_at: agoraIso })
+      .eq("id", videoId).eq("organization_id", orgId).eq("approved_by", video.approved_by)
+      .eq("status", video.status).eq("updated_at", video.updated_at)
+      .select("id").maybeSingle();
+    if (error || data?.id !== videoId) return ignorar;
+    return { ok: false, status: "failed", videoId, error: REVER_RESPONSAVEL };
+  }
+
+  const { data: fonteData, error: erroFonte } = await admin
     .from("social_drive_sources")
     .select(
       "default_targets, character_targets, default_tiktok_options, default_cover_timestamp_ms, auto_append_tracking_link",
@@ -347,6 +459,7 @@ export async function publicarVideoDaFila(
     .eq("organization_id", orgId)
     .maybeSingle();
 
+  if (erroFonte) return ignorar;
   const fonte = (fonteData as DriveSourceConfigRow | null) ?? null;
 
   const contasDestino = resolverContasDestino(
@@ -360,42 +473,32 @@ export async function publicarVideoDaFila(
     },
   );
 
-  if (contasDestino.length === 0) {
-    const mensagem = "Selecione ao menos uma conta Instagram ou TikTok.";
-    await admin
-      .from("social_video_queue")
-      .update({
-        status: "failed",
-        last_error: mensagem,
-        next_retry_at: null,
-        updated_at: agoraIso,
-      })
-      .eq("id", videoId)
-      .eq("organization_id", orgId);
-    return { ok: false, status: "failed", videoId, error: mensagem };
-  }
-
-  // Claim atômico para evitar publicação duplicada entre cron e clique manual.
-  const { data: claimed, error: claimErr } = await admin
+  const semDestino = !contasDestino.length;
+  const mensagemSemDestino = "Selecione ao menos uma conta Instagram ou TikTok.";
+  const tentativa = admin
     .from("social_video_queue")
-    .update({
-      status: "publishing",
-      last_error: null,
-      updated_at: agoraIso,
-    })
+    .update(semDestino
+      ? { status: "failed", last_error: mensagemSemDestino, next_retry_at: null, updated_at: agoraIso }
+      : { status: "publishing", last_error: null, updated_at: agoraIso })
     .eq("id", videoId)
     .eq("organization_id", orgId)
-    .in("status", ["approved", "scheduled", "failed"])
-    .select("id")
-    .maybeSingle();
+    .eq("status", video.status)
+    .eq("updated_at", video.updated_at);
+  const reservaDoAutor = video.approved_by === null
+    ? tentativa.is("approved_by", null)
+    : tentativa.eq("approved_by", video.approved_by);
+  const { data: claimed, error: claimErr } = await reservaDoAutor.select("id, updated_at").maybeSingle();
 
-  if (claimErr || !claimed) {
-    return { ok: false, status: "skipped", videoId };
-  }
-
-  // Garante linhas idempotentes em social_publish_jobs para cada conta + formato destino (reel, story, video...).
-  const chaveJob = (platform: string, accountId: string, contentType?: string | null): string =>
-    `${platform.toLowerCase()}:${accountId.trim()}:${(contentType || (platform === "instagram" || platform === "facebook" ? "reel" : "video")).toLowerCase()}`;
+  if (claimErr || claimed?.id !== videoId || !claimed.updated_at) return ignorar;
+  if (semDestino) return { ok: false, status: "failed", videoId, error: mensagemSemDestino };
+  const versao = claimed.updated_at as string;
+  const atualizarVideo = async (campos: Record<string, unknown>) => {
+    const { data, error } = await admin.from("social_video_queue").update(campos)
+      .eq("id", videoId).eq("organization_id", orgId)
+      .eq("status", "publishing").eq("updated_at", versao)
+      .select("id").maybeSingle();
+    return !error && data?.id === videoId;
+  };
 
   const jobsSeed = contasDestino.map((conta) => {
     const contentType = resolverPlacementDoAlvo(conta);
@@ -420,98 +523,113 @@ export async function publicarVideoDaFila(
 
   if (upsertJobsErr) {
     const { retryCount, nextRetryAt } = calcularProximoRetry(video.retry_count ?? 0, agora);
-    await admin
-      .from("social_video_queue")
-      .update({
-        status: "failed",
-        last_error: `Falha ao preparar destinos de publicação: ${upsertJobsErr.message}`,
-        retry_count: retryCount,
-        next_retry_at: nextRetryAt,
-        updated_at: agoraIso,
-      })
-      .eq("id", videoId)
-      .eq("organization_id", orgId);
+    await atualizarVideo({
+      status: "failed",
+      last_error: `Falha ao preparar destinos de publicação: ${upsertJobsErr.message}`,
+      retry_count: retryCount,
+      next_retry_at: nextRetryAt,
+      updated_at: agoraIso,
+    });
     return { ok: false, status: "failed", videoId, error: upsertJobsErr.message };
   }
 
-  const { data: jobsAtuaisData, error: jobsErr } = await admin
-    .from("social_publish_jobs")
-    .select(
-      "id, organization_id, video_id, platform, account_id, account_label, content_type, status, external_post_id, permalink, error_message, attempts, submitted_at, published_at",
-    )
-    .eq("organization_id", orgId)
-    .eq("video_id", videoId);
-
-  if (jobsErr) {
-    const { retryCount, nextRetryAt } = calcularProximoRetry(video.retry_count ?? 0, agora);
-    await admin
-      .from("social_video_queue")
-      .update({
-        status: "failed",
-        last_error: `Falha ao consultar jobs de publicação: ${jobsErr.message}`,
-        retry_count: retryCount,
-        next_retry_at: nextRetryAt,
-        updated_at: agoraIso,
-      })
-      .eq("id", videoId)
-      .eq("organization_id", orgId);
-    return { ok: false, status: "failed", videoId, error: jobsErr.message };
+  const destinosAtuais = await lerDestinosDaAprovacao(admin, orgId, videoId, contasDestino);
+  if (!destinosAtuais || destinosAtuais.foraDaAprovacao) {
+    // Uma troca de A por B não resolve a pendência nem o recibo de A.
+    const emCurso = destinosAtuais?.jobs.some((job) =>
+      job.status === "submitted" || job.status === "submitting");
+    const status = emCurso ? "publishing" : "failed";
+    const gravou = await atualizarVideo({
+      status, last_error: CONFERIR_ENVIO, next_retry_at: null, updated_at: agoraIso,
+    });
+    if (!gravou) return ignorar;
+    return { ok: false, status, videoId, error: CONFERIR_ENVIO };
   }
-
-  const jobsAtuais = (jobsAtuaisData ?? []) as PublishJobDbRow[];
+  const jobsAtuais = destinosAtuais.jobs;
   const mapaJobs = new Map<string, PublishJobDbRow>();
   for (const job of jobsAtuais) {
     mapaJobs.set(chaveJob(job.platform, job.account_id, job.content_type), job);
   }
 
   // Pula destinos que já foram submetidos ou publicados (idempotência absoluta por conta + formato).
-  const destinosPendentes = contasDestino.filter((conta) => {
-    const job = mapaJobs.get(
-      chaveJob(conta.platform, conta.accountId, resolverPlacementDoAlvo(conta)),
-    );
-    return !job || (job.status !== "submitted" && job.status !== "published");
-  });
+  const pendencias: Array<{ conta: VideoTargetAccount; job: PublishJobDbRow }> = [];
+  const vistos = new Set<string>();
+  for (const conta of contasDestino) {
+    const chave = chaveJob(conta.platform, conta.accountId, resolverPlacementDoAlvo(conta));
+    const job = mapaJobs.get(chave);
+    if (!job || vistos.has(chave) || job.video_id !== videoId || job.organization_id !== orgId ||
+        !job.updated_at || !Number.isSafeInteger(job.attempts) || job.attempts < 0 ||
+        job.status === "submitting" || (job.status === "failed" && erroSemConfirmacao([job]))) {
+      await atualizarVideo({
+        status: "failed", last_error: CONFERIR_ENVIO, next_retry_at: null, updated_at: new Date().toISOString(),
+      });
+      return { ok: false, status: "failed", videoId, error: CONFERIR_ENVIO };
+    }
+    vistos.add(chave);
+    if (job.status === "queued" || job.status === "failed") pendencias.push({ conta, job });
+  }
 
-  if (destinosPendentes.length === 0) {
-    const todosPublicados =
-      jobsAtuais.length > 0 && jobsAtuais.every((job) => job.status === "published");
-    if (todosPublicados) {
-      await admin
-        .from("social_video_queue")
-        .update({
-          status: "published",
-          published_at: agoraIso,
-          last_error: null,
-          next_retry_at: null,
-          updated_at: agoraIso,
-        })
-        .eq("id", videoId)
-        .eq("organization_id", orgId);
+  if (pendencias.length === 0) {
+    if (jobsAtuais.length > 0 && jobsAtuais.every((j) => j.status === "published")) {
+      const gravou = await atualizarVideo({
+        status: "published", published_at: agoraIso, last_error: null, next_retry_at: null, updated_at: agoraIso,
+      });
+      if (!gravou) return ignorar;
       await limparArquivoTemporario(admin, orgId, videoId);
       return { ok: true, status: "published", videoId };
     }
     return { ok: true, status: "publishing", videoId };
   }
 
-  for (const conta of destinosPendentes) {
-    const job = mapaJobs.get(
-      chaveJob(conta.platform, conta.accountId, resolverPlacementDoAlvo(conta)),
-    );
-    if (!job) continue;
-    await admin
-      .from("social_publish_jobs")
-      .update({
-        status: "submitting",
-        attempts: (job.attempts ?? 0) + 1,
-        error_message: null,
-        updated_at: agoraIso,
-      })
-      .eq("id", job.id)
-      .eq("organization_id", orgId);
+  // Sem uma versão correspondente ao conteúdo revisado, nunca autorize
+  // os bytes atuais pelo mero identificador do arquivo no Drive.
+  const versaoAprovada = versaoDoDrive(video.drive_md5);
+  const entregaAnterior = jobsAtuais.some((job) =>
+    job.status === "published" || job.status === "submitted" ||
+    job.published_at || job.submitted_at || job.permalink || job.external_post_id);
+  const mensagemDaVersao = entregaAnterior ? PRESERVAR_PARCIAL : REVISAR_ARQUIVO;
+  if (!versaoAprovada) {
+    await atualizarVideo({
+      status: "failed", last_error: mensagemDaVersao, next_retry_at: null,
+      updated_at: new Date().toISOString(),
+    });
+    return { ok: false, status: "failed", videoId, error: mensagemDaVersao };
   }
+
+  // Uma gravação sem linha correspondente não reserva o destino. A tentativa
+  // individual impede que um retorno atrasado altere o envio seguinte.
+  const reservados: PublishJobDbRow[] = [];
+  async function gravarDestino(job: PublishJobDbRow, campos: Record<string, unknown>) {
+    const { data, error } = await admin.from("social_publish_jobs").update(campos)
+      .eq("id", job.id).eq("organization_id", orgId).eq("video_id", videoId)
+      .eq("status", "submitting").eq("attempts", job.attempts + 1)
+      .select("id").maybeSingle();
+    return !error && data?.id === job.id;
+  }
+  for (const { job } of pendencias) {
+    const { data, error } = await admin.from("social_publish_jobs")
+      .update({
+        status: "submitting", attempts: job.attempts + 1, error_message: null,
+        submitted_at: null, external_post_id: null, permalink: null, updated_at: agoraIso,
+      })
+      .eq("id", job.id).eq("organization_id", orgId).eq("video_id", videoId)
+      .eq("status", job.status).eq("attempts", job.attempts).eq("updated_at", job.updated_at)
+      .select("id").maybeSingle();
+    if (error || data?.id !== job.id) {
+      const motivo = "Reserva do envio não confirmada. Confira a fila antes de tentar novamente.";
+      for (const anterior of reservados) {
+        await gravarDestino(anterior, { status: "failed", error_message: motivo, updated_at: agoraIso });
+      }
+      await atualizarVideo({ status: "failed", last_error: motivo, next_retry_at: null, updated_at: agoraIso });
+      return { ok: false, status: "failed", videoId, error: motivo };
+    }
+    reservados.push(job);
+  }
+  const destinosPendentes = pendencias.map(({ conta }) => conta);
 
   const storagePath = caminhoStorageTemporario(orgId, videoId);
   let signedUrl: string;
+  const versaoDivergente = new Error(mensagemDaVersao);
 
   try {
     const bucketAlvo = await garantirBucketMidiaSocial(admin);
@@ -527,6 +645,7 @@ export async function publicarVideoDaFila(
       );
 
       try {
+        if (versaoDoDrive(arquivoTemp.md5) !== versaoAprovada) throw versaoDivergente;
         await subirArquivoTemporarioParaStorage(
           admin,
           bucketAlvo,
@@ -555,36 +674,21 @@ export async function publicarVideoDaFila(
     const mensagem =
       erro instanceof Error ? erro.message : "Falha ao preparar arquivo de vídeo para envio.";
 
-    for (const conta of destinosPendentes) {
-      const job = mapaJobs.get(
-        chaveJob(conta.platform, conta.accountId, resolverPlacementDoAlvo(conta)),
-      );
-      if (!job) continue;
-      await admin
-        .from("social_publish_jobs")
-        .update({
-          status: "failed",
-          error_message: mensagem.slice(0, 500),
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", job.id)
-        .eq("organization_id", orgId);
+    for (const job of reservados) {
+      await gravarDestino(job, {
+        status: "failed", error_message: mensagem.slice(0, 500), updated_at: new Date().toISOString(),
+      });
     }
 
-    const { retryCount, nextRetryAt } = calcularProximoRetry(video.retry_count ?? 0, new Date());
-    await admin
-      .from("social_video_queue")
-      .update({
-        status: "failed",
-        last_error: mensagem.slice(0, 500),
-        retry_count: retryCount,
-        next_retry_at: nextRetryAt,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", videoId)
-      .eq("organization_id", orgId);
+    const { retryCount, nextRetryAt } = erro === versaoDivergente
+      ? { retryCount: video.retry_count, nextRetryAt: null }
+      : calcularProximoRetry(video.retry_count ?? 0, new Date());
+    await atualizarVideo({
+      status: "failed", last_error: mensagem.slice(0, 500),
+      retry_count: retryCount, next_retry_at: nextRetryAt, updated_at: new Date().toISOString(),
+    });
 
-    await limparArquivoTemporario(admin, orgId, videoId);
+    if (erro !== versaoDivergente) await limparArquivoTemporario(admin, orgId, videoId);
     return { ok: false, status: "failed", videoId, error: mensagem };
   }
 
@@ -676,6 +780,68 @@ export async function publicarVideoDaFila(
     };
   });
 
+  // Revalida a reserva após o preparo do arquivo. Se houve intervenção
+  // ou o cron já iniciou a recuperação, não faça a chamada externa.
+  const acessoAtual = await acessoDoResponsavel(admin, orgId, video.approved_by);
+  const { data: reserva, error: erroReserva } = await admin.from("social_video_queue")
+    .select("id, approved_by").eq("id", videoId).eq("organization_id", orgId)
+    .eq("status", "publishing").eq("updated_at", versao).maybeSingle();
+  if (erroReserva || reserva?.id !== videoId || reserva.approved_by !== video.approved_by ||
+      Date.now() - agora.getTime() >= STALE_PUBLISHING_MS) {
+    for (const job of reservados) {
+      await gravarDestino(job, {
+        status: "failed", error_message: "A reserva venceu antes do envio.", updated_at: new Date().toISOString(),
+      });
+    }
+    await atualizarVideo({
+      status: "failed", last_error: "Reserva vencida antes do envio. Confira os dados do vídeo.",
+      next_retry_at: null, updated_at: new Date().toISOString(),
+    });
+    return ignorar;
+  }
+  if (acessoAtual !== "ativo") {
+    // Até aqui não houve chamada de publicação. Encerrar só as tentativas
+    // que acabamos de reservar. Os destinos anteriores mantêm seus recibos.
+    const fim = new Date().toISOString();
+    let falhou = false;
+    for (const job of reservados) {
+      const salvo = await gravarDestino(job, {
+        status: "failed", error_message: REVER_RESPONSAVEL, updated_at: fim,
+      });
+      if (!salvo) falhou = true;
+    }
+    const mensagem = falhou ? CONFERIR_ENVIO : REVER_RESPONSAVEL;
+    const emCurso = jobsAtuais.some((job) => job.status === "submitted");
+    const salvo = await atualizarVideo({
+      status: emCurso ? "publishing" : "failed", last_error: mensagem, next_retry_at: null, updated_at: fim,
+    });
+    if (!salvo) return ignorar;
+    if (!emCurso) await limparArquivoTemporario(admin, orgId, videoId);
+    return { ok: false, status: emCurso ? "publishing" : "failed", videoId, error: mensagem };
+  }
+  if (destinosAtuais.historico.size > 0) {
+    // Uma conciliação pode ter gravado um recibo durante o preparo da mídia.
+    const nova = await lerDestinosDaAprovacao(admin, orgId, videoId, contasDestino);
+    if (!nova || nova.foraDaAprovacao || nova.historico.size !== destinosAtuais.historico.size ||
+        [...destinosAtuais.historico].some(([id, versaoJob]) => nova.historico.get(id) !== versaoJob) ||
+        !reservados.every((job) => nova.jobs.some((atual) => atual.id === job.id &&
+          atual.status === "submitting" && atual.attempts === job.attempts + 1))) {
+      const fim = new Date().toISOString();
+      for (const job of reservados) {
+        await gravarDestino(job, { status: "failed", error_message: CONFERIR_ENVIO, updated_at: fim });
+      }
+      const salvo = await atualizarVideo({
+        status: "failed", last_error: CONFERIR_ENVIO, next_retry_at: null, updated_at: fim,
+      });
+      if (!salvo) return ignorar;
+      if (nova && !nova.foraDaAprovacao) await limparArquivoTemporario(admin, orgId, videoId);
+      return { ok: false, status: "failed", videoId, error: CONFERIR_ENVIO };
+    }
+  }
+
+  let faltouRecibo = false;
+  let respostaRecebida = false;
+  let recusouAntesDoEnvio = false;
   try {
     const resultado = await publicarMidiaCanaisSociaisCrm(admin, orgId, {
       content: conteudoPrincipal,
@@ -687,79 +853,58 @@ export async function publicarVideoDaFila(
       mediaItems: [{ type: "video", url: signedUrl }],
       targets: alvosCrm,
     });
+    respostaRecebida = true;
 
     const agoraPosEnvio = new Date().toISOString();
 
-    for (const conta of destinosPendentes) {
+    for (const { conta, job } of pendencias) {
       const placement = resolverPlacementDoAlvo(conta);
-      const resAlvo =
-        resultado.results.find(
-          (r) =>
-            r.platform === conta.platform &&
-            r.accountId === conta.accountId &&
-            (r.contentType ?? placement) === placement,
-        ) ??
-        resultado.results.find(
-          (r) => r.platform === conta.platform && r.accountId === conta.accountId,
-        ) ??
-        null;
+      const resAlvo = vincularRecibo(resultado.results, conta.platform, conta.accountId, placement);
+      const incerto = !resAlvo || resAlvo.resultadoIncerto;
+      const postId = resAlvo?.postId ?? null;
+      const statusJob = incerto
+        ? postId ? "submitted" : "failed"
+        : normalizarStatusJob(resAlvo?.status ?? "submitted", resAlvo?.error ?? null);
+      const erroMsg = incerto ? CONFERIR_ENVIO :
+        resAlvo?.error ?? (statusJob === "failed" ? "Falha ao publicar no destino." : null);
 
-      const statusJob = resAlvo
-        ? normalizarStatusJob(resAlvo.status, resAlvo.error)
-        : resultado.ok
-          ? "submitted"
-          : "failed";
-
-      const postId = resAlvo?.postId ?? resultado.postId ?? null;
-      const erroMsg = resAlvo?.error ?? (statusJob === "failed" ? "Falha ao publicar no destino." : null);
-
-      await admin
-        .from("social_publish_jobs")
-        .update({
-          status: statusJob,
-          external_post_id: postId,
-          permalink: resAlvo?.permalink ?? null,
-          error_message: erroMsg ? erroMsg.slice(0, 500) : null,
-          submitted_at: resultado.submittedAt,
-          published_at: statusJob === "published" ? agoraPosEnvio : null,
-          updated_at: agoraPosEnvio,
-        })
-        .eq("organization_id", orgId)
-        .eq("video_id", videoId)
-        .eq("platform", conta.platform)
-        .eq("account_id", conta.accountId)
-        .eq("content_type", placement);
+      const gravou = await gravarDestino(job, {
+        status: statusJob,
+        external_post_id: postId,
+        permalink: resAlvo?.permalink ?? null,
+        error_message: erroMsg ? erroMsg.slice(0, 500) : null,
+        submitted_at: resultado.submittedAt,
+        published_at: statusJob === "published" ? agoraPosEnvio : null,
+        updated_at: agoraPosEnvio,
+      });
+      if (!gravou) faltouRecibo = true;
     }
   } catch (erro) {
-    const mensagem =
-      erro instanceof Error ? erro.message : "Erro ao enviar publicação para os canais sociais.";
-    const agoraErro = new Date().toISOString();
-
-    for (const conta of destinosPendentes) {
-      const placement = resolverPlacementDoAlvo(conta);
-      await admin
-        .from("social_publish_jobs")
-        .update({
-          status: "failed",
-          error_message: mensagem.slice(0, 500),
-          updated_at: agoraErro,
-        })
-        .eq("organization_id", orgId)
-        .eq("video_id", videoId)
-        .eq("platform", conta.platform)
-        .eq("account_id", conta.accountId)
-        .eq("content_type", placement);
+    // Só a validação de conta anterior ao primeiro POST pode atestar
+    // que nada foi enviado. Não deduza isso do código HTTP ou da mensagem.
+    recusouAntesDoEnvio = !respostaRecebida && erro instanceof RecusaDeContaAntesDoEnvio;
+    faltouRecibo = !recusouAntesDoEnvio;
+    for (const job of reservados) {
+      const gravou = await gravarDestino(job, {
+        status: "failed", error_message: recusouAntesDoEnvio ? REVER_CONTA : CONFERIR_ENVIO,
+        updated_at: new Date().toISOString(),
+      });
+      if (!gravou) faltouRecibo = true;
     }
   }
 
-  // Reavalia o estado consolidado de todos os jobs do vídeo.
-  const { data: jobsFinaisData } = await admin
-    .from("social_publish_jobs")
-    .select("status, error_message")
-    .eq("organization_id", orgId)
-    .eq("video_id", videoId);
-
-  const jobsFinais = (jobsFinaisData ?? []) as Array<{ status: string; error_message: string | null }>;
+  const destinosFinais = await lerDestinosDaAprovacao(admin, orgId, videoId, contasDestino);
+  if (!destinosFinais || destinosFinais.foraDaAprovacao || !destinosFinais.jobs.length) {
+    // O provedor pode já estar lendo a URL. Guarde o temporário e deixe
+    // a conciliação consultar de novo em vez de reenviar ou apagar a mídia.
+    const gravou = await atualizarVideo({
+      status: "publishing", last_error: CONFERIR_ENVIO, next_retry_at: null,
+      updated_at: new Date().toISOString(),
+    });
+    if (!gravou) return ignorar;
+    return { ok: false, status: "publishing", videoId, error: CONFERIR_ENVIO };
+  }
+  const jobsFinais = destinosFinais.jobs;
   const agoraFinal = new Date();
   const agoraFinalIso = agoraFinal.toISOString();
 
@@ -768,54 +913,47 @@ export async function publicarVideoDaFila(
   const algumEmProcessamento = jobsFinais.some(
     (j) => j.status === "submitted" || j.status === "submitting",
   );
-  const primeiroErro =
+  const completos = jobsAtuais.every((j) => jobsFinais.some((fim) => fim.id === j.id));
+  if (recusouAntesDoEnvio && !reservados.every((job) => jobsFinais.some(
+    (fim) => fim.id === job.id && fim.status === "failed" && fim.error_message === REVER_CONTA,
+  ))) faltouRecibo = true;
+  const reverConta = exigeRevisaoDaConta(jobsFinais);
+  const conferir = faltouRecibo || !completos
+    ? CONFERIR_ENVIO
+    : erroSemConfirmacao(jobsFinais);
+  const primeiroErro = conferir ?? (reverConta ? REVER_CONTA : null) ??
     jobsFinais.find((j) => j.error_message)?.error_message ??
     "Falha ao publicar vídeo nos canais selecionados.";
 
-  if (todosPublicados) {
-    await admin
-      .from("social_video_queue")
-      .update({
-        status: "published",
-        published_at: agoraFinalIso,
-        last_error: null,
-        next_retry_at: null,
-        updated_at: agoraFinalIso,
-      })
-      .eq("id", videoId)
-      .eq("organization_id", orgId);
-
+  if (todosPublicados && !conferir) {
+    const gravou = await atualizarVideo({
+      status: "published", published_at: agoraFinalIso, last_error: null,
+      next_retry_at: null, updated_at: agoraFinalIso,
+    });
+    if (!gravou) return ignorar;
     await limparArquivoTemporario(admin, orgId, videoId);
     return { ok: true, status: "published", videoId };
   }
 
   if (algumEmProcessamento) {
-    await admin
-      .from("social_video_queue")
-      .update({
-        status: "publishing",
-        last_error: jobsFinais.some((j) => j.status === "failed") ? primeiroErro.slice(0, 500) : null,
-        updated_at: agoraFinalIso,
-      })
-      .eq("id", videoId)
-      .eq("organization_id", orgId);
-
+    const gravou = await atualizarVideo({
+      status: "publishing",
+      last_error: conferir || jobsFinais.some((j) => j.status === "failed") ? primeiroErro.slice(0, 500) : null,
+      next_retry_at: null, updated_at: agoraFinalIso,
+    });
+    if (!gravou) return ignorar;
+    if (recusouAntesDoEnvio) return { ok: false, status: "publishing", videoId, error: primeiroErro };
     return { ok: true, status: "publishing", videoId };
   }
 
-  const { retryCount, nextRetryAt } = calcularProximoRetry(video.retry_count ?? 0, agoraFinal);
-  await admin
-    .from("social_video_queue")
-    .update({
-      status: "failed",
-      last_error: primeiroErro.slice(0, 500),
-      retry_count: retryCount,
-      next_retry_at: nextRetryAt,
-      updated_at: agoraFinalIso,
-    })
-    .eq("id", videoId)
-    .eq("organization_id", orgId);
-
+  const { retryCount, nextRetryAt } = conferir || reverConta
+    ? { retryCount: video.retry_count ?? 0, nextRetryAt: null }
+    : calcularProximoRetry(video.retry_count ?? 0, agoraFinal);
+  const gravou = await atualizarVideo({
+    status: "failed", last_error: primeiroErro.slice(0, 500), retry_count: retryCount,
+    next_retry_at: nextRetryAt, updated_at: agoraFinalIso,
+  });
+  if (!gravou) return ignorar;
   await limparArquivoTemporario(admin, orgId, videoId);
   return { ok: false, status: "failed", videoId, error: primeiroErro };
 }
@@ -854,18 +992,51 @@ export async function processarPublicacoesPendentes(
   let publicados = 0;
   let falhas = 0;
   let statusAtualizados = 0;
+  if (opcoes?.orgId && orgsParadas.has(opcoes.orgId)) {
+    return { processados, publicados, falhas, statusAtualizados, alertasGradeBaixa: 0 };
+  }
 
+  // Recuperação e consulta podem correr em duas instâncias. Só quem
+  // transformou a versão observada conta o resultado ou remove o arquivo.
+  async function fecharVideo(orgId: string, videoId: string, versao: string, campos: Record<string, unknown>) {
+    const { data, error } = await admin.from("social_video_queue").update(campos)
+      .eq("id", videoId).eq("organization_id", orgId)
+      .eq("status", "publishing").eq("updated_at", versao).select("id").maybeSingle();
+    return !error && data?.id === videoId;
+  }
+
+  async function atualizarDestino(
+    job: {
+      id: string; organization_id: string; video_id: string;
+      updated_at?: string | null; external_post_id: string | null;
+    },
+    status: string,
+    campos: Record<string, unknown>,
+  ) {
+    if (!job.updated_at || orgsParadas.has(job.organization_id) ||
+        (opcoes?.orgId && job.organization_id !== opcoes.orgId)) return false;
+    const base = admin.from("social_publish_jobs").update(campos)
+      .eq("id", job.id).eq("organization_id", job.organization_id).eq("video_id", job.video_id)
+      .eq("status", status).eq("updated_at", job.updated_at);
+    const query = job.external_post_id === null
+      ? base.is("external_post_id", null)
+      : base.eq("external_post_id", job.external_post_id);
+    const { data, error } = await query.select("id").maybeSingle();
+    return !error && data?.id === job.id;
+  }
   // Recupera vídeos presos em `publishing` há mais de 10 min sem job `submitted` ativo
   // (e expira jobs `submitted` travados há >= 2h, com ou sem `external_post_id`).
   let queryTravados = admin
     .from("social_video_queue")
-    .select("id, organization_id, retry_count, updated_at")
+    .select("id, organization_id, retry_count, updated_at, target_accounts")
     .eq("status", "publishing")
     .lte("updated_at", limiteTravadoIso)
     .limit(20);
 
   if (opcoes?.orgId) {
     queryTravados = queryTravados.eq("organization_id", opcoes.orgId);
+  } else if (filtroOrgsParadas) {
+    queryTravados = queryTravados.not("organization_id", "in", filtroOrgsParadas);
   }
 
   const { data: travadosData } = await queryTravados;
@@ -874,29 +1045,36 @@ export async function processarPublicacoesPendentes(
       id: string;
       organization_id: string;
       retry_count: number;
+      target_accounts: unknown;
       updated_at?: string | null;
     }>) {
-      const { data: jobsTravados } = await admin
-        .from("social_publish_jobs")
-        .select("id, status, external_post_id, submitted_at, created_at, updated_at")
-        .eq("organization_id", travado.organization_id)
-        .eq("video_id", travado.id);
+      if (!travado.updated_at || orgsParadas.has(travado.organization_id) ||
+          (opcoes?.orgId && travado.organization_id !== opcoes.orgId)) continue;
+      const destinos = await lerDestinosDaAprovacao(
+        admin, travado.organization_id, travado.id, travado.target_accounts,
+      );
+      if (!destinos) continue;
+      const listaJobs = destinos.jobs;
 
-      const listaJobs = (jobsTravados ?? []) as Array<{
-        id: string;
-        status: string;
-        external_post_id: string | null;
-        submitted_at?: string | null;
-        created_at?: string | null;
-        updated_at?: string | null;
-      }>;
-
+      // Se todos os recibos chegaram, só faltou o último UPDATE do vídeo.
+      // Não publique novamente nem gaste uma tentativa para concluir o registro.
+      if (listaJobs.length && listaJobs.every((j) => j.status === "published")) {
+        const fechou = await fecharVideo(travado.organization_id, travado.id, travado.updated_at, {
+          status: "published", published_at: agoraIso, last_error: null, next_retry_at: null, updated_at: agoraIso,
+        });
+        if (fechou) {
+          await limparArquivoTemporario(admin, travado.organization_id, travado.id);
+          publicados += 1;
+        }
+        continue;
+      }
       const idsExpirados = new Set<string>();
       let motivoFalha =
         "Tempo limite excedido durante o envio. Reagendado para nova tentativa.";
 
       for (const job of listaJobs) {
-        if (job.status !== "submitted") continue;
+        // Com identificador, tente a consulta de estado abaixo inclusive após 2 h.
+        if (job.status !== "submitted" || job.external_post_id) continue;
         const jobExpirou = expirouSubmitted([
           job.submitted_at,
           job.created_at,
@@ -905,21 +1083,13 @@ export async function processarPublicacoesPendentes(
         ]);
         if (!jobExpirou) continue;
 
+        const gravou = await atualizarDestino(
+          { ...job, organization_id: travado.organization_id, video_id: travado.id }, "submitted",
+          { status: "failed", error_message: CONFERIR_ENVIO, updated_at: agoraIso },
+        );
+        if (!gravou) continue;
         idsExpirados.add(job.id);
-        const msgJob = !job.external_post_id
-          ? "Publicação sem identificador externo excedeu o tempo limite máximo de confirmação (2h)."
-          : "Publicação no provedor social excedeu o tempo limite máximo de confirmação (2h).";
-        motivoFalha = msgJob;
-
-        await admin
-          .from("social_publish_jobs")
-          .update({
-            status: "failed",
-            error_message: msgJob,
-            updated_at: agoraIso,
-          })
-          .eq("id", job.id)
-          .eq("organization_id", travado.organization_id);
+        motivoFalha = CONFERIR_ENVIO;
         statusAtualizados += 1;
       }
 
@@ -927,35 +1097,31 @@ export async function processarPublicacoesPendentes(
         (j) => j.status === "submitted" && !idsExpirados.has(j.id),
       );
       if (temSubmittedAtivo) continue;
+      const conferir = idsExpirados.size > 0 || Boolean(erroSemConfirmacao(listaJobs)) ||
+        listaJobs.some((job) => job.status === "submitting");
+      const reverConta = exigeRevisaoDaConta(listaJobs);
+      if (conferir) motivoFalha = CONFERIR_ENVIO;
+      else if (reverConta) motivoFalha = REVER_CONTA;
 
+      let perdeuReserva = false;
       for (const job of listaJobs) {
-        if (job.status === "submitting" || job.status === "queued") {
-          await admin
-            .from("social_publish_jobs")
-            .update({
-              status: "failed",
-              error_message: motivoFalha,
-              updated_at: agoraIso,
-            })
-            .eq("id", job.id)
-            .eq("organization_id", travado.organization_id);
-        }
+        if (job.status !== "submitting" && job.status !== "queued") continue;
+        const gravou = await atualizarDestino(
+          { ...job, organization_id: travado.organization_id, video_id: travado.id }, job.status,
+          { status: "failed", error_message: motivoFalha, updated_at: agoraIso },
+        );
+        if (gravou) statusAtualizados += 1;
+        else perdeuReserva = true;
       }
-
-      const { retryCount, nextRetryAt } = calcularProximoRetry(travado.retry_count ?? 0, agora);
-      await admin
-        .from("social_video_queue")
-        .update({
-          status: "failed",
-          last_error: motivoFalha,
-          retry_count: retryCount,
-          next_retry_at: nextRetryAt,
-          updated_at: agoraIso,
-        })
-        .eq("id", travado.id)
-        .eq("organization_id", travado.organization_id)
-        .eq("status", "publishing");
-
+      if (perdeuReserva) continue;
+      const { retryCount, nextRetryAt } = conferir || reverConta
+        ? { retryCount: travado.retry_count ?? 0, nextRetryAt: null }
+        : calcularProximoRetry(travado.retry_count ?? 0, agora);
+      const fechou = await fecharVideo(travado.organization_id, travado.id, travado.updated_at, {
+        status: "failed", last_error: motivoFalha, retry_count: retryCount,
+        next_retry_at: nextRetryAt, updated_at: agoraIso,
+      });
+      if (!fechou) continue;
       await limparArquivoTemporario(admin, travado.organization_id, travado.id);
       falhas += 1;
     }
@@ -1021,7 +1187,7 @@ export async function processarPublicacoesPendentes(
   }
 
   for (const item of fila) {
-    if (orgsParadas.has(item.organization_id)) continue;
+    if (orgsParadas.has(item.organization_id) || (opcoes?.orgId && item.organization_id !== opcoes.orgId)) continue;
     const res = await publicarVideoDaFila(admin, item.organization_id, item.id);
     if (res.status === "skipped") continue;
     processados += 1;
@@ -1059,17 +1225,10 @@ export async function processarPublicacoesPendentes(
     if (!expirouSubmitted([jobOrfao.submitted_at, jobOrfao.created_at, jobOrfao.updated_at])) {
       continue;
     }
-    await admin
-      .from("social_publish_jobs")
-      .update({
-        status: "failed",
-        error_message:
-          "Publicação sem identificador externo excedeu o tempo limite máximo de confirmação (2h).",
-        updated_at: agoraIso,
-      })
-      .eq("id", jobOrfao.id)
-      .eq("organization_id", jobOrfao.organization_id);
-
+    const expirou = await atualizarDestino({ ...jobOrfao, external_post_id: null }, "submitted", {
+      status: "failed", error_message: CONFERIR_ENVIO, updated_at: agoraIso,
+    });
+    if (!expirou) continue;
     statusAtualizados += 1;
     videosAfetados.set(`${jobOrfao.organization_id}::${jobOrfao.video_id}`, {
       orgId: jobOrfao.organization_id,
@@ -1119,7 +1278,8 @@ export async function processarPublicacoesPendentes(
 
   const gruposPorPost = new Map<string, typeof jobsSubmitted>();
   for (const job of jobsSubmitted) {
-    if (!job.external_post_id || orgsParadas.has(job.organization_id)) continue;
+    if (!job.external_post_id || orgsParadas.has(job.organization_id) ||
+        (opcoes?.orgId && job.organization_id !== opcoes.orgId)) continue;
     const chave = `${job.organization_id}::${job.external_post_id}`;
     const lista = gruposPorPost.get(chave);
     if (lista) {
@@ -1147,37 +1307,28 @@ export async function processarPublicacoesPendentes(
         primeiro.organization_id,
         primeiro.external_post_id,
       );
+      if (consulta.postId !== primeiro.external_post_id) {
+        throw new Error("O recibo não corresponde à publicação consultada.");
+      }
       const agoraPoll = new Date().toISOString();
 
       for (const job of grupo) {
         const placementJob = normalizarPlacementJob(job.platform, job.content_type);
-        const resAlvo =
-          consulta.results.find(
-            (r) =>
-              r.accountId === job.account_id &&
-              r.platform === job.platform &&
-              r.contentType?.toLowerCase() === placementJob,
-          ) ??
-          consulta.results.find(
-            (r) => r.accountId === job.account_id && r.platform === job.platform,
-          ) ??
-          consulta.results.find((r) => r.accountId === job.account_id) ??
-          consulta.results.find((r) => r.platform === job.platform) ??
-          null;
-
-        let statusResolvido = normalizarStatusJob(
-          resAlvo?.status ?? consulta.status,
-          resAlvo?.error ?? null,
+        const resAlvo = vincularRecibo(
+          consulta.results, job.platform, job.account_id, placementJob,
         );
-        let erroResolvido = resAlvo?.error ?? null;
+        let statusResolvido = normalizarStatusJob(
+          resAlvo?.resultadoIncerto ? "submitted" : resAlvo?.status ?? "submitted",
+          resAlvo?.resultadoIncerto ? null : resAlvo?.error ?? null,
+        );
+        let erroResolvido = resAlvo?.resultadoIncerto ? CONFERIR_ENVIO : resAlvo?.error ?? null;
 
         if (
           statusResolvido === "submitted" &&
           expirouSubmitted([job.submitted_at, job.created_at, job.updated_at])
         ) {
           statusResolvido = "failed";
-          erroResolvido =
-            "Publicação no provedor social excedeu o tempo limite máximo de confirmação (2h).";
+          erroResolvido = CONFERIR_ENVIO;
         }
 
         const novoPermalink = resAlvo?.permalink ?? job.permalink ?? null;
@@ -1185,19 +1336,14 @@ export async function processarPublicacoesPendentes(
         const ganhouPermalink = Boolean(novoPermalink && novoPermalink !== job.permalink);
 
         if (mudouStatus || ganhouPermalink) {
-          await admin
-            .from("social_publish_jobs")
-            .update({
-              status: statusResolvido,
-              permalink: novoPermalink,
-              error_message: erroResolvido ? erroResolvido.slice(0, 500) : null,
-              published_at:
-                statusResolvido === "published" ? (consulta.publishedAt ?? agoraPoll) : null,
-              updated_at: agoraPoll,
-            })
-            .eq("id", job.id)
-            .eq("organization_id", job.organization_id);
-
+          const recebeu = await atualizarDestino(job, "submitted", {
+            status: statusResolvido,
+            permalink: novoPermalink,
+            error_message: erroResolvido ? erroResolvido.slice(0, 500) : null,
+            published_at: statusResolvido === "published" ? (consulta.publishedAt ?? agoraPoll) : null,
+            updated_at: agoraPoll,
+          });
+          if (!recebeu) continue;
           statusAtualizados += 1;
           videosAfetados.set(`${job.organization_id}::${job.video_id}`, {
             orgId: job.organization_id,
@@ -1218,20 +1364,10 @@ export async function processarPublicacoesPendentes(
         if (!expirouSubmitted([job.submitted_at, job.created_at, job.updated_at])) {
           continue;
         }
-        const msgTimeout = `Falha persistente ao consultar status da publicação após 2h: ${erroTexto}`.slice(
-          0,
-          500,
-        );
-        await admin
-          .from("social_publish_jobs")
-          .update({
-            status: "failed",
-            error_message: msgTimeout,
-            updated_at: agoraErroPoll,
-          })
-          .eq("id", job.id)
-          .eq("organization_id", job.organization_id);
-
+        const expirou = await atualizarDestino(job, "submitted", {
+          status: "failed", error_message: CONFERIR_ENVIO, updated_at: agoraErroPoll,
+        });
+        if (!expirou) continue;
         statusAtualizados += 1;
         videosAfetados.set(`${job.organization_id}::${job.video_id}`, {
           orgId: job.organization_id,
@@ -1242,69 +1378,36 @@ export async function processarPublicacoesPendentes(
   }
 
   for (const { orgId, videoId } of videosAfetados.values()) {
-    const { data: todosJobsData } = await admin
-      .from("social_publish_jobs")
-      .select("status, error_message")
-      .eq("organization_id", orgId)
-      .eq("video_id", videoId);
+    const { data: atual, error: erroVideo } = await admin.from("social_video_queue")
+      .select("retry_count, updated_at, status, target_accounts")
+      .eq("id", videoId).eq("organization_id", orgId).maybeSingle();
+    if (erroVideo || atual?.status !== "publishing" || !atual.updated_at) continue;
+    const destinos = await lerDestinosDaAprovacao(admin, orgId, videoId, atual.target_accounts);
+    if (!destinos?.jobs.length) continue;
+    const jobs = destinos.jobs;
+    const sucesso = jobs.every((j) => j.status === "published");
+    if (!sucesso && jobs.some((j) => j.status !== "published" && j.status !== "failed")) continue;
 
-    const todosJobs = (todosJobsData ?? []) as Array<{
-      status: string;
-      error_message: string | null;
-    }>;
-    if (todosJobs.length === 0) continue;
-
-    const agoraFecho = new Date().toISOString();
-    const todosPublicados = todosJobs.every((j) => j.status === "published");
-    const algumPendente = todosJobs.some(
-      (j) => j.status === "queued" || j.status === "submitting" || j.status === "submitted",
-    );
-
-    if (todosPublicados) {
-      await admin
-        .from("social_video_queue")
-        .update({
-          status: "published",
-          published_at: agoraFecho,
-          last_error: null,
-          next_retry_at: null,
-          updated_at: agoraFecho,
-        })
-        .eq("id", videoId)
-        .eq("organization_id", orgId);
-
-      await limparArquivoTemporario(admin, orgId, videoId);
-      publicados += 1;
-    } else if (!algumPendente) {
-      const primeiroErro =
-        todosJobs.find((j) => j.error_message)?.error_message ??
-        "Publicação falhou em um ou mais destinos.";
-      const { data: videoAtualRow } = await admin
-        .from("social_video_queue")
-        .select("retry_count")
-        .eq("id", videoId)
-        .eq("organization_id", orgId)
-        .maybeSingle();
-      const retryBase =
-        typeof (videoAtualRow as { retry_count?: unknown } | null)?.retry_count === "number"
-          ? ((videoAtualRow as { retry_count: number }).retry_count)
-          : 0;
-      const { retryCount, nextRetryAt } = calcularProximoRetry(retryBase, new Date());
-      await admin
-        .from("social_video_queue")
-        .update({
-          status: "failed",
-          last_error: primeiroErro.slice(0, 500),
-          retry_count: retryCount,
-          next_retry_at: nextRetryAt,
-          updated_at: agoraFecho,
-        })
-        .eq("id", videoId)
-        .eq("organization_id", orgId);
-
-      await limparArquivoTemporario(admin, orgId, videoId);
-      falhas += 1;
-    }
+    const conferir = erroSemConfirmacao(jobs);
+    const reverConta = exigeRevisaoDaConta(jobs);
+    const erro = conferir ?? (reverConta ? REVER_CONTA : null) ??
+      jobs.find((j) => j.error_message)?.error_message ??
+      "Publicação falhou em um ou mais destinos.";
+    const retryBase = typeof atual.retry_count === "number" ? atual.retry_count : 0;
+    const tentativa = conferir || reverConta || sucesso
+      ? { retryCount: retryBase, nextRetryAt: null }
+      : calcularProximoRetry(retryBase, new Date());
+    const fecho = new Date().toISOString();
+    const finalizado = await fecharVideo(orgId, videoId, atual.updated_at, sucesso
+      ? { status: "published", published_at: fecho, last_error: null, next_retry_at: null, updated_at: fecho }
+      : {
+          status: "failed", last_error: erro.slice(0, 500), retry_count: tentativa.retryCount,
+          next_retry_at: tentativa.nextRetryAt, updated_at: fecho,
+        });
+    if (!finalizado) continue;
+    await limparArquivoTemporario(admin, orgId, videoId);
+    if (sucesso) publicados += 1;
+    else falhas += 1;
   }
 
   let alertasGradeBaixa = 0;
@@ -1360,7 +1463,7 @@ export async function processarPublicacoesPendentes(
           organizationId: src.organization_id,
           severity: "warn",
           title: `Grade automática de vídeos baixa (${agendados} agendado${agendados === 1 ? "" : "s"})`,
-          body: `Restam apenas ${agendados} vídeo(s) agendado(s) na grade automática e há ${pendentes} aguardando aprovação. Abra Aprovação de Vídeos ou envie "Maestro aprovar ${loteSugestao} vídeos" no WhatsApp.`,
+          body: `Restam apenas ${agendados} vídeo(s) agendado(s) na grade automática e há ${pendentes} aguardando aprovação. Abra Vídeos e imagens ou envie "Maestro aprovar ${loteSugestao} vídeos" no WhatsApp.`,
           whatsappText: `🎬 *Aviso da Grade de Vídeos*: restam apenas *${agendados}* vídeo(s) agendado(s) e há *${pendentes}* prontos aguardando aprovação.\n\nResponda aqui mesmo:\n👉 *Maestro aprovar ${loteSugestao} vídeos*`,
         });
 

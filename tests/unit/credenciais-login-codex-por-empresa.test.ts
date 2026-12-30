@@ -83,6 +83,34 @@ beforeEach(() => {
 });
 
 describe("gravar a conta da empresa (itens 3 e 4)", () => {
+  it("rejeita gravação do cofre baseada na versão anterior após outra alteração", async () => {
+    const fake = admin();
+    const version = new Date(Date.now() + 60_000).toISOString();
+    fake.linha = { id: credId, organization_id: org, provider: PROVEDOR_POR_ASSINATURA,
+      label: "principal", is_active: true, updated_at: version };
+    const pedido = { admin: fake as never, orgId: org, userId: user, credentialId: credId,
+      provider: PROVEDOR_POR_ASSINATURA, atualizadoEmEsperado: version } as const;
+    expect((await rotacionarCredencial({ ...pedido, label: "conta escolhida" })).ok).toBe(true);
+    expect(Date.parse(fake.linha!.updated_at as string)).toBeGreaterThan(Date.parse(version));
+    expect((await rotacionarCredencial({ ...pedido, label: "renovação antiga" })).ok).toBe(false);
+    expect(fake.linha!.label).toBe("conta escolhida");
+  });
+
+  it("adicionar e renovar preserva as contas adicionais dentro da cifra", async () => {
+    const fake = admin();
+    const p = { admin: fake as never, orgId: org, userId: user };
+    expect((await guardarLoginCodex({ ...p, tokens: { ...tokens, subject: "primeira" } })).ok).toBe(true);
+    expect((await guardarLoginCodex({ ...p, preservarContas: true, tokens: { ...tokens, subject: "segunda", client_id: "outro-client" } })).ok).toBe(true);
+    const salvo = await lerLoginCodex(p);
+    expect(salvo?.subject).toBe("segunda");
+    expect(salvo?.contasSalvas?.[0]?.subject).toBe("primeira");
+    expect(await lerLoginCodex({ ...p, orgId: "outra-empresa" })).toBeNull();
+    fake.linha!.updated_at = new Date(Date.now() - 60_000).toISOString();
+    const renovou = await renovarComTravaDeBanco({ ...p, credentialId: fake.linha!.id as string, renovar: async () => ({ ...tokens, access_token: "novo-access", refresh_token: "novo-refresh" }) });
+    expect(renovou.ok).toBe(true);
+    expect((await lerLoginCodex(p))?.contasSalvas?.[0]?.subject).toBe("primeira");
+    expect(JSON.stringify(fake.linha)).not.toContain("novo-refresh");
+  });
   it("a gravação nasce com validated_at e o last4 é o do access_token", async () => {
     const fake = admin();
     const r = await guardarCredencialDoLogin({

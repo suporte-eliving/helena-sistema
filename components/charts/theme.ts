@@ -53,7 +53,7 @@ export function corDaSerie(indice: number): string {
 }
 
 export const CHART_AXIS_TICK = {
-  fontSize: 11,
+  fontSize: 12,
   fill: CHART_COLORS.textMuted,
 } as const;
 

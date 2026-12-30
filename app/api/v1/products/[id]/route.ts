@@ -47,7 +47,7 @@ export async function PATCH(
 
   // `fotos` é URL de ENTRADA, não coluna: sai do corpo antes do update, igual ao
   // POST. O que entra na coluna são os caminhos dos arquivos baixados.
-  const { fotos, ...campos } = parsed.data;
+  const { fotos, estoque_esperado, ...campos } = parsed.data;
 
   const supabase = await createClient();
 
@@ -90,13 +90,21 @@ export async function PATCH(
     caminhos = guardadas.caminhos;
   }
 
-  const { data, error } = await supabase
+  const gravar = supabase
     .from("catalog_products")
     .update({ ...campos, ...(caminhos ? { fotos: caminhos } : {}) })
     .eq("organization_id", authz.org.orgId)
-    .eq("id", id)
-    .select(COLUNAS_DO_PRODUTO)
-    .maybeSingle();
+    .eq("id", id);
+
+  // A venda ou a reposição pode acontecer até durante o upload. Conferir no
+  // mesmo UPDATE impede que a edição antiga sobrescreva o saldo mais recente.
+  const atualizacao = estoque_esperado
+    ? gravar
+        .eq("quantidade", estoque_esperado.quantidade)
+        .eq("controla_estoque", estoque_esperado.controla_estoque)
+        .eq("updated_at", estoque_esperado.updated_at)
+    : gravar;
+  const { data, error } = await atualizacao.select(COLUNAS_DO_PRODUTO).maybeSingle();
 
   if (error) {
     // O update falhou depois do upload: os arquivos novos não são de ninguém.
@@ -106,10 +114,22 @@ export async function PATCH(
     }
     return fail("internal_error", "Erro ao salvar o produto.", 500, { requestId });
   }
-  // `maybeSingle` devolve null quando a RLS barrou ou o id não é desta org — os
-  // dois são "não existe para você", e 404 é a resposta honesta.
   if (!data) {
     if (caminhos?.length) await apagarDoBucket(authz.org.orgId, id, caminhos, requestId);
+    if (estoque_esperado) {
+      // Diferenciar concorrência de produto indisponível sem expor outra
+      // empresa. Esta leitura só classifica a recusa. Nunca repetir o UPDATE.
+      const visivel = await supabase
+        .from("catalog_products")
+        .select("id")
+        .eq("organization_id", authz.org.orgId)
+        .eq("id", id)
+        .maybeSingle();
+      if (visivel.error) return fail("internal_error", "Erro ao consultar o produto.", 500, { requestId });
+      if (visivel.data) {
+        return fail("conflict", t("O produto mudou. Atualize o catálogo e confira o estoque."), 409, { requestId });
+      }
+    }
     return fail("not_found", t("Produto não encontrado."), 404, { requestId });
   }
 
@@ -129,6 +149,21 @@ export async function PATCH(
     requestId,
   });
 
+  if (estoque_esperado) {
+    // O UPDATE devolveu uma linha e já pode ter sido efetivado. Preservar a
+    // auditoria e as fotos gravadas, mesmo se o recibo divergir do pedido.
+    if (
+      data.quantidade !== (campos.quantidade ?? estoque_esperado.quantidade) ||
+      data.controla_estoque !== (campos.controla_estoque ?? estoque_esperado.controla_estoque)
+    ) {
+      return fail(
+        "internal_error",
+        t("O produto foi alterado, mas o estoque retornado diverge do pedido. Confira o catálogo antes de repetir."),
+        500,
+        { requestId },
+      );
+    }
+  }
   return ok(data, { requestId });
 }
 
@@ -154,6 +189,9 @@ export async function DELETE(
     .select("id, fotos")
     .maybeSingle();
 
+  if (error?.code === "23503") {
+    return fail("conflict", t("Este produto tem registros vinculados. Inative-o para preservar o histórico."), 409, { requestId });
+  }
   if (error) return fail("internal_error", "Erro ao remover o produto.", 500, { requestId });
   if (!data) return fail("not_found", t("Produto não encontrado."), 404, { requestId });
   // As fotos saem junto: a linha era a única referência a elas.

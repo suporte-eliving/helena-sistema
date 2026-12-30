@@ -40,13 +40,20 @@ export function RepeatForm({
         type="number"
         min={1}
         max={20}
+        className="tabular-nums"
         value={maxCount}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? "repeat-max-error" : undefined}
         onChange={(e) => commit(e.target.value)}
       />
       <p className="text-xs text-text-muted">
         {t("A última resposta vira o número de voltas (ex.: 4 filhos). O teto evita um loop sem fim.")}
       </p>
-      {error && <p className="text-xs text-error-fg">{error}</p>}
+      {error && (
+        <p id="repeat-max-error" role="alert" className="text-xs text-error-fg">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

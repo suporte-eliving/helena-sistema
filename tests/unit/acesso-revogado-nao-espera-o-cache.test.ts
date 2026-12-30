@@ -304,6 +304,11 @@ describe("CERCA — quem escreve vínculo, papel ou estado de org invalida", () 
     "app/actions/settings/signOutEverywhere.ts",
     "lib/auth/aplicar-convite.ts",
     "lib/auth/provision.ts",
+    "lib/mcp/tools/maestro-governanca-modulos.ts",
+    "lib/mcp/tools/maestro-plataforma-saas.ts",
+    "app/api/v1/videos/config/route.ts",
+    "app/api/v1/admin/tenants/route.ts",
+    "lib/tenants/exclusao.ts",
     // Colunas da empresa que viajam no snapshot (nome, idioma, fuso, moeda, país).
     "lib/tenants/dados-cadastrais.ts",
     "app/actions/onboarding/_shared.ts",
@@ -335,6 +340,7 @@ describe("CERCA — quem escreve vínculo, papel ou estado de org invalida", () 
      * escrevem em outra tabela logo abaixo (participantes de conversa, token de
      * MCP, dono de agenda), e uma janela de linhas solta reprovaria todos eles.
      */
+    const ATRIBUI_VINCULO = /\.rpc\(\s*"fn_(?:accept_team_invite|create_tenant_with_owner)"/;
     const ESCRITA = /^\.(update|insert|upsert|delete)\(/;
 
     const percorrer = (dir: string) => {
@@ -349,9 +355,9 @@ describe("CERCA — quem escreve vínculo, papel ou estado de org invalida", () 
         const escreveVinculo = [...fonte.matchAll(/\.from\("user_organizations"\)/g)].some((m) =>
           ESCRITA.test(fonte.slice((m.index ?? 0) + m[0].length).trimStart()),
         );
-        if (!escreveVinculo) continue;
-        if (!fonte.includes("@/lib/auth/cache-curto")) {
-          problematicos.push(path.relative(RAIZ, caminho));
+        if (!escreveVinculo && !ATRIBUI_VINCULO.test(fonte)) continue;
+        if (!fonte.includes("@/lib/auth/cache-curto") || !/invalidarUsuario\(/.test(fonte)) {
+          problematicos.push(path.relative(RAIZ, caminho).split(path.sep).join("/"));
         }
       }
     };
@@ -384,7 +390,7 @@ describe("CERCA — quem escreve vínculo, papel ou estado de org invalida", () 
         if (!/\.tsx?$/.test(entrada) || entrada.includes(".test.")) continue;
         const fonte = readFileSync(caminho, "utf8");
         if (!ESCREVE_METADATA.test(fonte)) continue;
-        const relativo = path.relative(RAIZ, caminho);
+        const relativo = path.relative(RAIZ, caminho).split(path.sep).join("/");
         vistos.push(relativo);
         if (FORA.has(relativo)) continue;
         if (!fonte.includes("@/lib/auth/cache-curto") || !/invalidarUsuario\(/.test(fonte)) {
@@ -400,14 +406,14 @@ describe("CERCA — quem escreve vínculo, papel ou estado de org invalida", () 
     expect(problematicos).toEqual([]);
   });
 
-  it("quem suspende ou reativa a empresa por RPC invalida a org (cobrança inclusive)", async () => {
+  it("quem suspende, reativa, transfere ou exclui a empresa por RPC invalida a org (cobrança inclusive)", async () => {
     const { readdirSync, statSync } = await import("node:fs");
     // O `org_status` do snapshot é o que o requireRole e a tela de suspensa
     // leem. A cobrança suspende e reativa pelas mesmas funções do admin; sem
     // `invalidarOrg`, quem pagou fica até 30 s preso na tela de suspensa.
     // Esta cerca prova que a chamada EXISTE, não que alcança o app: pelo
     // webhook do provedor a régua roda no worker, e lá o teto é o TTL.
-    const MUDA_ESTADO_DA_ORG = /\.rpc\(\s*"fn_(reativar_organizacao|suspender_organizacao|cobranca_suspender_se_devendo)"/;
+    const MUDA_ESTADO_DA_ORG = /\.rpc\(\s*"fn_(reativar_organizacao|suspender_organizacao|cobranca_suspender_se_devendo|excluir_organizacao|accept_team_invite)"/;
     const vistos: string[] = [];
     const problematicos: string[] = [];
     const percorrer = (dir: string) => {
@@ -420,16 +426,16 @@ describe("CERCA — quem escreve vínculo, papel ou estado de org invalida", () 
         if (!entrada.endsWith(".ts") || entrada.includes(".test.")) continue;
         const fonte = readFileSync(caminho, "utf8");
         if (!MUDA_ESTADO_DA_ORG.test(fonte)) continue;
-        vistos.push(path.relative(RAIZ, caminho));
+        vistos.push(path.relative(RAIZ, caminho).split(path.sep).join("/"));
         if (!fonte.includes("@/lib/auth/cache-curto") || !/invalidarOrg\(/.test(fonte)) {
-          problematicos.push(path.relative(RAIZ, caminho));
+          problematicos.push(path.relative(RAIZ, caminho).split(path.sep).join("/"));
         }
       }
     };
     percorrer(path.join(RAIZ, "app"));
     percorrer(path.join(RAIZ, "lib"));
 
-    // Controle: a sonda enxerga os quatro caminhos conhecidos (senão o vazio
+    // Controle: a sonda enxerga os caminhos conhecidos (senão o vazio
     // abaixo não prova nada).
     expect(vistos).toEqual(
       expect.arrayContaining([
@@ -437,6 +443,8 @@ describe("CERCA — quem escreve vínculo, papel ou estado de org invalida", () 
         "app/api/v1/admin/tenants/[id]/suspend/route.ts",
         "lib/cobranca/dono.ts",
         "lib/cobranca/sincronizar.ts",
+        "lib/tenants/exclusao.ts",
+        "lib/auth/aplicar-convite.ts",
       ]),
     );
     expect(problematicos).toEqual([]);

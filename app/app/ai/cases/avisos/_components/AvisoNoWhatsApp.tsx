@@ -193,7 +193,7 @@ export function AvisoNoWhatsApp() {
   if (error || !estado) {
     return (
       <Card className="flex items-start gap-3 p-4">
-        <WarningOctagon className="mt-0.5 h-5 w-5 shrink-0 text-destructive" weight="duotone" />
+        <WarningOctagon className="mt-0.5 h-5 w-5 shrink-0 text-destructive" weight="duotone" aria-hidden="true" />
         <p className="text-sm">
           {t(
             "Não foi possível abrir esta tela agora. Atualize a página; se continuar, avise quem instalou o sistema.",
@@ -464,13 +464,14 @@ function FormularioDoAviso({ estado }: { estado: EstadoDoAviso }) {
         <Input
           id="telefone"
           inputMode="tel"
-          className="w-full sm:w-72"
+          className="w-full tabular-nums sm:w-72"
           placeholder={telefoneExemplo}
           value={rascunho.telefone}
           onChange={(e) =>
             setRascunho((r) => ({ ...r, telefone: normalizarTelefoneDeAviso(e.target.value) }))
           }
           aria-invalid={rascunho.telefone !== "" && !telefoneOk}
+          aria-describedby={rascunho.telefone !== "" && !telefoneOk ? "telefone-invalido" : undefined}
         />
         <p className="text-xs text-muted-foreground">
           {/* A explicação brasileira fica para o Brasil; fora dele, o exemplo do país da organização. */}
@@ -479,7 +480,7 @@ function FormularioDoAviso({ estado }: { estado: EstadoDoAviso }) {
             : t("Comece pelo código do país, por exemplo {exemplo}.").replace("{exemplo}", () => telefoneExemplo)}
         </p>
         {rascunho.telefone !== "" && !telefoneOk ? (
-          <p className="text-xs text-destructive" data-testid="telefone-invalido">
+          <p id="telefone-invalido" role="alert" className="text-xs text-destructive" data-testid="telefone-invalido">
             {t("Esse número ainda não está completo.")}
           </p>
         ) : null}
@@ -554,7 +555,7 @@ function FormularioDoAviso({ estado }: { estado: EstadoDoAviso }) {
                   </span>
                   <Input
                     inputMode="tel"
-                    className="w-full sm:w-64"
+                    className="w-full tabular-nums sm:w-64"
                     placeholder={telefoneExemplo}
                     value={valor}
                     onChange={(e) =>
@@ -669,12 +670,12 @@ function FormularioDoAviso({ estado }: { estado: EstadoDoAviso }) {
           onClick={() => void mandarTeste()}
           disabled={!jaSalvo || testar.isPending}
         >
-          <PaperPlaneTilt className="mr-2 h-4 w-4" />
+          <PaperPlaneTilt className="mr-2 h-4 w-4" aria-hidden="true" />
           {testar.isPending ? t("Enviando…") : t("Enviar aviso de teste")}
         </Button>
         {testar.data?.enviado ? (
-          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-            <CheckCircle className="h-4 w-4" weight="duotone" />
+          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
+            <CheckCircle className="h-4 w-4" weight="duotone" aria-hidden="true" />
             {t("Enviado para")} {testar.data.destinoMascarado}
           </span>
         ) : null}

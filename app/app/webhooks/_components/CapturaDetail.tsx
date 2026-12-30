@@ -80,7 +80,7 @@ export function CapturaDetail({ captura, onOpenChange }: Props) {
     <Sheet open={!!captura} onOpenChange={onOpenChange}>
       <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
         <SheetHeader>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <SheetTitle className="truncate">
               {captura.captured_name ?? captura.captured_phone ?? t("Captação")}
             </SheetTitle>
@@ -106,18 +106,20 @@ export function CapturaDetail({ captura, onOpenChange }: Props) {
               esta linha, e enterrá-lo embaixo dos dados devolveria a ela o
               trabalho de adivinhação que a tela veio acabar. */}
           {motivo ? (
-            <section className="rounded-sm border border-error-fg/20 bg-error-bg p-3">
+            <section role="alert" className="rounded-sm border border-error-fg/20 bg-error-bg p-3">
               <p className="text-sm text-error-fg">{motivo}</p>
             </section>
           ) : null}
 
           <section>
             <h3 className="mb-2 flex items-center gap-2 text-sm font-medium text-text">
-              <IdentificationCard className="h-4 w-4 text-accent" /> {t("O que o formulário trouxe")}
+              <IdentificationCard aria-hidden="true" className="h-4 w-4 text-accent" /> {t("O que o formulário trouxe")}
             </h3>
             <dl className="divide-y divide-border rounded-sm border border-border px-3 py-1">
               <Linha rotulo={t("Nome")}>{captura.captured_name ?? "—"}</Linha>
-              <Linha rotulo={t("Telefone")}>{captura.captured_phone ?? "—"}</Linha>
+              <Linha rotulo={t("Telefone")}>
+                <span className="tabular-nums">{captura.captured_phone ?? "—"}</span>
+              </Linha>
               <Linha rotulo={t("E-mail")}>{captura.captured_email ?? "—"}</Linha>
               {campos.map(([chave, valor]) => {
                 // Cadastrado no funil: a tela mostra o rótulo que a equipe escolheu, não a
@@ -148,19 +150,21 @@ export function CapturaDetail({ captura, onOpenChange }: Props) {
 
           <section>
             <h3 className="mb-2 flex items-center gap-2 text-sm font-medium text-text">
-              <Clock className="h-4 w-4 text-accent" /> {t("Quando")}
+              <Clock aria-hidden="true" className="h-4 w-4 text-accent" /> {t("Quando")}
             </h3>
-            <p className="text-sm text-text">{dataHoraCompleta(captura.received_at, tagDoIdioma)}</p>
+            <p className="text-sm text-text tabular-nums">{dataHoraCompleta(captura.received_at, tagDoIdioma)}</p>
           </section>
 
           <section>
             <h3 className="mb-2 flex items-center gap-2 text-sm font-medium text-text">
-              <Globe className="h-4 w-4 text-accent" /> {t("De onde veio")}
+              <Globe aria-hidden="true" className="h-4 w-4 text-accent" /> {t("De onde veio")}
             </h3>
             <dl className="divide-y divide-border rounded-sm border border-border px-3 py-1">
               <Linha rotulo={t("Página")}>{captura.origin ?? t("não informada")}</Linha>
               <Linha rotulo={t("Endereço IP")}>
-                {captura.remote_ip ?? (
+                {captura.remote_ip ? (
+                  <span className="tabular-nums">{captura.remote_ip}</span>
+                ) : (
                   <span className="text-muted-foreground">
                     {t(
                       "não identificado — sua instalação não está atrás de um proxy que informe a origem",
@@ -180,7 +184,7 @@ export function CapturaDetail({ captura, onOpenChange }: Props) {
           {captura.lead_id ? (
             <Button asChild variant="secondary">
               <Link href={`/app/leads/${captura.lead_id}`}>
-                <ArrowSquareOut /> {t("Ver o lead no funil")}
+                <ArrowSquareOut aria-hidden="true" /> {t("Ver o lead no funil")}
               </Link>
             </Button>
           ) : null}

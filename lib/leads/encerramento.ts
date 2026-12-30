@@ -23,6 +23,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
+import { semComandaDoGanho, settingsParaGanhoPorPagamento } from "@/lib/financeiro/funil-do-recebimento";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { posicaoDeEntradaNaEtapa } from "@/lib/kanban/entrada-na-etapa";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
@@ -48,6 +49,18 @@ export type DesfechoDaDemanda = "won" | "lost";
 export interface EncerraDemandaInput {
   leadId: string;
   desfecho: DesfechoDaDemanda;
+  /** Exclusivo do pagamento recebido. A decisão automática vale só para a
+   * oportunidade, o estado e o valor conferidos antes do fechamento. */
+  conferenciaPagamento?: {
+    reciboId: string;
+    lancamentoId: string;
+    contatoId: string;
+    funilId: string;
+    etapaId: string | null;
+    versao: string;
+    valor: number;
+    moeda: string;
+  };
   /**
    * OBRIGATÓRIO em `lost` (P-03): perder sem motivo não ensina nada a ninguém.
    * Em `won` é o MOTIVO DE GANHO (issue #1536): vai para `crm_leads.won_reason`
@@ -90,7 +103,7 @@ function actorAuditPayload(actor: Actor): {
 /**
  * Fecha o negócio movendo-o para o estágio terminal do funil.
  *
- * ⚠️ SEM TRAVA OTIMISTA, de propósito (o comportamento que já existia): encerrar
+ * O encerramento manual segue sem trava otimista. Nesse caso, encerrar
  * é intenção explícita, e recusar porque o card se mexeu entre o clique e o
  * commit obrigaria a pessoa a repetir uma decisão que ela já tomou. O `status` e
  * o `closed_at` são do trigger `fn_crm_lead_close_on_stage` — não se escreve
@@ -136,18 +149,37 @@ export async function encerraDemanda(
     );
   }
 
+  const pagamento = input.conferenciaPagamento;
+  if (pagamento && (
+    ctx.actor.type !== "webhook_source" || input.desfecho !== "won" ||
+    !ctx.actor.id || !pagamento.reciboId || !pagamento.lancamentoId ||
+    input.motivo !== "Pagamento confirmado automaticamente" ||
+    !pagamento.contatoId || !pagamento.funilId || !pagamento.versao ||
+    !Number.isSafeInteger(pagamento.valor) || pagamento.valor <= 0 ||
+    lead.status !== "open" || lead.pipeline_id !== pagamento.funilId ||
+    lead.contact_id !== pagamento.contatoId || lead.updated_at !== pagamento.versao ||
+    lead.currency !== pagamento.moeda ||
+    (lead.value_cents !== null && lead.value_cents !== 0 && lead.value_cents !== pagamento.valor)
+  )) {
+    throw new ApiError(409, "conflict", undefined, ctx.requestId);
+  }
   if ((lead as { status: string }).status === input.desfecho) {
     return { lead: lead as Record<string, unknown>, jaEstava: true };
   }
 
   const colunaTerminal = input.desfecho === "won" ? "is_won" : "is_lost";
-  const { data: stage, error: stErr } = await supabase
+  let destino = supabase
     .from("crm_stages")
     .select("id, name")
     .eq("organization_id", ctx.organization_id)
     .eq("pipeline_id", (lead as { pipeline_id: string }).pipeline_id)
     .eq(colunaTerminal, true)
-    .eq("is_archived", false)
+    .eq("is_archived", false);
+  if (pagamento) {
+    destino = destino.eq("is_lost", false);
+    if (pagamento.etapaId) destino = destino.eq("id", pagamento.etapaId);
+  }
+  const { data: stage, error: stErr } = await destino
     .order("position", { ascending: true })
     .limit(1)
     .maybeSingle();
@@ -197,10 +229,17 @@ export async function encerraDemanda(
   // O motivo de ganho entra como `faltando` (chave `won_reason`) quando o funil
   // pede e não veio: o MESMO contrato de `{chave, rotulo}` que a tela já sabe
   // dialogar, em vez de um código paralelo que a tela teria de tratar à parte.
-  const settings = await settingsDoFunil(
-    supabase,
-    (lead as { pipeline_id: string }).pipeline_id,
-  );
+  let settings: unknown;
+  if (pagamento) {
+    // Não confiar na leitura inicial do gateway. O automatismo da comanda
+    // pode ter sido ativado depois da identificação da oportunidade.
+    settings = await settingsParaGanhoPorPagamento(supabase, ctx.organization_id, pagamento.funilId);
+    if (!settings) {
+      throw new ApiError(409, "conflict", undefined, ctx.requestId);
+    }
+  } else {
+    settings = await settingsDoFunil(supabase, (lead as { pipeline_id: string }).pipeline_id);
+  }
   const vereditoDeCampos = validaCamposExigidos({
     lead: lead as Record<string, unknown>,
     settingsDoFunil: settings,
@@ -262,11 +301,29 @@ export async function encerraDemanda(
     patch.won_reason = input.motivo.trim();
   }
 
-  const { error: updErr } = await supabase
-    .from("crm_leads")
-    .update(patch)
-    .eq("id", input.leadId)
-    .eq("organization_id", ctx.organization_id);
+  // A regra do formulário foi conferida acima. No caminho financeiro o banco
+  // também confere a MESMA configuração e a versão do negócio sob bloqueio,
+  // ligando o evento ao recibo antes de o consumidor ter acesso à fila.
+  if (pagamento && !(await semComandaDoGanho(supabase, ctx.organization_id, input.leadId))) {
+    throw new ApiError(409, "conflict", undefined, ctx.requestId);
+  }
+  const { error: updErr, data: gravado } = pagamento
+    ? await supabase.rpc("fn_crm_ganho_por_recebimento", {
+        p_org: ctx.organization_id, p_endpoint: ctx.actor.id, p_receipt: pagamento.reciboId,
+        p_entry: pagamento.lancamentoId, p_lead: input.leadId, p_contact: pagamento.contatoId,
+        p_pipeline: pagamento.funilId, p_stage: terminalStageId, p_version: pagamento.versao,
+        p_amount: pagamento.valor, p_currency: pagamento.moeda,
+        p_position: nextPosition, p_settings: settings,
+      })
+    : await supabase.from("crm_leads").update(patch)
+        .eq("id", input.leadId).eq("organization_id", ctx.organization_id);
+  if (pagamento && !updErr && (
+    !gravado || gravado.id !== input.leadId || gravado.stage_id !== terminalStageId ||
+    gravado.status !== "won" || gravado.currency !== pagamento.moeda ||
+    gravado.value_cents !== pagamento.valor
+  )) {
+    throw new ApiError(409, "conflict", undefined, ctx.requestId);
+  }
 
   if (updErr) {
     // Rede de segurança (#917) — mesma dos outros três caminhos (arrasto, lote,

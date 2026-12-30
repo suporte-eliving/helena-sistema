@@ -53,6 +53,20 @@ export function modeloEmVigor(agent: AgentRow): string {
   return `${provedor} · ${resto.join("/")}`;
 }
 
+function rotuloTipoDeAgente(
+  kind: string | null | undefined,
+  t: (chave: string) => string,
+): string {
+  switch (kind ?? "rag_bot") {
+    case "rag_bot":
+      return t("Base de conhecimento");
+    case "mcp_agent":
+      return `${t("Agente de IA")} · ${t("Ferramentas")}`;
+    default:
+      return kind ?? "rag_bot";
+  }
+}
+
 export function AgentCard({ agent, canWrite }: Props) {
   const t = useT();
   const status = deriveAgentStatus(agent);
@@ -100,14 +114,14 @@ export function AgentCard({ agent, canWrite }: Props) {
         </div>
       </div>
       {papelMaestro ? (
-        <div className="space-y-0.5 rounded-md border border-accent/30 bg-accent/5 px-2.5 py-1.5 text-[11px]">
+        <div className="space-y-0.5 rounded-md border border-accent/30 bg-accent/5 px-2.5 py-1.5 text-xs">
           <p className="font-medium text-foreground">
             {papelMaestro === "orchestrator"
               ? t("Canal executivo interno + Voz")
               : t("Esquadrão Maestro · Missões delegadas")}
           </p>
           {funcaoOficial ? (
-            <p className="line-clamp-1 text-[10px] text-muted-foreground" title={funcaoOficial}>
+            <p className="line-clamp-1 text-xs text-muted-foreground" title={funcaoOficial}>
               {funcaoOficial}
             </p>
           ) : null}
@@ -119,19 +133,19 @@ export function AgentCard({ agent, canWrite }: Props) {
       <dl className="grid grid-cols-2 gap-2 pt-1 text-xs">
         <div>
           <dt className="text-muted-foreground">{t("Tipo")}</dt>
-          <dd className="font-mono">{agent.kind ?? "rag_bot"}</dd>
+          <dd className="font-medium text-foreground">{rotuloTipoDeAgente(agent.kind, t)}</dd>
         </div>
         <div>
           <dt className="text-muted-foreground">{t("Prioridade")}</dt>
-          <dd className="font-mono">{agent.priority ?? "—"}</dd>
+          <dd className="font-mono tabular-nums">{agent.priority ?? "—"}</dd>
         </div>
       </dl>
       <div className="mt-auto pt-2">
-        <Link href={`/app/ai/agents/${agent.id}`}>
-          <Button variant="outline" size="sm" className="w-full">
+        <Button asChild variant="outline" size="sm" className="w-full">
+          <Link href={`/app/ai/agents/${agent.id}`}>
             {canWrite ? t("Editar") : t("Visualizar")}
-          </Button>
-        </Link>
+          </Link>
+        </Button>
       </div>
     </Card>
   );

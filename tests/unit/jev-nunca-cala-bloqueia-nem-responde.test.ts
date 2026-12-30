@@ -110,8 +110,23 @@ function moduloNoRepo(arquivo: string, especificador: string): string {
   return path.posix.normalize(path.posix.join(path.posix.dirname(arquivo), especificador));
 }
 
+// As sondas alteram o conteúdo de um mesmo arquivo. Usar o texto como chave
+// mantém cada alteração independente e evita reconstruir as mesmas árvores TS.
+function porTexto(ler: (texto: string) => string[]) {
+  const resultados = new Map<string, string[]>();
+  return (texto: string) => {
+    const emCache = resultados.get(texto);
+    if (emCache) return emCache;
+    const valores = ler(texto);
+    resultados.set(texto, valores);
+    return valores;
+  };
+}
+const importadosPorTexto = porTexto(modulosImportados);
+const escritasPorTexto = porTexto((texto) => [...escritasNaConversa(texto), ...escritasEmSqlCru(texto)]);
+
 function importsDeQuemEnvia(arquivo: string, texto: string): string[] {
-  return modulosImportados(texto).filter((mod) => QUEM_ENVIA.some((r) => r.test(moduloNoRepo(arquivo, mod))));
+  return importadosPorTexto(texto).filter((mod) => QUEM_ENVIA.some((r) => r.test(moduloNoRepo(arquivo, mod))));
 }
 
 const TABELAS_DA_CONVERSA = new Set(["messages", "conversations", "contacts"]);
@@ -267,7 +282,7 @@ function alcancados(inicio: readonly Modulo[]): Array<Modulo & { cadeia: string[
   const fila = inicio.map((m) => ({ ...m, cadeia: [m.arquivo] }));
   const vistos = new Set(fila.map((m) => m.arquivo));
   for (const atual of fila) {
-    for (const mod of modulosImportados(atual.texto)) {
+    for (const mod of importadosPorTexto(atual.texto)) {
       const arquivo = arquivoDoModulo(moduloNoRepo(atual.arquivo, mod));
       if (arquivo === null || vistos.has(arquivo)) continue;
       vistos.add(arquivo);
@@ -283,7 +298,7 @@ function violacoesDeEnvio(alcance: ReturnType<typeof alcancados>): string[] {
 
 function violacoesDeEscrita(alcance: ReturnType<typeof alcancados>): string[] {
   return alcance.flatMap((m) =>
-    [...escritasNaConversa(m.texto), ...escritasEmSqlCru(m.texto)].map((e) => `${m.cadeia.join(" → ")}: ${e}`),
+    escritasPorTexto(m.texto).map((e) => `${m.cadeia.join(" → ")}: ${e}`),
   );
 }
 

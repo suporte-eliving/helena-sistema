@@ -92,8 +92,9 @@ export function IdentidadeDaConversao({
             value={pagina}
             onChange={(e) => setPagina(e.target.value)}
             placeholder="123456789012345"
+            aria-describedby="meta_page_id_hint"
           />
-          <p className="text-xs text-muted-foreground">
+          <p id="meta_page_id_hint" className="text-xs text-muted-foreground">
             {t("Só números. É o ID da página do Facebook que abre a conversa do anúncio.")}
           </p>
         </div>
@@ -106,8 +107,9 @@ export function IdentidadeDaConversao({
             value={waba}
             onChange={(e) => setWaba(e.target.value)}
             placeholder="104987654321098"
+            aria-describedby="meta_waba_id_hint"
           />
-          <p className="text-xs text-muted-foreground">
+          <p id="meta_waba_id_hint" className="text-xs text-muted-foreground">
             {t(
               "Só números. Serve quando não há página a informar: a Meta aceita um ou outro, não os dois juntos.",
             )}

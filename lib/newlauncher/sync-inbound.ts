@@ -24,8 +24,9 @@ import {
   nomeDoIndiceUnico,
 } from "@/lib/contacts/conflito-unico";
 import type { Json } from "@/lib/database.types";
-import { emitLeadActivity, stageChangeReason } from "@/lib/leads/activity-emitter";
+import { stageChangeReason } from "@/lib/leads/activity-emitter";
 import { logger } from "@/lib/logger";
+import { registrarAtividadeNewLauncher } from "@/lib/newlauncher/atividade";
 import type { NewLauncherSyncConfigStored } from "@/lib/newlauncher/config";
 import {
   computeSyncHash,
@@ -785,7 +786,7 @@ async function upsertSingleCustomer(
       if (config.complete_tasks_on_paid !== false) {
         completedTasks = await completePendingBillingTasks(admin, organizationId, existingLead.id);
       }
-      await emitLeadActivity(admin, {
+      await registrarAtividadeNewLauncher(admin, {
         organizationId,
         leadId: existingLead.id,
         contactId: contactId ?? existingLead.contact_id,
@@ -805,7 +806,7 @@ async function upsertSingleCustomer(
       });
     } else if (stageChanged && desiredStage) {
       const fromStage = stagesForLead.find((s) => s.id === existingLead.stage_id);
-      await emitLeadActivity(admin, {
+      await registrarAtividadeNewLauncher(admin, {
         organizationId,
         leadId: existingLead.id,
         contactId: contactId ?? existingLead.contact_id,
@@ -821,7 +822,7 @@ async function upsertSingleCustomer(
         },
       });
     } else {
-      await emitLeadActivity(admin, {
+      await registrarAtividadeNewLauncher(admin, {
         organizationId,
         leadId: existingLead.id,
         contactId: contactId ?? existingLead.contact_id,
@@ -896,7 +897,7 @@ async function upsertSingleCustomer(
 
   const newLeadId = (createdLead as { id: string }).id;
 
-  await emitLeadActivity(admin, {
+  await registrarAtividadeNewLauncher(admin, {
     organizationId,
     leadId: newLeadId,
     contactId,
@@ -1022,7 +1023,7 @@ async function handleLauncherUnlinkOrDelete(
     }
   }
 
-  await emitLeadActivity(admin, {
+  await registrarAtividadeNewLauncher(admin, {
     organizationId,
     leadId: existingLead.id,
     contactId: existingLead.contact_id,
@@ -1214,7 +1215,7 @@ async function handleDeviceStatusChanged(
             ? "Dispositivo TV liberado na Launcher/VPN"
             : "Status de dispositivo atualizado na Launcher/VPN";
 
-  await emitLeadActivity(admin, {
+  await registrarAtividadeNewLauncher(admin, {
     organizationId,
     leadId: existingLead.id,
     contactId: existingLead.contact_id,

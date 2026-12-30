@@ -75,7 +75,7 @@ export function TeamMembersClient({ currentUserId, canManage }: Props) {
 
   return (
     <>
-      <div className="rounded-md border">
+      <div className="overflow-x-auto rounded-lg border border-border bg-surface">
         <Table className="max-md:block">
           <TableHeader className="max-md:hidden">
             <TableRow>
@@ -84,7 +84,7 @@ export function TeamMembersClient({ currentUserId, canManage }: Props) {
               <TableHead>{t("Interface")}</TableHead>
               <TableHead>{t("Status")}</TableHead>
               <TableHead>{t("Última atividade")}</TableHead>
-              {canManage ? <TableHead className="w-[80px]" /> : null}
+              {canManage ? <TableHead className="w-[80px] text-right" /> : null}
             </TableRow>
           </TableHeader>
           <TableBody className="max-md:block">
@@ -168,19 +168,19 @@ export function TeamMembersClient({ currentUserId, canManage }: Props) {
                 {/* No celular o cabeçalho some, e o rótulo vem do atributo. */}
                 <TableCell
                   data-rotulo={t("Última atividade")}
-                  className="text-sm text-muted-foreground max-md:flex-auto max-md:p-0 max-md:text-xs max-md:before:mr-1 max-md:before:content-[attr(data-rotulo)]"
+                  className="text-sm tabular-nums text-muted-foreground max-md:flex-auto max-md:p-0 max-md:text-xs max-md:before:mr-1 max-md:before:content-[attr(data-rotulo)]"
                 >
                   {m.last_sign_in_at
                     ? new Date(m.last_sign_in_at).toLocaleString(tagDoIdioma)
                     : "—"}
                 </TableCell>
                 {canManage ? (
-                  <TableCell className="max-md:ml-auto max-md:p-0">
+                  <TableCell className="text-right max-md:ml-auto max-md:p-0">
                     {m.user_id !== currentUserId ? (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button variant="ghost" size="icon" aria-label={t("Ações")}>
-                            <DotsThree size={20} />
+                            <DotsThree size={20} aria-hidden="true" />
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">

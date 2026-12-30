@@ -39,32 +39,40 @@ export function PainelDaAssinatura({ dados, idioma }: { dados: DadosDoPainel; id
   return (
     <Card className="max-w-xl space-y-4 p-6">
       <div className="space-y-0.5">
-        <h2 className="text-sm font-semibold">
+        <h2 className="text-sm font-semibold text-text">
           {t("Seu plano")}: {p.nome}
         </h2>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground tabular-nums">
           {brl.format(p.preco_cents / 100)} {p.intervalo === "mes" ? t("por mês") : t("por ano")}
         </p>
       </div>
-      <p className="text-sm font-medium">{situacao}</p>
+      <p className="text-sm font-medium text-text tabular-nums">{situacao}</p>
       {a.plano_agendado && (
-        <p className="text-sm">
+        <p className="text-sm tabular-nums">
           {t("Novo plano a partir de")} {dia(a.proximo_vencimento)}: {a.plano_agendado.nome}
         </p>
       )}
-      {a.modo === "teste" && <p className="text-xs text-warning-fg">{t("Modo de teste: nenhum pagamento aqui é real.")}</p>}
+      {a.modo === "teste" && (
+        <p className="text-xs text-[color:var(--color-warning-fg)]">
+          {t("Modo de teste: nenhum pagamento aqui é real.")}
+        </p>
+      )}
       {a.prazo_extra_ate && (
-        <p className="text-sm">
+        <p className="text-sm tabular-nums">
           {t("Prazo extra até")} {data.format(new Date(a.prazo_extra_ate))}
         </p>
       )}
-      <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
-        <dt>{t("Pessoas")}</dt>
-        <dd data-uso="assentos">{deLimite(String(uso.assentos), limite(p.max_assentos))}</dd>
-        <dt>{t("Números conectados")}</dt>
-        <dd data-uso="canais">{deLimite(String(uso.canais), limite(p.max_canais))}</dd>
-        <dt>{t("Uso de IA no mês")}</dt>
-        <dd data-uso="ia">
+      <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 border-t border-border/70 pt-3 text-sm">
+        <dt className="text-text-muted">{t("Pessoas")}</dt>
+        <dd className="text-right font-medium text-text tabular-nums" data-uso="assentos">
+          {deLimite(String(uso.assentos), limite(p.max_assentos))}
+        </dd>
+        <dt className="text-text-muted">{t("Números conectados")}</dt>
+        <dd className="text-right font-medium text-text tabular-nums" data-uso="canais">
+          {deLimite(String(uso.canais), limite(p.max_canais))}
+        </dd>
+        <dt className="text-text-muted">{t("Uso de IA no mês")}</dt>
+        <dd className="text-right font-medium text-text tabular-nums" data-uso="ia">
           {deLimite(
             usd.format(dados.gastoIaUsdCents / 100),
             p.teto_ia_usd_cents === null ? null : usd.format(p.teto_ia_usd_cents / 100),

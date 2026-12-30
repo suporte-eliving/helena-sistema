@@ -30,7 +30,7 @@ import type { HorarioLivre, Pessoa } from "./tipos";
  *
  * O truque que dá a sensação de fluidez está no CSS (`.agenda-coluna-horarios`
  * no globals.css): a coluna de horários tem largura zero até haver um dia
- * escolhido, e então entra pela direita enquanto o painel cresce.
+ * escolhido. A coluna abre com a largura final antes da transição visual.
  */
 export type TempoDaMarcacao = "escolhendo-dia" | "escolhendo-horario" | "confirmando" | "marcado";
 
@@ -82,6 +82,7 @@ export function PainelDeMarcacao({
   horariosPorDia,
   publicouHorarios = true,
   erroAoCarregar = false,
+  motivoDaConsulta,
   fusoSuposto = false,
   fontesDefasadas,
   googleCoberturaParcial,
@@ -169,6 +170,8 @@ export function PainelDeMarcacao({
    * 422 porque ninguém está em `attendant_availability`.
    */
   erroAoCarregar?: boolean;
+  /** Recusa da disponibilidade da consulta atual, já localizada pela rota. */
+  motivoDaConsulta?: string;
   /** O fuso veio do padrão, ninguém escolheu — e o agente oferece horário com ele. */
   fusoSuposto?: boolean;
   /** Agenda conectada que parou de atualizar: o horário fica bloqueado, e a tela diz desde quando. */
@@ -256,17 +259,20 @@ export function PainelDeMarcacao({
 }) {
   const localeDaData = useLocaleDeData();
   const t = useT();
-  // `horarioInicial` vem do PR #382 (a grade interativa): quem clica num
-  // horário na grade chega aqui com ele já escolhido. Os dois lados somam —
-  // os hooks são apresentação, o estado inicial é comportamento.
-  const [dia, setDia] = React.useState<Date | null>(
-    horarioInicial ? new Date(horarioInicial.instante) : null,
+  // Mês, dia e rótulo usam a mesma hora de parede da grade. O instante
+  // enviado à API conserva o ISO original, inclusive na virada do mês.
+  const parede = (iso: string): Date =>
+    fuso ? dataDeParede(new Date(iso), fuso) : new Date(iso);
+  const instanteInicial = horarioInicial?.instante;
+  const [origem, setOrigem] = React.useState({ instante: instanteInicial, fuso });
+  const [dia, setDia] = React.useState<Date | null>(() =>
+    instanteInicial ? parede(instanteInicial) : null,
   );
-  const [horario, setHorario] = React.useState<HorarioLivre | null>(horarioInicial ?? null);
+  const [horario, setHorario] = React.useState<HorarioLivre | null>(() =>
+    instanteInicial ? { instante: instanteInicial, rotulo: format(parede(instanteInicial), "HH:mm") } : null,
+  );
   const [marcado, setMarcado] = React.useState<HorarioLivre | null>(null);
-  const [mes, setMes] = React.useState(() =>
-    startOfMonth(horarioInicial ? new Date(horarioInicial.instante) : ancora),
-  );
+  const [mes, setMes] = React.useState(() => startOfMonth(dia ?? ancora));
   React.useEffect(() => {
     onMesVisivel?.(mes);
   }, [mes, onMesVisivel]);
@@ -318,10 +324,7 @@ export function PainelDeMarcacao({
    * serviço de 45, e a lista ao lado (que já é a de 45) discordaria do que está
    * escrito. Só roda quando o PADRÃO muda — digitar não mexe neste estado.
    */
-  React.useEffect(() => {
-    setDuracaoTexto(String(duracaoMin));
-    setDuracaoConfirmada(null);
-  }, [duracaoMin]);
+  const [padraoDoCampo, setPadraoDoCampo] = React.useState(duracaoMin);
 
   /**
    * Trocar a duração INVALIDA a escolha de horário.
@@ -365,36 +368,6 @@ export function PainelDeMarcacao({
     confirmacaoRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [instanteEscolhido, mensagemDaRecusa]);
 
-  /**
-   * O painel pode continuar montado entre duas aberturas (o `Sheet` decide
-   * isso, não nós), e aí o estado inicial acima não roda de novo — clicar num
-   * segundo bloco abriria o painel no horário do primeiro.
-   *
-   * A dependência é o INSTANTE e não o objeto: `horarioInicial` é literal do
-   * chamador, novo a cada render dele, e um efeito com o objeto na lista
-   * dispararia para sempre.
-   */
-  /**
-   * A data de parede no fuso que o painel EXIBE.
-   *
-   * Toda formatação do painel passa por aqui. Enquanto cada `format` lia o
-   * relógio do navegador, o horário oferecido no cabeçalho e a confirmação
-   * logo abaixo podiam dizer horas diferentes para o mesmo agendamento —
-   * silenciosamente, e só quando os dois fusos diferiam.
-   */
-  const parede = (iso: string): Date =>
-    fuso ? dataDeParede(new Date(iso), fuso) : new Date(iso);
-
-  const instanteInicial = horarioInicial?.instante;
-  React.useEffect(() => {
-    if (!instanteInicial) return;
-    const d = new Date(instanteInicial);
-    setDia(d);
-    setHorario({ instante: instanteInicial, rotulo: format(parede(instanteInicial), "HH:mm") });
-    setMes(startOfMonth(d));
-    setMarcado(null);
-  }, [instanteInicial]);
-
   const tempo: TempoDaMarcacao = marcado
     ? "marcado"
     : horario
@@ -421,7 +394,7 @@ export function PainelDeMarcacao({
    * booleanos independentes — então havia estado em que trava sem avisar nada:
    *
    *   - instalação fresca: ninguém em `attendant_availability` ⇒ a rota devolve
-   *     422 ⇒ o hook joga o erro num toast e `data` fica `undefined` ⇒ o
+   *     422 ⇒ `data` fica `undefined` ⇒ o
    *     `?? true` do chamador diz "publicou" ⇒ 42 dias mortos, zero aviso.
    *
    * `nenhumDiaClicavel` é LITERALMENTE a expressão do `disponivel` de cada dia,
@@ -527,11 +500,40 @@ export function PainelDeMarcacao({
   const [mesVistoComVaga, setMesVistoComVaga] = React.useState<number | null>(null);
 
   const trocouDeTipo = tipoDaDecisao !== chaveDoTipo;
+  if (trocouDeTipo || !Object.is(padraoDoCampo, duracaoMin)) {
+    setPadraoDoCampo(duracaoMin);
+    setDuracaoTexto(String(duracaoMin));
+    setDuracaoConfirmada(null);
+  }
   if (trocouDeTipo) {
+    // Nome e duração podem coincidir, mas a confirmação e o encaixe foram
+    // escolhidos para a jornada anterior. Preserve a navegação entre meses.
+    setDia(null);
+    setHorario(null);
+    setMarcado(null);
+    setRecusa(null);
+    setEncaixeAberto(false);
+    setHoraDoEncaixe("");
     setTipoDaDecisao(chaveDoTipo);
     setAberturaDecidida(!isSameMonth(mes, ancora) && !saltoDoPainel);
     setSaltosAutomaticos(0);
     setMesVistoComVaga(null);
+  }
+
+  // A grade pode escolher outro bloco sem desmontar o painel. Comparar o
+  // instante evita que um novo objeto do pai reabra um horário já descartado.
+  // Uma troca de fuso só reposiciona a escolha atual, sem refazer a reserva.
+  const novoInstante = origem.instante !== instanteInicial;
+  if (novoInstante || origem.fuso !== fuso) {
+    setOrigem({ instante: instanteInicial, fuso });
+    const instante = novoInstante ? instanteInicial : trocouDeTipo ? null : horario?.instante;
+    if (instante) {
+      const local = parede(instante);
+      setDia(local);
+      setHorario({ instante, rotulo: format(local, "HH:mm") });
+      setMes(startOfMonth(local));
+      if (novoInstante) setMarcado(null);
+    }
   }
 
   /**
@@ -633,7 +635,7 @@ export function PainelDeMarcacao({
     ? "sem-jornada"
     : erroAoCarregar
       ? "erro"
-      : nenhumDiaClicavel
+      : dadosDoMesEmTela && nenhumDiaClicavel
         ? "sem-vaga"
         : null;
 
@@ -1016,7 +1018,7 @@ export function PainelDeMarcacao({
             <Link
               href="/app/team?aba=atendimento"
               data-testid="ir-configurar-horarios"
-              className="mt-2 inline-block text-xs font-medium text-accent underline underline-offset-2 hover:text-accent-strong"
+              className="mt-2 inline-block text-xs font-medium text-accent underline underline-offset-2 transition-colors duration-fast ease-out hover:text-accent-hover"
             >
               {t("Configurar meus horários de atendimento")}
             </Link>
@@ -1034,16 +1036,19 @@ export function PainelDeMarcacao({
           <div
             data-testid="motivo-do-bloqueio"
             data-motivo="erro"
+            role="status"
             className="mb-3 rounded-sm border border-warning/40 bg-warning-bg p-3"
           >
             <p className="text-sm font-semibold text-text">{t("Não consegui carregar os horários")}</p>
             <p className="mt-1 text-xs leading-4 text-text-muted">
-              {t("Os dias ficam bloqueados até eu conseguir — é mais seguro que oferecer um horário que talvez não exista. Numa instalação nova, isso costuma ser a jornada de atendimento que ainda não foi publicada.")}
+              {motivoDaConsulta
+                ? motivoDaConsulta
+                : t("Os dias ficam bloqueados até eu conseguir — é mais seguro que oferecer um horário que talvez não exista. Numa instalação nova, isso costuma ser a jornada de atendimento que ainda não foi publicada.")}
             </p>
             <Link
               href="/app/team?aba=atendimento"
               data-testid="ir-configurar-horarios"
-              className="mt-2 inline-block text-xs font-medium text-accent underline underline-offset-2 hover:text-accent-strong"
+              className="mt-2 inline-block text-xs font-medium text-accent underline underline-offset-2 transition-colors duration-fast ease-out hover:text-accent-hover"
             >
               {t("Configurar meus horários de atendimento")}
             </Link>
@@ -1065,7 +1070,7 @@ export function PainelDeMarcacao({
           </div>
         )}
 
-        {googleCoberturaParcial && <p role="status" className="mb-2 text-xs text-warning">{t("Ocupação do Google ainda não verificada neste período.")}</p>}
+        {googleCoberturaParcial && <p role="status" className="mb-2 text-xs text-warning-fg">{t("Ocupação do Google ainda não verificada neste período.")}</p>}
         {fusoSuposto && (
           <p data-testid="fuso-suposto" className="mb-2 text-[11px] leading-4 text-text-subtle">
             {t("Estamos supondo o fuso")} <span className="font-mono">{(fuso ?? "").replace("_", " ")}</span> {t("— ninguém escolheu ainda. O agente oferece horário usando ele.")}
@@ -1076,7 +1081,7 @@ export function PainelDeMarcacao({
           // Falhar fechado na AÇÃO (o horário fica bloqueado de qualquer jeito)
           // e aberto na INFORMAÇÃO (a tela diz desde quando). O contrário —
           // bloquear em silêncio — faz a pessoa achar que a agenda está errada.
-          <p data-testid="fontes-defasadas" className="mb-2 text-[11px] leading-4 text-warning">
+          <p data-testid="fontes-defasadas" className="mb-2 text-[11px] leading-4 text-warning-fg">
             {fontesDefasadas.length === 1
               ? `A agenda conectada ${fontesDefasadas[0]?.nome ?? ""} não atualiza desde ${fontesDefasadas[0]?.desde ?? "algum tempo"}. Os horários dela seguem bloqueados por precaução.`
               : `${fontesDefasadas.length} agendas conectadas não estão atualizando. Os horários delas seguem bloqueados por precaução.`}
@@ -1085,7 +1090,7 @@ export function PainelDeMarcacao({
 
         <div className="grid grid-cols-7 gap-1 text-center">
           {semanas[0]?.map((d) => (
-            <span key={`c-${d.toISOString()}`} className="pb-1 text-[10px] font-semibold uppercase text-text-subtle">
+            <span key={`c-${d.toISOString()}`} className="pb-1 text-xs font-medium text-text-muted first-letter:uppercase">
               {format(d, "EEEEEE", { locale: localeDaData }).replace(".", "")}
             </span>
           ))}
@@ -1147,7 +1152,7 @@ export function PainelDeMarcacao({
           <div ref={confirmacaoRef} className="mt-4 border-t border-border pt-4" data-testid="confirmacao">
             <p className="text-sm">
               <span className="text-text-muted">{t("Confirmar")} </span>
-              <span className="font-semibold">
+              <span className="font-semibold tabular-nums">
                 {format(parede(horario.instante), t("EEEE, d 'de' MMMM 'às' HH:mm"), { locale: localeDaData })}
               </span>
             </p>
@@ -1250,10 +1255,8 @@ export function PainelDeMarcacao({
         // 768px em toda tela de notebook.
         className="agenda-coluna-horarios lg:shrink-0"
       >
-        {/* `w-full` empilhado, largura fixa só quando é coluna de verdade. A
-            largura fixa em qualquer breakpoint era o que impedia o painel de
-            caber: o conteúdo segurava 240px mesmo quando o pai não os tinha. */}
-        <div className="flex h-full w-full flex-col p-3 lg:w-[280px]">
+        {/* O pai reserva a largura e a borda. O conteúdo ocupa só a área útil. */}
+        <div className="flex h-full w-full min-w-0 flex-col p-3">
           <p className="mb-2 shrink-0 text-xs font-semibold text-text-muted first-letter:uppercase">
             {dia ? format(dia, t("EEEE, d 'de' MMM"), { locale: localeDaData }) : ""}
           </p>

@@ -1,3 +1,5 @@
+// @vitest-environment node
+// O runtime do Estúdio importa a persistência nativa do Node (node:sqlite).
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

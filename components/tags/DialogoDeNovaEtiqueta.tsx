@@ -95,7 +95,7 @@ export function DialogoDeNovaEtiqueta({
                 aria-label={t(NOME_DO_TOM[tomDaPaleta] ?? tomDaPaleta)}
                 title={tomDaPaleta}
                 className={cn(
-                  "size-7 rounded-full border-2 transition-transform disabled:opacity-50",
+                  "size-7 rounded-full border-2 transition-transform duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:opacity-50",
                   tom === tomDaPaleta
                     ? "border-foreground ring-2 ring-ring ring-offset-1 ring-offset-background"
                     : "border-transparent hover:scale-110",

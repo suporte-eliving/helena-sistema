@@ -79,7 +79,7 @@ function Linha({
   return (
     <div
       className={cn(
-        "group flex items-start gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-muted/40",
+        "group flex items-start gap-3 rounded-lg px-3 py-2.5 transition-colors duration-150 ease-out hover:bg-muted/40",
         encerrada && "opacity-60",
       )}
     >
@@ -92,13 +92,13 @@ function Linha({
         onClick={() => comBloqueio(() => aoAlternarConcluida(tarefa))}
         className={cn(
           // O `before` estende a área de toque a 44px sem crescer o desenho de 16px.
-          "relative mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-md border transition-colors pointer-coarse:before:absolute pointer-coarse:before:-inset-3.5 pointer-coarse:before:content-['']",
+          "relative mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-md border transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:before:absolute pointer-coarse:before:-inset-3.5 pointer-coarse:before:content-['']",
           encerrada
             ? "border-primary bg-primary text-primary-foreground"
             : "border-muted-foreground/40 hover:border-primary",
         )}
       >
-        {encerrada ? <Check size={12} weight="bold" aria-hidden /> : null}
+        {encerrada ? <Check size={12} weight="bold" aria-hidden="true" /> : null}
       </button>
 
       <div className="min-w-0 flex-1">
@@ -114,7 +114,7 @@ function Linha({
           <p className="mt-0.5 truncate text-xs text-muted-foreground">{tarefa.description}</p>
         ) : null}
 
-        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
+        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
           <span
             className={cn(
               "rounded-full px-2 py-0.5 font-medium",
@@ -123,7 +123,7 @@ function Linha({
           >
             {rotuloDaPrioridade[tarefa.priority]}
           </span>
-          <span className={cn("text-muted-foreground", atrasada && "font-semibold text-destructive")}>
+          <span className={cn("tabular-nums text-muted-foreground", atrasada && "font-semibold text-destructive")}>
             {tarefa.due_date
               ? new Date(tarefa.due_date).toLocaleString(tag, {
                   day: "2-digit",
@@ -135,7 +135,7 @@ function Linha({
           </span>
           {nomeDoResponsavel ? (
             <span className="flex items-center gap-1 text-muted-foreground">
-              <UserCircle size={12} aria-hidden />
+              <UserCircle size={12} aria-hidden="true" />
               {nomeDoResponsavel}
             </span>
           ) : null}
@@ -145,7 +145,7 @@ function Linha({
               className="flex min-w-0 max-w-[16rem] items-center gap-1 text-muted-foreground hover:text-foreground hover:underline"
               title={tarefa.lead.title}
             >
-              <Kanban size={12} aria-hidden className="shrink-0" />
+              <Kanban size={12} aria-hidden="true" className="shrink-0" />
               <span className="truncate">{tarefa.lead.title}</span>
             </Link>
           ) : null}
@@ -155,7 +155,7 @@ function Linha({
       {podeEditar ? (
         // Escondidas até o hover SÓ onde existe hover: no toque elas ficavam
         // invisíveis. Mesma regra de `components/kanban/KanbanCardActions.tsx`.
-        <div className="flex shrink-0 items-center gap-1 transition-opacity focus-within:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100">
+        <div className="flex shrink-0 items-center gap-1 transition-opacity duration-150 ease-out focus-within:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100">
           <Button
             variant="ghost"
             size="icon"
@@ -163,7 +163,7 @@ function Linha({
             aria-label={t("Editar a tarefa")}
             onClick={() => aoEditar(tarefa)}
           >
-            <PencilSimple size={14} aria-hidden />
+            <PencilSimple size={14} aria-hidden="true" />
           </Button>
           {/*
             Confirmação em DOIS TOQUES no lugar de `confirm()`, que era o do
@@ -175,7 +175,7 @@ function Linha({
             <Button
               variant="destructive"
               size="sm"
-              className="px-2 text-[11px] md:h-7"
+              className="px-2 text-xs md:h-7"
               disabled={ocupada}
               onClick={() => comBloqueio(() => aoApagar(tarefa))}
             >
@@ -190,7 +190,7 @@ function Linha({
               onClick={() => setConfirmando(true)}
               onBlur={() => setConfirmando(false)}
             >
-              <Trash size={14} aria-hidden />
+              <Trash size={14} aria-hidden="true" />
             </Button>
           )}
         </div>
@@ -247,7 +247,7 @@ export function ListaDeTarefas({
         <section key={grupo.faixa}>
           <h2
             className={cn(
-              "mb-1 px-3 text-xs font-semibold uppercase tracking-wider",
+              "mb-1.5 px-3 text-xs font-semibold",
               grupo.faixa === "atrasada" ? "text-destructive" : "text-muted-foreground",
             )}
           >

@@ -113,7 +113,7 @@ export function CapturasTab() {
   return (
     <div className="space-y-4 pt-4">
       <Card className="p-4">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div className="space-y-1">
             <label className="block text-xs text-muted-foreground" htmlFor="captura-busca">
               {t("Nome, telefone ou e-mail")}
@@ -135,14 +135,16 @@ export function CapturasTab() {
                 aria-label={t("Buscar")}
                 onClick={() => setBuscaAplicada(busca.trim())}
               >
-                <MagnifyingGlass />
+                <MagnifyingGlass aria-hidden="true" />
               </Button>
             </div>
           </div>
           <div className="space-y-1">
-            <label className="block text-xs text-muted-foreground">{t("Fonte")}</label>
+            <label className="block text-xs text-muted-foreground" htmlFor="captura-fonte">
+              {t("Fonte")}
+            </label>
             <Select value={fonte} onValueChange={setFonte}>
-              <SelectTrigger aria-label={t("Filtrar por fonte")}>
+              <SelectTrigger id="captura-fonte" aria-label={t("Filtrar por fonte")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -156,9 +158,11 @@ export function CapturasTab() {
             </Select>
           </div>
           <div className="space-y-1">
-            <label className="block text-xs text-muted-foreground">{t("Resultado")}</label>
+            <label className="block text-xs text-muted-foreground" htmlFor="captura-desfecho">
+              {t("Resultado")}
+            </label>
             <Select value={desfecho} onValueChange={setDesfecho}>
-              <SelectTrigger aria-label={t("Filtrar por resultado")}>
+              <SelectTrigger id="captura-desfecho" aria-label={t("Filtrar por resultado")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -179,6 +183,7 @@ export function CapturasTab() {
               type="datetime-local"
               value={de}
               onChange={(e) => setDe(e.target.value)}
+              className="tabular-nums"
             />
           </div>
           <div className="space-y-1">
@@ -190,6 +195,7 @@ export function CapturasTab() {
               type="datetime-local"
               value={ate}
               onChange={(e) => setAte(e.target.value)}
+              className="tabular-nums"
             />
           </div>
         </div>
@@ -224,7 +230,7 @@ export function CapturasTab() {
         <div className="flex justify-center pt-10">
           <Card className="max-w-md">
             <CardContent className="space-y-3 pt-6 text-center">
-              <Tray className="mx-auto h-10 w-10 text-accent" />
+              <Tray aria-hidden="true" className="mx-auto h-10 w-10 text-accent" />
               <p className="text-sm text-muted-foreground">
                 {temFiltro
                   ? t("Nenhuma captação com esses filtros. Tente ampliar o período.")
@@ -261,11 +267,15 @@ export function CapturasTab() {
                     // célula — que é justamente o que torna uma tabela legível
                     // sem enxergar. Quem carrega o papel de botão é a primeira
                     // célula, que também é o alvo de teclado.
-                    <TableRow key={row.id} className="cursor-pointer" onClick={() => setAberta(row)}>
+                    <TableRow
+                      key={row.id}
+                      className="cursor-pointer transition-colors duration-150 ease-out hover:bg-surface-elevated/60"
+                      onClick={() => setAberta(row)}
+                    >
                       <TableCell className="max-w-[220px] truncate font-medium">
                         <button
                           type="button"
-                          className="text-left underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                          className="rounded-sm text-left underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                           onClick={(e) => {
                             e.stopPropagation();
                             setAberta(row);
@@ -274,16 +284,16 @@ export function CapturasTab() {
                           {identidade(row, t)}
                         </button>
                       </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
+                      <TableCell className="text-sm text-muted-foreground tabular-nums">
                         {row.captured_phone ?? row.captured_email ?? "—"}
                       </TableCell>
                       <TableCell className="max-w-[160px] truncate text-sm text-muted-foreground">
                         {row.source_name}
                       </TableCell>
-                      <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
-                        {w.data} <span className="tabular-nums">{w.hora}</span>
+                      <TableCell className="whitespace-nowrap text-sm text-muted-foreground tabular-nums">
+                        {w.data} {w.hora}
                       </TableCell>
-                      <TableCell className="max-w-[200px] truncate text-sm text-muted-foreground">
+                      <TableCell className="max-w-[200px] truncate text-sm text-muted-foreground tabular-nums">
                         {row.origin ?? row.remote_ip ?? "—"}
                       </TableCell>
                       <TableCell>

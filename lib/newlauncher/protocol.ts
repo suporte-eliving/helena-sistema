@@ -255,6 +255,7 @@ export function stageSlugPorVencimento(
 
 export const newLauncherConfigPatchSchema = z
   .object({
+    expected_updated_at: z.string().min(1).max(64).nullable().optional(),
     enabled: z.boolean().optional(),
     base_url: z
       .string()

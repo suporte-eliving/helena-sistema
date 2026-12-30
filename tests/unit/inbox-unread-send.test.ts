@@ -3,6 +3,7 @@
  * da fn_mark_conversation_message, que o handler não chama.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type * as ClienteWaha from "@/lib/waha/client";
 
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
@@ -20,17 +21,27 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => {}) }));
 
+// O adaptador, a resolução do contato e a confirmação do handler são reais.
+// Só os métodos que falariam com o servidor de mensagens ficam no teste.
+const transporte = vi.hoisted(() => ({
+  checkContactExists: vi.fn(async (_sessao: string, numero: string) =>
+    ({ numberExists: true, chatId: `${numero}@c.us` })),
+  sendMessage: vi.fn(async () => ({ id: "mensagem-ficticia" })),
+  sendSeen: vi.fn(async () => undefined),
+}));
+vi.mock("@/lib/waha/client", async (original) => ({
+  ...(await original<typeof ClienteWaha>()),
+  getWahaClient: () => transporte,
+}));
+
 const ctx: HandlerCtx = { organization_id: ORG, actor: { type: "user", id: USER }, requestId: "req-1" };
 
 describe("sendMessageHandler — unread zera ao responder", () => {
   afterEach(() => {
-    vi.unstubAllEnvs();
+    vi.clearAllMocks();
   });
 
   it("atualiza unread_count_for_assignee = 0 junto com last_outbound_at", async () => {
-    vi.stubEnv("WAHA_API_BASE_URL", "http://localhost:3030");
-    vi.stubEnv("WAHA_API_KEY", "hash123");
-
     const { supabase, capturas } = criarDubleDoHandler({
       conversation: {
         id: CONV,
@@ -49,6 +60,8 @@ describe("sendMessageHandler — unread zera ao responder", () => {
       ctx,
       { conversation_id: CONV, type: "text", body: "oi" } as SendMessageInput,
     );
+    expect(transporte.sendMessage).toHaveBeenCalledTimes(1);
+    expect(transporte.sendMessage).toHaveBeenCalledWith("default", expect.stringMatching(/@c\.us$/), "oi", null);
 
     expect(capturas.patches.conversations?.at(-1)).toMatchObject({
       unread_count_for_assignee: 0,
@@ -67,8 +80,6 @@ describe("sendMessageHandler — unread zera ao responder", () => {
   });
 
   it("⭐ a resposta zera a ESPERA da Fila: `awaiting_since` = último inbound (issue #990)", async () => {
-    vi.stubEnv("WAHA_API_BASE_URL", "http://localhost:3030");
-    vi.stubEnv("WAHA_API_KEY", "hash123");
     const ULTIMO_INBOUND = "2026-09-18T10:05:00.000Z";
 
     const { supabase, capturas } = criarDubleDoHandler({
@@ -90,6 +101,8 @@ describe("sendMessageHandler — unread zera ao responder", () => {
       ctx,
       { conversation_id: CONV, type: "text", body: "oi" } as SendMessageInput,
     );
+    expect(transporte.sendMessage).toHaveBeenCalledTimes(1);
+    expect(transporte.sendMessage).toHaveBeenCalledWith("default", expect.stringMatching(/@c\.us$/), "oi", null);
 
     // A régua da espera da Fila é `awaiting_since`, e a resposta humana produz o
     // MESMO valor que `fn_reply_record_receipt` grava no caminho do banco. Sem

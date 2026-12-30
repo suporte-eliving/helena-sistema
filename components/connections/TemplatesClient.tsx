@@ -44,7 +44,7 @@ function Preview({ preview }: { preview: TemplatePreview }) {
   const partes = preview.text.split(/(\{\{\w+\}\})/g);
   return (
     <div className="flex flex-col gap-0.5">
-      <span className="text-xs uppercase tracking-wide text-muted-foreground">
+      <span className="text-xs font-medium text-muted-foreground">
         {t(preview.onde)}
       </span>
       <p className="whitespace-pre-wrap text-sm leading-relaxed">
@@ -102,15 +102,18 @@ function LinkDaMidia({ tpl, slot }: { tpl: TemplateView; slot: TemplateSlotView 
 
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-xs uppercase tracking-wide text-muted-foreground">
+      <label htmlFor={id} className="text-xs font-medium text-muted-foreground">
         {t(slot.onde)} · {slot.expects}
       </label>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Input
           id={id}
           type="url"
           inputMode="url"
           placeholder="https://"
+          aria-invalid={linkInvalido}
+          aria-describedby={`${id}-ajuda`}
+          className="min-w-0 flex-1"
           value={valor}
           onChange={(e) => setValor(e.target.value)}
           disabled={salvar.isPending}
@@ -130,11 +133,11 @@ function LinkDaMidia({ tpl, slot }: { tpl: TemplateView; slot: TemplateSlotView 
         </Button>
       </div>
       {linkInvalido ? (
-        <span className="text-xs text-destructive" role="status">
+        <span id={`${id}-ajuda`} className="text-xs text-destructive" role="status">
           {t("Use um link público que comece com https://")}
         </span>
       ) : (
-        <span className="text-xs text-muted-foreground">
+        <span id={`${id}-ajuda`} className="text-xs text-muted-foreground">
           {salvo
             ? t("Link salvo: o painel do modelo na conversa já vem preenchido com ele.")
             : t("Link público (https) do arquivo. Salvo aqui, o painel do modelo na conversa já vem preenchido.")}
@@ -256,12 +259,12 @@ export function TemplatesClient() {
   return (
     <div className="flex flex-col gap-4" data-testid="templates-root">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <p className="min-w-0 break-words text-sm text-muted-foreground">
+        <p className="min-w-0 break-words text-sm text-muted-foreground tabular-nums">
           {t("Espelho da conta")} <span className="font-mono text-xs">{waba}</span> ·{" "}
           {templates.length} {t("template(s)")}
         </p>
         <div className="flex flex-wrap gap-2">
-          <Button onClick={sincronizar} disabled={sync.isPending} data-testid="btn-sync">
+          <Button variant="outline" onClick={sincronizar} disabled={sync.isPending} data-testid="btn-sync">
             {sync.isPending ? t("Sincronizando…") : t("Sincronizar com a Meta")}
           </Button>
           <Button
@@ -315,7 +318,7 @@ export function TemplatesClient() {
                     {tpl.category}
                   </Badge>
                 ) : null}
-                <span className="ml-auto text-xs text-muted-foreground">
+                <span className="ml-auto text-xs text-muted-foreground tabular-nums">
                   {tpl.slots.length === 0
                     ? t("sem parâmetros")
                     : `${tpl.slots.length} ${t("parâmetro(s)")}`}
@@ -350,7 +353,7 @@ export function TemplatesClient() {
                         />
                       ) : (
                         <div key={`m:${s.onde}:${i}`} className="flex flex-col gap-0.5">
-                          <span className="text-xs uppercase tracking-wide text-muted-foreground">
+                          <span className="text-xs font-medium text-muted-foreground">
                             {t(s.onde)} · {s.expects}
                           </span>
                           <span className="text-sm text-muted-foreground">
@@ -369,7 +372,7 @@ export function TemplatesClient() {
               {tpl.daConexao ? (
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <Button variant="outline" size="sm" onClick={() => abrirEdicao(tpl)}>
-                    <PencilSimple size={14} className="mr-1.5" aria-hidden />
+                    <PencilSimple size={14} className="mr-1.5" aria-hidden="true" />
                     {t("Editar")}
                   </Button>
                   <Button
@@ -378,7 +381,7 @@ export function TemplatesClient() {
                     className="text-destructive hover:text-destructive"
                     onClick={() => setApagando({ name: tpl.name, language: tpl.language, usos: null })}
                   >
-                    <Trash size={14} className="mr-1.5" aria-hidden />
+                    <Trash size={14} className="mr-1.5" aria-hidden="true" />
                     {t("Apagar")}
                   </Button>
                 </div>

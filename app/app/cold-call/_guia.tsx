@@ -61,7 +61,7 @@ export function GuiaDoColdCall({ aoFechar }: { aoFechar: () => void }) {
         <ol className="flex flex-col gap-3">
           {PASSOS.map((passo, i) => (
             <li key={passo.titulo} className="flex gap-3">
-              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-bold text-accent-foreground">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-bold text-accent-foreground tabular-nums">
                 {i + 1}
               </span>
               <div className="min-w-0 flex-1 pt-0.5">
@@ -70,7 +70,7 @@ export function GuiaDoColdCall({ aoFechar }: { aoFechar: () => void }) {
                 {passo.link && (
                   <a
                     href={passo.link.href}
-                                        className="mt-1 inline-block text-sm font-medium text-accent hover:underline"
+                    className="mt-1 inline-block rounded-sm text-sm font-medium text-accent underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {t(passo.link.rotulo)}
                   </a>
@@ -85,7 +85,7 @@ export function GuiaDoColdCall({ aoFechar }: { aoFechar: () => void }) {
           data-testid="status-do-canal-de-voz"
         >
           {t("Canal de voz")}:{" "}
-          <strong className={conectado ? "text-accent" : "text-warning"}>
+          <strong className={conectado ? "text-accent" : "text-warning-fg"}>
             {conectado ? t("conectado") : t("aguardando o número ser conectado")}
           </strong>
         </p>

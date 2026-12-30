@@ -5,6 +5,7 @@ import type { NextRequest } from "next/server";
 import { origemLocalDosCabecalhos } from "@/lib/agenda/google/config";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { invalidarUsuario } from "@/lib/auth/cache-curto";
 import { requireRole } from "@/lib/auth/require-role";
 import { SocialError } from "@/lib/channels/social/client";
 import {
@@ -315,14 +316,25 @@ export async function PUT(req: NextRequest) {
       normalizedE164 = candidate;
     }
 
-    const { error: memberErr } = await admin
-      .from("user_organizations")
-      .update({ whatsapp_e164: normalizedE164 })
-      .eq("organization_id", authz.org.orgId)
-      .eq("user_id", authz.user.id)
-      .is("revoked_at", null);
+    // Sem resposta, a alteração do número pode ter sido gravada mesmo assim.
+    let gravacao;
+    invalidarUsuario(authz.user.id);
+    try {
+      gravacao = await admin
+        .from("user_organizations")
+        .update({ whatsapp_e164: normalizedE164 })
+        .eq("organization_id", authz.org.orgId)
+        .eq("user_id", authz.user.id)
+        .is("revoked_at", null)
+        .select("user_id")
+        .maybeSingle();
+    } finally {
+      invalidarUsuario(authz.user.id);
+      limparCacheDoNumeroInterno();
+    }
+    const { data: membro, error: memberErr } = gravacao;
 
-    if (memberErr) {
+    if (memberErr || membro?.user_id !== authz.user.id) {
       return fail(
         "internal_error",
         "Não foi possível atualizar seu WhatsApp de aprovação rápida.",
@@ -331,7 +343,6 @@ export async function PUT(req: NextRequest) {
       );
     }
 
-    limparCacheDoNumeroInterno();
     await audit({
       action: "team.whatsapp_updated",
       actorUserId: authz.user.id,

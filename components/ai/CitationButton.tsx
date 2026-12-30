@@ -21,7 +21,7 @@ export function CitationButton({ citations, messageId, className }: Props) {
         onClick={() => setOpen(true)}
         aria-label={t("Mostrar citações da resposta")}
         className={
-          "inline-flex items-center justify-center rounded-full p-1 opacity-70 transition hover:opacity-100 " +
+          "inline-flex items-center justify-center rounded-full p-1 opacity-70 transition-opacity duration-150 ease-out hover:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring " +
           (className ?? "")
         }
       >

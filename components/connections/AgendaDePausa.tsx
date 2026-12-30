@@ -190,6 +190,7 @@ export function AgendaDePausa({ canais }: { canais: CanalDaLista[] }) {
             <Input
               id="agenda-inicio"
               type="datetime-local"
+              className="tabular-nums"
               value={inicio}
               disabled={!fuso}
               onChange={(e) => setInicio(e.target.value)}
@@ -200,6 +201,7 @@ export function AgendaDePausa({ canais }: { canais: CanalDaLista[] }) {
             <Input
               id="agenda-fim"
               type="datetime-local"
+              className="tabular-nums"
               value={fim}
               disabled={!fuso}
               onChange={(e) => setFim(e.target.value)}
@@ -216,9 +218,9 @@ export function AgendaDePausa({ canais }: { canais: CanalDaLista[] }) {
             </p>
           )}
           <div className="grid gap-1.5">
-            <Label>{t("Escopo")}</Label>
+            <Label htmlFor="agenda-escopo">{t("Escopo")}</Label>
             <Select value={escopo} onValueChange={setEscopo}>
-              <SelectTrigger>
+              <SelectTrigger id="agenda-escopo">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -239,7 +241,7 @@ export function AgendaDePausa({ canais }: { canais: CanalDaLista[] }) {
             <ul className="grid gap-1.5">
               {vivas.map((a) => (
                 <li key={a.id} className="flex items-center justify-between gap-2 text-sm">
-                  <span>
+                  <span className="tabular-nums">
                     {quando.format(new Date(a.starts_at))} — {quando.format(new Date(a.ends_at))} · {alvoDa(a)}
                     {a.status === "running" ? ` · ${t("Em andamento")}` : ""}
                   </span>

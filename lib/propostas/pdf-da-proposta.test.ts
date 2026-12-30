@@ -43,12 +43,12 @@ function propostaBase(slug: string | null): PropostaParaPdf {
   };
 }
 
-function montarAdmin() {
+function montarAdmin(opcoes: { falhaItens?: boolean; falhaContato?: boolean; semPreco?: boolean; total?: number | null } = {}) {
   return {
     from: vi.fn((tabela: string) => {
       if (tabela === "crm_proposal_items") {
         return {
-          select: () => ({
+          select: (_colunas: string, config?: { count?: string }) => ({
             eq: () => ({
               eq: () => ({
                 order: async () => ({
@@ -56,12 +56,13 @@ function montarAdmin() {
                     {
                       descricao: "Site institucional",
                       quantidade: 1,
-                      preco_unitario_cents: 350000,
+                      preco_unitario_cents: opcoes.semPreco ? null : 350000,
                       desconto_cents: 0,
                       product_id: null,
                     },
                   ],
-                  error: null,
+                  count: config?.count === "exact" ? (opcoes.total === undefined ? 1 : opcoes.total) : null,
+                  error: opcoes.falhaItens ? { message: "leitura incompleta" } : null,
                 }),
               }),
             }),
@@ -75,7 +76,7 @@ function montarAdmin() {
               eq: () => ({
                 maybeSingle: async () => ({
                   data: { name: "Maria", display_name: "Maria", email: null, phone_number: null },
-                  error: null,
+                  error: opcoes.falhaContato ? { message: "contato indisponível" } : null,
                 }),
               }),
             }),
@@ -155,4 +156,43 @@ describe("montarPdfDaProposta", () => {
     if (!comOpcao.ok) expect(comOpcao.motivo).toContain("modelo da proposta");
     expect(mocks.renderDocumentoPdf).not.toHaveBeenCalled();
   });
+});
+
+describe("integridade do PDF", () => {
+  it.each([true, false])("não gera o PDF após erro de leitura de itens ou destinatário, prévia %s", async (previa) => {
+    for (const falha of [{ falhaItens: true }, { falhaContato: true }]) {
+      const resposta = await montarPdfDaProposta(montarAdmin(falha) as never, ORG_ID, propostaBase("site"), {
+        numero: 1, ano: 2026, previa, permitirPendencias: previa, t: (s) => s,
+      });
+      expect(resposta.ok).toBe(false);
+      expect(mocks.renderDocumentoPdf).not.toHaveBeenCalled();
+    }
+  });
+
+  it("recusa o documento quando o total lido é de outra edição dos itens", async () => {
+    const proposta = { ...propostaBase("site"), total_cents: 1 };
+    const resposta = await montarPdfDaProposta(montarAdmin() as never, ORG_ID, proposta, {
+      numero: 1, ano: 2026, t: (s) => s,
+    });
+    expect(resposta.ok).toBe(false);
+    expect(mocks.renderDocumentoPdf).not.toHaveBeenCalled();
+  });
+
+  it("só permite preço pendente na prévia e mantém o valor nulo", async () => {
+    const proposta = { ...propostaBase("site"), total_cents: 0 };
+    const admin = montarAdmin({ semPreco: true }) as never;
+    const opcoes = { numero: null, ano: null, t: (s: string) => s };
+    expect((await montarPdfDaProposta(admin, ORG_ID, proposta, opcoes)).ok).toBe(false);
+    expect(mocks.renderDocumentoPdf).not.toHaveBeenCalled();
+    expect((await montarPdfDaProposta(admin, ORG_ID, proposta, { ...opcoes, permitirPendencias: true })).ok).toBe(true);
+    expect(mocks.renderDocumentoPdf.mock.calls[0][0].itens[0].precoUnitarioCents).toBeNull();
+  });
+});
+
+it.each([null, 2])("não emite PDF sem a lista completa, mesmo se a soma fechar (contagem %s)", async (total) => {
+  const resposta = await montarPdfDaProposta(montarAdmin({ total }) as never, ORG_ID, propostaBase("site"), {
+    numero: 1, ano: 2026, t: (s) => s,
+  });
+  expect(resposta.ok).toBe(false);
+  expect(mocks.renderDocumentoPdf).not.toHaveBeenCalled();
 });

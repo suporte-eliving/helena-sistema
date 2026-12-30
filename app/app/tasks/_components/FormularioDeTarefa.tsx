@@ -169,6 +169,8 @@ export function FormularioDeTarefa({
               value={titulo}
               onChange={(e) => setTitulo(e.target.value)}
               placeholder={t("Ex.: ligar de volta para fechar a proposta")}
+              aria-invalid={erro && !titulo.trim() ? true : undefined}
+              aria-describedby={erro ? "tarefa-form-erro" : undefined}
               autoFocus
             />
           </div>
@@ -185,7 +187,7 @@ export function FormularioDeTarefa({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="tarefa-dia">{t("Prazo")}</Label>
               <Input
@@ -207,7 +209,7 @@ export function FormularioDeTarefa({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="tarefa-prioridade">{t("Prioridade")}</Label>
               <Select
@@ -275,7 +277,11 @@ export function FormularioDeTarefa({
           </div>
 
           {erro ? (
-            <p role="alert" className="rounded-md bg-destructive/10 p-2 text-xs font-medium text-destructive">
+            <p
+              id="tarefa-form-erro"
+              role="alert"
+              className="rounded-md bg-destructive/10 p-2 text-xs font-medium text-destructive"
+            >
               {erro}
             </p>
           ) : null}

@@ -130,7 +130,7 @@ export function AlertasDoAviso({ avisos }: { avisos: AvisoDaTela[] }) {
                 : "border-border bg-muted/40"
             }`}
           >
-            <Icone className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" weight="duotone" />
+            <Icone className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" weight="duotone" aria-hidden="true" />
             <div className="space-y-1">
               <p className="text-sm font-medium">
                 {t(comandos ? DESCARTE_COM_COMANDOS.titulo : TITULO_DO_ESTADO[aviso.codigo])}
@@ -140,7 +140,7 @@ export function AlertasDoAviso({ avisos }: { avisos: AvisoDaTela[] }) {
               </p>
 
               {aviso.codigo === "aquecimento" ? (
-                <p className="text-xs font-medium" data-testid="aquecimento-de-hoje">
+                <p className="text-xs font-medium tabular-nums" data-testid="aquecimento-de-hoje">
                   {t("Hoje")}: {numero(aviso.dados?.enviadosHoje) ?? 0} /{" "}
                   {numero(aviso.dados?.teto) ?? 0} {t("mensagens neste número")}
                   {typeof aviso.dados?.fimEm === "string" ? (
@@ -154,7 +154,7 @@ export function AlertasDoAviso({ avisos }: { avisos: AvisoDaTela[] }) {
               ) : null}
 
               {aviso.codigo === "descarte_acontecendo" ? (
-                <p className="text-xs font-medium" data-testid="descarte-de-hoje">
+                <p className="text-xs font-medium tabular-nums" data-testid="descarte-de-hoje">
                   {numero(aviso.dados?.ignoradas) ?? 0} {t("mensagens já foram ignoradas")}
                   {typeof aviso.dados?.ultimaEm === "string" ? (
                     <>
@@ -169,10 +169,10 @@ export function AlertasDoAviso({ avisos }: { avisos: AvisoDaTela[] }) {
               {href && rotulo ? (
                 <Link
                   href={href}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                  className="inline-flex items-center gap-1 rounded-sm text-xs font-medium text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {t(rotulo)}
-                  <ArrowSquareOut className="h-3 w-3" />
+                  <ArrowSquareOut className="h-3 w-3" aria-hidden="true" />
                 </Link>
               ) : null}
             </div>

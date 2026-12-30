@@ -2,7 +2,7 @@
  * A CONTA DE UMA EMPRESA — onde o par de tokens do Codex mora, quem lê e quem
  * renova. Substitui a gravação por INSTALAÇÃO em `platform_config`
  * (`OPENAI_CODEX_TOKENS`), que deixou de existir pela decisão do mantenedor
- * (PR #1672): **uma conta ChatGPT por empresa**.
+ * (PR #1672): **um cofre por empresa**, com conta principal e contas adicionais cifradas.
  *
  * ─── Onde a conta fica ─────────────────────────────────────────────────────
  *
@@ -29,6 +29,7 @@
  * provider. Nada decifra o JSON dos tokens e o manda como chave de API.
  */
 import { byteaToBuffer, decryptKey } from "@/lib/crypto/aes_gcm";
+import { adicionarContaDaAssinatura, selecionarContaDaAssinatura } from "./contas-da-assinatura";
 import { guardarCredencialDoLogin, rotacionarCredencial } from "@/lib/ai/credenciais/guardar";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
@@ -45,7 +46,7 @@ import type { createAdminClient } from "@/lib/supabase/admin";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
-/** O rótulo da linha — fixo, porque é uma por empresa. */
+/** O rótulo do cofre — fixo; o vínculo dos agentes não muda ao selecionar conta. */
 export const ROTULO_DO_LOGIN_CODEX = "Assinatura do ChatGPT";
 
 /**
@@ -59,15 +60,16 @@ export const ROTULO_DO_LOGIN_CODEX = "Assinatura do ChatGPT";
 export const JANELA_DA_TRAVA_MS = 30_000;
 
 /** Uma linha de login desta empresa, ou `null`. */
-async function linhaDoLogin(admin: Admin, orgId: string): Promise<{ id: string } | null> {
-  const { data } = await admin
+async function linhaDoLogin(admin: Admin, orgId: string): Promise<{ id: string; updated_at?: string } | null> {
+  const { data, error } = await admin
     .from("ai_provider_credentials")
-    .select("id")
+    .select("id, updated_at")
     .eq("organization_id", orgId)
     .eq("provider", PROVEDOR_POR_ASSINATURA)
     .eq("is_active", true)
     .maybeSingle();
-  return (data as { id: string } | null) ?? null;
+  if (error) throw new Error("cofre_indisponivel");
+  return (data as { id: string; updated_at?: string } | null) ?? null;
 }
 
 export type ResultadoDeGuardarLogin =
@@ -88,12 +90,24 @@ export async function guardarLoginCodex(p: {
   orgId: string;
   userId: string;
   tokens: TokensDoCodex;
+  preservarContas?: boolean;
+  selecionarConta?: string;
   requestId?: string;
 }): Promise<ResultadoDeGuardarLogin> {
   if (!(await moduloLigado(p.admin, "login_codex"))) {
     return { ok: false, motivo: "modulo_desligado" };
   }
-  const segredo = JSON.stringify(p.tokens);
+  const existente = await linhaDoLogin(p.admin, p.orgId).catch(() => undefined);
+  if (existente === undefined) return { ok: false, motivo: "banco" };
+  const atual = existente ? await lerLoginCodex({ ...p, credentialId: existente.id }) : null;
+  // Uma leitura que falhou não autoriza descartar as outras contas cifradas.
+  if (existente && (!atual || !existente.updated_at)) return { ok: false, motivo: "banco" };
+  const tokens = p.selecionarConta
+    ? atual && selecionarContaDaAssinatura(atual, p.selecionarConta)
+    : p.preservarContas || atual?.contasSalvas?.length
+      ? adicionarContaDaAssinatura(atual, p.tokens) : p.tokens;
+  if (!tokens) return { ok: false, motivo: "banco" };
+  const segredo = JSON.stringify(tokens);
   // O `provider` entra DENTRO do literal do argumento, e não numa variável
   // intermediária: sem contexto, o TypeScript alargaria o literal para `string`
   // e a chamada perderia o tipo da união de provedores com chave.
@@ -106,12 +120,12 @@ export async function guardarLoginCodex(p: {
     ...(p.requestId ? { requestId: p.requestId } : {}),
   };
 
-  const existente = await linhaDoLogin(p.admin, p.orgId);
   const r = existente
     ? await rotacionarCredencial({
         ...comum,
         provider: PROVEDOR_POR_ASSINATURA,
         credentialId: existente.id,
+        atualizadoEmEsperado: existente.updated_at,
       })
     : await guardarCredencialDoLogin(comum);
 
@@ -129,17 +143,20 @@ export async function guardarLoginCodex(p: {
 export async function lerLoginCodex(p: {
   admin: Admin;
   orgId: string;
+  /** Em reserva, só a linha autorizada na configuração da instalação. */
+  credentialId?: string;
 }): Promise<TokensDoCodex | null> {
   try {
     if (!(await moduloLigado(p.admin, "login_codex"))) return null;
-    const { data } = await p.admin
+    let consulta = p.admin
       .from("ai_provider_credentials")
       .select("api_key_encrypted, api_key_iv, api_key_tag, validated_at, is_active")
       .eq("organization_id", p.orgId)
       .eq("provider", PROVEDOR_POR_ASSINATURA)
-      .eq("is_active", true)
-      .maybeSingle();
-    if (!data?.validated_at) return null;
+      .eq("is_active", true);
+    if (p.credentialId) consulta = consulta.eq("id", p.credentialId);
+    const { data, error } = await consulta.maybeSingle();
+    if (error || !data?.validated_at) return null;
     const bruto = decryptKey({
       ciphertext: byteaToBuffer(data.api_key_encrypted),
       iv: byteaToBuffer(data.api_key_iv),
@@ -154,6 +171,7 @@ export async function lerLoginCodex(p: {
       !json.scopes.includes("chatgpt.tokens.use.direct")
     ) return null;
     return {
+      ...(Array.isArray(json.contasSalvas) ? { contasSalvas: json.contasSalvas } : {}),
       access_token: json.access_token,
       refresh_token: json.refresh_token,
       client_id: json.client_id,
@@ -248,16 +266,19 @@ export async function renovarComTravaDeBanco(p: {
   const limite = new Date(Date.now() - JANELA_DA_TRAVA_MS).toISOString();
 
   // A APROPRIAÇÃO: só vence quem encontra a linha com `updated_at` antigo.
-  const { data: ganha } = await p.admin
+  const instanteDaTrava = new Date().toISOString();
+  let disputa = p.admin
     .from("ai_provider_credentials")
-    .update({ updated_at: new Date().toISOString() })
+    .update({ updated_at: instanteDaTrava })
     .eq("id", p.credentialId)
     .eq("organization_id", p.orgId)
-    .lt("updated_at", limite)
-    .select("id")
-    .maybeSingle();
+    .lt("updated_at", limite);
+  if (atualizadoEm) disputa = disputa.eq("updated_at", atualizadoEm);
+  const { data: ganha } = await disputa.select("id, updated_at").maybeSingle();
   if (!ganha) return { ok: false, motivo: "em_curso" };
 
+  // O banco pode normalizar o horário ao gravar.
+  const versaoDaTrava = ganha.updated_at ?? instanteDaTrava;
   let renovados: TokensDoCodex;
   try {
     const atuais = decryptKey({
@@ -283,6 +304,7 @@ export async function renovarComTravaDeBanco(p: {
     });
     renovados = {
       ...renovados,
+      ...(Array.isArray(json.contasSalvas) ? { contasSalvas: json.contasSalvas } : {}),
       client_id: renovados.client_id ?? json.client_id,
       ...(renovados.id_token ? {} : typeof json.id_token === "string" ? { id_token: json.id_token } : {}),
       ...(renovados.subject ? {} : typeof json.subject === "string" ? { subject: json.subject } : {}),
@@ -323,7 +345,8 @@ export async function renovarComTravaDeBanco(p: {
         validation_error: `renovacao_recusada:${motivoDetalhe}`,
       })
       .eq("id", p.credentialId)
-      .eq("organization_id", p.orgId);
+      .eq("organization_id", p.orgId)
+      .eq("updated_at", versaoDaTrava);
     // Só o rótulo: a mensagem do provedor pode carregar o refresh_token
     // recusado, e log não é lugar de segredo. Nada de access_token, nada de
     // cabeçalho de autorização.
@@ -344,6 +367,7 @@ export async function renovarComTravaDeBanco(p: {
     apiKey: JSON.stringify(renovados),
     label: ROTULO_DO_LOGIN_CODEX,
     manterModelos: true,
+    atualizadoEmEsperado: versaoDaTrava,
   });
   if (!gravado.ok) {
     // A troca com o provedor deu certo e a gravação não: o motivo tem nome
@@ -378,9 +402,10 @@ export async function renovarComTravaDeBanco(p: {
 export async function renovarAssinaturaNoTurno(p: {
   admin: Admin;
   orgId: string;
+  credentialId?: string;
 }): Promise<ResultadoDaRenovacao> {
-  const linha = await linhaDoLogin(p.admin, p.orgId);
-  if (linha === null) return { ok: false, motivo: "nao_encontrada" };
+  const linha = await linhaDoLogin(p.admin, p.orgId).catch(() => null);
+  if (linha === null || (p.credentialId && p.credentialId !== linha.id)) return { ok: false, motivo: "nao_encontrada" };
   return renovarComTravaDeBanco({
     admin: p.admin,
     orgId: p.orgId,
@@ -419,6 +444,7 @@ export async function renovarAssinaturaNoTurno(p: {
 export async function lerLoginCodexRenovandoSeProxima(p: {
   admin: Admin;
   orgId: string;
+  credentialId?: string;
   /** Só para teste: o relógio da janela de renovação. */
   agora?: number;
 }): Promise<TokensDoCodex | null> {
@@ -430,7 +456,8 @@ export async function lerLoginCodexRenovandoSeProxima(p: {
   // gravado na rotação é quem fecha a janela daquele par.
   if (!precisaRenovar(tokens, p.agora)) return tokens;
 
-  const linha = await linhaDoLogin(p.admin, p.orgId);
+  const linha = await linhaDoLogin(p.admin, p.orgId).catch(() => null);
+  if (p.credentialId && p.credentialId !== linha?.id) return null;
   if (linha === null) return tokens;
 
   let renovados: TokensDoCodex | null = null;

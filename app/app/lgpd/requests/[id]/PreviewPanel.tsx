@@ -49,7 +49,7 @@ export function PreviewPanel({ requestId }: PreviewPanelProps) {
         onClick={() => setOpen(true)}
         className="gap-2"
       >
-        <Eye size={16} aria-hidden />
+        <Eye size={16} aria-hidden="true" />
         {t("Pré-visualizar dados")}
       </Button>
 
@@ -57,7 +57,7 @@ export function PreviewPanel({ requestId }: PreviewPanelProps) {
         <DialogContent className="max-h-[80vh] max-w-xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <ChartBar size={18} aria-hidden />
+              <ChartBar size={18} aria-hidden="true" />
               {t("Prévia de dados do titular")}
             </DialogTitle>
           </DialogHeader>
@@ -65,7 +65,7 @@ export function PreviewPanel({ requestId }: PreviewPanelProps) {
           {isLoading && (
             <div className="space-y-3">
               <Skeleton className="h-4 w-32" />
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {Array.from({ length: 6 }).map((_, i) => (
                   <Skeleton key={i} className="h-16 w-full rounded-lg" />
                 ))}
@@ -74,8 +74,11 @@ export function PreviewPanel({ requestId }: PreviewPanelProps) {
           )}
 
           {error && (
-            <div className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">
-              <Warning size={16} aria-hidden />
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-md border border-error/30 bg-error-bg px-3 py-2 text-sm text-error-fg"
+            >
+              <Warning size={16} aria-hidden="true" />
               {t("Falha ao carregar prévia.")}
             </div>
           )}
@@ -83,7 +86,10 @@ export function PreviewPanel({ requestId }: PreviewPanelProps) {
           {preview && (
             <div className="space-y-4">
               {preview.no_local_footprint && (
-                <div className="rounded-md border border-yellow-200 bg-yellow-50 px-3 py-2 text-sm text-yellow-800 dark:border-yellow-800 dark:bg-yellow-950/40 dark:text-yellow-300">
+                <div
+                  role="status"
+                  className="rounded-md border border-warning/30 bg-warning-bg px-3 py-2 text-sm text-warning-fg"
+                >
                   {t("Nenhum dado local encontrado para este titular.")}
                 </div>
               )}
@@ -108,7 +114,7 @@ export function PreviewPanel({ requestId }: PreviewPanelProps) {
               )}
 
               {/* Counts grid */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {(Object.entries(preview.counts) as [keyof LgpdPreviewCounts, number][]).map(
                   ([key, value]) => (
                     <Card key={key} className="py-3">
@@ -129,6 +135,7 @@ export function PreviewPanel({ requestId }: PreviewPanelProps) {
               <Button
                 variant="ghost"
                 size="sm"
+                aria-expanded={showSample}
                 onClick={() => setShowSample((v) => !v)}
                 className="w-full text-xs"
               >
@@ -152,7 +159,7 @@ export function PreviewPanel({ requestId }: PreviewPanelProps) {
                 </div>
               )}
 
-              <p className="text-center text-xs text-muted-foreground">
+              <p className="text-center text-xs tabular-nums text-muted-foreground">
                 {t("Gerado em")} {new Date(preview.generated_at).toLocaleString(tagDoIdioma)} · PII{" "}
                 {t("mascarada")} · CPF {t("não exibido")}
               </p>

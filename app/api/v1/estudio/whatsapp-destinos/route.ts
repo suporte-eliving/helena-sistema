@@ -7,6 +7,7 @@ import type { Actor } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { acaoDoEstudio, resultadoDoEnvio } from "@/lib/messaging/recibo-do-canal";
 import { requireRole } from "@/lib/auth/require-role";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import { marcaDaSaida } from "@/lib/branding/saida";
@@ -391,6 +392,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     message_id: string | null;
     status: string;
     error: string | null;
+    confirmation_required?: boolean;
   }> = [];
 
   for (const convId of conversationIds) {
@@ -449,7 +451,17 @@ export async function POST(req: NextRequest): Promise<Response> {
         },
       );
 
-      if (temUsuarioHumano && actor.type === "user") {
+      const resultado = resultadoDoEnvio(mensagem, convId);
+      if (resultado === "invalido") {
+        results.push({
+          conversation_id: convId, ok: false, message_id: null, status: "pending", confirmation_required: true,
+          error: t("Não foi possível confirmar o envio. Confira a conversa antes de reenviar."),
+        });
+        continue;
+      }
+      const enviado = resultado === "enviado";
+      const emFila = resultado === "fila";
+      if ((enviado || emFila) && temUsuarioHumano && actor.type === "user") {
         await assumirConversaAposEnvio({
           supabase: clientEnvio,
           organizationId: orgId,
@@ -462,7 +474,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       }
 
       void audit({
-        action: "estudio.whatsapp_sent",
+        action: acaoDoEstudio(resultado),
         ...(temUsuarioHumano ? { actorUserId: userId } : {}),
         organizationId: orgId,
         resourceType: "conversation",
@@ -479,16 +491,19 @@ export async function POST(req: NextRequest): Promise<Response> {
 
       results.push({
         conversation_id: convId,
-        ok: true,
+        ok: enviado,
         message_id: mensagem.id,
         status: mensagem.status,
-        error: null,
+        confirmation_required: resultado === "incerto",
+        error: enviado || emFila ? null : resultado === "recusado"
+          ? t("Não foi possível enviar o vídeo na conversa.")
+          : t("Não foi possível confirmar o envio. Confira a conversa antes de reenviar."),
       });
     } catch (err) {
-      const msgErro =
-        err instanceof ApiError
-          ? err.message
-          : t("Não foi possível enviar o vídeo na conversa.");
+      const recusado = err instanceof ApiError && [400, 401, 403, 404, 422].includes(err.status);
+      const msgErro = recusado
+        ? err.message
+        : t("Não foi possível confirmar o envio. Confira a conversa antes de reenviar.");
       logger.error("estudio.whatsapp_destinos: falha ao enviar mídia na conversa", {
         requestId,
         organizationId: orgId,
@@ -500,17 +515,22 @@ export async function POST(req: NextRequest): Promise<Response> {
         ok: false,
         message_id: null,
         status: "failed",
+        confirmation_required: !recusado,
         error: msgErro,
       });
     }
   }
 
   const sentCount = results.filter((r) => r.ok).length;
-  const failedCount = results.length - sentCount;
+  const queuedCount = results.filter((r) => r.status === "queued").length;
+  const pendingCount = results.filter((r) => r.confirmation_required).length;
+  const failedCount = results.length - sentCount - queuedCount - pendingCount;
 
   return ok(
     {
       sent_count: sentCount,
+      queued_count: queuedCount,
+      pending_count: pendingCount,
       failed_count: failedCount,
       media_type: veredicto.kind,
       results,

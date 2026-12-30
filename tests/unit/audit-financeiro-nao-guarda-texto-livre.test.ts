@@ -89,6 +89,7 @@ function eventoDoAudit(action: string): EventoDeAudit {
   // CONTROLE POSITIVO. Sem este expect, a ausência da frase mediria a ausência
   // da chamada: rota que parasse de auditar passaria em todos os casos abaixo.
   expect(evento, `a rota não chamou audit({ action: "${action}" })`).toBeDefined();
+  expect(evento).toMatchObject({ organizationId: ORG, actorUserId: USUARIO });
   return evento as EventoDeAudit;
 }
 
@@ -119,7 +120,13 @@ function cadeia(resposta: { data: unknown; error: unknown }): Cadeia {
   const c: Cadeia = {
     select: () => c,
     insert: () => c,
-    update: () => c,
+    update: (dados) => {
+      // A PATCH relê o estado gravado para distinguir cancelamento de disputa.
+      if (resposta.data && typeof resposta.data === "object" && !resposta.error) {
+        resposta = { data: { ...resposta.data, ...dados }, error: null };
+      }
+      return c;
+    },
     eq: () => c,
     maybeSingle: async () => resposta,
     single: async () => resposta,
@@ -217,8 +224,20 @@ describe("PATCH /api/v1/financeiro/comandas/[id] — a observação não vaza pa
 });
 
 describe("POST /api/v1/financeiro/comandas/[id]/estornar — o motivo não vaza para o audit", () => {
-  it("audita que houve motivo e o tamanho dele, nunca o motivo", async () => {
+  it("não registra estorno confirmado quando a função só devolve o identificador", async () => {
     sessao({ "rpc:fn_estornar_comanda": { data: { sale_id: COMANDA }, error: null } });
+    const { POST } = await import("@/app/api/v1/financeiro/comandas/[id]/estornar/route");
+
+    const res = await POST(
+      req("http://localhost/api/v1/financeiro/comandas/" + COMANDA + "/estornar", { reason: MOTIVO_DO_ESTORNO }, "POST"),
+      ctx,
+    );
+    expect(res.status).toBe(503);
+    expect(auditSpy).not.toHaveBeenCalled();
+  });
+
+  it("audita que houve motivo e o tamanho dele, nunca o motivo", async () => {
+    sessao({ "rpc:fn_estornar_comanda": { data: { sale_id: COMANDA, estornada: true }, error: null } });
     const { POST } = await import("@/app/api/v1/financeiro/comandas/[id]/estornar/route");
 
     const res = await POST(

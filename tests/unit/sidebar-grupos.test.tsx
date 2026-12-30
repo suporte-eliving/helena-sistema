@@ -10,7 +10,7 @@
  * `navegacao-registry.test.ts`; aqui é a superfície.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
 import { NavHub } from "@/components/shell/NavHub";
 import { Sidebar } from "@/components/shell/Sidebar";
@@ -30,8 +30,10 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/app/inbox",
 }));
 vi.mock("@/components/connections/ConnectionHealthDot", () => ({
-  ConnectionHealthDot: ({ className }: { className?: string }) => (
-    <span data-testid="marcador-saude-conexao" className={className} />
+  ConnectionHealthDot: ({ id, className }: { id?: string; className?: string }) => (
+    <span data-testid="marcador-saude-conexao" className={className}>
+      <span id={id} className="sr-only">Nenhuma conexão</span>
+    </span>
   ),
 }));
 // Os contadores leem pelo React Query; aqui não há provider, e o NÚMERO não é
@@ -72,6 +74,60 @@ function comoPapel(
 afterEach(cleanup);
 
 describe("Sidebar agrupado", () => {
+  it("lembra grupos recolhidos, acompanha a outra aba e ignora dados inválidos", () => {
+    comoPapel("admin");
+    const key = "sidebar-grupos-fechados";
+    const original = localStorage.getItem(key);
+    try {
+      localStorage.setItem(key, "{");
+      const tela = render(<Sidebar collapsed={false} />);
+      const botao = () => screen.getByRole("button", { name: "Marketing" });
+      expect(botao()).toHaveAttribute("aria-expanded", "true");
+      fireEvent.click(botao());
+      expect(botao()).toHaveAttribute("aria-expanded", "false");
+      const recolhidos = localStorage.getItem(key);
+      expect(JSON.parse(recolhidos!)).toHaveLength(1);
+      tela.unmount();
+      render(<Sidebar collapsed={false} />);
+      expect(botao()).toHaveAttribute("aria-expanded", "false");
+      act(() => {
+        localStorage.setItem(key, "[3]");
+        window.dispatchEvent(new StorageEvent("storage", { key }));
+      });
+      expect(botao()).toHaveAttribute("aria-expanded", "true");
+      act(() => {
+        localStorage.setItem(key, recolhidos!);
+        window.dispatchEvent(new StorageEvent("storage", { key }));
+      });
+      expect(botao()).toHaveAttribute("aria-expanded", "false");
+      act(() => {
+        localStorage.removeItem(key);
+        window.dispatchEvent(new StorageEvent("storage", { key: null }));
+      });
+      expect(botao()).toHaveAttribute("aria-expanded", "true");
+    } finally {
+      if (original === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, original);
+    }
+  });
+
+  it("continua abrindo e recolhendo quando o navegador bloqueia o armazenamento", () => {
+    comoPapel("admin");
+    const leitura = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("indisponível"); });
+    const escrita = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("indisponível"); });
+    try {
+      render(<Sidebar collapsed={false} />);
+      const botao = screen.getByRole("button", { name: "Marketing" });
+      fireEvent.click(botao);
+      expect(botao).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(botao);
+      expect(botao).toHaveAttribute("aria-expanded", "true");
+    } finally {
+      leitura.mockRestore();
+      escrita.mockRestore();
+    }
+  });
+
   it("renderiza os títulos operacionais na ordem de uso, sem Agente de IA nem Canais", () => {
     comoPapel("admin");
     render(<Sidebar collapsed={false} />);
@@ -209,6 +265,8 @@ describe("Sidebar agrupado", () => {
     expect(nav.contains(config)).toBe(false);
     // Conexões vive em Configurações e é admin: o ponto de saúde sobe ao link do rodapé.
     expect(within(config).getByTestId("marcador-saude-conexao")).toBeTruthy();
+    expect(config).toHaveAccessibleName("Configurações");
+    expect(config).toHaveAccessibleDescription("Nenhuma conexão");
 
     cleanup();
     // Controle negativo: agent não vê Conexões, então o ponto não aparece no rodapé.
@@ -216,6 +274,7 @@ describe("Sidebar agrupado", () => {
     render(<Sidebar collapsed={false} />);
     const configAgent = screen.getByRole("link", { name: /Configurações/ });
     expect(within(configAgent).queryByTestId("marcador-saude-conexao")).toBeNull();
+    expect(configAgent).not.toHaveAttribute("aria-describedby");
   });
 
   it("não deixa cabeçalho órfão quando a permissão ou a escolha esvazia o grupo", () => {

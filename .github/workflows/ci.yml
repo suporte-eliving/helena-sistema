@@ -91,12 +91,14 @@ permissions:
 # esta política não converte cancelamento em prova nem dispensa os cinco gates.
 
 jobs:
-  # A suíte de unit em SEIS partes paralelas (duas até 22/09/2026, três até
-  # 23/10/2026), mais duas partes sem unit: a SÉTIMA com cercas e o kit bash
-  # menos o seu arquivo mais pesado, a OITAVA só com esse arquivo (desde
-  # 03/11/2026; antes cercas e kit inteiro moravam numa parte só, a 4 até 23/10
-  # e a 7 até 03/11) — ver o fim deste bloco. O check obrigatório `verify` é o
-  # agregador lá embaixo — mesmo padrão do `invariants`.
+  # Rodada 48272639829 no Helena em 09/12/2026. Quatro das seis partes de
+  # unit atingiram o teto de 15 min. As outras gastaram mais de 12 min só
+  # em testes. As partes 1 a 12 dividem o produto, a 13 verifica os tipos,
+  # a 14 roda lint, a 15 executa as cercas e as duas últimas dividem o kit.
+  # As auditorias rápidas ficam na 1. O agregador verify exige todas as partes.
+  # O orçamento de 12 min e o teto de 15 min continuam valendo para cada uma.
+  #
+  # Histórico das medições e divisões anteriores
   #
   # Medido em 18/09/2026: o `verify` inteiro levava 712 s de mediana nos verdes e
   # 13 de 40 rodadas morreram no teto de 15 min (`cancelled`, 915 s). No #1190,
@@ -105,11 +107,8 @@ jobs:
   # e `import` 415 s (run do head d8af02fee). Custo por arquivo se divide por
   # arquivo: cada parte roda metade (`--shard`) e paga metade do jsdom.
   #
-  # Os passos de arquivo inteiro rodam cada um numa parte só: typecheck e as
-  # três auditorias na 1; lint na 2; cercas e kit bash na última (na 3 até
-  # 08/10/2026) — é o que equilibra as partes (a conta está no fim deste bloco). O `--shard` corta por CONTAGEM de
-  # arquivos, não por tempo; quem
-  # equilibra o relógio é onde moram estes passos. A divisão em partes é o
+  # Cada verificação de projeto inteiro roda uma única vez. O Vitest divide
+  # os arquivos por quantidade. A divisão em partes é o
   # conserto estrutural da issue #1185, que o #1184 deixou anotado: com ele,
   # o teto volta de 25 para 15 (guarda de travamento) e o orçamento desce de 16
   # para 12 — quem denuncia a suíte crescendo é o orçamento, por parte.
@@ -179,8 +178,7 @@ jobs:
   # os outros 61 somam 134 s; por índice alternado as metades dariam 257 s e
   # 56 s. Previsão, não medição: parte 7 em ~5 min (preâmbulo + cercas 2,3 +
   # ~2,6 de kit) e parte 8 em ~4; com a lentidão de 2× da janela de 03/11,
-  # ~8 e ~7, os dois abaixo do orçamento de 12. Teste novo de kit cai na parte
-  # 7 sozinho; se ela crescer, quem denuncia é o orçamento, por parte.
+  # ~8 e ~7, os dois abaixo do orçamento de 12 na estimativa de novembro.
   verify-parte:
     # Guarda de travamento. O DETECTOR de crescimento é o passo `Orçamento de
     # tempo` no fim de cada parte; a medição que justifica o número está em
@@ -196,7 +194,7 @@ jobs:
       # Sem fail-fast: um vermelho numa parte não esconde o da outra.
       fail-fast: false
       matrix:
-        parte: [1, 2, 3, 4, 5, 6, 7, 8]
+        parte: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
     steps:
       - uses: actions/checkout@v7
 
@@ -271,20 +269,14 @@ jobs:
         # O teto do preâmbulo mora aqui porque passo de composite action não
         # aceita `timeout-minutes`. Razão e medições: o cabeçalho da action.
         timeout-minutes: 5
-
-      # As guardas estruturais antes de tudo, no MESMO job (job novo disputaria
-      # vaga numa fila que já é o gargalo). Elas só leem arquivo — baseline ×
-      # cadeia, MANIFEST, varredura de anon, docs, workflows — e rodam sem jsdom
-      # em segundos; dentro da suíte longa, o mesmo vermelho chegava aos 7–12
-      # minutos. Rodam UMA vez: o passo de unit abaixo pula o projeto `cercas`.
-      # Seleção e medições: o bloco `projects` de vitest.config.ts.
-      # Na parte 7, junto do kit bash: o porquê e a conta estão no cabeçalho do job.
+      # As cercas leem os arquivos sem iniciar o jsdom. A seleção dos dois
+      # projetos está em vitest.config.ts.
       - name: Cercas estruturais
-        if: matrix.parte == 7
+        if: matrix.parte == 15
         run: pnpm cercas
 
       - name: Typecheck
-        if: matrix.parte == 1
+        if: matrix.parte == 13
         # O tsc do projeto inteiro passou a encostar no teto padrão do V8
         # (~4 GB): em 03/10 a main (run 37160218266) e os PRs #2229 e #2238
         # morreram com "JavaScript heap out of memory" (exit 134) neste passo,
@@ -298,9 +290,8 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=8192
         run: pnpm typecheck
 
-      # Na parte 2, não na 1: o porquê e a conta estão no cabeçalho do job.
       - name: Lint
-        if: matrix.parte == 2
+        if: matrix.parte == 14
         run: pnpm lint
 
       # Invariante 1 de docs/doctrine/restricao-de-canal.md: nenhuma feature
@@ -382,14 +373,11 @@ jobs:
           fi
           echo "OK — ${total} migrations na árvore, nenhum NNNN nem timestamp repetido."
 
-      # `--project produto` é o `pnpm test:unit` MENOS as cercas, que já
-      # rodaram acima; `--shard` divide os arquivos entre as partes 1 a 6. Juntos
-      # são a suíte inteira, uma vez só. As partes 7 e 8 não rodam unit: são
-      # cercas e kit bash (cabeçalho do job). Localmente o comando continua sendo
-      # `pnpm test:unit`, sem recorte.
-      - name: Unit tests (parte ${{ matrix.parte }}/6)
-        if: matrix.parte != 7 && matrix.parte != 8
-        run: pnpm test:unit --project produto --shard=${{ matrix.parte }}/6
+      # As doze partes do produto cobrem cada arquivo uma vez. As partes de
+      # análise, das cercas e do kit têm orçamento próprio.
+      - name: Unit tests (parte ${{ matrix.parte }}/12)
+        if: matrix.parte != 13 && matrix.parte != 14 && matrix.parte != 15 && matrix.parte != 16 && matrix.parte != 17
+        run: pnpm test:unit --project produto --shard=${{ matrix.parte }}/12
 
       # O MAPA DA SKILL COBRE O MENU? — aviso, nunca reprova.
       #
@@ -428,7 +416,7 @@ jobs:
       # DEPOIS dos unit tests, e não antes como as outras cercas: este passo é o
       # único do job projetado para ficar vermelho DE VEZ EM QUANDO na `main` —
       # é assim que ele pede o corte de release. Antes da suíte, cada vermelho
-      # dele levaria junto metade dos unit tests da `main` (a parte 1 não
+      # dele levaria junto uma parte dos unit tests da `main` (a parte 1 não
       # chegaria a rodar), e a dívida de changelog passaria a esconder defeito
       # de código. As cercas acima podem vir antes porque um vermelho nelas é
       # anomalia, não rotina.
@@ -447,16 +435,13 @@ jobs:
       # escolher OpenRouter travava o instalador num laço, escolher OpenAI
       # deixava o .env pela metade — passaram por todos os checks verdes. 15s.
       #
-      # Em DOIS pedaços desde 03/11/2026: a parte 8 roda só o arquivo mais pesado
-      # do kit, a 7 roda as cercas e todo o resto. O porquê e a medida estão no
-      # cabeçalho do job. O corte é feito sobre o próprio `pnpm test:shell`
-      # (scripts/test-shell-parte.sh), então o package.json continua sendo a
-      # única lista e teste novo cai na parte 7 sem editar o CI.
+      # A parte 17 roda o arquivo mais pesado. A 16 inclui os demais,
+      # inclusive arquivos novos cadastrados em pnpm test:shell.
       - name: Kit self-host (bash)
-        if: matrix.parte == 7 || matrix.parte == 8
+        if: matrix.parte == 16 || matrix.parte == 17
         env:
           KIT_PESADO: tests/shell/install-nao-deixa-temporario.test.sh
-        run: bash scripts/test-shell-parte.sh ${{ matrix.parte == 8 && 'so' || 'menos' }} "$KIT_PESADO"
+        run: bash scripts/test-shell-parte.sh ${{ matrix.parte == 17 && 'so' || 'menos' }} "$KIT_PESADO"
 
       - name: Orçamento de tempo do verify-parte
         if: always()

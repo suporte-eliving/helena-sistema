@@ -33,27 +33,60 @@
 import { randomUUID } from "node:crypto";
 
 import { ok, fail } from "@/lib/api/wrappers";
-import { requireRole } from "@/lib/auth/require-role";
+import { requireRole, type RoleCheck } from "@/lib/auth/require-role";
+import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
 import { etiquetasComCor } from "@/lib/tags/cor-da-etiqueta";
 
 export const dynamic = "force-dynamic";
 
+async function autorizarLeitura(requestId: string): Promise<RoleCheck> {
+  try {
+    const primeira = await requireRole("viewer", { requestId, resource: "settings_tags" });
+    if (primeira.ok || primeira.response.status < 500) return primeira;
+  } catch {
+    logger.warn("tags/cores: falha transitória na verificação de papel; tentando novamente", {
+      requestId,
+    });
+  }
+
+  try {
+    return await requireRole("viewer", { requestId, resource: "settings_tags" });
+  } catch {
+    logger.warn("tags/cores: verificação de papel falhou após retentativa", {
+      requestId,
+    });
+    return {
+      ok: false,
+      response: fail("internal_error", "Não foi possível carregar as cores.", 500, { requestId }),
+    };
+  }
+}
+
 export async function GET(): Promise<Response> {
   const requestId = randomUUID();
-  const auth = await requireRole("viewer", { requestId, resource: "settings_tags" });
+  const auth = await autorizarLeitura(requestId);
   if (!auth.ok) return auth.response;
 
-  const db = await createClient();
-  const { data, error } = await db
-    .from("organizations")
-    .select("settings")
-    .eq("id", auth.org.orgId)
-    .maybeSingle();
-  if (error) return fail("internal_error", "Não foi possível carregar as cores.", 500, { requestId });
+  for (let tentativa = 0; tentativa < 2; tentativa += 1) {
+    try {
+      const db = await createClient();
+      const { data, error } = await db
+        .from("organizations")
+        .select("settings")
+        .eq("id", auth.org.orgId)
+        .maybeSingle();
 
-  // A MESMA função que o mapa do chip usa (`etiquetasComCor`): uma
-  // interpretação só de "etiqueta com cor", testável sem servidor.
-  const tags = etiquetasComCor(data?.settings ?? null);
-  return ok(tags, { requestId, meta: { total: tags.length } });
+      if (!error && data) {
+        const tags = etiquetasComCor(data.settings);
+        return ok(tags, { requestId, meta: { total: tags.length } });
+      }
+    } catch {
+      // Uma leitura interrompida recebe a mesma tentativa adicional que um erro do banco.
+    }
+  }
+
+  // Um erro não é um vocabulário vazio. O cliente pode manter a última leitura desta empresa.
+  logger.warn("tags/cores: leitura indisponível após duas tentativas", { requestId });
+  return fail("internal_error", "Não foi possível carregar as cores.", 500, { requestId });
 }

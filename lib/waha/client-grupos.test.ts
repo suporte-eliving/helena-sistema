@@ -44,6 +44,15 @@ beforeAll(async () => {
     req.on("data", (c) => (body += c));
     req.on("end", () => {
       res.setHeader("content-type", "application/json");
+      if (req.url?.includes("/groups/") && req.url?.endsWith("/participants")) {
+        if (req.url.includes("invalido")) return res.end(JSON.stringify({ message: "lista indisponível" }));
+        if (req.url.includes("ausente")) {
+          res.statusCode = 404;
+          return res.end("{}");
+        }
+        const g = fixture.groups[1] as unknown as { participants?: unknown[] };
+        return res.end(JSON.stringify(g.participants ?? []));
+      }
       if (req.url?.endsWith("/groups")) return res.end(JSON.stringify(gruposComoOWahaDevolve));
       if (req.url === "/api/sessions/s1" && req.method === "GET") return res.end(JSON.stringify(sessao));
       if (req.url === "/api/sessions/s1" && req.method === "PUT") {
@@ -126,6 +135,22 @@ describe("grupos no cliente do WAHA", () => {
       broadcast: true,
       channels: true,
       groups: false,
+    });
+  });
+
+  it("não inventa grupos vazios quando a lista for inválida ou o grupo não existir no fallback", async () => {
+    await expect(cliente().listarParticipantesDoGrupo("s1", "invalido@g.us")).rejects.toThrow();
+    await expect(cliente().listarParticipantesDoGrupo("s1", "ausente@g.us")).rejects.toThrow();
+  });
+
+  it("expõe contagens de participantes/telefones e lista participantes do grupo", async () => {
+    const grupos = await cliente().listarGrupos("s1");
+    expect(grupos[1]).toMatchObject({ participantsCount: 2, phonesAvailableCount: 2 });
+    const participantes = await cliente().listarParticipantesDoGrupo("s1", fixture.groups[1]!.id);
+    expect(participantes).toHaveLength(2);
+    expect(participantes[1]).toMatchObject({
+      phoneNumber: "550000000100@s.whatsapp.net",
+      isAdmin: true,
     });
   });
 });

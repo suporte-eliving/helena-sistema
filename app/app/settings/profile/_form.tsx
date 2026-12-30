@@ -46,10 +46,12 @@ export function ProfileForm({
   const [locale, setLocale] = useState<Locale | typeof SEM_PREFERENCIA_DE_IDIOMA>(initialLocale);
   const [timezone, setTimezone] = useState(initialTimezone);
   const [avatarUrl, setAvatarUrl] = useState(initialAvatarUrl ?? "");
+  const [formError, setFormError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setFormError(null);
     const parsed = profileSchema.safeParse({
       full_name: fullName || null,
       locale,
@@ -57,7 +59,9 @@ export function ProfileForm({
       avatar_url: avatarUrl || null,
     });
     if (!parsed.success) {
-      toast.error(t("Dados inválidos."));
+      const msg = t("Dados inválidos.");
+      setFormError(msg);
+      toast.error(msg);
       return;
     }
     startTransition(async () => {
@@ -68,25 +72,28 @@ export function ProfileForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="max-w-xl">
-      <Card className="space-y-4 p-6">
-        <div className="space-y-2">
-          <Label htmlFor="email">{t("Email")}</Label>
-          <Input id="email" value={email} disabled />
-          <p className="text-xs text-muted-foreground">
-            {t("Trocar email — em breve.")}
-          </p>
+    <form onSubmit={handleSubmit} className="w-full max-w-2xl">
+      <Card className="divide-y divide-border p-0">
+        <div className="space-y-4 p-6">
+          <div className="space-y-2">
+            <Label htmlFor="email">{t("Email")}</Label>
+            <Input id="email" value={email} disabled aria-describedby="email-hint" />
+            <p id="email-hint" className="text-xs text-muted-foreground">
+              {t("Trocar email — em breve.")}
+            </p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="full_name">{t("Nome completo")}</Label>
+            <Input
+              id="full_name"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              maxLength={120}
+            />
+          </div>
         </div>
-        <div className="space-y-2">
-          <Label htmlFor="full_name">{t("Nome completo")}</Label>
-          <Input
-            id="full_name"
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
-            maxLength={120}
-          />
-        </div>
-        <div className="grid grid-cols-2 gap-4">
+
+        <div className="grid grid-cols-1 gap-4 p-6 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="locale">{t("Idioma")}</Label>
             <Select value={locale} onValueChange={(v) => setLocale(v as Locale)}>
@@ -125,23 +132,33 @@ export function ProfileForm({
             </Select>
           </div>
         </div>
-        <div className="space-y-2">
-          <Label htmlFor="avatar_url">{t("Avatar URL")}</Label>
-          <Input
-            id="avatar_url"
-            type="url"
-            placeholder="https://…"
-            value={avatarUrl}
-            onChange={(e) => setAvatarUrl(e.target.value)}
-          />
-          <p className="text-xs text-muted-foreground">
-            {t("Upload de arquivo — em breve. Cole uma URL pública.")}
-          </p>
-        </div>
-        <div className="flex sm:justify-end">
-          <Button type="submit" disabled={isPending} className="w-full sm:w-auto">
-            {isPending ? t("Salvando…") : t("Salvar")}
-          </Button>
+
+        <div className="space-y-4 p-6">
+          <div className="space-y-2">
+            <Label htmlFor="avatar_url">{t("Avatar URL")}</Label>
+            <Input
+              id="avatar_url"
+              type="url"
+              placeholder="https://…"
+              value={avatarUrl}
+              onChange={(e) => setAvatarUrl(e.target.value)}
+              aria-describedby={formError ? "avatar-url-hint profile-form-error" : "avatar-url-hint"}
+              aria-invalid={Boolean(formError)}
+            />
+            <p id="avatar-url-hint" className="text-xs text-muted-foreground">
+              {t("Upload de arquivo — em breve. Cole uma URL pública.")}
+            </p>
+          </div>
+          {formError ? (
+            <p id="profile-form-error" role="alert" className="text-sm text-error-fg">
+              {formError}
+            </p>
+          ) : null}
+          <div className="flex sm:justify-end">
+            <Button type="submit" disabled={isPending} className="w-full sm:w-auto">
+              {isPending ? t("Salvando…") : t("Salvar")}
+            </Button>
+          </div>
         </div>
       </Card>
     </form>

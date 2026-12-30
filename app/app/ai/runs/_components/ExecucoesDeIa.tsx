@@ -121,7 +121,7 @@ export function ExecucoesDeIa() {
 
   if (erro) {
     return (
-      <div className="p-6">
+      <div className="md:p-2">
         <Card className="border-destructive/40 p-6">
           <h2 className="font-medium">{t("Não consegui carregar as execuções")}</h2>
           <p className="mt-2 text-sm text-muted-foreground">{erro}</p>
@@ -134,15 +134,25 @@ export function ExecucoesDeIa() {
   }
 
   if (!execucoes || !resumo) {
-    return <div className="p-6 text-sm text-muted-foreground">{t("Carregando…")}</div>;
+    return <div className="text-sm text-muted-foreground md:p-2">{t("Carregando…")}</div>;
   }
 
   return (
-    <div className="mx-auto w-full max-w-5xl p-6" data-testid="execucoes-de-ia">
-      <header className="mb-6">
+    <div className="mx-auto w-full max-w-5xl min-w-0 md:p-2" data-testid="execucoes-de-ia">
+      <header className="mb-6 space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">{t("Execuções de IA")}</h1>
-        <div className="mt-2 flex gap-3 text-sm"><span aria-current="page" className="font-medium">{t("Execuções")}</span><a href="/app/ai/runs?tab=roteamento" className="underline">{t("Roteamento")}</a></div>
-        <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+        <div className="flex gap-3 pt-1 text-sm">
+          <span aria-current="page" className="font-medium">
+            {t("Execuções")}
+          </span>
+          <a
+            href="/app/ai/runs?tab=roteamento"
+            className="rounded-xs underline underline-offset-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {t("Roteamento")}
+          </a>
+        </div>
+        <p className="max-w-3xl text-sm text-muted-foreground">
           {t(
             "Tudo que a inteligência artificial fez por aqui — e, quando algo falhou, o que aconteceu e o que fazer.",
           )}
@@ -150,10 +160,10 @@ export function ExecucoesDeIa() {
       </header>
 
       {/* O resumo responde "está tudo bem?" antes da lista. */}
-      <Card className="mb-6 p-4" data-testid="resumo">
+      <Card className="mb-6 p-4 tabular-nums" data-testid="resumo">
         {resumo.erros === 0 ? (
           <p className="text-sm">
-            <span className="font-medium text-emerald-600 dark:text-emerald-500">
+            <span className="font-medium text-success-fg">
               {t("Nenhuma falha")}
             </span>{" "}
             {t("nas últimas")} {resumo.total} {t("execuções.")}
@@ -166,7 +176,7 @@ export function ExecucoesDeIa() {
             <ul className="mt-3 space-y-2">
               {resumo.porCodigo.map((c) => (
                 <li key={c.codigo} className="text-sm">
-                  <Badge variant="outline" className="mr-2 font-mono text-xs">
+                  <Badge variant="outline" className="mr-2 font-mono text-xs tabular-nums">
                     {c.quantas}×
                   </Badge>
                   {c.oQueFazer ? t(c.oQueFazer) : c.codigo}
@@ -258,7 +268,7 @@ export function ExecucoesDeIa() {
                   )}
                 </div>
               ) : (
-                <p className="mt-2 text-xs text-muted-foreground">
+                <p className="mt-2 text-xs text-muted-foreground tabular-nums">
                   {e.input_tokens + e.output_tokens} {t("tokens")}
                   {e.latency_ms !== null ? ` · ${e.latency_ms} ms` : ""}
                   {/* `cost_cents` está em CENTAVOS: dividir por 100 dá REAIS, e o
@@ -270,7 +280,7 @@ export function ExecucoesDeIa() {
                 </p>
               )}
 
-              <p className="mt-2 text-xs text-muted-foreground">
+              <p className="mt-2 text-xs text-muted-foreground tabular-nums">
                 {new Date(e.created_at).toLocaleString(tagDoIdioma)}
                 {e.porQueEsteModelo ? ` · ${t(e.porQueEsteModelo)}` : ""}
               </p>

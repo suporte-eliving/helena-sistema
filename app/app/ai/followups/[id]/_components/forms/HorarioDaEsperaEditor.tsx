@@ -93,9 +93,11 @@ export function HorarioDaEsperaEditor({
               <Input
                 id="wait-horario-inicio"
                 type="time"
+                className="tabular-nums"
                 value={value.start}
                 onChange={(e) => patch({ start: e.target.value })}
                 aria-invalid={intervaloInvalido}
+                aria-describedby={intervaloInvalido ? "wait-horario-error" : undefined}
               />
             </div>
             <div className="space-y-1">
@@ -103,13 +105,19 @@ export function HorarioDaEsperaEditor({
               <Input
                 id="wait-horario-fim"
                 type="time"
+                className="tabular-nums"
                 value={value.end}
                 onChange={(e) => patch({ end: e.target.value })}
                 aria-invalid={intervaloInvalido}
+                aria-describedby={intervaloInvalido ? "wait-horario-error" : undefined}
               />
             </div>
           </div>
-          {intervaloInvalido ? <p className="text-xs text-destructive">{t("Campo inválido.")}</p> : null}
+          {intervaloInvalido ? (
+            <p id="wait-horario-error" role="alert" className="text-xs text-destructive">
+              {t("Campo inválido.")}
+            </p>
+          ) : null}
 
           <div>
             <Label className="mb-1 block">{t("Dias")}</Label>
@@ -122,7 +130,7 @@ export function HorarioDaEsperaEditor({
                     type="button"
                     aria-pressed={ativo}
                     onClick={() => alternarDia(dia)}
-                    className={`rounded-md border px-2 py-1 text-xs ${
+                    className={`min-h-11 rounded-md border px-2 py-1 text-xs transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:min-h-0 ${
                       ativo ? "border-primary bg-primary/10 text-primary" : "border-border/60 text-muted-foreground"
                     }`}
                   >

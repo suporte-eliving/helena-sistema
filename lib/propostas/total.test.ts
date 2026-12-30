@@ -18,6 +18,16 @@ describe("calcularTotal", () => {
     expect(total).toBe(6500);
   });
 
+  it.each([
+    [1.005, 100, 101],
+    [0.29, 50, 15],
+    [0.2899999999999999, 50, 14],
+    [2.5e-7, 2_000_000, 1],
+    [1.999, 1000, 1999],
+  ])("arredonda %s × %s com a mesma precisão decimal da proposta no banco", (quantidade, preco, esperado) => {
+    expect(calcularTotal([item({ quantidade, preco_unitario_cents: preco })])).toBe(esperado);
+  });
+
   it("lista vazia soma zero", () => {
     expect(calcularTotal([])).toBe(0);
   });

@@ -78,7 +78,14 @@ export async function validateExportFile(file, { expected = {}, signal } = {}) {
 	const probe = await inspectExportFile(file, { signal });
 	const assessment = assessExportMetadata(probe, expected);
 	if (assessment.issues.length) throw new Error(`Exportação reprovada: ${assessment.issues.join("; ")}.`);
-	await run(await executable("ffmpeg"), ["-nostdin", "-v", "error", "-xerror", "-err_detect", "explode", "-protocol_whitelist", "file,pipe", "-i", file, "-map", "0:v:0", "-map", "0:a:0?", "-f", "null", "-"], {
+	// O FFmpeg do Remotion não inclui o encoder padrão wrapped_avframe da saída null.
+	// Descartar os dados depois de decodificar vídeo e áudio mantém a checagem integral.
+	await run(await executable("ffmpeg"), [
+		"-nostdin", "-v", "error", "-xerror", "-err_detect", "explode",
+		"-protocol_whitelist", "file,pipe", "-i", file,
+		"-map", "0:v:0", "-map", "0:a:0?",
+		"-c:v", "rawvideo", "-c:a", "pcm_s16le", "-f", "null", "-",
+	], {
 		signal, timeoutMs: Math.min(900_000, Math.max(120_000, assessment.facts.duration * 3000)),
 	});
 	const hash = createHash("sha256");

@@ -2,7 +2,7 @@ import { openBrowser } from "@remotion/renderer";
 import { setTimeout as delay } from "node:timers/promises";
 import { resolveCrmInternalBaseUrl } from "./crm-internal.mjs";
 import { shouldStartQueuedEdit } from "./editor-liveness.mjs";
-import { computeProxySignature, proxySharedSecret, runWithEstudioContext } from "./request-context.mjs";
+import { computeProxySignature, normalizeOrgId, proxySharedSecret, runWithEstudioContext } from "./request-context.mjs";
 import { expireStaleEditsNow, releaseEdit } from "./service.mjs";
 import { changeWorkspace, listKnownOrgIds, readSettings, readWorkspace } from "./store.mjs";
 
@@ -24,6 +24,15 @@ export function isNativeStudioApiPath(pathname) {
 export function nativeServerWorkerEnabled() {
 	return process.env.ESTUDIO_NATIVE_SERVER_WORKER === "1" &&
 		process.env.ESTUDIO_REQUIRE_PROXY_SIG === "1" && proxySharedSecret().length >= 16;
+}
+
+/** A fila e o painel precisam concordar sobre quais organizações podem usar o servidor. */
+export function nativeServerWorkerEnabledForOrg(orgId) {
+	const org = normalizeOrgId(orgId);
+	if (!org || !nativeServerWorkerEnabled()) return false;
+	const configured = (process.env.ESTUDIO_NATIVE_WORKER_ORG_ID || "").trim();
+	// Restrições preenchidas com IDs inválidos não devem liberar todas as filas.
+	return !configured || org === normalizeOrgId(configured);
 }
 
 function signature({ orgId, taskId, role }) {
@@ -117,7 +126,7 @@ async function wirePage({ page, origin, basePath, orgId, taskId }) {
 }
 
 function nextTask() {
-	const orgs = listKnownOrgIds().filter(Boolean).sort();
+	const orgs = listKnownOrgIds().filter(nativeServerWorkerEnabledForOrg).sort();
 	const start = orgs.findIndex((org) => org > runtime.afterOrg);
 	const rotated = start < 0 ? orgs : [...orgs.slice(start), ...orgs.slice(0, start)];
 	for (const orgId of rotated) {

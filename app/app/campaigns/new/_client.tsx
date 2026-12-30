@@ -150,16 +150,16 @@ export function NovaCampanha() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4 p-6">
+    <div className="mx-auto max-w-3xl space-y-5">
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{t("Nova campanha")}</h1>
-        <p className="text-sm text-muted-foreground">
+        <h1 className="text-2xl font-semibold tracking-tight text-text">{t("Nova campanha")}</h1>
+        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
           {t("Isto cria um rascunho. Nada é enviado antes de você preparar a lista e iniciar.")}
         </p>
       </header>
 
-      <Card className="space-y-4 p-4">
-        <h2 className="font-medium">{t("Informações")}</h2>
+      <Card className="space-y-4 p-5">
+        <h2 className="text-base font-medium text-text">{t("Informações")}</h2>
         <div className="space-y-2">
           <Label htmlFor="nome">{t("Nome da campanha")}</Label>
           <Input
@@ -173,7 +173,7 @@ export function NovaCampanha() {
           <Label htmlFor="canal">{t("Enviar pelo número")}</Label>
           <select
             id="canal"
-            className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
+            className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             value={canal}
             onChange={(e) => {
               setCanal(e.target.value);
@@ -276,8 +276,8 @@ export function NovaCampanha() {
         </fieldset>
       </Card>
 
-      <Card className="space-y-4 p-4">
-        <h2 className="font-medium">{t("Público")}</h2>
+      <Card className="space-y-4 p-5">
+        <h2 className="text-base font-medium text-text">{t("Público")}</h2>
         <p className="text-sm text-muted-foreground">
           {t(
             "Escolha pelo menos um critério — uma lista sem recorte ninguém confere antes de apertar.",
@@ -308,6 +308,7 @@ export function NovaCampanha() {
               id="silencio"
               type="number"
               min={1}
+              className="tabular-nums"
               value={semInteracao}
               onChange={(e) => setSemInteracao(e.target.value)}
             />
@@ -316,7 +317,7 @@ export function NovaCampanha() {
             <Label htmlFor="pub-funil">{t("Com negócio no funil")}</Label>
             <select
               id="pub-funil"
-              className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
+              className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               value={funilDoPublico}
               onChange={(e) => {
                 setFunilDoPublico(e.target.value);
@@ -335,7 +336,7 @@ export function NovaCampanha() {
             <Label htmlFor="pub-etapa">{t("Na etapa")}</Label>
             <select
               id="pub-etapa"
-              className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
+              className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
               value={etapaDoPublico}
               onChange={(e) => setEtapaDoPublico(e.target.value)}
               disabled={!funilDoPublico}
@@ -355,6 +356,7 @@ export function NovaCampanha() {
               type="number"
               min={1}
               max={5000}
+              className="tabular-nums"
               value={limite}
               onChange={(e) => setLimite(e.target.value)}
             />
@@ -385,14 +387,14 @@ export function NovaCampanha() {
             {previa.isPending ? t("Contando…") : t("Ver quantas pessoas")}
           </Button>
           {previa.data && (
-            <p className="text-sm">
+            <p className="text-sm tabular-nums" aria-live="polite">
               <strong>{previa.data.elegiveis}</strong> {t("podem receber")}
               {previa.data.excluidos > 0 ? ` · ${previa.data.excluidos} ${t("ficam de fora")}` : ""}
             </p>
           )}
         </div>
         {previa.data && previa.data.excluidos > 0 && (
-          <ul className="space-y-1 text-sm text-muted-foreground">
+          <ul className="space-y-1 text-sm text-muted-foreground tabular-nums">
             {Object.entries(previa.data.motivos).map(([motivo, quantos]) => (
               <li key={motivo}>
                 {quantos} — {t(previa.data!.legenda[motivo] ?? motivo)}
@@ -401,7 +403,7 @@ export function NovaCampanha() {
           </ul>
         )}
         {previa.data?.truncado && (
-          <p className="text-sm text-amber-600">
+          <p className="text-sm text-warning-fg" role="status">
             {t(
               "O recorte bateu o teto de 20.000 negócios desta prévia — a lista pode estar incompleta. Refine o filtro para ver o todo.",
             )}
@@ -409,8 +411,8 @@ export function NovaCampanha() {
         )}
       </Card>
 
-      <Card className="space-y-4 p-4">
-        <h2 className="font-medium">{t("Mensagem")}</h2>
+      <Card className="space-y-4 p-5">
+        <h2 className="text-base font-medium text-text">{t("Mensagem")}</h2>
         {ehOficial ? (
           <ModeloDaCampanha
             channelSessionId={canal}
@@ -434,7 +436,7 @@ export function NovaCampanha() {
                   <li key={v}>
                     <button
                       type="button"
-                      className="rounded-md bg-surface-elevated px-1 font-mono text-xs"
+                      className="rounded-md border border-border/70 bg-surface-elevated px-1.5 py-0.5 font-mono text-xs text-text transition-colors duration-150 ease-out hover:border-border-strong hover:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                       onClick={() => setTexto((atual) => `${atual}{{${v}}}`)}
                     >
                       {`{{${v}}}`}
@@ -454,8 +456,8 @@ export function NovaCampanha() {
         )}
       </Card>
 
-      <Card className="space-y-4 p-4">
-        <h2 className="font-medium">{t("Quem responder")}</h2>
+      <Card className="space-y-4 p-5">
+        <h2 className="text-base font-medium text-text">{t("Quem responder")}</h2>
         <p className="text-sm text-muted-foreground">
           {t(
             "Em branco, tudo segue como hoje: o card nasce no funil do número e quem atende é o agente publicado nele.",
@@ -466,7 +468,7 @@ export function NovaCampanha() {
             <Label htmlFor="funil">{t("Vira card no funil")}</Label>
             <select
               id="funil"
-              className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
+              className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               value={funil}
               onChange={(e) => {
                 setFunil(e.target.value);
@@ -485,7 +487,7 @@ export function NovaCampanha() {
             <Label htmlFor="etapa">{t("Na etapa")}</Label>
             <select
               id="etapa"
-              className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
+              className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
               value={etapa}
               onChange={(e) => setEtapa(e.target.value)}
               disabled={!funil}
@@ -505,7 +507,8 @@ export function NovaCampanha() {
           <Label htmlFor="agente">{t("Quem atende a resposta")}</Label>
           <select
             id="agente"
-            className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
+            aria-describedby="agente-ajuda"
+            className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             value={agente}
             onChange={(e) => setAgente(e.target.value)}
           >
@@ -516,7 +519,7 @@ export function NovaCampanha() {
               </option>
             ))}
           </select>
-          <p className="text-sm text-muted-foreground">
+          <p id="agente-ajuda" className="text-sm text-muted-foreground">
             {t(
               "Vale só para conversas que nascem desta campanha: quem já falava com você continua com quem o atendia. Quem aborda precisa saber dizer de onde veio o contato — essa resposta tem de estar no material do agente escolhido.",
             )}
@@ -524,8 +527,8 @@ export function NovaCampanha() {
         </div>
       </Card>
 
-      <Card className="space-y-4 p-4">
-        <h2 className="font-medium">{t("Ritmo desta campanha")}</h2>
+      <Card className="space-y-4 p-5">
+        <h2 className="text-base font-medium text-text">{t("Ritmo desta campanha")}</h2>
         {canal && <VelocidadeDaCampanha valor={velocidade} onChange={setVelocidade} ehOficial={ehOficial} />}
         <p className="text-sm text-muted-foreground">
           {t(
@@ -540,6 +543,7 @@ export function NovaCampanha() {
                 id="intervalo"
                 type="number"
                 min={1}
+                className="tabular-nums"
                 value={intervalo}
                 onChange={(e) => setIntervalo(e.target.value)}
               />
@@ -551,6 +555,7 @@ export function NovaCampanha() {
               id="teto"
               type="number"
               min={1}
+              className="tabular-nums"
               value={tetoDiario}
               onChange={(e) => setTetoDiario(e.target.value)}
             />
@@ -561,6 +566,7 @@ export function NovaCampanha() {
               id="teto-hora"
               type="number"
               min={1}
+              className="tabular-nums"
               value={tetoHorario}
               onChange={(e) => setTetoHorario(e.target.value)}
             />
@@ -572,6 +578,7 @@ export function NovaCampanha() {
               type="number"
               min={0}
               max={23}
+              className="tabular-nums"
               value={janelaInicio}
               onChange={(e) => setJanelaInicio(e.target.value)}
             />
@@ -583,6 +590,7 @@ export function NovaCampanha() {
               type="number"
               min={1}
               max={24}
+              className="tabular-nums"
               value={janelaFim}
               onChange={(e) => setJanelaFim(e.target.value)}
             />

@@ -19,6 +19,7 @@
  * coberta pela cerca daquele arquivo e cai junto quando este campo sai do envio.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { followupFlowsListQueryKey } from "@/hooks/followup/useFollowupFlows";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
@@ -120,6 +121,16 @@ const VERSAO = {
 
 function abrirEditor() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(["ai", "providers", "anthropic", "models"], [{
+    provider: "anthropic",
+    model_id: "claude-sonnet-5",
+    display_name: "Claude Sonnet 5",
+    context_window: null,
+    is_default_for_provider: true,
+  }]);
+  qc.setQueryData(["mcp", "tools"], { tools: [], desligadas: [] });
+  qc.setQueryDefaults(followupFlowsListQueryKey, { staleTime: Infinity });
+  qc.setQueryData(followupFlowsListQueryKey, []);
   render(
     <QueryClientProvider client={qc}>
       <AgentForm

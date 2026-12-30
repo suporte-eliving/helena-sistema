@@ -221,7 +221,7 @@ function LembreteDoCompromisso({
           disabled={!ligado || Boolean(erroCanais)}
           defaultValue={tipo.reminder_channel_session_id ?? ""}
           data-testid={`editar-lembrete-canal-${tipo.id}`}
-          className="w-full min-w-0 rounded-md border border-border bg-surface p-2 text-sm text-text disabled:opacity-50 max-md:min-h-11"
+          className="w-full min-w-0 rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 max-md:min-h-11"
         >
           <option value="">
             {t("Automático — conversa da reserva ou único canal disponível")}
@@ -265,7 +265,7 @@ function LembreteDoCompromisso({
           disabled={!ligado || Boolean(erroModelos)}
           defaultValue={tipo.reminder_meta_template_id ?? ""}
           data-testid={`editar-lembrete-modelo-${tipo.id}`}
-          className="w-full min-w-0 rounded-md border border-border bg-surface p-2 text-sm text-text disabled:opacity-50 max-md:min-h-11"
+          className="w-full min-w-0 rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 max-md:min-h-11"
         >
           <option value="">
             {t("Nenhum — fora da janela o lembrete não sai e a equipe recebe um aviso")}
@@ -331,7 +331,7 @@ function LembreteDoCompromisso({
                         ? `editar-lembrete-minutos-${tipo.id}`
                         : `editar-lembrete-minutos-${tipo.id}-${i}`
                     }
-                    className="rounded-md border border-border bg-surface p-2 text-sm text-text disabled:opacity-50"
+                    className="rounded-md border border-border bg-surface p-2 text-sm tabular-nums text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                   />
                 </label>
                 <label className="flex min-w-28 flex-col gap-1 text-xs text-text-muted">
@@ -345,7 +345,7 @@ function LembreteDoCompromisso({
                         ? `editar-lembrete-unidade-${tipo.id}`
                         : `editar-lembrete-unidade-${tipo.id}-${i}`
                     }
-                    className="rounded-md border border-border bg-surface p-2 text-sm text-text disabled:opacity-50"
+                    className="rounded-md border border-border bg-surface p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                   >
                     <option value="minutos">{t("minutos")}</option>
                     <option value="horas">{t("horas")}</option>
@@ -412,7 +412,7 @@ function LembreteDoCompromisso({
           {t("Adicionar lembrete")}
         </Button>
       ) : null}
-      <p className="text-[11px] text-text-muted">
+      <p className="text-xs text-text-muted">
         {t(
           "Deixe a mensagem em branco para o texto padrão. Variáveis: {{nome}}, {{titulo}}, {{dia}}, {{hora}}, {{endereco}}.",
         )}
@@ -554,7 +554,7 @@ export function TiposDeAgendamentoClient({
                   value={rascunho.name}
                   onChange={(e) => setRascunho((r) => ({ ...r, name: e.target.value }))}
                   placeholder={t("Retorno")}
-                  className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text outline-hidden focus:border-border-strong"
+                  className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text outline-hidden focus-visible:border-border-strong focus-visible:ring-2 focus-visible:ring-ring"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
@@ -563,7 +563,7 @@ export function TiposDeAgendamentoClient({
                   data-testid="novo-tipo-categoria"
                   value={rascunho.category}
                   onChange={(e) => setRascunho((r) => ({ ...r, category: e.target.value }))}
-                  className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text outline-hidden focus:border-border-strong"
+                  className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text outline-hidden focus-visible:border-border-strong focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {CATEGORIAS.map((c) => (
                     <option key={c.valor} value={c.valor}>
@@ -583,7 +583,7 @@ export function TiposDeAgendamentoClient({
                   onChange={(e) =>
                     setRascunho((r) => ({ ...r, duration_minutes: Number(e.target.value) }))
                   }
-                  className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text outline-hidden focus:border-border-strong"
+                  className="rounded-md border border-border bg-surface-elevated p-2 text-sm tabular-nums text-text outline-hidden focus-visible:border-border-strong focus-visible:ring-2 focus-visible:ring-ring"
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
@@ -592,7 +592,7 @@ export function TiposDeAgendamentoClient({
                   data-testid="novo-tipo-local"
                   value={rascunho.location_kind}
                   onChange={(e) => setRascunho((r) => ({ ...r, location_kind: e.target.value }))}
-                  className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text outline-hidden focus:border-border-strong"
+                  className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text outline-hidden focus-visible:border-border-strong focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {LOCAIS.map((l) => (
                     <option key={l.valor} value={l.valor}>
@@ -613,7 +613,7 @@ export function TiposDeAgendamentoClient({
                   onChange={(e) =>
                     setRascunho((r) => ({ ...r, default_owner_user_id: e.target.value }))
                   }
-                  className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text outline-hidden focus:border-border-strong"
+                  className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text outline-hidden focus-visible:border-border-strong focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <option value="">{t("Definir depois")}</option>
                   {pessoas.map((p) => (
@@ -687,7 +687,7 @@ export function TiposDeAgendamentoClient({
                   rótulo do sistema — traduzir trocaria "Retorno" por
                   "Seguimiento" (chave existente, de outro contexto). */}
               <span className="text-sm font-medium text-text">{tipo.name}</span>
-              <span className="rounded-full border border-border px-2 py-0.5 text-[11px] text-text-muted">
+              <span className="rounded-full border border-border px-2 py-0.5 text-xs text-text-muted">
                 {t(rotuloDe(CATEGORIAS, tipo.category))}
               </span>
               <span className="text-xs tabular-nums text-text-muted">{tipo.duration_minutes} min</span>
@@ -897,7 +897,7 @@ export function TiposDeAgendamentoClient({
                       max={1440}
                       defaultValue={tipo.duration_minutes}
                       data-testid={`editar-duracao-${tipo.id}`}
-                      className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
+                      className="rounded-md border border-border bg-surface-elevated p-2 text-sm tabular-nums text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     />
                   </label>
                   <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -906,7 +906,7 @@ export function TiposDeAgendamentoClient({
                       name="default_owner_user_id"
                       defaultValue={tipo.default_owner_user_id ?? ""}
                       data-testid={`editar-dono-${tipo.id}`}
-                      className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
+                      className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <option value="">{t("Sem responsável")}</option>
                       {pessoas.map((p) => (
@@ -929,9 +929,9 @@ export function TiposDeAgendamentoClient({
                           : (tipo.default_price_cents / 100).toFixed(2)
                       }
                       data-testid={`editar-preco-${tipo.id}`}
-                      className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
+                      className="rounded-md border border-border bg-surface-elevated p-2 text-sm tabular-nums text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     />
-                    <span className="text-[11px] text-text-muted">
+                    <span className="text-xs text-text-muted">
                       {t("Opcional. Vira o valor sugerido na comanda, e pode ser mudado lá.")}
                     </span>
                   </label>

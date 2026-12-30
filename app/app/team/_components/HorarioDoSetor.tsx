@@ -128,7 +128,7 @@ export function HorarioDoSetorDialog({
               id="fila-tz"
               value={timezone}
               onChange={(e) => setTimezone(e.target.value)}
-              className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+              className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               {FUSOS_OFERECIDOS.map((f) => (
                 <option key={f.codigo} value={f.codigo}>
@@ -165,7 +165,7 @@ export function HorarioDoSetorDialog({
                 </Select>
                 <Input
                   type="time"
-                  className="min-w-0 max-md:px-2"
+                  className="min-w-0 tabular-nums max-md:px-2"
                   value={w.start}
                   aria-label={t("Início")}
                   onChange={(e) =>
@@ -176,7 +176,7 @@ export function HorarioDoSetorDialog({
                 />
                 <Input
                   type="time"
-                  className="min-w-0 max-md:px-2"
+                  className="min-w-0 tabular-nums max-md:px-2"
                   value={w.end}
                   aria-label={t("Fim")}
                   onChange={(e) =>
@@ -192,7 +192,7 @@ export function HorarioDoSetorDialog({
                   aria-label={t("Remover janela")}
                   onClick={() => setWindows((ws) => ws.filter((_, j) => j !== i))}
                 >
-                  <Trash size={16} />
+                  <Trash size={16} aria-hidden="true" />
                 </Button>
               </div>
             ))}
@@ -213,7 +213,7 @@ export function HorarioDoSetorDialog({
                   })
                 }
               >
-                <Plus size={16} className="mr-1" />
+                <Plus size={16} className="mr-1" aria-hidden="true" />
                 {t("Adicionar janela")}
               </Button>
               <Button
@@ -233,7 +233,7 @@ export function HorarioDoSetorDialog({
               <p className="text-xs font-semibold">
                 {t("É isto que ficou gravado — confira os dias e os horários antes de sair.")}
               </p>
-              <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+              <ul className="mt-1 space-y-0.5 text-xs tabular-nums text-muted-foreground">
                 {resumoDaJornada(publicado, t).map((linha) => (
                   <li key={linha}>{linha}</li>
                 ))}

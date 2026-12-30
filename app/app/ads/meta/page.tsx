@@ -60,9 +60,11 @@ export default async function MetaAdsPage() {
       data-superficie="clara"
       className="-m-4 flex min-h-[calc(100%+2rem)] flex-col gap-6 bg-bg p-4 text-text sm:-m-6 sm:min-h-[calc(100%+3rem)] sm:p-6"
     >
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{t("Meta Ads")}</h1>
-        <p className="max-w-3xl text-sm text-muted-foreground">
+      <header className="space-y-1 border-b border-border/80 pb-4">
+        <h1 className="text-2xl font-semibold tracking-tight text-text [text-wrap:balance]">
+          {t("Meta Ads")}
+        </h1>
+        <p className="max-w-[68ch] text-sm leading-relaxed text-muted-foreground">
           {t(
             "O desempenho das campanhas que estão trazendo gente para cá. Os números vêm da plataforma no momento em que você clica em Atualizar — nada fica guardado aqui.",
           )}
@@ -72,9 +74,9 @@ export default async function MetaAdsPage() {
       {conexao.conectada ? (
         <MetaAdsClient contaPadrao={conexao.contaPadrao} idioma={idioma} />
       ) : (
-        <div className="rounded-md border p-6 text-sm">
-          <p className="font-medium">{t("Nenhuma conta de anúncios conectada.")}</p>
-          <p className="mt-1 text-muted-foreground">
+        <div className="max-w-2xl rounded-xl border border-border bg-surface p-6 text-sm shadow-xs">
+          <p className="font-semibold text-text">{t("Nenhuma conta de anúncios conectada.")}</p>
+          <p className="mt-1.5 max-w-[60ch] leading-relaxed text-muted-foreground">
             {podeConectar
               ? t(
                   "Conecte um token de acesso com permissão de leitura de anúncios para ver as campanhas aqui.",
@@ -85,7 +87,7 @@ export default async function MetaAdsPage() {
           </p>
           {podeConectar && (
             <a
-              className="mt-4 inline-block rounded-md border px-4 py-2 font-medium underline-offset-2 hover:bg-muted"
+              className="mt-4 inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs transition-[background-color,transform] duration-150 ease-out hover:bg-accent-hover active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               href="/app/settings/meta-ads"
             >
               {t("Conectar conta de anúncios")}

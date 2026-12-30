@@ -381,7 +381,7 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template, gru
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("Editar resposta rápida") : t("Nova resposta rápida")}</DialogTitle>
           <DialogDescription>
@@ -448,9 +448,9 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template, gru
                       type="button"
                       onClick={() => setRemovidas((atual) => [...atual, midia.storage_path])}
                       aria-label={t("Remover imagem")}
-                      className="absolute -right-1.5 -top-1.5 rounded-full border border-border bg-background p-0.5 text-muted-foreground hover:text-foreground"
+                      className="absolute -right-1.5 -top-1.5 rounded-full border border-border bg-background p-0.5 text-muted-foreground transition-colors duration-150 ease-out hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <X className="size-3" aria-hidden />
+                      <X className="size-3" aria-hidden="true" />
                     </button>
                   </li>
                 ))}
@@ -465,21 +465,21 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template, gru
                       type="button"
                       onClick={() => setNovas((atual) => atual.filter((_, j) => j !== i))}
                       aria-label={t("Remover imagem")}
-                      className="absolute -right-1.5 -top-1.5 rounded-full border border-border bg-background p-0.5 text-muted-foreground hover:text-foreground"
+                      className="absolute -right-1.5 -top-1.5 rounded-full border border-border bg-background p-0.5 text-muted-foreground transition-colors duration-150 ease-out hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <X className="size-3" aria-hidden />
+                      <X className="size-3" aria-hidden="true" />
                     </button>
                   </li>
                 ))}
               </ul>
             )}
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Input
                 id="tpl-midias"
                 type="file"
                 accept="image/jpeg,image/png"
                 multiple
-                className="sr-only"
+                className="peer sr-only"
                 onChange={(e) => {
                   escolherArquivos(e.target.files);
                   // Sem isto, escolher o MESMO arquivo duas vezes seguidas não
@@ -489,12 +489,12 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template, gru
               />
               <Label
                 htmlFor="tpl-midias"
-                className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-input px-3 py-1.5 text-sm hover:bg-muted"
+                className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-input px-3 py-1.5 text-sm transition-colors duration-150 ease-out hover:bg-muted peer-focus-visible:ring-2 peer-focus-visible:ring-ring"
               >
                 {t("Adicionar imagem")}
               </Label>
               {estourou && (
-                <p className="text-xs text-destructive">
+                <p role="alert" className="text-xs text-destructive">
                   {t("Cada resposta rápida tem no máximo 5 mídias.")}
                 </p>
               )}

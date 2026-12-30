@@ -10,6 +10,11 @@ import { validarContasPublicacaoDaOrg } from "@/lib/channels/social/publicacao";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { CONFERIR_ENVIO } from "@/lib/video-approval/confirmacao";
+import { videosAConferir } from "@/lib/video-approval/conferir-reenvio";
+import { confereAprovacao } from "@/lib/video-approval/recibo-da-grade";
+import { ABRIR_REVISAO, requerRevisaoIndividual } from "@/lib/video-approval/versao-do-drive";
+import { motivoDaPausaDeVideos } from "@/lib/video-approval/fila-de-videos";
 import {
   calcularProximosHorariosDaGrade,
   intercalarPorPersonagem,
@@ -46,6 +51,11 @@ export async function POST(req: NextRequest) {
   }
 
   const input = parsed.data;
+  // Os três modos de aprovação entram na fila. Não acumular autorizações
+  // durante a pausa para que não disparem quando ela terminar.
+  const pausa = motivoDaPausaDeVideos();
+  if (pausa) return fail("state_conflict", pausa, 409, { requestId });
+
   const admin = createAdminClient();
   const now = new Date();
   const nowIso = now.toISOString();
@@ -90,14 +100,31 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const eligibleVideos = (videosResult.data ?? []) as SocialVideoQueueRecord[];
-  if (eligibleVideos.length === 0) {
+  const encontrados = (videosResult.data ?? []) as SocialVideoQueueRecord[];
+  if (encontrados.length === 0) {
     return fail(
       "validation_failed",
       "Nenhum vídeo pendente, reprovado ou com falha foi encontrado entre os selecionados.",
       422,
       { requestId },
     );
+  }
+
+  const atuais = encontrados.filter((video) =>
+    !input.expectedUpdates || input.expectedUpdates[video.id] === video.updated_at,
+  );
+  const aConferir = await videosAConferir(admin, authz.org.orgId, atuais);
+  if (!aConferir) {
+    return fail("internal_error", "Não foi possível conferir os envios anteriores.", 500, { requestId });
+  }
+  const eligibleVideos = atuais.filter((video) => !aConferir.has(video.id));
+  if (eligibleVideos.length === 0) {
+    return fail("state_conflict", aConferir.size ? CONFERIR_ENVIO :
+      "O vídeo mudou. Atualize a fila e confira a aprovação.", 409, { requestId });
+  }
+
+  if (eligibleVideos.some(requerRevisaoIndividual)) {
+    return fail("state_conflict", ABRIR_REVISAO, 409, { requestId });
   }
 
   const sourceRow = sourceResult.data;
@@ -243,6 +270,7 @@ export async function POST(req: NextRequest) {
     targetsCount: number;
   }> = [];
 
+  let erroDeGravacao = false;
   for (let i = 0; i < orderedVideos.length; i += 1) {
     const video = orderedVideos[i]!;
     const slotIso = slots[i]!;
@@ -265,13 +293,18 @@ export async function POST(req: NextRequest) {
       updatePayload.cover_timestamp_ms = input.coverTimestampMs;
     }
 
-    const { error: updateError } = await admin
+    const { data: gravado, error: updateError } = await admin
       .from("social_video_queue")
       .update(updatePayload)
       .eq("id", video.id)
-      .eq("organization_id", authz.org.orgId);
+      .eq("organization_id", authz.org.orgId)
+      .eq("status", video.status)
+      .eq("updated_at", video.updated_at)
+      .select("id, organization_id, status, publish_mode, scheduled_for")
+      .maybeSingle();
 
     if (updateError) {
+      erroDeGravacao = true;
       logger.error("video_approval.bulk_approve: falha ao atualizar video do lote", {
         requestId,
         organizationId: authz.org.orgId,
@@ -281,6 +314,7 @@ export async function POST(req: NextRequest) {
       continue;
     }
 
+    if (!confereAprovacao(gravado, authz.org.orgId, video.id, input.mode, slotIso)) continue;
     agendamentos.push({
       videoId: video.id,
       title: video.title,
@@ -290,26 +324,33 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  if (agendamentos.length > 0) {
-    await audit({
-      action: "video_approval.approved",
-      actorUserId: authz.user.id,
-      organizationId: authz.org.orgId,
-      resourceType: "social_video_queue",
-      requestId,
-      metadata: {
-        bulk: true,
-        mode: input.mode,
-        aprovados: agendamentos.length,
-        interleaved: shouldInterleave,
-      },
-    });
+  const solicitados = new Set(input.videoIds).size;
+  if (agendamentos.length === 0) {
+    return erroDeGravacao
+      ? fail("internal_error", "A aprovação não foi confirmada. Confira a fila antes de tentar novamente.", 500, { requestId })
+      : fail("state_conflict", "O vídeo mudou. Atualize a fila e confira a aprovação.", 409, { requestId });
   }
+  await audit({
+    action: "video_approval.approved",
+    actorUserId: authz.user.id,
+    organizationId: authz.org.orgId,
+    resourceType: "social_video_queue",
+    requestId,
+    metadata: {
+      bulk: true,
+      mode: input.mode,
+      aprovados: agendamentos.length,
+      interleaved: shouldInterleave,
+    },
+  });
 
   return ok(
     {
       aprovados: agendamentos.length,
       agendamentos,
+      organizationId: authz.org.orgId,
+      solicitados,
+      parcial: agendamentos.length !== solicitados,
     },
     { requestId },
   );

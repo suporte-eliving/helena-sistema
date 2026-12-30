@@ -99,9 +99,15 @@ export function NodeConfigPanel({
           id="node-label"
           value={label}
           maxLength={60}
+          aria-invalid={Boolean(labelError)}
+          aria-describedby={labelError ? "node-label-error" : undefined}
           onChange={(e) => commitLabel(e.target.value)}
         />
-        {labelError && <p className="text-xs text-error-fg">{labelError}</p>}
+        {labelError && (
+          <p id="node-label-error" role="alert" className="text-xs text-error-fg">
+            {labelError}
+          </p>
+        )}
       </div>
 
       <div className="space-y-4 border-t border-border pt-4">
@@ -359,6 +365,7 @@ function ConfiguracoesDoRoteiro({
           type="number"
           min={1}
           max={10}
+          className="tabular-nums"
           defaultValue={atual.max_tentativas_pergunta}
           onChange={(e) => {
             const n = inteiro(e.target.value, 1, 10);
@@ -377,6 +384,7 @@ function ConfiguracoesDoRoteiro({
           min={1}
           max={720}
           placeholder="72"
+          className="tabular-nums"
           defaultValue={settings?.expira_em_horas ?? ""}
           onChange={(e) => {
             if (e.target.value.trim() === "") {

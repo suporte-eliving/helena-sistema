@@ -207,3 +207,87 @@ describe("num serviço a tela não oferece nem envia duração", () => {
     expect(tela).toMatch(/duracao_minutos: tipo\.servico\s*\?\s*undefined/);
   });
 });
+
+it("preserva a edição ao mudar de fuso e reaplica o padrão só quando muda o tipo ou a duração", () => {
+  const onConfirmar = vi.fn(async () => undefined);
+  const painel = (tipoId: string, duracaoMin: number, fuso: string) => (
+    <PainelDeMarcacao
+      ancora={AGORA}
+      agora={AGORA}
+      responsavel={RESPONSAVEL}
+      fuso={fuso}
+      horariosPorDia={HORARIOS}
+      tipoId={tipoId}
+      duracaoMin={duracaoMin}
+      onConfirmar={onConfirmar}
+    />
+  );
+  const { rerender } = render(painel("a", 30, "America/Sao_Paulo"));
+  fireEvent.change(campoDaDuracao(), { target: { value: "75" } });
+  rerender(painel("a", 30, "America/Manaus"));
+  expect(campoDaDuracao().value).toBe("75");
+  rerender(painel("a", 45, "America/Manaus"));
+  expect(campoDaDuracao().value).toBe("45");
+  rerender(painel("a", 30, "America/Manaus"));
+  expect(campoDaDuracao().value).toBe("30");
+  fireEvent.change(campoDaDuracao(), { target: { value: "40" } });
+  rerender(painel("b", 30, "America/Manaus"));
+  expect(campoDaDuracao().value).toBe("30");
+  expect(onConfirmar).not.toHaveBeenCalled();
+});
+
+describe("horário trazido da grade", () => {
+  const inicial = "2026-10-01T03:30:00.000Z";
+
+  function preparar() {
+    const onConfirmar = vi.fn(async () => undefined);
+    const meses: number[] = [];
+    const aoMudar = (mes: Date) => { meses.push(mes.getMonth()); };
+    const painel = (instante: string, fuso: string) => (
+      <PainelDeMarcacao
+        ancora={AGORA}
+        agora={AGORA}
+        responsavel={RESPONSAVEL}
+        fuso={fuso}
+        horariosPorDia={HORARIOS}
+        horarioInicial={{ instante, rotulo: "hora da grade" }}
+        onMesVisivel={aoMudar}
+        duracaoMin={30}
+        onConfirmar={onConfirmar}
+      />
+    );
+    const { rerender } = render(painel(inicial, "America/Manaus"));
+    return { onConfirmar, meses, abrir: (iso: string, fuso: string) => rerender(painel(iso, fuso)) };
+  }
+
+  it("a mudança de fuso acompanha a virada do mês e preserva o instante confirmado", async () => {
+    const { onConfirmar, meses, abrir } = preparar();
+    expect(meses.at(-1)).toBe(8);
+    expect(screen.getByTestId("confirmacao")).toHaveTextContent("23:30");
+    abrir(inicial, "America/Sao_Paulo");
+    expect(meses.at(-1)).toBe(9);
+    expect(screen.getByTestId("confirmacao")).toHaveTextContent("00:30");
+    fireEvent.click(screen.getByTestId("confirmar-marcacao"));
+    await waitFor(() => expect(screen.queryByTestId("confirmacao")).toBeNull());
+    abrir(inicial, "America/Manaus");
+    expect(screen.queryByTestId("confirmar-marcacao")).toBeNull();
+    expect(onConfirmar).toHaveBeenCalledTimes(1);
+    expect(onConfirmar).toHaveBeenCalledWith(inicial, 30);
+  });
+
+  it("após editar a duração, só outro instante reabre a confirmação", async () => {
+    const { abrir, onConfirmar } = preparar();
+    fireEvent.change(campoDaDuracao(), { target: { value: "55" } });
+    abrir(inicial, "America/Manaus");
+    abrir(inicial, "America/Sao_Paulo");
+    expect(campoDaDuracao().value).toBe("55");
+    expect(screen.queryByTestId("confirmacao")).toBeNull();
+    const segundo = "2026-10-01T13:00:00.000Z";
+    abrir(segundo, "America/Sao_Paulo");
+    expect(screen.getByTestId("confirmacao")).toHaveTextContent("10:00");
+    fireEvent.click(screen.getByTestId("confirmar-marcacao"));
+    await waitFor(() => expect(screen.queryByTestId("confirmacao")).toBeNull());
+    expect(onConfirmar).toHaveBeenCalledTimes(1);
+    expect(onConfirmar).toHaveBeenCalledWith(segundo, 55);
+  });
+});

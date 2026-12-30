@@ -20,10 +20,10 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  *      (para `storage_redaction_queue`): gatilho `trg_redigir_conversas_ao_anonimizar`
  *      na virada de `is_anonymized`, dentro da transação do passo 1 (migration 0391)
  *
- * Três desfechos em `action`, e não dois: `anonymized` (primeira execução),
- * `resumed` (já constava anonimizado E havia resíduo, redigido agora) e
- * `already_anonymized` (nada faltava). O do meio existia sem nome, e caía em
- * `already_anonymized` — que é a frase que descreve o DEFEITO (issue #310).
+ * `resumed` registra mudanças observadas pelos passos complementares.
+ * `already_anonymized` indica o estado anterior do contato quando esses
+ * passos não registraram mudanças. A RPC 9244 pode ter tratado interações
+ * sociais em ambos os casos, sem devolver detalhes das linhas afetadas.
  */
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -38,6 +38,7 @@ import {
 } from "@/lib/lgpd/cascata";
 import { ok, fail } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
+import { HEADER_ORG_DA_ABA } from "@/lib/auth/org-da-aba";
 import { lgpdAnonymizeSchema, validateRequest } from "@/lib/schemas";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -100,6 +101,33 @@ export async function POST(req: NextRequest): Promise<Response> {
   });
   if (!authz.ok) return authz.response;
 
+  // O acompanhamento autorizado em uma empresa não se estende a outra.
+  const suporte = authz.user?.support;
+  if (suporte && (
+    suporte.status !== "active" || suporte.access_mode !== "full" ||
+    suporte.actor_user_id !== user.id || suporte.organization_id !== existing.organization_id
+  )) {
+    return fail("forbidden", "Acompanhamento sem permissão nesta empresa.", 403, { requestId });
+  }
+
+  // O contexto confirmado na ficha só pode recusar. A autoridade continua
+  // vindo da sessão e da empresa do registro protegido por RLS.
+  if (input.expected_organization_id !== undefined) {
+    const aba = req.headers.get(HEADER_ORG_DA_ABA);
+    if (
+      input.expected_organization_id !== existing.organization_id ||
+      (aba !== null && aba !== existing.organization_id)
+    ) {
+      return fail("state_conflict", "A empresa mudou. Reabra a ficha do contato.", 409, { requestId });
+    }
+  }
+  if (
+    input.expected_anonymized !== undefined &&
+    input.expected_anonymized !== existing.is_anonymized
+  ) {
+    return fail("state_conflict", "O estado do contato mudou. Reabra a ficha.", 409, { requestId });
+  }
+
   // ─── RETOMADA, NÃO PORTA FECHADA ───────────────────────────────────────
   //
   // Aqui havia um early-return que devolvia 200 `already_anonymized` ANTES dos
@@ -114,9 +142,8 @@ export async function POST(req: NextRequest): Promise<Response> {
   // de contacts + crm_leads + crm_lead_activities e entregava um terço.
   // (issue #310)
   //
-  // O passo 1 continua rodando uma vez só — repetí-lo reescreveria
-  // `anonymized_at` e apagaria a data real do exercício do direito, que é o que
-  // responde ao prazo legal.
+  // A 9244 executa a cascata também na retomada. A data de anonimização
+  // continua sendo a da primeira execução.
   // O passo transacional adquire o mutex antes de conferir a retomada e escrever.
   // A leitura acima só resolveu organização/autorização; não decide idempotência.
   const { data: stepData, error: c1Err } = await supabase.rpc("fn_lgpd_anonymize_contact", {
@@ -167,6 +194,13 @@ export async function POST(req: NextRequest): Promise<Response> {
       if (error) console.error("[lgpd.anonymize] emit_event failed", error.message);
     });
 
+  // O recibo da 9244 informa estado anterior e data. Não atribuir à RPC
+  // uma contagem nem incluir interações sociais em redacted_tables.
+  const alcance = {
+    social_interactions: "not_reported_by_rpc",
+    redaction_partial: redacao.falhas.length > 0,
+  } as const;
+
   await audit({
     // Uma retomada auditada como execução original mentiria sobre a data em que
     // o direito foi exercido — e é a auditoria que responde ao titular.
@@ -179,6 +213,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     metadata: {
       contact_id: existing.id,
       justification: input.justification,
+      already_anonymized: retomada,
+      anonymized_at: step.data.anonymized_at,
+      ...alcance,
       // O que foi REALMENTE tocado. Era o literal ["contacts","crm_leads",
       // "crm_lead_activities"] — e numa retomada `contacts` não é tocada, e os
       // passos 2 e 3 são best-effort. A linha `lgpd.anonymize_catchup` afirmava
@@ -193,12 +230,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     },
   });
 
-  // `action` nos TRÊS desfechos, e o do meio é novo.
-  //
-  // Antes, uma retomada que redigiu leads e atividades voltava
-  // `already_anonymized` — e o diálogo mostrava "Contato já estava
-  // anonimizado.", exatamente a frase que descreve o DEFEITO que esta rota
-  // conserta. Quem chama não tinha como saber que houve trabalho.
+  // Preserva o contrato de action sem concluir que não havia resíduo social.
   const desfecho = !retomada ? "anonymized" : houveRedacao(redacao) ? "resumed" : "already_anonymized";
 
   return ok(
@@ -206,6 +238,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       contact_id: existing.id,
       anonymized_at: step.data.anonymized_at,
       action: desfecho,
+      ...alcance,
       redacted_lead_ids: redacao.leadsRedigidas,
       redacted_activities: redacao.atividadesRedigidas,
     },

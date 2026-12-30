@@ -9,8 +9,12 @@
  */
 import { audit } from "@/lib/audit";
 import { roleAtLeast, type Role } from "@/lib/auth/types";
+import { tagDeIdioma } from "@/lib/i18n/datas";
+import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { ABRIR_REVISAO, requerRevisaoIndividual } from "@/lib/video-approval/versao-do-drive";
+import { motivoDaPausaDeVideos } from "@/lib/video-approval/fila-de-videos";
 import {
   calcularProximosHorariosDaGrade,
   intercalarPorPersonagem,
@@ -304,6 +308,9 @@ async function tryExecuteFastPathVideoQueueCommand(params: {
   const agora = new Date();
   const agoraIso = agora.toISOString();
 
+  const pausa = motivoDaPausaDeVideos();
+  if (parsed.kind === "approve_batch" && pausa) return pausa;
+
   if (parsed.kind === "status") {
     const [{ data: filaRows }, { data: sourceRow }] = await Promise.all([
       admin
@@ -364,7 +371,7 @@ async function tryExecuteFastPathVideoQueueCommand(params: {
         : "America/Sao_Paulo";
 
     const proximoFmt = proximoIso
-      ? new Intl.DateTimeFormat("pt-BR", {
+      ? new Intl.DateTimeFormat(tagDeIdioma(IDIOMA_PADRAO), {
           timeZone: tz,
           day: "2-digit",
           month: "2-digit",
@@ -381,9 +388,9 @@ async function tryExecuteFastPathVideoQueueCommand(params: {
       viewsTotal > 0 || leadsTotal > 0
         ? `• Resultado acumulado: *${viewsTotal.toLocaleString("pt-BR")}* views · *${leadsTotal}* leads`
         : "",
-      pendentes > 0
+      pausa ?? (pendentes > 0
         ? `\nPara aprovar agora em 10s, responda:\n👉 *Maestro aprovar ${Math.min(10, pendentes)} vídeos*`
-        : "",
+        : ""),
     ]
       .filter(Boolean)
       .join("\n");
@@ -409,7 +416,7 @@ async function tryExecuteFastPathVideoQueueCommand(params: {
 
   let pendentesQuery = admin
     .from("social_video_queue")
-    .select("id, title, character_name, target_accounts")
+    .select("id, title, character_name, target_accounts, updated_at, status, drive_md5, last_error")
     .eq("organization_id", organizationId)
     .eq("status", "pending_approval")
     .order("created_at", { ascending: true })
@@ -437,6 +444,10 @@ async function tryExecuteFastPathVideoQueueCommand(params: {
     title: string;
     character_name: string;
     target_accounts: unknown;
+    status: string;
+    drive_md5: string | null;
+    last_error: string | null;
+    updated_at: string;
   }>;
 
   if (candidatos.length === 0) {
@@ -473,6 +484,7 @@ async function tryExecuteFastPathVideoQueueCommand(params: {
 
   const intercalados = interleave ? intercalarPorPersonagem(candidatos) : candidatos;
   const lote = intercalados.slice(0, qtdDesejada);
+  if (lote.some(requerRevisaoIndividual)) return ABRIR_REVISAO;
 
   const publishSlots =
     Array.isArray(sourceRow?.publish_slots) && sourceRow.publish_slots.length > 0
@@ -508,6 +520,7 @@ async function tryExecuteFastPathVideoQueueCommand(params: {
     targets: VideoTargetAccount[];
   }> = [];
   let slotIdx = 0;
+  let semConfirmacao = false;
   for (const v of lote) {
     const slot = slots[slotIdx];
     if (!slot) break;
@@ -516,6 +529,10 @@ async function tryExecuteFastPathVideoQueueCommand(params: {
       { defaultTargets, characterTargets },
     );
     if (contas.length === 0) continue;
+    if (!v.updated_at) {
+      semConfirmacao = true;
+      break;
+    }
 
     const { data: atualizado, error: upErr } = await admin
       .from("social_video_queue")
@@ -535,16 +552,23 @@ async function tryExecuteFastPathVideoQueueCommand(params: {
       .eq("id", v.id)
       .eq("organization_id", organizationId)
       .eq("status", "pending_approval")
+      .eq("updated_at", v.updated_at)
       .select("id")
       .maybeSingle();
 
-    if (!upErr && atualizado) {
+    if (upErr || atualizado?.id !== v.id) {
+      // A resposta pode ter se perdido depois do commit. Não reutilize a vaga.
+      semConfirmacao = true;
+      break;
+    } else {
       aprovados.push({ id: v.id, character: v.character_name, slot, targets: contas });
       slotIdx += 1;
     }
   }
 
+  const aviso = "Não foi possível confirmar toda a grade. Confira a fila antes de tentar novamente.";
   if (aprovados.length === 0) {
+    if (semConfirmacao) return aviso;
     return "Não foi possível agendar os vídeos porque nenhuma conta social padrão (Instagram/TikTok) está selecionada nas configurações da fila.";
   }
 
@@ -561,7 +585,7 @@ async function tryExecuteFastPathVideoQueueCommand(params: {
   });
 
   const fmtSlot = (iso: string) =>
-    new Intl.DateTimeFormat("pt-BR", {
+    new Intl.DateTimeFormat(tagDeIdioma(IDIOMA_PADRAO), {
       timeZone: timezone,
       day: "2-digit",
       month: "2-digit",
@@ -579,6 +603,7 @@ async function tryExecuteFastPathVideoQueueCommand(params: {
     `• Personagens intercalados: ${personagensResumo}`,
     `• Janela agendada: ${primeiroSlot} até ${ultimoSlot} (${dailyLimit}/dia)`,
     `• Formatos ativos: ${formatosAtivosResumo}`,
+    ...(semConfirmacao ? [aviso] : []),
   ].join("\n");
 }
 

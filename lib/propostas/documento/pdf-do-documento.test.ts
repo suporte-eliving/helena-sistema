@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 
 import { extractPdfText } from "@/lib/ai/rag/extractors/pdf";
 
+import { renderPropostaPdf } from "../pdf";
 import { blocosDoDocumento, renderDocumentoPdf, type DocumentoPdfInput } from "./pdf-do-documento";
 
 const secao = (id: string) => ({ id, title: id, body: `corpo ${id}`, faltantes: [] });
@@ -78,5 +79,38 @@ describe("renderDocumentoPdf", () => {
     const texto = await extractPdfText(buf);
     expect(texto).not.toContain("Prévia — sem número");
     expect(texto).not.toContain("Proposta 0000");
+  });
+});
+
+describe("valores de cada item no PDF do cliente", () => {
+  it.each(["BRL", "USD"])("confere os centavos e a cortesia no documento e na proposta em %s", async (moeda) => {
+    const entrada = {
+      ...BASE,
+      moeda,
+      destinatario: { nome: "Cliente de teste", email: null, telefone: null },
+      itens: [
+        { descricao: "Fração", quantidade: 0.29, precoUnitarioCents: 50, descontoCents: 5 },
+        { descricao: "Cortesia", quantidade: 1, precoUnitarioCents: 100, descontoCents: 150 },
+      ],
+      totalCents: 10,
+    };
+    for (const gerar of [renderDocumentoPdf, renderPropostaPdf]) {
+      const texto = (await extractPdfText(await gerar(entrada))).replace(/\s+/g, " ");
+      const valores = [...texto.matchAll(/-?(?:US|R)\$ [\d.,]+/g)].map((parte) => parte[0]);
+      expect(texto).toContain("Válida até 16/10/2026");
+      expect(texto).toContain("x0,29");
+      const sigla = moeda === "USD" ? "US$" : "R$";
+      expect(valores).toEqual([sigla + " 0,10", sigla + " 0,00", sigla + " 0,10"]);
+    }
+  });
+
+  it("exibe a pendência na prévia se o item ainda não tem preço", async () => {
+    const buf = await renderDocumentoPdf({
+      ...BASE,
+      previa: true,
+      itens: [{ descricao: "Serviço", quantidade: 1, precoUnitarioCents: null, descontoCents: 0 }],
+      totalCents: 0,
+    });
+    expect(await extractPdfText(buf)).toContain("[a definir]");
   });
 });

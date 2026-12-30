@@ -73,8 +73,14 @@ function contato(pessoal: boolean, tags: string[]): Contact {
   };
 }
 
-function tabela(contatos: Contact[]) {
+function clienteDaTabela() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(["channel-sessions"], { data: [] });
+  return qc;
+}
+
+function tabela(contatos: Contact[]) {
+  const qc = clienteDaTabela();
   const ui: ReactNode = (
     <QueryClientProvider client={qc}>
       <ContactsTable contacts={contatos} orderBy="last_activity_at" orderDir="desc" onSort={() => {}} />
@@ -95,7 +101,7 @@ describe("selo Pessoal é de coluna (critério 5)", () => {
 
   it("edita as etiquetas (some tudo): o selo fica", () => {
     const { unmount, rerender } = tabela([contato(true, ["vip"])]);
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const qc = clienteDaTabela();
     rerender(
       <QueryClientProvider client={qc}>
         <ContactsTable

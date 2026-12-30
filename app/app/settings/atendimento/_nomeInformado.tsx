@@ -18,10 +18,10 @@ export function NomeInformado({ ligada, podeMudar, idioma }: { ligada: boolean; 
     <div className="flex items-start justify-between gap-4">
       <div className="flex flex-col gap-1">
         <Label htmlFor="nome_informado_no_atendimento">{t('Preencher o nome que o cliente informa no atendimento')}</Label>
-        <p className="max-w-2xl text-xs text-muted-foreground">{t('Quando o assistente identifica o próprio nome informado por texto e usa a capacidade Anotar dado que o cliente informou, pode preencher o nome vazio da ficha. O apelido do WhatsApp fica separado. Nomes existentes e e-mail continuam exigindo revisão humana. Confira a ficha se o assistente interpretar a mensagem incorretamente.')}</p>
+        <p id="nome_informado_no_atendimento_hint" className="max-w-2xl text-xs text-muted-foreground">{t('Quando o assistente identifica o próprio nome informado por texto e usa a capacidade Anotar dado que o cliente informou, pode preencher o nome vazio da ficha. O apelido do WhatsApp fica separado. Nomes existentes e e-mail continuam exigindo revisão humana. Confira a ficha se o assistente interpretar a mensagem incorretamente.')}</p>
         <p className="text-xs">{valor ? t('Ligado para novas mensagens de atendimento.') : t('Desligado: o nome continua como sugestão para revisão.')}</p>
       </div>
-      <Switch id="nome_informado_no_atendimento" checked={valor} disabled={pendente || !podeMudar}
+      <Switch id="nome_informado_no_atendimento" aria-label={t('Preencher o nome que o cliente informa no atendimento')} aria-describedby="nome_informado_no_atendimento_hint" checked={valor} disabled={pendente || !podeMudar}
         onCheckedChange={(novo) => startTransition(async () => {
           const r = await definirNomeInformado(novo);
           if (!r.ok) { toast.error(t(r.error ?? 'Não foi possível salvar.')); return; }

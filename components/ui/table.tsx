@@ -23,7 +23,7 @@ const TableHeader = React.forwardRef<
   <thead
     ref={ref}
     className={cn(
-      "bg-surface-elevated/45 [&_tr]:border-b [&_tr]:border-border [&_tr]:hover:bg-transparent",
+      "bg-surface-elevated/55 [&_tr]:border-b [&_tr]:border-border [&_tr]:hover:bg-transparent",
       className
     )}
     {...props}
@@ -65,7 +65,7 @@ const TableRow = React.forwardRef<
   <tr
     ref={ref}
     className={cn(
-      "border-b border-border/75 transition-colors duration-150 hover:bg-surface-elevated/60 data-[state=selected]:bg-accent-soft/50",
+      "border-b border-border/70 transition-colors duration-fast ease-out hover:bg-surface-elevated/60 data-[state=selected]:bg-accent-soft/50",
       className
     )}
     {...props}
@@ -80,7 +80,7 @@ const TableHead = React.forwardRef<
   <th
     ref={ref}
     className={cn(
-      "h-10 px-3 text-left align-middle text-xs font-medium tracking-wide text-text-muted uppercase [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
+      "h-10 px-3 text-left align-middle text-[13px] font-medium text-text-muted [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
       className
     )}
     {...props}

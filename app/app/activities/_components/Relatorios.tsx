@@ -25,7 +25,7 @@ export function Relatorios({ abaInicial }: { abaInicial: string }) {
   const t = useT();
   return (
     <Tabs defaultValue={abaInicial} className="flex flex-1 flex-col">
-      <TabsList>
+      <TabsList className="w-fit">
         <TabsTrigger value="atividades">{t("Atividades")}</TabsTrigger>
         <TabsTrigger value="etiquetas">{t("Por etiqueta")}</TabsTrigger>
       </TabsList>

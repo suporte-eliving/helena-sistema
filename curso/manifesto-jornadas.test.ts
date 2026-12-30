@@ -24,9 +24,10 @@ function fixture() {
     recursive: true,
     filter: (arquivo) => arquivo !== path.join(raiz, "curso/saida") && !arquivo.endsWith(".test.ts"),
   });
-  symlinkSync(path.join(raiz, "lib"), path.join(pasta, "lib"), "dir");
-  symlinkSync(path.join(raiz, "components"), path.join(pasta, "components"), "dir");
-  symlinkSync(path.join(raiz, "node_modules"), path.join(pasta, "node_modules"), "dir");
+  // No Windows, uma junção de diretório funciona sem privilégios de administrador.
+  for (const dir of ["lib", "components", "node_modules"]) {
+    symlinkSync(path.join(raiz, dir), path.join(pasta, dir), process.platform === "win32" ? "junction" : "dir");
+  }
   writeFileSync(path.join(pasta, "tsconfig.json"), JSON.stringify({ compilerOptions: { paths: { "@/*": [`${raiz}/*`] } } }));
   const saida = path.join(pasta, "curso/saida");
   mkdirSync(path.join(saida, "capturas"), { recursive: true });

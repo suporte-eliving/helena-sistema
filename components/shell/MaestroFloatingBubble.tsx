@@ -455,6 +455,12 @@ function base64ParaBlob(base64: string, mimeType: string): Blob {
  * automaticamente o contexto da tela aberta (negócio, contato, conversa ou funil).
  */
 const INSCRICAO_VAZIA = () => () => {};
+const SEM_TOPO = () => null;
+const TELA_LARGA = "(min-width: 80rem)";
+
+function destinoNaBarra() {
+  return window.matchMedia?.(TELA_LARGA)?.matches ? document.getElementById("maestro-topbar") : null;
+}
 
 export function MaestroFloatingBubble() {
   const t = useT();
@@ -465,6 +471,51 @@ export function MaestroFloatingBubble() {
     () => false,
   );
   const [aberto, setAberto] = useState(false);
+  const entrada = useRef<HTMLTextAreaElement>(null);
+  const minimizar = useRef<HTMLButtonElement>(null);
+  const abrirTexto = useRef<HTMLButtonElement>(null);
+  const abrirVoz = useRef<HTMLButtonElement>(null);
+  const origem = useRef<HTMLElement | "texto" | "voz" | "microfone" | null>(null);
+
+  // Só o acionador fechado muda de lugar. O painel continua no body, fora da
+  // camada de empilhamento e do filtro de fundo da barra fixa.
+  const usarBarra = !aberto && /^\/app\/(?:aprovacao-videos|marketing)(?:\/|$)/.test(pathname ?? "");
+  const observarBarra = useCallback((avisar: () => void) => {
+    const tela = window.matchMedia?.(TELA_LARGA);
+    if (!tela) return () => {};
+    tela.addEventListener?.("change", avisar);
+    window.addEventListener("maestro:topbar", avisar);
+    return () => {
+      tela.removeEventListener?.("change", avisar);
+      window.removeEventListener("maestro:topbar", avisar);
+    };
+  }, []);
+  const topo = useSyncExternalStore(
+    usarBarra ? observarBarra : INSCRICAO_VAZIA,
+    usarBarra ? destinoNaBarra : SEM_TOPO,
+    SEM_TOPO,
+  );
+
+  useEffect(() => {
+    const anterior = origem.current;
+    if (!anterior) return;
+    if (aberto) {
+      const alvo = anterior === "voz" || entrada.current?.disabled ? minimizar : entrada;
+      alvo.current?.focus({ preventScroll: true });
+      return;
+    }
+    // Os gatilhos são remontados ao minimizar. Alt+M também pode ter vindo
+    // de um campo fora do balão, cuja seleção precisa ser preservada.
+    origem.current = null;
+    if (document.activeElement !== document.body) return;
+    const alvo =
+      anterior === "voz" || anterior === "microfone"
+        ? abrirVoz.current
+        : anterior === "texto" || !anterior.isConnected
+          ? abrirTexto.current
+          : anterior;
+    alvo?.focus({ preventScroll: true });
+  }, [aberto, topo]);
   const [carregouInicial, setCarregouInicial] = useState(false);
 
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -475,6 +526,8 @@ export function MaestroFloatingBubble() {
   const [desfazendoMissaoId, setDesfazendoMissaoId] = useState<string | null>(null);
 
   const [responderComVoz, setResponderComVoz] = useState(false);
+  // Uma resposta de voz em trânsito não pode tocar depois de minimizar e reabrir.
+  const sessaoAudio = useRef(0);
   const [modoConversaVoz, setModoConversaVoz] = useState(false);
   const [vozPreferida, setVozPreferida] = useState("Kore");
   const [falandoMissaoId, setFalandoMissaoId] = useState<string | null>(null);
@@ -507,11 +560,13 @@ export function MaestroFloatingBubble() {
     setFalandoMissaoId(null);
   }, []);
 
-  useEffect(() => {
-    return () => {
-      pararAudioAtual();
-    };
+  const encerrarSessaoDeAudio = useCallback(() => {
+    sessaoAudio.current++;
+    modoConversaVozRef.current = false;
+    pararAudioAtual();
   }, [pararAudioAtual]);
+
+  useEffect(() => encerrarSessaoDeAudio, [encerrarSessaoDeAudio]);
 
   const capturaVoz = useVoiceCapture({
     autoStopOnSilence: true,
@@ -569,8 +624,8 @@ export function MaestroFloatingBubble() {
             .catch(() => null),
           apiClient
             .get<
-              | { voice_name?: string; always_speak?: boolean }
-              | { data: { voice_name?: string; always_speak?: boolean } }
+              | { voice_name?: string }
+              | { data: { voice_name?: string } }
             >("/api/v1/ai/maestro/voice-config")
             .catch(() => null),
         ]);
@@ -590,9 +645,6 @@ export function MaestroFloatingBubble() {
 
         if (typeof voiceRes?.voice_name === "string" && voiceRes.voice_name) {
           setVozPreferida(voiceRes.voice_name);
-        }
-        if (typeof voiceRes?.always_speak === "boolean") {
-          setResponderComVoz(voiceRes.always_speak);
         }
 
         const query = sessId
@@ -705,6 +757,18 @@ export function MaestroFloatingBubble() {
     [pathname],
   );
 
+  const desligarVoz = useCallback(() => {
+    encerrarSessaoDeAudio();
+    setModoConversaVoz(false);
+    setResponderComVoz(false);
+    if (capturaVoz.isRecording || capturaVoz.isTranscribing) capturaVoz.cancelRecording();
+  }, [capturaVoz, encerrarSessaoDeAudio]);
+
+  const minimizarPainel = useCallback(() => {
+    desligarVoz();
+    setAberto(false);
+  }, [desligarVoz]);
+
   const enviarPedido = useCallback(
     async (textoBruto: string, modoEntrada: "text" | "audio") => {
       const comando = textoBruto.trim();
@@ -732,7 +796,9 @@ export function MaestroFloatingBubble() {
 
       try {
         const ctx = capturarContextoDaTelaAtual(pathname);
-        const deveFalar = responderComVoz || modoEntrada === "audio" || modoConversaVozRef.current;
+        const sessaoDoPedido = sessaoAudio.current;
+      // Ditar um pedido não altera a preferência de saída.
+        const deveFalar = responderComVoz || modoConversaVozRef.current;
 
         const respostaBruta = await apiClient.post<unknown>(
           "/api/v1/ai/maestro/missions",
@@ -792,20 +858,20 @@ export function MaestroFloatingBubble() {
           if (normalizado.audio) {
             audiosCacheRef.current.set(missaoReal.id, normalizado.audio);
             setVozPreferida(normalizado.audio.voiceName);
-            if (deveFalar) {
+            if (deveFalar && sessaoDoPedido === sessaoAudio.current) {
               await tocarAudio(missaoReal.id, normalizado.audio, () => {
                 if (modoConversaVozRef.current && missaoReal.status !== "failed") {
                   setTimeout(() => {
-                    if (modoConversaVozRef.current) {
+                    if (sessaoDoPedido === sessaoAudio.current && modoConversaVozRef.current) {
                       void capturaVoz.startRecording({ autoStopOnSilence: true });
                     }
                   }, 350);
                 }
               });
             }
-          } else if (modoConversaVozRef.current && missaoReal.status !== "failed") {
+          } else if (sessaoDoPedido === sessaoAudio.current && modoConversaVozRef.current && missaoReal.status !== "failed") {
             setTimeout(() => {
-              if (modoConversaVozRef.current) {
+              if (sessaoDoPedido === sessaoAudio.current && modoConversaVozRef.current) {
                 void capturaVoz.startRecording({ autoStopOnSilence: true });
               }
             }, 350);
@@ -871,6 +937,7 @@ export function MaestroFloatingBubble() {
   const confirmarPassoCritico = useCallback(
     async (missaoId: string, stepId: string) => {
       if (confirmandoStepId) return;
+      const sessaoDaConfirmacao = sessaoAudio.current;
       setConfirmandoStepId(stepId);
       try {
         const resBruto = await apiClient.post<unknown>(
@@ -894,7 +961,7 @@ export function MaestroFloatingBubble() {
 
           if (normalizado.audio) {
             audiosCacheRef.current.set(atualizada.id, normalizado.audio);
-            if (responderComVoz || modoConversaVozRef.current) {
+            if (sessaoDaConfirmacao === sessaoAudio.current && (responderComVoz || modoConversaVozRef.current)) {
               await tocarAudio(atualizada.id, normalizado.audio);
             }
           }
@@ -957,14 +1024,29 @@ export function MaestroFloatingBubble() {
 
   useEffect(() => {
     function aoPressionarAtalho(e: KeyboardEvent) {
+      if (e.defaultPrevented || e.isComposing || e.repeat) return;
       if (e.altKey && (e.key === "m" || e.key === "M")) {
+        const atual = document.activeElement;
+        const camada = atual?.closest('[role="dialog"], [role="alertdialog"], [role="menu"]');
+        if (camada && camada !== entrada.current?.closest('[role="dialog"]')) return;
         e.preventDefault();
-        setAberto((atual) => !atual);
+        if (!aberto) {
+          // Alt+M abre texto mesmo partindo do microfone. Guarde o botão lógico,
+          // pois o nó original sai do DOM enquanto o painel está aberto.
+          origem.current =
+            atual && atual === abrirVoz.current
+              ? "microfone"
+              : atual instanceof HTMLElement && atual !== document.body
+                ? atual
+                : "texto";
+        }
+        if (aberto) minimizarPainel();
+        else setAberto(true);
       }
     }
     window.addEventListener("keydown", aoPressionarAtalho);
     return () => window.removeEventListener("keydown", aoPressionarAtalho);
-  }, []);
+  }, [aberto, minimizarPainel]);
 
   const reproduzirRespostaDaMissao = useCallback(
     async (missao: MissaoResumida) => {
@@ -978,6 +1060,7 @@ export function MaestroFloatingBubble() {
         return;
       }
       if (!missao.final_summary) return;
+      const sessaoDaAmostra = sessaoAudio.current;
       setSintetizandoMissaoId(missao.id);
       try {
         const resBruto = await apiClient.post<
@@ -995,7 +1078,7 @@ export function MaestroFloatingBubble() {
             voiceName: res.voice_name || vozPreferida,
           };
           audiosCacheRef.current.set(missao.id, item);
-          await tocarAudio(missao.id, item);
+          if (sessaoDaAmostra === sessaoAudio.current) await tocarAudio(missao.id, item);
         }
       } catch (err) {
         showApiError(err);
@@ -1008,20 +1091,19 @@ export function MaestroFloatingBubble() {
 
   const alternarModoConversaPorVoz = useCallback(async () => {
     if (modoConversaVoz) {
-      setModoConversaVoz(false);
-      capturaVoz.cancelRecording();
-      pararAudioAtual();
+      desligarVoz();
       return;
     }
-    setResponderComVoz(true);
     setModoConversaVoz(true);
     pararAudioAtual();
-    await capturaVoz.startRecording({ autoStopOnSilence: true });
-  }, [capturaVoz, modoConversaVoz, pararAudioAtual]);
+    if (!(await capturaVoz.startRecording({ autoStopOnSilence: true }))) {
+      setModoConversaVoz(false);
+    }
+  }, [capturaVoz, desligarVoz, modoConversaVoz, pararAudioAtual]);
 
   const abrirDiretoPorVoz = useCallback(async () => {
+    origem.current = "voz";
     setAberto(true);
-    setResponderComVoz(true);
     pararAudioAtual();
     await capturaVoz.startRecording({ autoStopOnSilence: true });
   }, [capturaVoz, pararAudioAtual]);
@@ -1043,14 +1125,43 @@ export function MaestroFloatingBubble() {
       {!aberto ? (
         <div
           data-testid="maestro-floating-trigger-group"
-          className="fixed right-4 bottom-[calc(var(--rodape-ocupado,0px)+4.5rem)] z-40 flex items-center rounded-full border border-primary/25 bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-[1.02] sm:right-20 sm:bottom-[calc(var(--rodape-ocupado,0px)+1.25rem)]"
+          onBlur={(evento) => {
+            // A mudança de portal pode remover o grupo antes do aviso da barra.
+            // Só esqueça o botão quando o foco realmente sair do grupo montado.
+            const grupo = evento.currentTarget;
+            queueMicrotask(() => {
+              if (
+                grupo.isConnected &&
+                !grupo.contains(document.activeElement) &&
+                (origem.current === "texto" || origem.current === "microfone")
+              ) {
+                origem.current = null;
+              }
+            });
+          }}
+          className={cn(
+            "flex items-center rounded-full border border-primary/25 bg-primary text-primary-foreground transition-[transform,box-shadow,background-color] duration-fast ease-out active:scale-[0.98]",
+            topo
+              ? "shadow-xs hover:bg-primary/90"
+              : "fixed right-4 bottom-[calc(max(var(--rodape-ocupado,0px),3.5rem)+0.75rem)] z-40 shadow-lg hover:scale-[1.02] hover:shadow-xl sm:right-20 sm:bottom-[calc(var(--rodape-ocupado,0px)+1.25rem)]",
+          )}
         >
           <button
             type="button"
             data-testid="maestro-floating-open"
-            onClick={() => setAberto(true)}
+            ref={abrirTexto}
+            onFocus={() => {
+              origem.current = "texto";
+            }}
+            onClick={() => {
+              origem.current = "texto";
+              setAberto(true);
+            }}
             aria-label={t("Falar com o Maestro")}
-            className="flex items-center gap-2 rounded-l-full py-2.5 pr-3 pl-4 text-sm font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            className={cn(
+              "flex items-center rounded-l-full font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+              topo ? "h-9 gap-1.5 pr-2.5 pl-3 text-[13px]" : "gap-2 py-2.5 pr-3 pl-4 text-sm",
+            )}
           >
             <span className="relative flex h-5 w-5 items-center justify-center">
               <Sparkle size={18} weight="fill" aria-hidden />
@@ -1061,8 +1172,8 @@ export function MaestroFloatingBubble() {
                 />
               ) : null}
             </span>
-            <span className="hidden sm:inline">{t("Falar com o Maestro")}</span>
-            <span className="sm:hidden">{t("Maestro")}</span>
+            {!topo && <span className="hidden sm:inline">{t("Falar com o Maestro")}</span>}
+            <span className={topo ? undefined : "sm:hidden"}>{t("Maestro")}</span>
           </button>
 
           <span className="h-5 w-px bg-primary-foreground/25" aria-hidden />
@@ -1070,12 +1181,19 @@ export function MaestroFloatingBubble() {
           <button
             type="button"
             data-testid="maestro-floating-mic"
+            ref={abrirVoz}
+            onFocus={() => {
+              origem.current = "microfone";
+            }}
             onClick={() => {
               void abrirDiretoPorVoz();
             }}
             title={t("Falar por voz com o Maestro")}
             aria-label={t("Falar por voz com o Maestro")}
-            className="flex items-center justify-center rounded-r-full py-2.5 pr-3.5 pl-2.5 hover:bg-primary-foreground/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            className={cn(
+              "flex items-center justify-center rounded-r-full hover:bg-primary-foreground/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+              topo ? "size-9" : "py-2.5 pr-3.5 pl-2.5",
+            )}
           >
             <Microphone size={17} weight="fill" aria-hidden />
           </button>
@@ -1083,21 +1201,38 @@ export function MaestroFloatingBubble() {
       ) : (
         <section
           role="dialog"
+          onKeyDown={(evento) => {
+            if (
+              evento.key !== "Escape" ||
+              evento.defaultPrevented ||
+              evento.nativeEvent.isComposing ||
+              !(evento.target instanceof Element)
+            ) return;
+            // Um menu ou diálogo sobreposto precisa consumir seu próprio Escape.
+            const camada = evento.target.closest(
+              '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [aria-expanded="true"]',
+            );
+            if (camada !== evento.currentTarget || evento.currentTarget.closest('[aria-hidden="true"], [inert]')) return;
+            if (capturaVoz.isRecording || capturaVoz.isTranscribing) return;
+            evento.preventDefault();
+            evento.stopPropagation();
+            minimizarPainel();
+          }}
           aria-label={t("Maestro — Orquestrador Geral")}
           data-testid="maestro-floating-panel"
-          className="fixed right-3 bottom-[calc(var(--rodape-ocupado,0px)+4.5rem)] z-50 flex max-h-[min(640px,calc(100dvh-var(--faixas-de-cima,0px)-var(--rodape-ocupado,0px)-5.25rem))] w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl sm:right-20 sm:bottom-[calc(var(--rodape-ocupado,0px)+1.25rem)] sm:max-h-[min(640px,calc(100dvh-var(--faixas-de-cima,0px)-var(--rodape-ocupado,0px)-2.5rem))] sm:w-[410px]"
+          className="ds-surge fixed right-3 bottom-[calc(max(var(--rodape-ocupado,0px),3.5rem)+0.75rem)] z-50 flex max-h-[min(640px,calc(100dvh-var(--faixas-de-cima,0px)-max(var(--rodape-ocupado,0px),3.5rem)-1.5rem))] w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl border border-border/90 bg-surface text-text shadow-xl sm:right-20 sm:bottom-[calc(var(--rodape-ocupado,0px)+1.25rem)] sm:max-h-[min(640px,calc(100dvh-var(--faixas-de-cima,0px)-var(--rodape-ocupado,0px)-2.5rem))] sm:w-[440px]"
         >
           {/* Cabeçalho Executivo */}
-          <div className="flex items-center justify-between gap-2 border-b bg-accent-soft/30 px-4 py-3">
+          <div className="flex items-center justify-between gap-2 border-b border-border/80 bg-surface-elevated/70 px-4 py-3">
             <div className="flex min-w-0 items-center gap-2.5">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-xs">
                 <Sparkle size={17} weight="fill" aria-hidden />
               </span>
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold leading-tight">
+                <p className="truncate text-sm font-semibold leading-tight text-text">
                   {t("Maestro — Orquestrador Geral")}
                 </p>
-                <p className="truncate text-[11px] text-muted-foreground">
+                <p className="text-[11px] leading-snug text-text-muted">
                   {t("Memória contínua · 8 especialistas ativos")}
                 </p>
               </div>
@@ -1160,7 +1295,8 @@ export function MaestroFloatingBubble() {
                 className="h-7 w-7 p-0"
                 title={t("Minimizar assistente")}
                 aria-label={t("Minimizar assistente")}
-                onClick={() => setAberto(false)}
+                ref={minimizar}
+                onClick={minimizarPainel}
               >
                 <X size={16} aria-hidden />
               </Button>
@@ -1190,7 +1326,7 @@ export function MaestroFloatingBubble() {
                     </span>
                     <div className="h-1.5 w-14 overflow-hidden rounded-full bg-background/70">
                       <div
-                        className="h-full bg-primary transition-all duration-75"
+                        className="h-full bg-primary transition-[width] duration-75 ease-out"
                         style={{ width: `${Math.max(8, capturaVoz.audioLevel)}%` }}
                       />
                     </div>
@@ -1334,7 +1470,7 @@ export function MaestroFloatingBubble() {
                         ) : (
                           <div className="space-y-2">
                             {missao.steps.length > 0 ? (
-                              <div className="flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
+                              <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
                                 <span className="font-medium text-foreground">
                                   {t("Especialistas na missão:")}
                                 </span>
@@ -1367,13 +1503,13 @@ export function MaestroFloatingBubble() {
                         {passosPendentesConfirmacao.map((passo) => (
                           <div
                             key={passo.id}
-                            className="space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-2.5"
+                            className="space-y-2 rounded-xl border border-warning/40 bg-warning-bg p-2.5"
                           >
-                            <p className="font-semibold text-foreground">
+                            <p className="font-semibold text-warning-fg">
                               {t("Aguardando sua confirmação")}: {passo.title}
                             </p>
                             {passo.confirmation_preview ? (
-                              <p className="text-[11px] text-muted-foreground">
+                              <p className="text-xs text-text-muted">
                                 {passo.confirmation_preview}
                               </p>
                             ) : null}
@@ -1437,7 +1573,7 @@ export function MaestroFloatingBubble() {
                             ) : missao.status === "undone" ||
                               (missao.steps.length > 0 &&
                                 missao.steps.every((s) => s.undo_status === "undone")) ? (
-                              <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                              <span className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
                                 {t("Ação desfeita")}
                               </span>
                             ) : null}
@@ -1461,7 +1597,9 @@ export function MaestroFloatingBubble() {
             className="border-t bg-background p-3"
           >
             <textarea
+              ref={entrada}
               rows={2}
+              aria-label={t("Falar com o Maestro")}
               value={rascunho}
               onChange={(e) => setRascunho(e.target.value)}
               onKeyDown={(e) => {
@@ -1478,16 +1616,20 @@ export function MaestroFloatingBubble() {
             <div className="mt-2 flex items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => setResponderComVoz((atual) => !atual)}
+                aria-pressed={responderComVoz || modoConversaVoz}
+                onClick={() => {
+                  if (responderComVoz || modoConversaVoz) desligarVoz();
+                  else setResponderComVoz(true);
+                }}
                 className={cn(
                   "inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors",
-                  responderComVoz
+                  responderComVoz || modoConversaVoz
                     ? "bg-primary/10 text-primary"
                     : "bg-muted text-muted-foreground hover:text-foreground",
                 )}
               >
                 <Waveform size={13} aria-hidden />
-                {responderComVoz ? t("Voz ligada") : t("Só texto")}
+                {responderComVoz || modoConversaVoz ? t("Voz ligada") : t("Só texto")}
               </button>
 
               <div className="flex items-center gap-1.5">
@@ -1531,6 +1673,6 @@ export function MaestroFloatingBubble() {
         </section>
       )}
     </>,
-    document.body,
+    topo ?? document.body,
   );
 }

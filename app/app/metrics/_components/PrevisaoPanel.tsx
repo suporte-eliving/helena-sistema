@@ -99,16 +99,11 @@ export function PrevisaoPanel() {
         ) : null}
 
         {gruposDeMoeda.length > 0 && (
-          <div className="space-y-4">
+          <div className="divide-y divide-border/60">
             {gruposDeMoeda.map(([moeda, faixas]) => (
-              <div
-                key={`chart-${moeda}`}
-                className="rounded-md border border-border/80 bg-surface-elevated/35 p-3.5"
-              >
+              <div key={`chart-${moeda}`} className="py-4 first:pt-0 last:pb-0">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center rounded-full border border-border bg-surface px-2.5 py-0.5 text-xs font-semibold tracking-wide text-text">
-                    {moeda}
-                  </span>
+                  <span className="text-sm font-semibold text-text">{moeda}</span>
                   <div className="flex flex-wrap items-center gap-3 text-xs text-text-muted">
                     <span className="inline-flex items-center gap-1.5">
                       <span
@@ -218,7 +213,7 @@ export function PrevisaoPanel() {
         {(data.sem_data.length > 0 || data.sem_probabilidade.length > 0) && (
           <div className="grid gap-3 md:grid-cols-2">
             {data.sem_data.length > 0 && (
-              <div className="space-y-1 rounded-md border border-border/80 bg-surface-elevated/45 px-3.5 py-2.5 text-sm">
+              <div className="space-y-1 rounded-md bg-surface-elevated/50 px-3.5 py-2.5 text-sm">
                 <p className="text-xs font-medium text-muted-foreground">
                   {t("Sem data prevista — entram, mas sem mês no cronograma")}
                 </p>
@@ -233,7 +228,7 @@ export function PrevisaoPanel() {
             )}
 
             {data.sem_probabilidade.length > 0 && (
-              <div className="space-y-1 rounded-md border border-border/80 bg-surface-elevated/45 px-3.5 py-2.5 text-sm">
+              <div className="space-y-1 rounded-md bg-surface-elevated/50 px-3.5 py-2.5 text-sm">
                 <p className="text-xs font-medium text-muted-foreground">
                   {t("Sem chance definida na etapa — falta calibrar")}
                 </p>

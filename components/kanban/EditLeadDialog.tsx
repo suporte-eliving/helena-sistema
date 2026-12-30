@@ -168,41 +168,45 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
         </DialogHeader>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="title">{t("Título")}</Label>
+            <Label htmlFor="edit-lead-title">{t("Título")}</Label>
             <Input
-              id="title"
+              id="edit-lead-title"
               {...form.register("title", { required: true, minLength: 2 })}
             />
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="description">{t("Descrição")}</Label>
-            <Textarea id="description" rows={3} {...form.register("description")} />
+            <Label htmlFor="edit-lead-description">{t("Descrição")}</Label>
+            <Textarea id="edit-lead-description" rows={3} {...form.register("description")} />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-2">
               {/* O rótulo segue a moeda do NEGÓCIO (a organização é a reserva):
                   `R$` em duro mentia para quem opera em euro. */}
-              <Label htmlFor="valueReais">{t("Valor")} ({simboloDaMoeda(moedaDoValor)})</Label>
+              <Label htmlFor="edit-lead-value">{t("Valor")} ({simboloDaMoeda(moedaDoValor)})</Label>
               <Input
-                id="valueReais"
+                id="edit-lead-value"
                 inputMode="decimal"
                 placeholder="0,00"
+                className="tabular-nums"
+                aria-invalid={Boolean(form.formState.errors.valueReais) || undefined}
+                aria-describedby={form.formState.errors.valueReais ? "edit-lead-value-error" : undefined}
                 {...form.register("valueReais")}
               />
               <EcoDoValor control={form.control} moeda={moedaDoValor} />
               {form.formState.errors.valueReais && (
-                <p className="text-xs text-error-fg">
+                <p id="edit-lead-value-error" role="alert" className="text-xs text-error-fg">
                   {form.formState.errors.valueReais.message}
                 </p>
               )}
             </div>
             <div className="space-y-2">
-              <Label htmlFor="expected_close_date">{t("Fechamento previsto")}</Label>
+              <Label htmlFor="edit-lead-close-date">{t("Fechamento previsto")}</Label>
               <Input
-                id="expected_close_date"
+                id="edit-lead-close-date"
                 type="date"
+                className="tabular-nums"
                 {...form.register("expected_close_date")}
               />
             </div>
@@ -211,15 +215,20 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
           {/* A MENSALIDADE (fatia 1 da #3602): o negócio de setup + mensalidade
               aparece com os dois valores no card, e este é o lugar de mudá-los.
               Apagar o valor recorrente limpa periodicidade e duração junto. */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="valorRecorrenteReais">
+              <Label htmlFor="edit-lead-recurring">
                 {t("Valor recorrente (mensal)")} ({simboloDaMoeda(moedaDoValor)})
               </Label>
               <Input
-                id="valorRecorrenteReais"
+                id="edit-lead-recurring"
                 inputMode="decimal"
                 placeholder="0,00"
+                className="tabular-nums"
+                aria-invalid={Boolean(form.formState.errors.valorRecorrenteReais) || undefined}
+                aria-describedby={
+                  form.formState.errors.valorRecorrenteReais ? "edit-lead-recurring-error" : undefined
+                }
                 {...form.register("valorRecorrenteReais")}
               />
               <EcoDoValor
@@ -228,21 +237,26 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
                 campo="valorRecorrenteReais"
               />
               {form.formState.errors.valorRecorrenteReais && (
-                <p className="text-xs text-error-fg">
+                <p id="edit-lead-recurring-error" role="alert" className="text-xs text-error-fg">
                   {form.formState.errors.valorRecorrenteReais.message}
                 </p>
               )}
             </div>
             <div className="space-y-2">
-              <Label htmlFor="recorrenciaMeses">{t("Duração (meses)")}</Label>
+              <Label htmlFor="edit-lead-months">{t("Duração (meses)")}</Label>
               <Input
-                id="recorrenciaMeses"
+                id="edit-lead-months"
                 inputMode="numeric"
                 placeholder={t("sem prazo")}
+                className="tabular-nums"
+                aria-invalid={Boolean(form.formState.errors.recorrenciaMeses) || undefined}
+                aria-describedby={
+                  form.formState.errors.recorrenciaMeses ? "edit-lead-months-error" : undefined
+                }
                 {...form.register("recorrenciaMeses")}
               />
               {form.formState.errors.recorrenciaMeses && (
-                <p className="text-xs text-error-fg">
+                <p id="edit-lead-months-error" role="alert" className="text-xs text-error-fg">
                   {form.formState.errors.recorrenciaMeses.message}
                 </p>
               )}

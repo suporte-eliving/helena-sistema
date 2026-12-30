@@ -21,7 +21,7 @@ import { anoNoFuso, fusoDaOrganizacao } from "./data-no-fuso";
  */
 export async function alocarNumero(
   admin: SupabaseClient,
-  input: { orgId: string; propostaId: string; agora?: Date },
+  input: { orgId: string; propostaId: string; agora?: Date; revisaoDoEnvio?: number },
 ): Promise<{ numero: number; ano: number }> {
   const agora = input.agora ?? new Date();
   const fuso = await fusoDaOrganizacao(admin, input.orgId);
@@ -33,12 +33,16 @@ export async function alocarNumero(
   });
   if (numeroErr) throw numeroErr;
 
-  const { data, error } = await admin
+  let gravacao = admin
     .from("crm_proposals")
     .update({ numero, ano })
     .eq("id", input.propostaId)
     .eq("organization_id", input.orgId)
-    .is("numero", null)
+    .is("numero", null);
+  if (input.revisaoDoEnvio !== undefined) {
+    gravacao = gravacao.eq("status", "enviando").eq("revision", input.revisaoDoEnvio);
+  }
+  const { data, error } = await gravacao
     .select("id, numero, ano")
     .single();
   if (error) throw error;

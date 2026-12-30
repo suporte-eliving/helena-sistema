@@ -123,6 +123,15 @@ export interface OutboundContact {
 export interface ChannelGroup {
   chatId: string;
   subject: string | null;
+  participantsCount?: number;
+  phonesAvailableCount?: number;
+}
+
+/** Um participante de um grupo retornado pelo transporte para extração de contatos. */
+export interface ChannelGroupParticipant {
+  id: string;
+  phoneNumber: string | null;
+  isAdmin: boolean;
 }
 
 /**
@@ -501,6 +510,12 @@ export interface ChannelAdapter {
 
   /** Grupos do número. Ausente = o canal não lista grupos. */
   listGroups?(input: { sessionRef: string }): Promise<ChannelGroup[]>;
+
+  /** Participantes de um grupo específico. Ausente = o canal não expõe membros. */
+  listGroupParticipants?(input: {
+    sessionRef: string;
+    groupChatId: string;
+  }): Promise<ChannelGroupParticipant[]>;
 
   /** Liga/desliga o recebimento de grupos na sessão; `true` só com a troca confirmada. */
   setGroupIntake?(input: { sessionRef: string; receive: boolean }): Promise<boolean>;

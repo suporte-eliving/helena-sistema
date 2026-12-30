@@ -108,10 +108,11 @@ function montarMundo(opts: MundoOpts = {}) {
     cadeia.eq = () => cadeia;
     cadeia.in = () => cadeia;
     cadeia.neq = () => cadeia;
+    cadeia.lt = () => cadeia;
 
     cadeia.insert = (linha: Record<string, unknown>) => {
       (insercoes[tabela] ??= []).push(linha);
-      const inserido = { id: `venda-${insercoes[tabela]!.length}`, number: NUMERO, status: "open" };
+      const inserido = { ...linha, id: "99999999-9999-4999-8999-999999999999", number: NUMERO, status: "open" };
       const elo: Record<string, unknown> = {
         select: () => elo,
         single: async () => ({ data: inserido, error: null }),
@@ -127,7 +128,9 @@ function montarMundo(opts: MundoOpts = {}) {
       tabela === "organizations"
         ? // D11 — `moedaDaOrganizacao` lê `currency` com `maybeSingle`.
           { data: { currency: moedaDaOrg }, error: null }
-        : { data: null, error: null };
+        : tabela === "contacts"
+          ? { data: { id: CONTACT }, error: null }
+          : { data: null, error: null };
     cadeia.single = async () => ({ data: null, error: null });
     cadeia.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
       Promise.resolve({ data: tabela === "calendar_appointments" ? AGENDAMENTOS : [], error: null }).then(
@@ -138,7 +141,10 @@ function montarMundo(opts: MundoOpts = {}) {
   };
 
   const rpc = async (fn: string) =>
-    fn === "fn_finalizar_comanda" ? { data: null, error: null } : { data: NUMERO, error: null };
+    fn === "fn_finalizar_comanda_lote"
+      ? { data: { sale_id: "99999999-9999-4999-8999-999999999999", number: NUMERO, total_cents: 5000,
+          entry_id: "88888888-8888-4888-8888-888888888888", ja_finalizada: false }, error: null }
+      : { data: NUMERO, error: null };
 
   vi.mocked(createClient).mockResolvedValue({ from, rpc } as never);
 }
@@ -165,6 +171,14 @@ function comandaGravada(): Record<string, unknown> {
 beforeEach(() => vi.clearAllMocks());
 
 describe("POST /api/v1/financeiro/comandas", () => {
+  it("não abre comanda na unidade do corpo quando a moeda da empresa não foi confirmada", async () => {
+    montarMundo({ moedaDaOrganizacao: "???" });
+    const { POST } = await import("@/app/api/v1/financeiro/comandas/route");
+    const res = await POST(pedido(CORPO_COMANDA, { contact_id: CONTACT, currency: "BRL" }));
+    expect(res.status).toBe(500);
+    expect(insercoes.sales).toBeUndefined();
+  });
+
   it("a comanda nasce em EUR quando a organização é em euro", async () => {
     montarMundo({ moedaDaOrganizacao: "EUR" });
     const { POST } = await import("@/app/api/v1/financeiro/comandas/route");
@@ -209,6 +223,14 @@ describe("POST /api/v1/financeiro/comandas", () => {
 });
 
 describe("POST /api/v1/financeiro/comandas/faturar-lote", () => {
+  it("interrompe todo o lote antes da venda se a unidade da empresa estiver inválida", async () => {
+    montarMundo({ moedaDaOrganizacao: "???" });
+    const { POST } = await import("@/app/api/v1/financeiro/comandas/faturar-lote/route");
+    const res = await POST(pedido(CORPO_LOTE, LOTE));
+    expect(res.status).toBe(500);
+    expect(insercoes.sales).toBeUndefined();
+  });
+
   it("a comanda do lote nasce em EUR quando a organização é em euro", async () => {
     montarMundo({ moedaDaOrganizacao: "EUR" });
     const { POST } = await import("@/app/api/v1/financeiro/comandas/faturar-lote/route");

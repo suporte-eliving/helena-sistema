@@ -55,14 +55,14 @@ export default async function AutomacoesSettingsPage() {
   const idioma = user.idioma;
 
   return (
-    <div className="flex h-full flex-col gap-6 overflow-y-auto p-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{traduzir("Automações", idioma)}</h1>
+    <div className="mx-auto flex h-full w-full max-w-3xl flex-col gap-6 overflow-y-auto p-4 sm:p-6">
+      <header className="space-y-1">
+        <h1 className="text-balance text-2xl font-semibold tracking-tight">{traduzir("Automações", idioma)}</h1>
         <p className="max-w-2xl text-sm text-muted-foreground">{traduzir(DESCRICAO, idioma)}</p>
       </header>
 
       {error ? (
-        <p role="alert" className="max-w-2xl rounded-md border border-destructive/40 p-4 text-sm text-destructive">
+        <p role="alert" className="max-w-2xl rounded-md border border-error/40 bg-error-bg p-4 text-sm text-error-fg">
           {traduzir(ERRO_DE_LEITURA, idioma)}
         </p>
       ) : (

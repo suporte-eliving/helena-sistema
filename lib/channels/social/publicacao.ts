@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
 import { SOCIAL_NETWORKS, type SocialNetwork, type SocialPlatform } from "./catalog";
-import { listSocialAccounts, SocialError, socialRequest } from "./client";
+import { listSocialAccounts, RecusaDeContaAntesDoEnvio, SocialError, socialRequest } from "./client";
 import { configureSocialIntegration, readSocialIntegration } from "./store";
 import { garantirPerfil } from "../zernio/conexao-pela-instalacao";
 import { chaveDaInstalacao } from "../zernio/credentials";
@@ -59,6 +59,8 @@ export interface InputPublicacaoSocialCrm {
 }
 
 export interface ResultadoAlvoPublicacaoSocialCrm {
+  /** O POST pode ter sido aceito sem que o cliente recebesse a resposta. */
+  resultadoIncerto?: boolean;
   platform: string;
   accountId: string;
   contentType?: string;
@@ -290,21 +292,25 @@ export interface AlvoValidacaoContaSocialCrm {
 async function validarContasNaCredencial(
   credencial: { key: string; profileId: string },
   alvos: readonly AlvoValidacaoContaSocialCrm[],
+  uso: "escrita" | "historico" | "antes-de-publicar" = "escrita",
 ): Promise<void> {
   if (!Array.isArray(alvos) || alvos.length === 0) return;
 
+  // Somente as recusas explícitas desta validação têm a garantia de que
+  // nenhuma publicação foi submetida. Falhas do GET mantêm o erro original.
+  const Recusa = uso === "antes-de-publicar" ? RecusaDeContaAntesDoEnvio : SocialError;
   const esperadasPorId = new Map<string, string | null>();
   for (const alvo of alvos) {
     const accountId = alvo.accountId.trim();
     if (!accountId) {
-      throw new SocialError("Identificador de conta social inválido.", 422);
+      throw new Recusa("Identificador de conta social inválido.", 422);
     }
     const platform = alvo.platform?.trim().toLowerCase() || null;
     const previa = esperadasPorId.get(accountId);
     if (previa === undefined) {
       esperadasPorId.set(accountId, platform);
     } else if (platform && previa && previa !== platform) {
-      throw new SocialError(
+      throw new Recusa(
         "A conta social informada não corresponde à plataforma selecionada.",
         422,
       );
@@ -319,13 +325,18 @@ async function validarContasNaCredencial(
   for (const [accountId, platformEsperada] of esperadasPorId.entries()) {
     const conta = contasPorId.get(accountId);
     if (!conta) {
-      throw new SocialError(
+      throw new Recusa(
         "Uma ou mais contas sociais informadas não pertencem a esta organização.",
         403,
       );
     }
+    // A posse do histórico continua verificável mesmo se a conta foi
+    // desconectada. Qualquer seleção para envio ou escrita exige conta ativa.
+    if (uso !== "historico" && conta.isActive !== true) {
+      throw new Recusa("Conta social inativa. Reconecte a conta antes de enviar.", 403);
+    }
     if (platformEsperada && conta.platform.trim().toLowerCase() !== platformEsperada) {
-      throw new SocialError(
+      throw new Recusa(
         "A conta social informada não corresponde à plataforma selecionada.",
         422,
       );
@@ -379,7 +390,7 @@ export async function listarContasPublicacaoCrm(
 
   const brutas = await listSocialAccounts(credencial.key, credencial.profileId);
   const accounts: ContaPublicacaoCrm[] = brutas
-    .filter((conta) => conta.isActive && plataformaConhecida(conta.platform))
+    .filter((conta) => conta.isActive === true && plataformaConhecida(conta.platform))
     .map((conta) => {
       const username = conta.username?.trim() || conta.displayName?.trim() || conta._id;
       const displayName = conta.displayName?.trim() || conta.username?.trim() || conta._id;
@@ -482,7 +493,6 @@ function normalizarResultadosDoPost(
   postObj: Record<string, unknown>,
   postIdRaiz: string | null,
   grupoAlvos?: AlvoPublicacaoSocialCrm[],
-  statusPadrao = "submitted",
 ): ResultadoAlvoPublicacaoSocialCrm[] {
   const listaBruta = Array.isArray(postObj.platforms)
     ? postObj.platforms
@@ -497,6 +507,9 @@ function normalizarResultadosDoPost(
     const platform = extrairStringOuNull(reg.platform) ?? "";
     const accountId =
       extrairStringOuNull(reg.accountId) ??
+      (reg.accountId && typeof reg.accountId === "object"
+        ? extrairStringOuNull((reg.accountId as Record<string, unknown>)._id)
+        : null) ??
       extrairStringOuNull(reg.account_id) ??
       (reg.account && typeof reg.account === "object"
         ? extrairStringOuNull((reg.account as Record<string, unknown>)._id)
@@ -514,7 +527,8 @@ function normalizarResultadosDoPost(
       platform,
       accountId,
       ...(contentType ? { contentType } : {}),
-      status: extrairStringOuNull(reg.status) ?? statusPadrao,
+      // Um estado global pode descrever só os outros destinos.
+      status: extrairStringOuNull(reg.status) ?? "submitted",
       postId,
       platformPostId,
       permalink:
@@ -537,44 +551,33 @@ function normalizarResultadosDoPost(
     const tipoAlvo = normalizarTipoConteudoOpcional(
       alvo.contentType ?? alvo.instagramContentType,
     );
-    const casado =
-      (tipoAlvo
-        ? itensNormalizados.find(
-            (r) =>
-              r.accountId === alvo.accountId &&
-              r.platform === alvo.platform &&
-              r.contentType === tipoAlvo,
-          )
-        : undefined) ??
-      itensNormalizados.find(
-        (r) => r.accountId === alvo.accountId && r.platform === alvo.platform,
-      ) ??
-      itensNormalizados.find((r) => r.accountId === alvo.accountId) ??
-      itensNormalizados.find((r) => r.platform === alvo.platform);
-
-    if (casado) {
-      const contentTypeResolvido = tipoAlvo ?? casado.contentType;
+    // Uma mesma chamada pode conter mais de uma conta da mesma rede.
+    // Um recibo de outro destino jamais confirma a operação neste alvo.
+    const candidatos = itensNormalizados.filter((r) =>
+      r.accountId === alvo.accountId &&
+      r.platform === alvo.platform &&
+      (!tipoAlvo || !r.contentType || r.contentType === tipoAlvo),
+    );
+    const casado = candidatos.length === 1 ? candidatos[0] : undefined;
+    if (!casado) {
       return {
         platform: alvo.platform,
         accountId: alvo.accountId,
-        ...(contentTypeResolvido ? { contentType: contentTypeResolvido } : {}),
-        status: casado.status,
-        postId: casado.postId ?? postIdRaiz,
-        platformPostId: casado.platformPostId ?? null,
-        permalink: casado.permalink,
-        error: casado.error,
+        ...(tipoAlvo ? { contentType: tipoAlvo } : {}),
+        resultadoIncerto: true,
+        status: "failed",
+        postId: postIdRaiz,
+        platformPostId: null,
+        permalink: null,
+        error: "O provedor não confirmou esta conta e formato. Confira a entrega antes de reenviar.",
       };
     }
 
+    const contentTypeResolvido = tipoAlvo ?? casado.contentType;
     return {
-      platform: alvo.platform,
-      accountId: alvo.accountId,
-      ...(tipoAlvo ? { contentType: tipoAlvo } : {}),
-      status: statusPadrao,
-      postId: postIdRaiz,
-      platformPostId: null,
-      permalink: null,
-      error: null,
+      ...casado,
+      ...(contentTypeResolvido ? { contentType: contentTypeResolvido } : {}),
+      postId: casado.postId ?? postIdRaiz,
     };
   });
 }
@@ -599,6 +602,7 @@ export async function publicarMidiaCanaisSociaisCrm(
   await validarContasNaCredencial(
     { key: credencial.key, profileId: credencial.profileId },
     input.targets,
+    "antes-de-publicar",
   );
 
   const resolverTipoConteudo = (t: AlvoPublicacaoSocialCrm): string => {
@@ -719,31 +723,47 @@ export async function publicarMidiaCanaisSociaisCrm(
     };
 
     try {
-      const resposta = await socialRequest(credencial.key, "posts", payload, "POST", 120_000);
+      let aceitoParaProcessamento = false;
+      const resposta = await socialRequest(credencial.key, "posts", payload, "POST", 120_000, (http) => {
+        aceitoParaProcessamento = http === 202;
+      });
       const postObj = extrairObjetoPost(resposta);
       const postId =
         extrairStringOuNull(postObj._id) ?? extrairStringOuNull(postObj.id) ?? null;
       if (!primeiroPostId && postId) {
         primeiroPostId = postId;
       }
-      const statusPadrao =
-        extrairStringOuNull(postObj.status) ??
-        (input.scheduledFor ? "scheduled" : "published");
-      const resultadosGrupo = normalizarResultadosDoPost(
-        postObj,
-        postId,
-        grupo,
-        statusPadrao,
-      );
-      todosResultados.push(...resultadosGrupo);
+      const resultadosGrupo = normalizarResultadosDoPost(postObj, postId, grupo);
+      for (const item of resultadosGrupo) {
+        if (aceitoParaProcessamento) {
+          // HTTP 202 permite consultar o recibo depois. Nunca é autorização para
+          // reenviar o conteúdo ou para mostrá-lo como publicado.
+          todosResultados.push({
+            ...item,
+            status: "failed",
+            resultadoIncerto: true,
+            error: "Publicação em processamento. Confira o resultado antes de reenviar.",
+          });
+          continue;
+        }
+        const semRecibo = !item.postId && !item.platformPostId && !item.permalink;
+        const recusado = item.error || ["failed", "error", "rejected", "cancelled"].includes(item.status.toLowerCase());
+        todosResultados.push(semRecibo && !recusado
+          ? { ...item, resultadoIncerto: true, status: "failed", error: "Publicação sem recibo." }
+          : item);
+      }
     } catch (erro) {
       const mensagem =
         erro instanceof Error ? erro.message : "Falha ao submeter publicação ao provedor.";
+      // Uma recusa explícita (inclusive 429) não é o mesmo que perder a resposta ao POST.
+      const http = erro instanceof SocialError ? erro.upstreamStatus : undefined;
+      const incerto = http === undefined || http === 408 || http === 409 || http >= 500;
       for (const t of grupo) {
         todosResultados.push({
           platform: t.platform,
           accountId: t.accountId,
           contentType: resolverTipoConteudo(t),
+          ...(incerto ? { resultadoIncerto: true } : {}),
           status: "failed",
           postId: null,
           permalink: null,
@@ -755,7 +775,8 @@ export async function publicarMidiaCanaisSociaisCrm(
 
   const ok =
     todosResultados.length > 0 &&
-    todosResultados.every((item) => item.status !== "failed" && !item.error);
+    todosResultados.every((item) => !item.resultadoIncerto && !item.error &&
+      !["failed", "error", "rejected", "cancelled"].includes(item.status.toLowerCase()));
 
   return {
     ok,
@@ -832,7 +853,7 @@ export async function consultarStatusPostCrm(
     extrairStringOuNull(postObj.publishedAt) ??
     extrairStringOuNull(postObj.published_at) ??
     null;
-  const results = normalizarResultadosDoPost(postObj, idResolvido, undefined, status);
+  const results = normalizarResultadosDoPost(postObj, idResolvido);
 
   const postProfileId = extrairProfileIdDoObjeto(postObj);
   const platformProfileIds = extrairProfileIdsDasPlataformas(postObj);
@@ -859,6 +880,7 @@ export async function consultarStatusPostCrm(
       await validarContasNaCredencial(
         { key: credencial.key, profileId: credencial.profileId },
         alvosComConta,
+        "historico",
       );
     } else {
       let posseLocalConfirmada = false;
@@ -988,6 +1010,7 @@ export async function listarComentariosPostSocialCrm(
   await validarContasNaCredencial(
     { key: credencial.key, profileId: credencial.profileId },
     [{ accountId }],
+    "historico",
   );
 
   const maxPages = Math.max(1, Math.min(3, Math.floor(params.maxPages ?? 3)));

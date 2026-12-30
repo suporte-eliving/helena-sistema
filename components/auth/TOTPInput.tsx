@@ -121,9 +121,9 @@ export function TOTPInput({
           onPaste={handlePaste}
           onFocus={(e) => e.currentTarget.select()}
           className={cn(
-            "h-12 w-10 rounded-md border border-input bg-background text-center font-mono text-lg tabular-nums",
-            "shadow-sm outline-hidden transition focus:border-ring focus:ring-2 focus:ring-ring/30",
-            hasError && "border-destructive focus:ring-destructive/30",
+            "h-12 w-10 rounded-md border border-border bg-surface text-center font-mono text-lg text-text tabular-nums",
+            "shadow-xs outline-hidden transition-[border-color,box-shadow,background-color] duration-fast ease-out hover:border-border-strong focus:border-accent-500 focus:ring-2 focus:ring-accent-soft",
+            hasError && "border-error focus:ring-error-bg",
             disabled && "opacity-50",
           )}
         />

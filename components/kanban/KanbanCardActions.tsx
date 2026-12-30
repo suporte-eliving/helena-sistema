@@ -115,11 +115,11 @@ export function KanbanCardActions({ lead, pipelineId, etapas, onMoverPara }: Kan
             // Abaixo de `lg` a área de toque cresce 8px para cada lado (28 → 44px)
             // sem o card crescer: o respiro do card (10px em cima, 12px à
             // direita) é maior que a expansão, então o `overflow-hidden` não a corta.
-            className="relative h-7 w-7 shrink-0 max-lg:before:absolute max-lg:before:-inset-2 max-lg:before:content-[''] opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+            className="relative h-7 w-7 shrink-0 max-lg:before:absolute max-lg:before:-inset-2 max-lg:before:content-[''] opacity-100 transition-[opacity,background-color,color,scale] duration-fast ease-out [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
             onClick={(e) => e.stopPropagation()}
             aria-label={t("Ações do negócio")}
           >
-            <DotsThree size={16} weight="bold" />
+            <DotsThree size={16} weight="bold" aria-hidden />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent
@@ -131,12 +131,12 @@ export function KanbanCardActions({ lead, pipelineId, etapas, onMoverPara }: Kan
               setEditOpen(true);
             }}
           >
-            <PencilSimple size={14} className="mr-2" /> {t("Editar")}
+            <PencilSimple size={14} className="mr-2" aria-hidden /> {t("Editar")}
           </DropdownMenuItem>
           {canAssign && (
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
-                <Users size={14} className="mr-2" /> {t("Responsável")}
+                <Users size={14} className="mr-2" aria-hidden /> {t("Responsável")}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
                 <DropdownMenuItem
@@ -167,7 +167,7 @@ export function KanbanCardActions({ lead, pipelineId, etapas, onMoverPara }: Kan
                   >
                     {a.name}
                     {a.version_number != null && (
-                      <span className="ml-1.5 font-mono text-[10px] text-text-muted">
+                      <span className="ml-1.5 font-mono text-xs text-text-muted tabular-nums">
                         v{a.version_number}
                       </span>
                     )}

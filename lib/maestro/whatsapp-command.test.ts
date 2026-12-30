@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  env: { MARKETING_PUBLICATION_FLOW: "videos" },
   audit: vi.fn(async () => undefined),
   confirmMaestroStep: vi.fn(),
   executeMaestroMission: vi.fn(),
@@ -12,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   createAdminClient: vi.fn(),
 }));
 
+vi.mock("@/lib/env", () => ({ env: mocks.env }));
 vi.mock("@/lib/audit", () => ({ audit: mocks.audit }));
 vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -291,6 +293,7 @@ function fakeSession() {
 describe("lib/maestro/whatsapp-command — regressões de segurança, concorrência e fast-path", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.env.MARKETING_PUBLICATION_FLOW = "videos";
     mocks.hasRecentWhatsappMaestroSession.mockResolvedValue(null);
     mocks.resolveOrCreateMaestroSession.mockResolvedValue(fakeSession());
     mocks.verificarPlatformAdmin.mockResolvedValue(false);
@@ -560,6 +563,83 @@ describe("lib/maestro/whatsapp-command — regressões de segurança, concorrên
       });
     });
 
+    it.each([["off", "pausada"], ["editorial", "fila editorial"]])(
+      "impede aprovação pelo atalho em %s e continua oferecendo a leitura da grade",
+      async (fluxo, aviso) => {
+        mocks.env.MARKETING_PUBLICATION_FLOW = fluxo;
+        const video = {
+          id: VIDEO_1_ID, title: "Vídeo", status: "pending_approval", character_name: "Ana",
+          drive_md5: "f".repeat(32), updated_at: "2026-10-01T12:00:00.000Z",
+          target_accounts: [{ platform: "tiktok", accountId: "tt-1", contentType: "video" }],
+        };
+        const db = createFakeAdmin({
+          memberRole: "agent", pendingVideos: [video], scheduledOrPublishedVideos: [video],
+        });
+        const executar = (text: string) => tryHandleTeamWhatsappMaestroCommand({
+          organizationId: ORG_ID, senderPhone: PHONE, text,
+        });
+        const recusada = await executar("Maestro aprovar 1 vídeo");
+        expect(recusada).toMatchObject({ handled: true, replyText: expect.stringContaining(aviso) });
+        expect(db.videoSelectQueries).toHaveLength(0);
+        const leitura = await executar("Maestro fila de vídeos");
+        expect(leitura.handled).toBe(true);
+        if (!leitura.handled) return;
+        expect(leitura.replyText).toContain("Aguardando aprovação: *1*");
+        expect(leitura.replyText).toContain(aviso);
+        expect(leitura.replyText).not.toContain("Maestro aprovar");
+        expect(db.videoUpdates).toEqual([]);
+        expect(db.missionInserts).toEqual([]);
+        expect(mocks.executeMaestroMission).not.toHaveBeenCalled();
+      },
+    );
+
+    it("encaminha o lote sem versão para revisão individual, sem reservar a grade", async () => {
+      const db = createFakeAdmin({
+        memberRole: "agent", pendingVideos: [{
+          id: VIDEO_1_ID, status: "pending_approval", title: "Sem versão",
+          drive_md5: null, updated_at: "2026-10-01T12:00:00.000Z", character_name: "Ana",
+          target_accounts: [{ platform: "tiktok", accountId: "tt-1", contentType: "video" }],
+        }],
+      });
+      const resultado = await tryHandleTeamWhatsappMaestroCommand({
+        organizationId: ORG_ID, senderPhone: PHONE, text: "Maestro aprovar 1 vídeo",
+      });
+      expect(resultado).toMatchObject({ handled: true, replyText: expect.stringContaining("individualmente") });
+      expect(db.videoUpdates).toEqual([]);
+      expect(mocks.executeMaestroMission).not.toHaveBeenCalled();
+    });
+
+    it.each([0, 1])("para no primeiro recibo ausente e confirma apenas %i vídeo(s)", async (quantidade) => {
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(new Date("2026-11-22T16:00:00.000Z"));
+        const fake = createFakeAdmin({
+          memberRole: "agent",
+          driveSource: {
+            daily_limit: 3, timezone: "America/Sao_Paulo", interleave_characters: false,
+            publish_slots: ["09:00", "11:30", "14:00"],
+            default_targets: [{ platform: "tiktok", accountId: "tt-1", contentType: "video" }],
+          },
+          pendingVideos: [VIDEO_1_ID, VIDEO_2_ID, "cccccccc-cccc-4ccc-8ccc-cccccccccccc"].map((id) => ({
+            id, title: "Vídeo", drive_md5: "f".repeat(32), updated_at: "2026-10-01T12:00:00.000Z", character_name: "Ana", target_accounts: [],
+          })),
+          videoUpdateMatchIds: new Set(quantidade ? [VIDEO_1_ID] : []),
+        });
+        const res = await tryHandleTeamWhatsappMaestroCommand({
+          organizationId: ORG_ID, senderPhone: PHONE, text: "Maestro aprovar 3 vídeos",
+        });
+        expect(res.handled).toBe(true);
+        if (!res.handled) return;
+        expect(res.replyText).toContain("Confira a fila");
+        expect(res.replyText).not.toContain("nenhuma conta social");
+        if (quantidade) expect(res.replyText).toContain("1 vídeo(s) aprovado(s)");
+        else expect(res.replyText).not.toContain("aprovado(s)");
+        expect(fake.videoUpdates).toHaveLength(quantidade + 1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("respeita daily_limit com vídeos já published hoje, usa lock pending_approval, não pula slot, lista formatos reais e mantém sessão do Maestro", async () => {
       vi.useFakeTimers();
       try {
@@ -593,8 +673,8 @@ describe("lib/maestro/whatsapp-command — regressões de segurança, concorrên
           ],
           // 1º vídeo não tem conta destino (contas.length === 0) e 2º tem TikTok -> 2º deve pegar slots[0] (amanhã 09:00 SP)
           pendingVideos: [
-            { id: VIDEO_1_ID, title: "Sem conta", character_name: "SemConta", target_accounts: [] },
-            { id: VIDEO_2_ID, title: "Com TikTok", character_name: "Ana", target_accounts: [] },
+            { id: VIDEO_1_ID, drive_md5: "d".repeat(32), title: "Sem conta", character_name: "SemConta", target_accounts: [] },
+            { id: VIDEO_2_ID, title: "Com TikTok", drive_md5: "f".repeat(32), updated_at: "2026-10-01T12:00:00.000Z", character_name: "Ana", target_accounts: [] },
           ],
           videoUpdateMatchIds: new Set([VIDEO_2_ID]),
         });
@@ -619,6 +699,8 @@ describe("lib/maestro/whatsapp-command — regressões de segurança, concorrên
         expect(fake.videoUpdates).toHaveLength(1);
         expect(fake.videoUpdates[0]?.filters).toContainEqual(["status", "pending_approval"]);
         expect(fake.videoUpdates[0]?.filters).toContainEqual(["id", VIDEO_2_ID]);
+        expect(fake.videoUpdates[0]?.filters).toContainEqual(["organization_id", ORG_ID]);
+        expect(fake.videoUpdates[0]?.filters).toContainEqual(["updated_at", "2026-10-01T12:00:00.000Z"]);
 
         // Como 2 vídeos já foram publicados hoje (daily_limit = 2), o 1º slot livre é AMANHÃ 23/11 às 09:00 SP (12:00Z), sem pular slot por causa do VIDEO_1 sem conta
         expect(fake.videoUpdates[0]?.payload.scheduled_for).toBe("2026-11-23T12:00:00.000Z");

@@ -7,7 +7,8 @@
  * cliente), vincula os 3 pontos de IA em `ai_purpose_bindings` e expõe o status
  * consolidado do esquadrão.
  */
-import { createOpenAI } from "@ai-sdk/openai";
+import { resolverConexaoCompartilhada } from "@/lib/ai/credenciais/compartilhamento";
+import { criarModeloDaAssinatura } from "@/lib/ai/credenciais/fetch-da-assinatura";
 import {
   generateObject,
   generateText,
@@ -43,6 +44,8 @@ import {
   MAESTRO_COMPANION_SPECIALISTS,
   MAESTRO_ORCHESTRATOR_META,
   MAESTRO_SPECIALISTS,
+  MARKETING_HERMES_TOOL_IDS,
+  ehSelecionavelPeloAgente,
   getCompanionSpecialistByMemberKey,
   getSpecialistMeta,
   selectCompanionSpecialistForStep,
@@ -72,6 +75,42 @@ const PONTOS_MAESTRO = [
 ] as const;
 
 export type MaestroPointId = (typeof PONTOS_MAESTRO)[number];
+
+export { MARKETING_HERMES_TOOL_IDS };
+
+export const MARKETING_HERMES_WORKFLOW_DIRECTIVE =
+  "FLUXO OFICIAL DE MARKETING E REDES SOCIAIS (GOVERNANÇA E APROVAÇÃO HUMANA): " +
+  "1) consulte marca, termos proibidos e contas autorizadas com `crm_marketing_contexto_marca_e_contas`; " +
+  "2) planeje campanha com `crm_marketing_planejar_campanha` (quando aplicável) e crie ou adapte o rascunho com variações por rede em `crm_marketing_criar_ou_adaptar_rascunho`; " +
+  "3) submeta para revisão humana com `crm_marketing_solicitar_aprovacao`; " +
+  "4) agende com `crm_marketing_agendar_postagem_aprovada` SOMENTE após a revisão atual estar aprovada (`approved_revision === revision` e `status === 'approved'`) — nunca tente publicar sem aprovação quando exigida; " +
+  "5) acompanhe entregas e métricas reais com `crm_marketing_diagnosticar_entregas_e_metricas`, preservando `null` quando indisponível sem inventar números.";
+
+export function mergeMarketingHermesToolsForSpecialist(
+  specialistKey: SpecialistKey | null | undefined,
+  baseToolIds: readonly string[],
+  maxTools = 27,
+): string[] {
+  if (specialistKey !== "esp_crescimento") {
+    return [...baseToolIds].slice(0, maxTools);
+  }
+  const priorizadas: string[] = MARKETING_HERMES_TOOL_IDS.filter((id) => baseToolIds.includes(id));
+  for (const id of baseToolIds) {
+    if (!priorizadas.includes(id)) {
+      priorizadas.push(id);
+    }
+  }
+  return priorizadas.slice(0, maxTools);
+}
+
+export function enrichSpecialistPromptWithMarketingHermes(
+  specialistKey: SpecialistKey | null | undefined,
+  basePrompt: string,
+): string {
+  if (specialistKey !== "esp_crescimento") return basePrompt;
+  if (basePrompt.includes(MARKETING_HERMES_WORKFLOW_DIRECTIVE)) return basePrompt;
+  return `${basePrompt.trim()}\n\n${MARKETING_HERMES_WORKFLOW_DIRECTIVE}`;
+}
 
 interface CredencialDescoberta {
   id: string | null;
@@ -893,9 +932,9 @@ export async function provisionMaestroSquad(
       memberKey: null,
       name: esp.agentName,
       description: esp.description,
-      systemPrompt: esp.systemPrompt,
-      toolIds: selectPublishableToolIdsForSpecialist(esp.key, 27),
-      operatorToolIds: selectOperatorToolIdsForSpecialist(esp.key, 27),
+      systemPrompt: enrichSpecialistPromptWithMarketingHermes(esp.key, esp.systemPrompt),
+      toolIds: selectPublishableToolIdsForSpecialist(esp.key, 27).filter((id) => !id.startsWith("crm_marketing_") || ehSelecionavelPeloAgente(id)),
+      operatorToolIds: mergeMarketingHermesToolsForSpecialist(esp.key, selectOperatorToolIdsForSpecialist(esp.key, 27), 27),
       skillNames: filtrarSkillsInstaladas(selectPrimarySkillNamesForSpecialist(esp.key)),
       priority: 20 + idx,
     });
@@ -910,9 +949,9 @@ export async function provisionMaestroSquad(
       memberKey: comp.memberKey,
       name: comp.agentName,
       description: comp.description,
-      systemPrompt: comp.systemPrompt,
-      toolIds: selectPublishableToolIdsForSpecialist(comp.specialistKey, 27),
-      operatorToolIds: selectOperatorToolIdsForSpecialist(comp.specialistKey, 27),
+      systemPrompt: enrichSpecialistPromptWithMarketingHermes(comp.specialistKey, comp.systemPrompt),
+      toolIds: selectPublishableToolIdsForSpecialist(comp.specialistKey, 27).filter((id) => !id.startsWith("crm_marketing_") || ehSelecionavelPeloAgente(id)),
+      operatorToolIds: mergeMarketingHermesToolsForSpecialist(comp.specialistKey, selectOperatorToolIdsForSpecialist(comp.specialistKey, 27), 27),
       skillNames: filtrarSkillsInstaladas(comp.skillNames),
       priority: 30 + idx,
     });
@@ -1149,6 +1188,14 @@ export interface ResolvedMaestroRuntimeModel {
   skillNames: string[] | null;
   pipelineIds: string[] | null;
   maxSteps: number;
+}
+
+/** A reserva não herda o endereço, o identificador nem as credenciais de um binding. */
+async function reservaDoMaestro(admin: SupabaseClient, organizationId: string, provider?: string) {
+  if (provider && provider !== "openai" && provider !== PROVEDOR_POR_ASSINATURA) return null;
+  const shared = await resolverConexaoCompartilhada(admin, organizationId, provider).catch(() => null);
+  if (!shared) return null;
+  return { effectiveProvider: shared.provider, apiKey: shared.apiKey, baseUrl: null };
 }
 
 async function resolverChaveParaProvider(
@@ -1429,7 +1476,7 @@ function resolverLinguagemDoMaestro(
 ): LanguageModel {
   const mapaDireto: Record<string, ((m: string) => LanguageModel) | undefined> = {
     [PROVEDOR_POR_ASSINATURA]: (m: string) =>
-      createOpenAI({ apiKey, baseURL: OPENAI_CODEX_ENDPOINT })(m),
+      criarModeloDaAssinatura(apiKey, m, OPENAI_CODEX_ENDPOINT),
   };
   const fabricaAssinatura = mapaDireto[provider];
   if (fabricaAssinatura) {
@@ -1566,7 +1613,7 @@ export async function resolveMaestroModelForOrg(params: {
           ver.provider,
           ver.credential_id,
           null,
-        );
+        ) ?? (ver.credential_id ? null : await reservaDoMaestro(admin, organizationId, ver.provider));
 
         if (chaveRes) {
           const bare = extrairModeloBare(chaveRes.effectiveProvider, ver.model);
@@ -1599,7 +1646,8 @@ export async function resolveMaestroModelForOrg(params: {
             agentId: agenteEscolhido.id,
             systemPromptOverride: ver.system_prompt?.trim() ? ver.system_prompt : null,
             publishedToolIds: Array.isArray(ver.tool_ids)
-              ? ver.tool_ids.filter((t) => VALID_TOOL_IDS.includes(t))
+              ? ver.tool_ids.filter((t) => VALID_TOOL_IDS.includes(t) &&
+                  (!t.startsWith("crm_marketing_") || ehSelecionavelPeloAgente(t)))
               : null,
             operatorToolIds: Array.isArray(ver.operator_tool_ids)
               ? ver.operator_tool_ids.filter((t) => VALID_TOOL_IDS.includes(t))
@@ -1637,7 +1685,7 @@ export async function resolveMaestroModelForOrg(params: {
         b.provider,
         b.credential_id,
         b.base_url,
-      );
+      ) ?? (b.credential_id || b.base_url ? null : await reservaDoMaestro(admin, organizationId, b.provider));
       if (chaveRes) {
         const bare = extrairModeloBare(chaveRes.effectiveProvider, b.model_id);
         const par = validarParProvedorModelo(chaveRes.effectiveProvider, bare);
@@ -1672,9 +1720,12 @@ export async function resolveMaestroModelForOrg(params: {
     "anthropic",
     "openrouter",
     "google",
+    null, // A reserva só entra após as conexões próprias e da instalação.
   ];
   for (const prov of candidatosProvedor) {
-    const chaveRes = await resolverChaveParaProvider(admin, organizationId, prov, null, null);
+    const chaveRes = prov === null
+      ? await reservaDoMaestro(admin, organizationId)
+      : await resolverChaveParaProvider(admin, organizationId, prov, null, null);
     if (!chaveRes) continue;
     const modeloPadrao = modeloPadraoParaPonto(
       chaveRes.effectiveProvider,

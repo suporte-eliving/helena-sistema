@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { randomId } from "@/lib/random-id";
 import { useQuery } from "@tanstack/react-query";
@@ -11,6 +11,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
+import { CODIGO_ORG_DIVERGENTE, HEADER_ORG_DA_ABA, orgDaAba } from "@/lib/auth/org-da-aba";
 import { useT } from "@/hooks/i18n/useT";
 import { rodapeDeSaida } from "@/lib/prospecting/rodape-de-saida";
 import {
@@ -107,7 +108,8 @@ const labels: Record<string, string> = {
   replied: "Respondeu",
   qualified: "Qualificado",
 };
-const selectClass = "h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
+const selectClass =
+  "h-10 w-full rounded-md border border-input bg-surface px-3 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 const emptyConfig: CampaignConfig = {
   agent_id: "",
   channel_session_id: "",
@@ -243,7 +245,11 @@ function PreviaNaLinha({
   return null;
 }
 
-export function ProspectingClient() {
+function empresaDivergente(erro: unknown) {
+  return erro instanceof ApiError && erro.code === CODIGO_ORG_DIVERGENTE;
+}
+
+export function ProspectingClient({ orgIdDaPagina }: { orgIdDaPagina?: string }) {
   const t = useT();
   // A régua da leitura (contador, score, veredito da linha) usa o MESMO relógio
   // desta renderização: o veredito efetivo é puro, não faz sentido calcular com
@@ -251,21 +257,42 @@ export function ProspectingClient() {
   const agora = new Date().toISOString();
   // Ordenação da fila: recentes (padrão) ou score (spec 24). Antes da query:
   // o `queryKey` lê o valor no render.
+  // O cookie é compartilhado. No formulário multipart e no polling a referência
+  // continua sendo a organização com que esta aba abriu a tela.
+  // Na página real a empresa já vem do servidor. Mesmo que o registro local
+  // da aba ainda não tenha sido montado, o primeiro GET sai com esse escopo.
+  const empresaDaTela = useRef<string | null>(orgIdDaPagina ?? null);
+  const [outraEmpresa, setOutraEmpresa] = useState(false);
+  useLayoutEffect(() => {
+    empresaDaTela.current = orgIdDaPagina ?? orgDaAba()?.orgId ?? null;
+    return () => { empresaDaTela.current = null; };
+  }, [orgIdDaPagina]);
   const [ordenar, setOrdenar] = useState<"" | "score">("");
   const query = useQuery({
-    queryKey: ["prospecting", ordenar],
-    queryFn: async () =>
-      (
-        await apiClient.get<{ data: State }>(
-          `/api/v1/prospecting${ordenar === "score" ? "?ordenar=score" : ""}`,
-        )
-      ).data,
+    queryKey: ["prospecting", ordenar, orgIdDaPagina],
+    enabled: !outraEmpresa,
+    queryFn: async ({ signal }) => {
+      const orgId = orgIdDaPagina ?? empresaDaTela.current;
+      if (orgId && orgDaAba() && orgId !== orgDaAba()?.orgId) {
+        throw new ApiError(409, CODIGO_ORG_DIVERGENTE, undefined, randomId());
+      }
+      const rota = "/api/v1/prospecting" + (ordenar === "score" ? "?ordenar=score" : "");
+      const resposta = await apiClient.get<{ data: State }>(rota, {
+        signal,
+        ...(orgId ? { headers: { [HEADER_ORG_DA_ABA]: orgId } } : {}),
+      });
+      if (orgId && orgDaAba() && orgId !== orgDaAba()?.orgId) {
+        throw new ApiError(409, CODIGO_ORG_DIVERGENTE, undefined, randomId());
+      }
+      return resposta.data;
+    },
     // A fila se completa sozinha enquanto o preparo automático tiver o que fazer
     // (site por verificar OU prévia por gerar); com os dois zerados, o polling
     // para — recarregar a cada 10s para sempre seria tráfego sem leitor.
     // Busca ou envio em andamento também recarrega: a busca nova começa com a
     // lista VAZIA, e sem isto a tela ficava em "0 empresas" até o F5.
     refetchInterval: (consulta) => {
+      if (empresaDivergente(consulta.state.error)) return false;
       const estado = consulta.state.data as State | undefined;
       if (!estado) return false;
       return estado.campaigns.some(campanhaEmAndamento) ||
@@ -274,7 +301,8 @@ export function ProspectingClient() {
         : false;
     },
   });
-  const data = query.data;
+  const bloqueada = outraEmpresa || empresaDivergente(query.error);
+  const data = bloqueada ? undefined : query.data;
   const searchAttempt = useRef<{ fingerprint: string; id: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -296,7 +324,8 @@ export function ProspectingClient() {
   // Segunda porta de entrada: a lista própria do operador (planilha .csv/.xlsx).
   const [aba, setAba] = useState<"maps" | "csv">("maps");
   const importAttempt = useRef<{ fingerprint: string; id: string } | null>(null);
-  const [arquivo, setArquivo] = useState<File | null>(null);
+  const [arquivo, setArquivo] = useState<{ file: File; orgId: string } | null>(null);
+  const enviandoPlanilha = useRef(false);
   const [arquivoKey, setArquivoKey] = useState(0);
   const [nomeDaLista, setNomeDaLista] = useState("");
   const [nichoDaLista, setNichoDaLista] = useState("");
@@ -466,16 +495,23 @@ export function ProspectingClient() {
   // Um formulário, dois destinos: `previa=true` só confere e devolve os motivos de cada linha
   // recusada; sem ela, importa de verdade. Reaproveitar o mesmo corpo é o que garante que a
   // prévia fala do MESMO arquivo e dos MESMOS campos que o botão de importar vai mandar.
-  function formularioDaLista(somentePrevia: boolean): FormData | null {
+  function formularioDaLista(somentePrevia: boolean) {
+    if (bloqueada || enviandoPlanilha.current) return null;
     if (!arquivo) {
       setError(t("Escolha o arquivo da planilha."));
+      return null;
+    }
+    const { file, orgId } = arquivo;
+    if (orgId !== empresaDaTela.current || orgId !== orgDaAba()?.orgId) {
+      setOutraEmpresa(true);
       return null;
     }
     // O mesmo arquivo com os mesmos campos reaproveita o `request_id`: reenviar depois de uma
     // falha de rede não cria uma segunda campanha.
     const fingerprint = JSON.stringify([
-      arquivo.name,
-      arquivo.size,
+      orgId,
+      file.name,
+      file.size,
       nomeDaLista,
       nichoDaLista,
       origemDaLista,
@@ -492,23 +528,38 @@ export function ProspectingClient() {
     form.set("avaliar_site", String(avaliarSiteLista));
     form.set("gerar_previa", String(avaliarSiteLista && gerarPreviaLista));
     form.set("previa", String(somentePrevia));
-    form.set("file", arquivo);
-    return form;
+    form.set("file", file);
+    return { form, orgId };
+  }
+  function enviarLista({ form, orgId }: { form: FormData; orgId: string }) {
+    // fetch direto para preservar o boundary gerado pelo navegador. Não
+    // encaminhar a planilha por redirect nem repetir uma gravação incerta.
+    return fetch("/api/v1/prospecting/importar", {
+      method: "POST",
+      headers: { [HEADER_ORG_DA_ABA]: orgId },
+      body: form,
+      credentials: "same-origin",
+      redirect: "manual",
+    });
+  }
+  function respostaDeOutraEmpresa(orgId: string, codigo?: string) {
+    if (codigo !== CODIGO_ORG_DIVERGENTE && empresaDaTela.current === orgId && orgDaAba()?.orgId === orgId) {
+      return false;
+    }
+    setOutraEmpresa(true);
+    return true;
   }
   async function conferirLista() {
-    const form = formularioDaLista(true);
-    if (!form) return;
+    const pedido = formularioDaLista(true);
+    if (!pedido) return;
+    enviandoPlanilha.current = true;
     setBusy(true);
     setError(null);
     setNotice(null);
     setPreviaDaLista(null);
     setRecusadasDaImportacao([]);
     try {
-      const res = await fetch("/api/v1/prospecting/importar", {
-        method: "POST",
-        body: form,
-        credentials: "same-origin",
-      });
+      const res = await enviarLista(pedido);
       const corpo = (await res.json().catch(() => null)) as {
         data?: {
           previa?: true;
@@ -517,8 +568,9 @@ export function ProspectingClient() {
           total_recusadas: number;
           total_linhas: number;
         };
-        error?: { message?: string; details?: { recusadas?: RecusadaDaLinha[] } };
+        error?: { code?: string; message?: string; details?: { recusadas?: RecusadaDaLinha[] } };
       } | null;
+      if (respostaDeOutraEmpresa(pedido.orgId, corpo?.error?.code)) return;
       if (!res.ok || !corpo?.data?.previa) {
         setError(corpo?.error?.message ?? t("Não foi possível conferir a planilha."));
         setRecusadasDaImportacao(corpo?.error?.details?.recusadas ?? []);
@@ -533,12 +585,14 @@ export function ProspectingClient() {
     } catch {
       setError(t("Não foi possível conferir a planilha."));
     } finally {
+      enviandoPlanilha.current = false;
       setBusy(false);
     }
   }
   async function importarPlanilha() {
-    const form = formularioDaLista(false);
-    if (!form) return;
+    const pedido = formularioDaLista(false);
+    if (!pedido) return;
+    enviandoPlanilha.current = true;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -546,11 +600,7 @@ export function ProspectingClient() {
     setPreviaDaLista(null);
     setRecusadasDaImportacao([]);
     try {
-      const res = await fetch("/api/v1/prospecting/importar", {
-        method: "POST",
-        body: form,
-        credentials: "same-origin",
-      });
+      const res = await enviarLista(pedido);
       const corpo = (await res.json().catch(() => null)) as {
         data?: {
           campaign_id: string;
@@ -560,10 +610,12 @@ export function ProspectingClient() {
           total_recusadas: number;
         };
         error?: {
+          code?: string;
           message?: string;
           details?: { recusadas?: { linha: number; motivo: string }[] };
         };
       } | null;
+      if (respostaDeOutraEmpresa(pedido.orgId, corpo?.error?.code)) return;
       if (!res.ok || !corpo?.data) {
         setError(corpo?.error?.message ?? t("Não foi possível importar a planilha."));
         setRecusadasDaImportacao(corpo?.error?.details?.recusadas ?? []);
@@ -585,6 +637,7 @@ export function ProspectingClient() {
     } catch {
       setError(t("Não foi possível importar a planilha."));
     } finally {
+      enviandoPlanilha.current = false;
       setBusy(false);
     }
   }
@@ -719,17 +772,26 @@ export function ProspectingClient() {
     );
     if (excluiu) setConfirmandoExclusao(false);
   }
+  if (bloqueada) {
+    return (
+      <div className="flex flex-col items-start gap-3">
+        <p role="alert">{t("Esta aba está numa organização diferente da sessão. Recarregar?")}</p>
+        <Button variant="outline" onClick={() => window.location.reload()}>
+          {t("Recarregar a página")}
+        </Button>
+      </div>
+    );
+  }
   return (
-    <main className="mx-auto flex w-full max-w-7xl flex-col gap-6 p-4 md:p-8">
-      <header className="flex flex-wrap items-start justify-between gap-4">
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">CRM</p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight">{t("Prospecção")}</h1>
-          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
+          <h1 className="text-2xl font-semibold tracking-tight text-text">{t("Prospecção")}</h1>
+          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
             {t("Encontre empresas, aborde aos poucos e acompanhe quem avança na conversa.")}
           </p>
         </div>
-        <Button variant="outline" onClick={() => setSettings((s) => !s)}>
+        <Button variant="outline" onClick={() => setSettings((s) => !s)} className="self-start sm:self-auto">
           {t("Configurar busca")}
         </Button>
       </header>
@@ -909,7 +971,7 @@ export function ProspectingClient() {
                   aria-selected={aba === id}
                   aria-controls={`prospecting-painel-${id}`}
                   onClick={() => setAba(id)}
-                  className={`flex-1 rounded-md px-2 py-1.5 ${aba === id ? "bg-background font-medium shadow-sm" : "text-muted-foreground"}`}
+                  className={`flex-1 rounded-md px-2 py-1.5 transition-[background-color,color,box-shadow] duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${aba === id ? "bg-surface font-medium text-text shadow-xs" : "text-muted-foreground hover:text-text"}`}
                 >
                   {rotulo}
                 </button>
@@ -986,7 +1048,7 @@ export function ProspectingClient() {
                     value={limit}
                     onChange={(e) => setLimit(Number(e.target.value))}
                     required
-                    className="mt-1"
+                    className="mt-1 tabular-nums"
                   />
                 </div>
                 <div>
@@ -1000,7 +1062,7 @@ export function ProspectingClient() {
                     value={budget}
                     onChange={(e) => setBudget(Number(e.target.value))}
                     required
-                    className="mt-1"
+                    className="mt-1 tabular-nums"
                   />
                 </div>
               </div>
@@ -1059,7 +1121,19 @@ export function ProspectingClient() {
                   id="prospecting-arquivo"
                   type="file"
                   accept=".csv,.xlsx"
-                  onChange={(e) => setArquivo(e.target.files?.[0] ?? null)}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    const orgId = orgDaAba()?.orgId;
+                    if (file && (!orgId || orgId !== empresaDaTela.current)) {
+                      setOutraEmpresa(true);
+                      return;
+                    }
+                    setArquivo(file && orgId ? { file, orgId } : null);
+                    setPreviaDaLista(null);
+                    setResumoDaImportacao(null);
+                    setRecusadasDaImportacao([]);
+                  }}
                   required
                   className="mt-1 block w-full text-sm"
                 />
@@ -1186,10 +1260,10 @@ export function ProspectingClient() {
                   key={c.id}
                   type="button"
                   onClick={() => abrirCampanha(c.id)}
-                  className={`w-full rounded-lg border p-3 text-left ${campaign?.id === c.id ? "border-primary bg-primary/5" : "bg-card"}`}
+                  className={`w-full rounded-lg border p-3 text-left transition-[background-color,border-color] duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${campaign?.id === c.id ? "border-primary bg-primary/5" : "border-border bg-card hover:border-border-strong"}`}
                 >
-                  <span className="block text-sm font-medium">{c.name}</span>
-                  <span className="mt-1 block text-xs text-muted-foreground">
+                  <span className="block truncate text-sm font-medium text-text">{c.name}</span>
+                  <span className="mt-1 block text-xs text-muted-foreground tabular-nums">
                     {ehImportada(c.search?.origem) && <>{t("Planilha")} · </>}
                     {t(labels[c.status] ?? c.status)} · {c.result_count} {t("empresas")}
                   </span>
@@ -1214,8 +1288,8 @@ export function ProspectingClient() {
               <Card className="@container p-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-xl font-semibold">{campaign.name}</h2>
-                    <p className="mt-1 text-sm text-muted-foreground">
+                    <h2 className="text-xl font-semibold text-text">{campaign.name}</h2>
+                    <p className="mt-1 text-sm text-muted-foreground tabular-nums">
                       {ehImportada(campaign.search?.origem)
                         ? t("Planilha")
                         : t(labels[campaign.search_status] ?? campaign.search_status)}
@@ -1262,7 +1336,7 @@ export function ProspectingClient() {
                   ))}
                 </div>
                 {campaign.skipped_count > 0 && (
-                  <p className="mt-3 text-xs text-muted-foreground">
+                  <p className="mt-3 text-xs text-muted-foreground tabular-nums">
                     {campaign.skipped_count}{" "}
                     {t("resultados repetidos ou indisponíveis foram desconsiderados.")}
                   </p>
@@ -1270,7 +1344,7 @@ export function ProspectingClient() {
                 {configCompleta && (
                   <>
                     <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-                      <p className="text-sm text-muted-foreground">
+                      <p className="text-sm text-muted-foreground tabular-nums">
                         {t("Ritmo:")} {configCompleta.daily_limit}{" "}
                         {t("abordagens em 24 horas, com pelo menos")}{" "}
                         {configCompleta.interval_minutes} {t("minutos entre elas.")}
@@ -1334,7 +1408,7 @@ export function ProspectingClient() {
                               onChange={(e) =>
                                 setRitmo({ ...ritmo, daily_limit: Number(e.target.value) })
                               }
-                              className="mt-1"
+                              className="mt-1 tabular-nums"
                             />
                           </div>
                           <div>
@@ -1351,7 +1425,7 @@ export function ProspectingClient() {
                               onChange={(e) =>
                                 setRitmo({ ...ritmo, interval_minutes: Number(e.target.value) })
                               }
-                              className="mt-1"
+                              className="mt-1 tabular-nums"
                             />
                           </div>
                         </div>
@@ -1426,7 +1500,7 @@ export function ProspectingClient() {
                         {!manual && config.agent_id && (
                           <section
                             aria-label={t("Agente selecionado")}
-                            className="space-y-2 rounded-xl border bg-muted/20 p-4 text-sm"
+                            className="space-y-2 rounded-lg bg-surface-elevated/60 p-4 text-sm"
                           >
                             <p className="font-semibold">
                               {agents.find((agent) => agent.id === config.agent_id)?.name ??
@@ -1676,7 +1750,7 @@ export function ProspectingClient() {
                                 required
                                 value={config.daily_limit}
                                 onChange={(e) => update("daily_limit", Number(e.target.value))}
-                                className="mt-1"
+                                className="mt-1 tabular-nums"
                               />
                             </div>
                             <div>
@@ -1691,7 +1765,7 @@ export function ProspectingClient() {
                                 required
                                 value={config.interval_minutes}
                                 onChange={(e) => update("interval_minutes", Number(e.target.value))}
-                                className="mt-1"
+                                className="mt-1 tabular-nums"
                               />
                             </div>
                           </div>
@@ -1826,13 +1900,13 @@ export function ProspectingClient() {
                   <div className="border-b p-5">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
-                        <h2 className="text-lg font-semibold">{t("3. Acompanhar resultados")}</h2>
+                        <h2 className="text-lg font-semibold text-text">{t("3. Acompanhar resultados")}</h2>
                         <p className="text-sm text-muted-foreground">
                           {t(
                             "Encontrado é diferente de qualificado. A qualificação depende do que for confirmado na conversa.",
                           )}
                         </p>
-                        <p className="mt-1 text-xs text-muted-foreground">
+                        <p className="mt-1 text-xs text-muted-foreground tabular-nums">
                           {opcoes.avaliarSite ? (
                             <>
                               {t("Sites verificados:")} {sitesVerificados} {t("de")} {marcadas.length}
@@ -1862,11 +1936,11 @@ export function ProspectingClient() {
                           )}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex shrink-0 items-center gap-2">
                         <Label htmlFor="prospecting-ordenar">{t("Ordenar")}</Label>
                         <select
                           id="prospecting-ordenar"
-                          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                          className="h-9 rounded-md border border-input bg-surface px-3 text-sm text-text transition-colors duration-150 ease-out hover:border-border-strong focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                           value={ordenar}
                           disabled={busy}
                           onChange={(e) => setOrdenar(e.target.value as "" | "score")}
@@ -1875,8 +1949,9 @@ export function ProspectingClient() {
                           <option value="score">{t("Score")}</option>
                         </select>
                       </div>
-                      {canSelect && (
-                        <div className="flex flex-wrap items-center gap-2">
+                    </div>
+                    {canSelect && (
+                      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
                           <span className="text-xs text-muted-foreground">
                             {noRascunho
                               ? t(
@@ -2008,9 +2083,8 @@ export function ProspectingClient() {
                               )}
                             </span>
                           )}
-                        </div>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
@@ -2044,7 +2118,7 @@ export function ProspectingClient() {
                       </thead>
                       <tbody>
                         {visiveis.map((c) => (
-                          <tr key={c.id} className="border-b last:border-0">
+                          <tr key={c.id} className="border-b transition-colors duration-150 ease-out last:border-0 hover:bg-surface-elevated/50">
                             {canSelect && (
                               <td className="p-4 align-top">
                                 {marcavel(c) && (
@@ -2059,11 +2133,11 @@ export function ProspectingClient() {
                               </td>
                             )}
                             <td className="p-4 align-top">
-                              <p className="font-medium">{c.data.name}</p>
+                              <p className="font-medium text-text">{c.data.name}</p>
                               <p className="mt-1 text-xs text-muted-foreground">
                                 {c.data.category}
                               </p>
-                              <p className="mt-1 text-xs">{c.data.phone ?? t("Sem telefone")}</p>
+                              <p className="mt-1 text-xs tabular-nums">{c.data.phone ?? t("Sem telefone")}</p>
                               {c.data.phone && c.data.whatsapp?.existe === true && (
                                 <p className="mt-1 text-xs text-muted-foreground">
                                   {t("Tem WhatsApp")}
@@ -2077,7 +2151,7 @@ export function ProspectingClient() {
                               <p className="text-xs text-muted-foreground">{c.data.address}</p>
                               {safePublicLink(c.data.website) && (
                                 <a
-                                  className="mt-1 block underline"
+                                  className="mt-1 block rounded-sm underline underline-offset-4 transition-colors duration-150 ease-out hover:text-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                                   href={safePublicLink(c.data.website)}
                                   target="_blank"
                                   rel="noreferrer"
@@ -2085,7 +2159,7 @@ export function ProspectingClient() {
                                   {t("Site da empresa")}
                                 </a>
                               )}
-                              <p className="mt-1 text-xs text-muted-foreground">
+                              <p className="mt-1 text-xs text-muted-foreground tabular-nums">
                                 {c.data.rating ?? "—"} ★ · {c.data.reviews ?? 0} {t("avaliações")}
                               </p>
                               {c.data.emails.map((email) => (
@@ -2155,6 +2229,6 @@ export function ProspectingClient() {
           )}
         </div>
       </div>
-    </main>
+    </div>
   );
 }

@@ -86,12 +86,13 @@ export function AssinaturaForm({ initial }: { initial: AssinaturaConfig }) {
           <Label htmlFor="assinatura-nome-ia">{t("Nome da IA")}</Label>
           <Input
             id="assinatura-nome-ia"
+            aria-describedby="assinatura-nome-ia-hint"
             value={form.nome_ia}
             maxLength={120}
             disabled={isPending}
             onChange={(e) => setForm((f) => ({ ...f, nome_ia: e.target.value }))}
           />
-          <p className="text-xs text-muted-foreground">{t("Sem asteriscos nem quebra de linha.")}</p>
+          <p id="assinatura-nome-ia-hint" className="text-xs text-muted-foreground">{t("Sem asteriscos nem quebra de linha.")}</p>
         </div>
         <label className="flex cursor-pointer items-start gap-3">
           <input

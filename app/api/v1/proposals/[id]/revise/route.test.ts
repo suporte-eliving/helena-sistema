@@ -32,6 +32,9 @@ const ROLE_RANK: Record<string, number> = { viewer: 1, agent: 2, manager: 3, adm
 interface MundoOpts {
   papel?: keyof typeof ROLE_RANK;
   status?: string;
+  prazo?: number | null;
+  pagamento?: string | null;
+  erroLeitura?: "proposta" | "itens";
   numero?: number | null;
   ano?: number | null;
   versao?: number;
@@ -41,6 +44,7 @@ interface MundoOpts {
   itensDaV2Falham?: boolean;
   /** A v1 não tem itens (a v2 nasce sem itens, sem erro). */
   semItens?: boolean;
+  contagemItens?: number | null;
   /** O item da v1 tem product_id (veio do catálogo). */
   itemDeCatalogo?: boolean;
   /** Preço ATUAL do catálogo, devolvido pelo resolvedor — pode divergir do
@@ -79,6 +83,8 @@ function montarMundoDeRevisao(opts: MundoOpts = {}) {
     conversation_id: CONVERSA_ID,
     titulo: "Proposta de Teste",
     condicoes: "Condições",
+    prazo_dias_uteis: opts.prazo ?? null,
+    pagamento: opts.pagamento ?? null,
     valid_until: "2026-12-31",
     total_cents: 500000,
     moeda: opts.moedaDaV1 ?? "BRL",
@@ -148,7 +154,10 @@ function montarMundoDeRevisao(opts: MundoOpts = {}) {
           select: () => ({
             eq: () => ({
               eq: () => ({
-                maybeSingle: async () => ({ data: proposta, error: null }),
+                maybeSingle: async () =>
+                  opts.erroLeitura === "proposta"
+                    ? { data: null, error: { message: "indisponível" } }
+                    : { data: proposta, error: null },
               }),
             }),
           }),
@@ -191,11 +200,16 @@ function montarMundoDeRevisao(opts: MundoOpts = {}) {
         };
       }
       if (tabela === "crm_proposal_items") {
+        const lista = opts.semItens ? [] : [item];
+        const { contagemItens = lista.length } = opts;
         return {
-          select: () => ({
+          select: (_colunas: string, opcoes?: { count?: string }) => ({
             eq: () => ({
               eq: () => ({
-                order: async () => ({ data: opts.semItens ? [] : [item], error: null }),
+                order: async () =>
+                  opts.erroLeitura === "itens"
+                    ? { data: null, error: { message: "indisponível" } }
+                    : { data: lista, count: opcoes?.count === "exact" ? contagemItens : null, error: null },
               }),
             }),
           }),
@@ -228,6 +242,51 @@ beforeEach(() => {
 });
 
 describe("POST /api/v1/proposals/[id]/revise", () => {
+  it.each([null, 0, 2])("com um item recebido e contagem %s, não cria nem altera versões", async (contagemItens) => {
+    const mundo = montarMundoDeRevisao({ contagemItens });
+    expect((await mundo.POST()).status).toBe(500);
+    expect(mundo.propostaCriada).toBeNull();
+    expect(mundo.itensCopiados).toBeNull();
+    expect(mundo.updateChamadas).toHaveLength(0);
+    expect(mocks.resolverItensDaProposta).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("permite criar a revisão de uma proposta confirmada sem itens", async () => {
+    const mundo = montarMundoDeRevisao({ semItens: true });
+    expect((await mundo.POST()).status).toBe(201);
+    expect(mundo.propostaCriada).toMatchObject({ total_cents: 0 });
+    expect(mundo.itensCopiados).toBeNull();
+  });
+
+  it("a terceira versão mantém o prazo e a forma de pagamento da segunda", async () => {
+    const mundo = montarMundoDeRevisao({ versao: 2, prazo: 7, pagamento: "Duas parcelas" });
+    expect((await mundo.POST()).status).toBe(201);
+    expect(mundo.propostaCriada).toMatchObject({
+      versao: 3,
+      prazo_dias_uteis: 7,
+      pagamento: "Duas parcelas",
+      valid_until: "2026-12-31",
+      condicoes: "Condições",
+    });
+    expect(mundo.updateChamadas).toHaveLength(0);
+  });
+
+  it("mantém em branco o prazo e o pagamento que o usuário ainda não definiu", async () => {
+    const mundo = montarMundoDeRevisao({ prazo: null, pagamento: null });
+    expect((await mundo.POST()).status).toBe(201);
+    expect(mundo.propostaCriada).toMatchObject({ prazo_dias_uteis: null, pagamento: null });
+  });
+
+  it.each(["proposta", "itens"] as const)("recusa a revisão quando falha a leitura de %s", async (erroLeitura) => {
+    const mundo = montarMundoDeRevisao({ erroLeitura });
+    expect((await mundo.POST()).status).toBe(500);
+    expect(mundo.propostaCriada).toBeNull();
+    expect(mundo.itensCopiados).toBeNull();
+    expect(mocks.resolverItensDaProposta).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
   it("proposta enviada: cria v2 em rascunho, herda numero/ano, copia os itens; v1 CONTINUA enviada", async () => {
     const mundo = montarMundoDeRevisao({ status: "enviada" });
     const res = await mundo.POST();

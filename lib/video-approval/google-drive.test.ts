@@ -65,6 +65,38 @@ function criarDbMaton(opts: {
   } as never;
 }
 
+const versaoDrive = "2026-10-01T12:00:00.000Z";
+function destinosDaVersao(
+  video: string, data: Array<Record<string, unknown>>, parcial = false, falha = false,
+) {
+  const filtros: Record<string, string> = {};
+  return {
+    select(_campos: string, opcoes: { count: string }) {
+      expect(opcoes.count).toBe("exact");
+      return this;
+    },
+    eq(k: string, v: string) { filtros[k] = v; return this; },
+    then(resolver: (v: unknown) => void) {
+      expect(filtros).toEqual({ organization_id: ORG_A, video_id: video });
+      resolver({ data, count: data.length + Number(parcial), error: falha ? { message: "teste" } : null });
+    },
+  };
+}
+
+function atualizarComVersao(atualizados: string[], perdeuVersao = false) {
+  const filtros: Record<string, string> = {};
+  return {
+    eq(campo: string, valor: string) { filtros[campo] = valor; return this; },
+    select() { return this; },
+    async maybeSingle() {
+      expect(filtros).toMatchObject({ organization_id: ORG_A, updated_at: versaoDrive, status: "approved" });
+      if (perdeuVersao) return { data: null, error: null };
+      atualizados.push(filtros.id!);
+      return { data: { id: filtros.id }, error: null };
+    },
+  };
+}
+
 describe("google-drive.ts — isolamento Maton multi-tenant, paginação >1000 vídeos e erro de tamanho", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -176,7 +208,9 @@ describe("google-drive.ts — isolamento Maton multi-tenant, paginação >1000 v
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("pagina social_video_queue além de 1.000 itens durante sincronizarPastaDrive sem duplicar vídeos", async () => {
+  it.each([
+    ["approved", false, 1], ["approved", true, 0], ["publishing", false, 0], ["published", false, 0],
+  ] as const)("pagina social_video_queue além de 1.000 itens sem duplicar, estado=%s corrida=%s", async (status, corrida, esperados) => {
     const rangesSolicitados: Array<[number, number]> = [];
     const insertsRecebidos: Array<Record<string, unknown>> = [];
     const updatesRecebidos: string[] = [];
@@ -185,7 +219,7 @@ describe("google-drive.ts — isolamento Maton multi-tenant, paginação >1000 v
     const pagina1 = Array.from({ length: 1000 }, (_, i) => ({
       id: `vid_${i}`,
       drive_file_id: `drive_${i}`,
-      status: "approved",
+      updated_at: versaoDrive, status: "approved",
       caption_instagram: "ok",
       caption_tiktok: "ok",
       srt_content: null,
@@ -193,7 +227,7 @@ describe("google-drive.ts — isolamento Maton multi-tenant, paginação >1000 v
     const pagina2 = Array.from({ length: 5 }, (_, i) => ({
       id: `vid_${1000 + i}`,
       drive_file_id: `drive_${1000 + i}`,
-      status: "approved",
+      updated_at: versaoDrive, status,
       caption_instagram: "ok",
       caption_tiktok: "ok",
       srt_content: null,
@@ -240,14 +274,7 @@ describe("google-drive.ts — isolamento Maton multi-tenant, paginação >1000 v
                 }),
               }),
             }),
-            update: () => ({
-              eq: (_col: string, val: string) => ({
-                eq: async () => {
-                  updatesRecebidos.push(val);
-                  return { error: null };
-                },
-              }),
-            }),
+            update: () => atualizarComVersao(updatesRecebidos, corrida),
             upsert: (rows: Array<Record<string, unknown>>) => {
               insertsRecebidos.push(...rows);
               return {
@@ -293,10 +320,85 @@ describe("google-drive.ts — isolamento Maton multi-tenant, paginação >1000 v
       [1000, 1999],
     ]);
     expect(res.encontrados).toBe(2);
-    expect(res.atualizados).toBe(1);
+    expect(res.atualizados).toBe(esperados);
     expect(res.inseridos).toBe(1);
-    expect(updatesRecebidos).toEqual(["vid_1004"]);
+    expect(updatesRecebidos).toEqual(esperados ? ["vid_1004"] : []);
     expect(insertsRecebidos.map((r) => r.drive_file_id)).toEqual(["drive_new_1"]);
+  });
+
+  it.each([
+    ["scheduled", "sem-versao", true],
+    ["scheduled", "alterado", true],
+    ["failed", "falha-sem-envio", true],
+    ["failed", "parcial", false],
+    ["failed", "ambigua", false],
+    ["approved", "em-andamento", false],
+    ["approved", "truncada", false],
+    ["approved", "indisponivel", false],
+    ["approved", "outra-empresa", false],
+    ["scheduled", "versao-perdida", false],
+  ] as const)("troca de bytes em %s (%s) exige revisão segura", async (status, caso, mudou) => {
+    const video = {
+      id: "local", drive_file_id: "drive_1004", status, updated_at: versaoDrive,
+      drive_md5: caso === "sem-versao" ? null : "a".repeat(32),
+      scheduled_for: "2027-03-01T14:00:00Z", caption_instagram: "Preservar", caption_tiktok: "Manter",
+    };
+    const tarefa = {
+      organization_id: caso === "outra-empresa" ? ORG_B : ORG_A, video_id: video.id,
+      status: caso === "parcial" ? "published" : caso === "em-andamento" ? "submitted" : "failed",
+      error_message: caso === "ambigua" ? "Confirmação pendente. Confira a publicação antes de reenviar." : null,
+    };
+    const alteracoes: Record<string, unknown>[] = [];
+    const db = {
+      from(table: string) {
+        if (table === "social_drive_sources") return {
+          select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: {
+            id: "src", root_folder_id: "root_folder_123456", status: "connected",
+            oauth_access_token_encrypted: "enc_tok", token_expires_at: "2099-01-01T00:00:00Z",
+          }, error: null }) }) }),
+          update: () => ({ eq: async () => ({ error: null }) }),
+        };
+        if (table === "ad_tracking_links") return {
+          select: () => ({ eq: () => ({ eq: async () => ({ data: [], error: null }) }) }),
+        };
+        if (table === "social_publish_jobs") {
+          return destinosDaVersao(video.id, [tarefa], caso === "truncada", caso === "indisponivel");
+        }
+        if (table === "social_video_queue") return {
+          select: () => ({ eq: () => ({ order: () => ({ order: () => ({
+            range: async () => ({ data: [video], error: null }),
+          }) }) }) }),
+          update(patch: Record<string, unknown>) {
+            const filtros: Record<string, string> = {};
+            return {
+              eq(k: string, v: string) { filtros[k] = v; return this; },
+              select() { return this; },
+              async maybeSingle() {
+                expect(filtros).toMatchObject({ organization_id: ORG_A, id: video.id, status, updated_at: versaoDrive });
+                if (caso === "versao-perdida") return { data: null, error: null };
+                alteracoes.push(patch);
+                return { data: { id: video.id }, error: null };
+              },
+            };
+          },
+        };
+        throw new Error(table);
+      },
+    } as never;
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ files: [{
+      id: video.drive_file_id, name: "VID-1004.mp4", mimeType: "video/mp4", md5Checksum: "b".repeat(32),
+    }] })));
+    const res = await sincronizarPastaDrive(db, ORG_A);
+    expect(res.atualizados).toBe(mudou ? 1 : 0);
+    if (mudou) {
+      expect(alteracoes).toEqual([expect.objectContaining({
+        status: "pending_approval", approved_at: null, approved_by: null, drive_md5: "b".repeat(32),
+        next_retry_at: null, scheduled_for: null,
+      })]);
+      expect(alteracoes[0]).not.toHaveProperty("caption_instagram");
+    } else {
+      expect(alteracoes).toHaveLength(0);
+    }
   });
 
   it("informa limite real de 150 MB no VideoTooLargeError mantendo compatibilidade instanceof MediaTooLargeError", async () => {
@@ -393,6 +495,7 @@ describe("google-drive.ts — isolamento Maton multi-tenant, paginação >1000 v
     const temp = await baixarArquivoDriveParaTemporario(db, ORG_A, "file_ok", 1024);
     expect(path.dirname(temp.filePath)).toBe(os.tmpdir());
     expect(temp.sizeBytes).toBe(15);
+    expect(temp.md5).toBe("442cde53b07d85fc10bced6c49a3008a");
     expect(temp.contentType).toBe("video/mp4");
     await expect(access(temp.filePath)).resolves.toBeUndefined();
     await temp.cleanup();
@@ -427,20 +530,21 @@ describe("google-drive.ts — isolamento Maton multi-tenant, paginação >1000 v
     let downloadsEmVoo = 0;
     let picoDownloadsEmVoo = 0;
 
+    const alteracoes: Array<Record<string, unknown>> = [];
     // 2 existentes: 1 totalmente inalterado e 1 com md5 alterado
     const existentes = [
       {
         id: "vid_same",
         drive_file_id: "drive_same",
         drive_file_name: "VID-SAME.mp4",
-        drive_md5: "md5_same",
+        drive_md5: "a".repeat(32),
         drive_web_view_link: "https://drive.google.com/file/d/drive_same",
         drive_thumbnail_link: "https://lh3.example.com/same.jpg",
         size_bytes: 5000,
         drive_srt_file_id: "srt_same",
         drive_caption_file_id: "txt_same",
         character_name: "Geral",
-        status: "approved",
+        updated_at: versaoDrive, status: "approved",
         caption_instagram: "Legenda já salva",
         caption_tiktok: "Legenda já salva",
         srt_content: "1\n00:00:00,000 --> 00:00:01,000\nOi",
@@ -449,14 +553,14 @@ describe("google-drive.ts — isolamento Maton multi-tenant, paginação >1000 v
         id: "vid_changed",
         drive_file_id: "drive_changed",
         drive_file_name: "VID-CHANGED.mp4",
-        drive_md5: "md5_old",
+        drive_md5: "b".repeat(32),
         drive_web_view_link: "https://drive.google.com/file/d/drive_changed",
         drive_thumbnail_link: "https://lh3.example.com/changed.jpg",
         size_bytes: 5000,
         drive_srt_file_id: null,
         drive_caption_file_id: null,
         character_name: "Geral",
-        status: "approved",
+        updated_at: versaoDrive, status: "approved",
         caption_instagram: "Ok",
         caption_tiktok: "Ok",
         srt_content: null,
@@ -470,7 +574,7 @@ describe("google-drive.ts — isolamento Maton multi-tenant, paginação >1000 v
         name: "VID-SAME.mp4",
         mimeType: "video/mp4",
         size: "5000",
-        md5Checksum: "md5_same",
+        md5Checksum: "a".repeat(32),
         webViewLink: "https://drive.google.com/file/d/drive_same",
         thumbnailLink: "https://lh3.example.com/same.jpg",
       },
@@ -481,7 +585,7 @@ describe("google-drive.ts — isolamento Maton multi-tenant, paginação >1000 v
         name: "VID-CHANGED.mp4",
         mimeType: "video/mp4",
         size: "5000",
-        md5Checksum: "md5_new",
+        md5Checksum: "c".repeat(32),
         webViewLink: "https://drive.google.com/file/d/drive_changed",
         thumbnailLink: "https://lh3.example.com/changed.jpg",
       },
@@ -517,6 +621,9 @@ describe("google-drive.ts — isolamento Maton multi-tenant, paginação >1000 v
             update: () => ({ eq: async () => ({ error: null }) }),
           };
         }
+        if (table === "social_publish_jobs") {
+          return destinosDaVersao("vid_changed", []);
+        }
         if (table === "social_video_queue") {
           return {
             select: () => ({
@@ -531,14 +638,10 @@ describe("google-drive.ts — isolamento Maton multi-tenant, paginação >1000 v
                 }),
               }),
             }),
-            update: () => ({
-              eq: (_col: string, val: string) => ({
-                eq: async () => {
-                  updatesRecebidos.push(val);
-                  return { error: null };
-                },
-              }),
-            }),
+            update: (patch: Record<string, unknown>) => {
+              alteracoes.push(patch);
+              return atualizarComVersao(updatesRecebidos);
+            },
             upsert: (rows: Array<Record<string, unknown>>) => {
               lotesUpsert.push(rows.length);
               return {
@@ -586,6 +689,10 @@ describe("google-drive.ts — isolamento Maton multi-tenant, paginação >1000 v
     expect(res.atualizados).toBe(1);
     // Vídeo inalterado (`vid_same`) NÃO recebeu UPDATE no-op; apenas `vid_changed` recebeu UPDATE
     expect(updatesRecebidos).toEqual(["vid_changed"]);
+    expect(alteracoes).toEqual([expect.objectContaining({
+      status: "pending_approval", drive_md5: "c".repeat(32), scheduled_for: null,
+      approved_by: null, approved_at: null, next_retry_at: null, retry_count: 0,
+    })]);
     // Concorrência de downloads auxiliares limitada a <= 8 (e > 1 para provar paralelismo real)
     expect(picoDownloadsEmVoo).toBeGreaterThan(1);
     expect(picoDownloadsEmVoo).toBeLessThanOrEqual(8);

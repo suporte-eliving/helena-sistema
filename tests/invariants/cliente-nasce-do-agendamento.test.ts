@@ -1037,27 +1037,31 @@ describe("as três colunas são do sistema", () => {
     ["client_tag_by_system", "update contacts set client_tag_by_system = $2 where id = $1", "removed"],
   ] as const;
 
-  it("I36 · viewer, agent e admin da PRÓPRIA organização: 42501 nas três, e o valor não muda", async () => {
-    // A CLASSE É PRÉ-EXISTENTE (um viewer já reescreve `tags` e `name`), e esta
-    // entrega ACRESCENTA a ela a coluna que decide roteamento e o carimbo de
-    // uma-vez-só. Medido antes da guarda, no mesmo banco: `set local role
-    // authenticated` com o JWT de um viewer da PRÓPRIA organização gravava
-    // `first_service_at = '2019-01-01'` e devolvia `UPDATE 1` — "Cliente desde
-    // 2019" forjado, o lead nascendo no funil de clientes e `contact.tag_added`
-    // silenciado para sempre naquele contato.
-    //
-    // `authenticated` tem UPDATE nestas colunas (default ACL de tabela do
-    // Supabase, reproduzido no prelude) e a policy de `contacts` é cega a papel:
-    // quem recusa é o BEFORE UPDATE, e é por isso que o admin também é recusado.
+  it("I36 · viewer não altera linhas e agent e admin recebem 42501 nas três colunas do sistema", async () => {
+    // A 9230 exige pelo menos agent para UPDATE. O viewer lê a linha, mas a
+    // política de atualização a filtra antes do gatilho executado por linha.
     const contato = await criarContato(ORG_A, "Não me forje a data");
     await marcar(ORG_A, contato, "2026-07-01T10:00:00Z");
-    const antes = await lerContato(contato);
-    const dono = await donoDaEtiqueta(contato);
-    expect(dono, "a fixture precisa ter a etiqueta do SISTEMA").toBe("added");
+    const retratoDoContato = async () => {
+      const r = await pool.query(
+        `select first_service_at, client_recognized_at, client_tag_by_system,
+                display_name, tags from contacts where id = $1`,
+        [contato],
+      );
+      expect(r.rowCount).toBe(1);
+      return r.rows[0]!;
+    };
+    const antes = await retratoDoContato();
+    expect(antes.client_tag_by_system).toBe("added");
+    expect(antes.tags).toContain(TAG_DE_CLIENTE);
+    expect(
+      (await comoUsuario(VIEWER_A, "select id from contacts where id = $1", [contato])).rowCount,
+    ).toBe(1);
 
     for (const [coluna, sql, forjado] of TRES) {
+      const tentativa = await comoUsuario(VIEWER_A, sql, [contato, forjado]);
+      expect(tentativa.rowCount, `viewer alterou ${coluna}`).toBe(0);
       for (const [quem, uid] of [
-        ["viewer", VIEWER_A],
         ["agent", AGENT_A],
         ["admin", ADMIN_A],
       ] as const) {
@@ -1066,20 +1070,17 @@ describe("as três colunas são do sistema", () => {
       }
     }
 
-    const depois = await lerContato(contato);
-    expect(depois.first_service_at?.toISOString()).toBe(antes.first_service_at?.toISOString());
-    expect(await donoDaEtiqueta(contato)).toBe(dono);
+    const renomear = "update contacts set display_name = $2 where id = $1";
+    const leitura = await comoUsuario(VIEWER_A, renomear, [contato, "tentativa do viewer"]);
+    expect(leitura.rowCount).toBe(0);
+    expect(await retratoDoContato()).toEqual(antes);
 
-    // CONTROLE POSITIVO, na mesma sessão e na mesma linha: o que é da equipe
-    // continua da equipe. Sem ele, um `revoke` largo demais em `contacts`
-    // deixaria este caso verde quebrando a tela de Contatos inteira.
-    expect(
-      await tentarComoUsuario(VIEWER_A, "update contacts set display_name = $2 where id = $1", [
-        contato,
-        "renomeado pelo viewer",
-      ]),
-    ).toBe("passou");
-    expect((await lerContato(contato)).tags, "e a etiqueta segue lá").toContain(TAG_DE_CLIENTE);
+    // Controle positivo na mesma linha. A edição permitida precisa persistir
+    // sem mudar a origem da etiqueta ou os dois carimbos de data.
+    const nome = "renomeado pelo agente";
+    const edicao = await comoUsuario(AGENT_A, renomear, [contato, nome]);
+    expect(edicao.rowCount).toBe(1);
+    expect(await retratoDoContato()).toEqual({ ...antes, display_name: nome });
   });
 
   it("I37 · o trigger e o service role continuam gravando as três", async () => {

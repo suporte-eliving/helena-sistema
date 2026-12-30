@@ -1,12 +1,15 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
+import { CODIGO_ORG_DIVERGENTE, orgDaAba } from "@/lib/auth/org-da-aba";
+import { useActiveOrg } from "@/hooks/auth/AuthProvider";
 import { CheckCircle, CircleNotch, Phone } from "@/lib/ui/icons";
 import { useT } from "@/hooks/i18n/useT";
 
@@ -40,6 +43,34 @@ function errMsg(err: unknown, fallback: string, t: (texto: string) => string): s
 
 export function CanalVozClient({ wacallsConfigured }: { wacallsConfigured: boolean }) {
   const t = useT();
+  const org = z.string().uuid().safeParse(useActiveOrg()?.orgId);
+  if (!org.success) return <p role="alert">{t("Sem organização ativa.")}</p>;
+  return <VozDaEmpresa key={org.data} orgId={org.data} wacallsConfigured={wacallsConfigured} />;
+}
+
+function recusaDeAcesso(err: unknown) {
+  if (!(err instanceof ApiError)) return null;
+  if (err.code === CODIGO_ORG_DIVERGENTE) return "org";
+  if (err.status === 401) return "sessao";
+  if (err.status === 403) return "permissao";
+  return null;
+}
+
+async function consultarVoz<T>(
+  url: string,
+  signal: AbortSignal,
+): Promise<{ data: T | null; recusa: ReturnType<typeof recusaDeAcesso> }> {
+  try {
+    const { data } = await apiClient.get<{ data: T }>(url, { signal });
+    return { data, recusa: null };
+  } catch (err) {
+    return { data: null, recusa: recusaDeAcesso(err) };
+  }
+}
+
+function VozDaEmpresa({ orgId, wacallsConfigured }: { orgId: string; wacallsConfigured: boolean }) {
+  const t = useT();
+  const [bloqueio, setBloqueio] = useState<ReturnType<typeof recusaDeAcesso>>(null);
   const [estado, setEstado] = useState<Estado | null>(null);
   // A escolha da ORGANIZAÇÃO, que é outra pergunta que `paired`. Ler aqui é o
   // que evita o pior desfecho: a tela oferecer "Conectar", a pessoa escanear o
@@ -49,32 +80,53 @@ export function CanalVozClient({ wacallsConfigured }: { wacallsConfigured: boole
   const [pareando, setPareando] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const esRef = useRef<EventSource | null>(null);
+  const leitura = useRef<AbortController | null>(null);
 
-  const carregar = async () => {
-    try {
-      const r = await apiClient.get<{ data: Estado }>("/api/v1/voice/sessions/status");
-      setEstado(r.data);
-    } catch {
-      setEstado(null);
-    }
-    try {
-      const o = await apiClient.get<{ data: { ligada: boolean } }>("/api/v1/voice/opt-in");
-      setVozLigada(o.data.ligada);
-    } catch {
-      // `null` = não deu para saber. O aviso abaixo só aparece com `false`
-      // EXPLÍCITO: esconder o botão porque uma leitura falhou tiraria o caminho
-      // de quem está com tudo certo. Falha ABERTA na informação; quem fecha a
-      // ação é a rota, que checa de novo no servidor.
-      setVozLigada(null);
-    }
-  };
+  const bloquear = useCallback((motivo: NonNullable<ReturnType<typeof recusaDeAcesso>>) => {
+    leitura.current?.abort();
+    esRef.current?.close();
+    esRef.current = null;
+    setQrDataUrl(null);
+    setPareando(false);
+    setEstado(null);
+    setBloqueio(motivo);
+  }, []);
+
+  const carregar = useCallback(() => {
+    if (orgDaAba()?.orgId !== orgId) return;
+    leitura.current?.abort();
+    const controle = new AbortController();
+    leitura.current = controle;
+    const { signal } = controle;
+    return consultarVoz<Estado>("/api/v1/voice/sessions/status", signal).then(async (sessao) => {
+      if (signal.aborted) return;
+      if (orgDaAba()?.orgId !== orgId) return bloquear("org");
+      if (sessao.recusa) return bloquear(sessao.recusa);
+      setEstado(sessao.data);
+
+      const opcao = await consultarVoz<{ ligada: boolean }>("/api/v1/voice/opt-in", signal);
+      if (signal.aborted) return;
+      if (orgDaAba()?.orgId !== orgId) return bloquear("org");
+      if (opcao.recusa) return bloquear(opcao.recusa);
+      // Só o valor false explícito desabilita o botão. A rota confere a
+      // autorização outra vez se a leitura informativa estiver indisponível.
+      setVozLigada(opcao.data?.ligada ?? null);
+    });
+  }, [bloquear, orgId]);
 
   useEffect(() => {
     void carregar();
-    return () => esRef.current?.close();
-  }, []);
+    return () => {
+      leitura.current?.abort();
+      leitura.current = null;
+      esRef.current?.close();
+      esRef.current = null;
+    };
+  }, [carregar]);
 
   const parear = async () => {
+    if (esRef.current || bloqueio) return;
+    if (orgDaAba()?.orgId !== orgId) return bloquear("org");
     setPareando(true);
     setQrDataUrl(null);
     try {
@@ -85,12 +137,24 @@ export function CanalVozClient({ wacallsConfigured }: { wacallsConfigured: boole
       // (`lib/wacalls/nome-da-sessao.ts`), então não há mais passo de
       // "preparar" antes: o POST único cria a sessão e o QR chega por aqui.
       let pareamentoDisparado = false;
-      const es = new EventSource("/api/v1/voice/events");
+      const es = new EventSource("/api/v1/voice/events?org_da_aba=" + encodeURIComponent(orgId));
       esRef.current = es;
+      // Um callback tardio da stream anterior não pode pedir outro pareamento,
+      // apagar o QR da nova tentativa nem exibir um código após sair ou trocar.
+      const atual = () => {
+        if (esRef.current !== es) return false;
+        if (orgDaAba()?.orgId === orgId) return true;
+        bloquear("org");
+        return false;
+      };
       es.onopen = () => {
-        if (pareamentoDisparado) return;
+        if (!atual() || pareamentoDisparado) return;
         pareamentoDisparado = true;
+        // apiClient carimba o POST com a empresa recém-conferida antes do primeiro await.
         apiClient.post("/api/v1/voice/sessions/pair", {}).catch((err) => {
+          if (!atual()) return;
+          const recusa = recusaDeAcesso(err);
+          if (recusa) return bloquear(recusa);
           es.close();
           esRef.current = null;
           setPareando(false);
@@ -104,6 +168,7 @@ export function CanalVozClient({ wacallsConfigured }: { wacallsConfigured: boole
         });
       };
       es.onmessage = (ev) => {
+        if (!atual()) return;
         const payload = JSON.parse(ev.data) as { type: string; dataUrl?: string };
         if (payload.type === "qr" && payload.dataUrl) {
           setQrDataUrl(payload.dataUrl);
@@ -123,6 +188,7 @@ export function CanalVozClient({ wacallsConfigured }: { wacallsConfigured: boole
         }
       };
       es.onerror = () => {
+        if (!atual()) return;
         es.close();
         esRef.current = null;
         setPareando(false);
@@ -152,6 +218,23 @@ export function CanalVozClient({ wacallsConfigured }: { wacallsConfigured: boole
     );
   }
 
+  if (bloqueio) {
+    return (
+      <div className="flex flex-col items-start gap-3">
+        <p role="alert">
+          {bloqueio === "org"
+            ? t("Esta aba está numa organização diferente da sessão. Recarregar?")
+            : bloqueio === "sessao"
+              ? t("Sua sessão expirou. Entre de novo.")
+              : t("Você não tem permissão para esta ação.")}
+        </p>
+        <Button variant="outline" onClick={() => window.location.reload()}>
+          {t("Recarregar a página")}
+        </Button>
+      </div>
+    );
+  }
+
   if (vozLigada === false) {
     return (
       <div className="rounded-md border border-border bg-surface p-4 text-sm">
@@ -168,11 +251,11 @@ export function CanalVozClient({ wacallsConfigured }: { wacallsConfigured: boole
   const conectado = estado?.paired ?? false;
 
   return (
-    <Card className="flex flex-col gap-4 p-4">
+    <Card className="flex max-w-3xl flex-col gap-4 p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold">{t("Chamada de voz por WhatsApp")}</h3>
-          <p className="text-xs text-muted-foreground">
+          <h3 className="text-sm font-semibold text-text">{t("Chamada de voz por WhatsApp")}</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">
             {t(
               "Um segundo aparelho vinculado ao mesmo número já conectado, só para ligar e atender chamadas. Escaneie uma vez para ativar.",
             )}
@@ -186,8 +269,8 @@ export function CanalVozClient({ wacallsConfigured }: { wacallsConfigured: boole
       </div>
 
       {conectado && (
-        <div className="rounded-md border border-border bg-muted/40 p-3 text-sm">
-          <p className="font-medium">{estado?.jid ?? t("Aparelho pareado")}</p>
+        <div className="rounded-md bg-surface-elevated/70 p-3 text-sm">
+          <p className="font-medium text-text tabular-nums">{estado?.jid ?? t("Aparelho pareado")}</p>
         </div>
       )}
 
@@ -198,22 +281,23 @@ export function CanalVozClient({ wacallsConfigured }: { wacallsConfigured: boole
               "No celular: WhatsApp → Aparelhos conectados → Conectar um aparelho → escaneie o código.",
             )}
           </p>
+          {/* Fundo branco óptico fixo (quiet zone do QR code nos temas claro e escuro). */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={qrDataUrl}
             alt={t("QR Code para parear chamada de voz")}
-            className="h-64 w-64 rounded-md border bg-white p-2"
+            className="h-64 w-64 rounded-md border border-border bg-white p-2"
           />
         </div>
       ) : pareando ? (
-        <div className="flex flex-col items-center gap-2 py-6 text-sm text-muted-foreground">
-          <CircleNotch size={28} className="animate-spin" aria-hidden />
+        <div className="flex flex-col items-center gap-2 py-6 text-sm text-muted-foreground" role="status">
+          <CircleNotch size={28} className="animate-spin" aria-hidden="true" />
           {t("Preparando o código…")}
         </div>
       ) : !conectado ? (
         <div>
           <Button size="sm" onClick={parear} disabled={pareando}>
-            <Phone size={14} aria-hidden />
+            <Phone size={14} aria-hidden="true" />
             {t("Parear chamada de voz")}
           </Button>
           <p className="mt-1.5 text-xs text-muted-foreground">
@@ -224,7 +308,7 @@ export function CanalVozClient({ wacallsConfigured }: { wacallsConfigured: boole
         </div>
       ) : (
         <div className="flex items-center gap-2 text-sm font-medium text-success-fg">
-          <CheckCircle size={18} weight="fill" aria-hidden />
+          <CheckCircle size={18} weight="fill" aria-hidden="true" />
           {t("Pronto para ligar — o botão de chamar aparece nos contatos com telefone.")}
         </div>
       )}

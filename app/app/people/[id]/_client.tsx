@@ -31,7 +31,7 @@ export function PersonDetailClient({ id }: { id: string }) {
         <Link href="/app/people" className="text-sm text-muted-foreground hover:underline">
           ← {t("Pessoas")}
         </Link>
-        <h1 className="text-xl font-semibold">{(data.person.full_name as string)}</h1>
+        <h1 className="break-words text-2xl font-semibold tracking-tight">{(data.person.full_name as string)}</h1>
         <p className="text-sm text-muted-foreground">{(data.person.email as string) || "—"}</p>
       </div>
 
@@ -73,7 +73,7 @@ export function PersonDetailClient({ id }: { id: string }) {
             <ul className="space-y-2 text-sm">
               {data.contacts.map((ct) => (
                 <li key={ct.id as string}>
-                  <Link href={`/app/contacts/${ct.id}`} className="font-mono hover:underline">
+                  <Link href={`/app/contacts/${ct.id}`} className="font-mono tabular-nums hover:underline">
                     {(ct.phone_number as string) || "—"}
                   </Link>
                 </li>

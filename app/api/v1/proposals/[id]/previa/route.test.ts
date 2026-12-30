@@ -112,6 +112,7 @@ function montarMundo(opts: MundoOpts = {}) {
             eq: () => ({
               eq: () => ({
                 order: async () => ({
+                  count: 1,
                   data: [
                     {
                       id: "item-1",

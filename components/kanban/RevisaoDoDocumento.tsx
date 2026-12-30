@@ -181,8 +181,8 @@ export function RevisaoDoDocumento({ leadId, podeDecidir, aoDecidir }: Props) {
       className="mb-4 rounded-md border border-warning-fg/30 bg-warning-bg/40 p-3"
     >
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <p className="text-sm font-medium">{t("Dados lidos no documento")}</p>
-        <Badge variant="warning">
+        <p className="text-sm font-medium text-text">{t("Dados lidos no documento")}</p>
+        <Badge variant="warning" className="tabular-nums">
           {itens?.length ?? 0} {t("aguardando você")}
         </Badge>
       </div>
@@ -190,23 +190,27 @@ export function RevisaoDoDocumento({ leadId, podeDecidir, aoDecidir }: Props) {
         {t("Nada foi gravado no card ainda. Confira o trecho do documento e decida campo a campo.")}
       </p>
 
-      {erro && <p className="mb-3 text-sm text-error-fg">{erro}</p>}
+      {erro && (
+        <p role="alert" className="mb-3 text-sm text-error-fg">
+          {erro}
+        </p>
+      )}
 
       <ul className="space-y-3">
         {(itens ?? []).map((p) => (
-          <li key={p.id} data-proposta={p.campo} className="rounded-md border bg-background p-3">
+          <li key={p.id} data-proposta={p.campo} className="rounded-md border border-border/80 bg-surface p-3">
             <div className="flex flex-wrap items-baseline gap-2">
-              <span className="text-xs uppercase tracking-wide text-text-muted">{p.rotulo}</span>
-              <span className="font-medium">{valorParaExibir(p.valor_proposto)}</span>
+              <span className="text-xs font-medium text-text-muted">{p.rotulo}</span>
+              <span className="font-medium text-text tabular-nums">{valorParaExibir(p.valor_proposto)}</span>
               {/* O valor atual fica à vista: sem ele, "confirmar" não diz o que
                   vai ser substituído. */}
-              <span className="text-xs text-text-muted">
+              <span className="text-xs text-text-muted tabular-nums">
                 ({t("hoje:")} {valorParaExibir(p.valor_atual)})
               </span>
             </div>
 
             {p.trecho && (
-              <blockquote className="mt-2 border-l-2 pl-3 text-sm text-text-muted">
+              <blockquote className="mt-2 border-l-2 border-border-strong pl-3 text-sm text-text-muted">
                 “{p.trecho}”
               </blockquote>
             )}
@@ -216,7 +220,7 @@ export function RevisaoDoDocumento({ leadId, podeDecidir, aoDecidir }: Props) {
                 href={p.documento.url}
                 target="_blank"
                 rel="noreferrer"
-                className="mt-1 inline-block text-xs text-text-muted underline-offset-2 hover:text-text hover:underline"
+                className="mt-1 inline-block rounded-xs text-xs text-text-muted underline-offset-2 transition-colors duration-fast ease-out hover:text-text hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {t("Abrir o documento")}: {p.documento.nome}
               </a>

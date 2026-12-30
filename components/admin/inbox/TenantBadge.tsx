@@ -18,17 +18,17 @@ export function TenantBadge({ name, slug, size = "md" }: Props) {
           variant="outline"
           className={cn(
             "inline-flex cursor-default items-center gap-1 font-normal",
-            size === "sm" && "h-4 px-1.5 text-[10px]",
-            size === "md" && "h-5 px-2 text-xs",
+            size === "sm" && "h-5 px-2 text-xs",
+            size === "md" && "h-6 px-2.5 text-xs",
           )}
         >
           <Buildings
-            size={size === "sm" ? 10 : 12}
+            size={12}
             weight="duotone"
             aria-hidden
             className="shrink-0 text-muted-foreground"
           />
-          <span className="max-w-[120px] truncate">{name}</span>
+          <span className="max-w-[140px] truncate">{name}</span>
         </Badge>
       </TooltipTrigger>
       <TooltipContent side="top" className="text-xs">

@@ -45,7 +45,7 @@ export function SourcesTab() {
       <div className="flex justify-center pt-10">
         <Card className="max-w-md">
           <CardHeader className="items-center text-center">
-            <PlugsConnected className="mb-2 h-10 w-10 text-accent" />
+            <PlugsConnected aria-hidden="true" className="mb-2 h-10 w-10 text-accent" />
             <CardTitle>{t("Conecte sua landing page em 2 minutos")}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4 text-center">
@@ -55,7 +55,7 @@ export function SourcesTab() {
               <li>{t("3. Cole no seu site — cada envio vira um lead aqui dentro.")}</li>
             </ol>
             <Button onClick={() => setCreateOpen(true)}>
-              <Plus /> {t("Criar primeira fonte")}
+              <Plus aria-hidden="true" /> {t("Criar primeira fonte")}
             </Button>
           </CardContent>
         </Card>
@@ -75,7 +75,7 @@ export function SourcesTab() {
     <div className="space-y-4 pt-4">
       <div className="flex sm:justify-end">
         <Button onClick={() => setCreateOpen(true)} className="w-full sm:w-auto">
-          <Plus /> {t("Nova fonte")}
+          <Plus aria-hidden="true" /> {t("Nova fonte")}
         </Button>
       </div>
       {/* `grid-cols-1` (minmax(0,1fr)) e não a trilha `auto` implícita: com `auto`
@@ -85,8 +85,16 @@ export function SourcesTab() {
         {sources.map((s) => (
           <Card
             key={s.id}
-            className="cursor-pointer transition-colors hover:border-accent"
+            role="button"
+            tabIndex={0}
+            className="cursor-pointer transition-colors duration-150 ease-out hover:border-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => setSelected(s)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setSelected(s);
+              }
+            }}
           >
             <CardHeader className="space-y-2">
               <div className="flex items-center justify-between gap-2">
@@ -95,7 +103,7 @@ export function SourcesTab() {
                   {s.is_active ? t("Ativa") : t("Pausada")}
                 </Badge>
               </div>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-muted-foreground tabular-nums">
                 {lastReceivedLabel(s.last_received_at, t, localeDaData)}
               </p>
               {/* Desligada, ela para de receber contatos e ninguém do outro lado

@@ -112,7 +112,7 @@ export function ConexaoDaCobranca({
     <Card className="max-w-2xl space-y-4 p-6">
       {urlDoEscolhido === null && (
         // Antes do clique, não depois de um 422: o endereço vem da instalação, fora desta tela.
-        <p role="alert" className="rounded-md border p-3 text-sm">
+        <p role="alert" className="rounded-md border border-warning/35 bg-warning-bg p-3 text-sm text-warning-fg">
           {asaas
             ? t("O Asaas só avisa pagamentos num endereço https público (ex.: https://crm.example.com). Configure o domínio do sistema com HTTPS e volte aqui.")
             : t("A Stripe só avisa pagamentos num endereço https público (ex.: https://crm.example.com). Configure o domínio do sistema com HTTPS e volte aqui.")}
@@ -123,15 +123,15 @@ export function ConexaoDaCobranca({
         {modo && <Badge variant={modo === "producao" ? "success" : "warning"}>{t(modo === "producao" ? "PRODUÇÃO" : "MODO DE TESTE")}</Badge>}
       </div>
       {last4 && (
-        <p className="text-sm">
-          {t("Chave conectada:")} …{last4}
+        <p className="text-sm tabular-nums">
+          {t("Chave conectada:")} <span className="font-mono">…{last4}</span>
         </p>
       )}
-      <div className="space-y-1">
+      <div className="flex flex-col gap-1.5">
         <Label htmlFor="provedor">{t("Provedor")}</Label>
         <select
           id="provedor"
-          className="h-9 rounded-md border bg-background px-2 text-sm"
+          className="h-9 w-fit min-w-36 rounded-md border border-input bg-background px-2.5 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           value={escolhido}
           onChange={(e) => setEscolhido(e.target.value === "asaas" ? "asaas" : "stripe")}
         >
@@ -151,7 +151,7 @@ export function ConexaoDaCobranca({
           </li>
         </ul>
       </div>
-      <div className="space-y-1">
+      <div className="space-y-1.5">
         <Label htmlFor="chave-secreta">{asaas ? t("Chave de API do Asaas") : t("Chave secreta")}</Label>
         <Input
           id="chave-secreta"
@@ -160,21 +160,23 @@ export function ConexaoDaCobranca({
           value={chave}
           onChange={(e) => setChave(e.target.value)}
           placeholder={asaas ? "$aact_hmlg_…" : "sk_test_… / rk_test_…"}
+          aria-invalid={Boolean(erro)}
+          aria-describedby={erro ? "chave-secreta-erro chave-secreta-ajuda" : "chave-secreta-ajuda"}
         />
-        <p className="text-xs text-muted-foreground">
+        <p id="chave-secreta-ajuda" className="text-xs text-muted-foreground">
           {asaas
             ? t("No Asaas: menu Integrações › Chaves de API. Comece pela conta de sandbox do Asaas; troque pela chave de produção quando a compra de teste der certo.")
             : t("Na Stripe: Desenvolvedores › Chaves de API. Comece pela chave de teste; troque pela de produção quando a compra de teste der certo.")}
         </p>
       </div>
       {erro && (
-        <p role="alert" className="text-sm text-error-fg">
+        <p id="chave-secreta-erro" role="alert" className="text-sm text-error-fg">
           {erro}
         </p>
       )}
       {aPublicar !== null && (
-        <div role="alert" className="space-y-2 rounded-md border p-3 text-sm">
-          <p>
+        <div role="alert" className="space-y-2 rounded-md border border-warning/35 bg-warning-bg p-3 text-sm text-warning-fg">
+          <p className="tabular-nums">
             {(aPublicar === 1 ? t("{n} empresa assinou em modo de teste. Ao publicar, ela volta para o teste grátis e precisa assinar de novo com um cartão de verdade.") : t("{n} empresas assinaram em modo de teste. Ao publicar, elas voltam para o teste grátis e precisam assinar de novo com um cartão de verdade.")).replace(
               "{n}",
               String(aPublicar),

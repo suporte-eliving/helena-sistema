@@ -184,7 +184,7 @@ export function ConversationList({
           className="mt-2"
           onClick={() => q.refetch()}
         >
-          Tentar novamente
+          {t("Tentar novamente")}
         </Button>
       </div>
     );
@@ -225,29 +225,32 @@ export function ConversationList({
         {/* Cabeça da seleção em lote (#2484, F1): marca de uma vez tudo o que
             está na tela. Some com a lista vazia — oferecer "selecionar todas"
             quando não há nenhuma é botão de mentira. */}
-        {onAlternarSelecao && items.length > 0 && (
-          <div className="flex items-center gap-2 border-b border-border/70 px-3 py-1.5">
-            <button
-              type="button"
-              role="checkbox"
-              aria-checked={
-                selecionados
-                  ? items.every((c) => selecionados.has(c.id))
-                  : false
-              }
-              aria-label={t("Selecionar todas as conversas visíveis")}
-              title={t("Selecionar todas")}
-              data-testid="selecionar-todas-visiveis"
-              onClick={onSelecionarTodosVisiveis}
-              className="flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border border-muted-foreground bg-background transition-colors hover:bg-surface-elevated focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
-            >
-              {selecionados && items.every((c) => selecionados.has(c.id)) && (
-                <Check size={12} weight="bold" aria-hidden />
-              )}
-            </button>
-            <span className="text-xs text-text-muted">{t("Selecionar todas")}</span>
-          </div>
-        )}
+        {onAlternarSelecao && items.length > 0 && (() => {
+          const todasSelecionadas = Boolean(selecionados && items.every((c) => selecionados.has(c.id)));
+          return (
+            <div className="flex items-center gap-2 border-b border-border/70 bg-surface/60 px-3 py-1.5">
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={todasSelecionadas}
+                aria-label={t("Selecionar todas as conversas visíveis")}
+                title={t("Selecionar todas")}
+                data-testid="selecionar-todas-visiveis"
+                onClick={onSelecionarTodosVisiveis}
+                className={
+                  todasSelecionadas
+                    ? "flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border border-accent bg-accent text-accent-foreground transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+                    : "flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border border-muted-foreground bg-background transition-colors duration-fast ease-out hover:bg-surface-elevated focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+                }
+              >
+                {todasSelecionadas && (
+                  <Check size={12} weight="bold" aria-hidden />
+                )}
+              </button>
+              <span className="text-xs text-text-muted">{t("Selecionar todas")}</span>
+            </div>
+          );
+        })()}
         {items.map((c, i) => (
           <ConversationListItem
             key={c.id}

@@ -153,13 +153,13 @@ export function PlanosDeTarefa() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4 p-6">
+    <div className="mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
       <div>
         <Link
           href="/app/tasks"
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-text"
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors duration-150 ease-out hover:text-text"
         >
-          <ArrowBendUpLeft size={14} aria-hidden />
+          <ArrowBendUpLeft size={14} aria-hidden="true" />
           {t("Tarefas")}
         </Link>
       </div>
@@ -220,9 +220,9 @@ export function PlanosDeTarefa() {
       ) : null}
 
       {listaLida && planos.length === 0 && !rascunho ? (
-        <Card className="p-4 text-sm text-muted-foreground">
+        <div className="rounded-lg border border-dashed border-border bg-surface p-8 text-center text-sm text-muted-foreground">
           {t("Nenhum plano cadastrado ainda.")}
-        </Card>
+        </div>
       ) : null}
 
       {planos.map((plano) => (
@@ -308,7 +308,7 @@ function Editor({
           maxLength={LIMITES_DO_PLANO.descricao}
           aria-describedby="plano-descricao-contador"
         />
-        <p id="plano-descricao-contador" className="text-right text-xs text-muted-foreground">
+        <p id="plano-descricao-contador" className="text-right text-xs tabular-nums text-muted-foreground">
           {(plano.descricao ?? "").length}/{LIMITES_DO_PLANO.descricao}
         </p>
       </div>
@@ -352,18 +352,19 @@ function Editor({
                   min={0}
                   max={LIMITES_DO_PLANO.venceEmDias}
                   step={1}
+                  className="tabular-nums"
                   value={passo.vence_em_dias}
                   onChange={(e) => mudarPasso(indice, { vence_em_dias: Number(e.target.value) })}
                 />
               </div>
 
               <div className="space-y-1">
-                <Label>{t("Prioridade")}</Label>
+                <Label htmlFor={`passo-prioridade-${indice}`}>{t("Prioridade")}</Label>
                 <Select
                   value={passo.prioridade}
                   onValueChange={(v) => mudarPasso(indice, { prioridade: v as PrioridadeDaTarefa })}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id={`passo-prioridade-${indice}`}>
                     <SelectValue placeholder={rotuloDaPrioridade(t, passo.prioridade)} />
                   </SelectTrigger>
                   <SelectContent>
@@ -377,7 +378,7 @@ function Editor({
               </div>
 
               <div className="space-y-1">
-                <Label>{t("Atribuir a")}</Label>
+                <Label htmlFor={`passo-atribuir-${indice}`}>{t("Atribuir a")}</Label>
                 <Select
                   value={
                     typeof passo.atribuir_a === "object" ? passo.atribuir_a.usuario_id : "dono_do_lead"
@@ -388,7 +389,7 @@ function Editor({
                     })
                   }
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id={`passo-atribuir-${indice}`}>
                     <SelectValue placeholder={t("Dono do negócio")} />
                   </SelectTrigger>
                   <SelectContent>

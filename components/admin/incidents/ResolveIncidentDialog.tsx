@@ -62,7 +62,7 @@ export function ResolveIncidentDialog({ incidentId }: ResolveIncidentDialogProps
         <div className="space-y-2 py-2">
           <Label htmlFor="resolution-note">
             {t("Nota de resolução")}{" "}
-            <span className="text-muted-foreground font-normal">({t("mín. 10 caracteres")})</span>
+            <span className="font-normal text-muted-foreground">({t("mín. 10 caracteres")})</span>
           </Label>
           <Textarea
             id="resolution-note"
@@ -72,9 +72,19 @@ export function ResolveIncidentDialog({ incidentId }: ResolveIncidentDialogProps
             rows={4}
             className="resize-none"
             disabled={isPending}
+            aria-invalid={note.trim().length > 0 && note.trim().length < 10}
+            aria-describedby={
+              note.trim().length > 0 && note.trim().length < 10
+                ? "resolution-note-error"
+                : undefined
+            }
           />
           {note.trim().length > 0 && note.trim().length < 10 && (
-            <p className="text-xs text-destructive">
+            <p
+              id="resolution-note-error"
+              role="alert"
+              className="text-xs text-error-fg tabular-nums"
+            >
               {t("Mínimo de 10 caracteres")} ({note.trim().length}/10)
             </p>
           )}

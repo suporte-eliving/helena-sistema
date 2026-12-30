@@ -42,11 +42,11 @@ export function PrazosDePresenca({ podeEditar }: { podeEditar: boolean }) {
         </Button>
       ) : value ? (
         <>
-          <label className="block">
-            {t("Pedir confirmação após o fim (minutos)")}
+          <label className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <span>{t("Pedir confirmação após o fim (minutos)")}</span>
             <input
               aria-label={t("Pedir confirmação após o fim (minutos)")}
-              className="ml-2 w-24 rounded-md border p-2"
+              className="h-9 w-24 rounded-md border border-input bg-surface px-3 text-right text-sm tabular-nums text-text transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               type="number"
               min={1}
               max={10080}
@@ -57,11 +57,11 @@ export function PrazosDePresenca({ podeEditar }: { podeEditar: boolean }) {
               }
             />
           </label>
-          <label className="block">
-            {t("Proteger de cobranças por silêncio após o fim (minutos)")}
+          <label className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <span>{t("Proteger de cobranças por silêncio após o fim (minutos)")}</span>
             <input
               aria-label={t("Proteger de cobranças por silêncio após o fim (minutos)")}
-              className="ml-2 w-24 rounded-md border p-2"
+              className="h-9 w-24 rounded-md border border-input bg-surface px-3 text-right text-sm tabular-nums text-text transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               type="number"
               min={1}
               max={10080}
@@ -72,7 +72,7 @@ export function PrazosDePresenca({ podeEditar }: { podeEditar: boolean }) {
               }
             />
           </label>
-          <p className="text-sm">
+          <p className="text-sm text-text-muted">
             {t(
               "Quando esse prazo acabar, a pendência continua visível. Outro compromisso vivo ainda protege o contato.",
             )}
@@ -82,11 +82,11 @@ export function PrazosDePresenca({ podeEditar }: { podeEditar: boolean }) {
             compromisso (compareceu ou não); esta trata do ANTES — do pedido que
             ainda não foi confirmado e está segurando o horário.
           */}
-          <label className="block">
-            {t("Soltar o horário de um pedido não confirmado após (minutos)")}
+          <label className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <span>{t("Soltar o horário de um pedido não confirmado após (minutos)")}</span>
             <input
               aria-label={t("Soltar o horário de um pedido não confirmado após (minutos)")}
-              className="ml-2 w-24 rounded-md border p-2"
+              className="h-9 w-24 rounded-md border border-input bg-surface px-3 text-right text-sm tabular-nums text-text transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               type="number"
               min={15}
               max={10080}

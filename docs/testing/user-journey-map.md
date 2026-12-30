@@ -4317,3 +4317,35 @@ existentes da organização. Não é prova de instalação fresca nem de inferê
 
 Não provado nesta entrega: edição de vídeo ou geração real pela API paga. Salvar
 uma preferência e consultar modelos não são evidência de geração concluída.
+
+## Propostas, caixa, operações e marca no computador (2026-12-28)
+
+**Destino do conjunto** — ambos. A busca e o retorno do foco pertencem ao
+núcleo. As jornadas de propostas, operações financeiras e marca usam os
+módulos já habilitados pela organização. A instalação sem esses módulos
+continua com a navegação comum. Nenhuma tela ou permissão nova é exigida.
+
+| Jornada | Ação no computador | O que conferir | Evidência executável |
+| --- | --- | --- | --- |
+| Propostas | Gravar itens fracionários, mudar condições, revisar duas vezes e voltar ao negócio | A revisão mantém prazo, pagamento e moeda. O editor usa o preço devolvido pela API. Uma edição antiga ou a falha do último item conserva o estado anterior | `app/app/proposals/[id]/_client.test.tsx`, `app/api/v1/proposals/[id]/revise/route.test.ts`, `tests/invariants/proposta-rascunho-atomico.test.ts` |
+| Editor de propostas | Abrir como leitor, atendente e gestor. Mudar o texto de uma seção e cancelar a edição. Simular uma sugestão antiga. Cancelar a recusa e depois confirmar sem justificativa | As ações acompanham o perfil. Alterações locais bloqueiam a prévia desatualizada. Cancelar mantém a proposta enviada. Confirmar grava uma única decisão, mesmo se a leitura precisar de nova tentativa | `app/app/proposals/[id]/_client.test.tsx`, `app/app/proposals/[id]/_components/AssistantPanel.test.tsx` |
+| Caixa | Cadastrar obrigação, provisionar e pagar. Tentar de novo e trocar a conta por uma incompatível | Um débito por obrigação. Conferir o saldo na moeda do lançamento, o histórico e a ausência de segunda baixa | `app/api/v1/operacoes/vinculo-financeiro.test.ts`, `app/api/v1/financeiro/lancamentos/moeda-conta.test.ts` |
+| Recorrência | Cadastrar a regra, mudar o dia depois da primeira geração, pagar e desativar | Uma pendência mensal. A baixa conserva data original e valor. Falha de leitura permite nova tentativa | `app/app/settings/tenant/financeiro/_recorrencias.test.tsx`, `tests/invariants/recorrencia-unica-mensal.test.ts` |
+| Marca | Abrir a prévia, adicionar os ausentes e alterar um personagem | Preservar o que já existe na organização. Conferir o efeito de pausar e aprovar | `app/app/settings/marca/_personagens.test.tsx`, `app/api/v1/marca/personagens/route.test.ts` |
+| Navegação | Usar Ctrl+K, Tab e Esc, fechar o Maestro com rascunho e voltar ao caixa | O foco retorna ao ponto de partida. Com zoom, os botões de pagar e remover continuam separados e alcançáveis | `components/shell/FocoBuscaMaestro.test.tsx`, `tests/unit/pagar-e-remover-sao-alvos-separados.test.tsx` |
+
+A edição da proposta usa a função `fn_proposta_gravar_rascunho` da migração
+9234 para conferir organização, versão e estado antes de substituir os itens.
+O editor e o assistente avisam sobre conflito. Um erro de gravação impede o
+registro de sucesso e permite recarregar e tentar de novo. Uma edição concluída
+registra `proposal.edited` ou `proposal.assistant_applied`. Na geração diária,
+`app/api/v1/cron/recurring-entries/route.ts` lê os moldes, o banco confere
+o mês e a conta e o caixa apresenta o resultado para confirmação. Lançamentos
+novos geram o registro `financeiro.recorrencia_gerada`.
+
+**Alcance da prova** — recorte local com dados fictícios, Chromium, rotas
+e PostgreSQL em memória. Repetir em instalação limpa e em atualização de uma
+cópia com dados. Para considerar a jornada homologada, conferir a sessão,
+as permissões entre duas empresas e a interação pela interface e pela ferramenta
+com a mesma entrada. Os testes locais não demonstram envio a um cliente,
+cobrança, chamada a provedor de IA nem publicação externa.

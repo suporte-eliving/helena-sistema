@@ -90,10 +90,12 @@ export function NewFlowDialog({ open, onOpenChange, surface }: Props) {
               maxLength={80}
               required
               autoFocus
+              aria-invalid={Boolean(erro)}
+              aria-describedby={erro ? "new-flow-error" : undefined}
             />
           </div>
           {erro && (
-            <p role="alert" data-testid="new-flow-error" className="text-sm text-error-fg">
+            <p id="new-flow-error" role="alert" data-testid="new-flow-error" className="text-sm text-error-fg">
               {erro}
             </p>
           )}

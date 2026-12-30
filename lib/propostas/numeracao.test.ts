@@ -11,6 +11,12 @@ function mundo(opts: { numero?: number; rpcError?: { message: string } | null; u
       ? { data: null, error: opts.updateError }
       : { data: { id: "prop-1", numero: opts.numero ?? 7, ano: new Date().getFullYear() }, error: null },
   );
+  const filtros: Array<[string, unknown]> = [];
+  const cadeia = {
+    eq(campo: string, valor: unknown) { filtros.push([campo, valor]); return cadeia; },
+    is(campo: string, valor: unknown) { filtros.push([campo, valor]); return cadeia; },
+    select: () => ({ single }),
+  };
   const admin = {
     rpc,
     from: (tabela: string) => {
@@ -24,11 +30,11 @@ function mundo(opts: { numero?: number; rpcError?: { message: string } | null; u
         };
       }
       return {
-        update: () => ({ eq: () => ({ eq: () => ({ is: () => ({ select: () => ({ single }) }) }) }) }),
+        update: () => cadeia,
       };
     },
   };
-  return { admin: admin as unknown as Parameters<typeof alocarNumero>[0], rpc, single };
+  return { admin: admin as unknown as Parameters<typeof alocarNumero>[0], rpc, single, filtros };
 }
 
 describe("alocarNumero", () => {
@@ -37,6 +43,14 @@ describe("alocarNumero", () => {
     const r = await alocarNumero(admin, { orgId: "org-1", propostaId: "prop-1" });
     expect(r.numero).toBe(7);
     expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("numerar para envio exige a revisão e o estado da reserva original", async () => {
+    const { admin, filtros } = mundo({});
+    await alocarNumero(admin, { orgId: "org-1", propostaId: "prop-1", revisaoDoEnvio: 7 });
+    expect(filtros).toEqual(expect.arrayContaining([
+      ["id", "prop-1"], ["organization_id", "org-1"], ["numero", null], ["status", "enviando"], ["revision", 7],
+    ]));
   });
 
   it("erro do contador (rpc) propaga sem retry", async () => {

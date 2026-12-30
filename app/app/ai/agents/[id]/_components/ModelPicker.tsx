@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { PROVEDORES, PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
+import { type PROVEDORES, PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
 import { ehVarianteEmLote } from "@/lib/ai/catalogo/variante-em-lote";
 import { formatarDolaresPorMilhao } from "@/lib/ai/catalogo/preco-do-modelo";
 import { cn } from "@/lib/utils";
@@ -122,7 +122,7 @@ function PrecoDoModelo({ modelo }: { modelo: ModelOption }) {
           <DollarSign className="size-3.5" aria-hidden="true" />
         </span>
       </TooltipTrigger>
-      <TooltipContent side="left">
+      <TooltipContent side="left" className="tabular-nums">
         <p className="font-medium">{titulo}</p>
         <p>
           {t("Entrada")}: {entrada}
@@ -209,7 +209,7 @@ export function ModelPicker({ provider, value, onChange, disabled, id, placehold
               aria-haspopup="listbox"
               disabled={disabled || query.isLoading}
               data-placeholder={rotuloDoGatilho ? undefined : ""}
-              className="flex h-9 min-h-11 w-full items-center justify-between rounded-md border border-input bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-sm ring-offset-background focus:ring-1 focus:ring-ring focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-muted-foreground lg:min-h-0"
+              className="flex h-9 min-h-11 w-full items-center justify-between rounded-md border border-input bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-sm ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-muted-foreground lg:min-h-0"
             >
               <span className="line-clamp-1 text-left">
                 {rotuloDoGatilho ??
@@ -282,7 +282,7 @@ export function ModelPicker({ provider, value, onChange, disabled, id, placehold
                           }
                         }}
                         className={cn(
-                          "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden hover:bg-accent focus:bg-accent",
+                          "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden transition-colors hover:bg-surface-elevated focus:bg-surface-elevated",
                           selecionado && "font-medium",
                         )}
                       >

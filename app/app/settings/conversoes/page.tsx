@@ -259,9 +259,9 @@ export default async function ConversoesPage({
   )}`;
 
   return (
-    <div className="flex h-full flex-col gap-6 overflow-y-auto p-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{t("Conversões")}</h1>
+    <div className="mx-auto flex h-full w-full max-w-5xl flex-col gap-6 overflow-y-auto p-4 sm:p-6">
+      <header className="space-y-1">
+        <h1 className="text-balance text-2xl font-semibold tracking-tight">{t("Conversões")}</h1>
         <p className="max-w-2xl text-sm text-muted-foreground">
           {t(
             "Quando um negócio que veio de anúncio é marcado como ganho, o valor da venda volta para a plataforma que trouxe o cliente. É esse retorno que ensina o anúncio a procurar mais gente parecida com quem comprou.",
@@ -269,7 +269,7 @@ export default async function ConversoesPage({
         </p>
       </header>
 
-      <nav className="flex gap-1 border-b" aria-label={t("Seções de conversões")}>
+      <nav className="flex gap-1 overflow-x-auto border-b border-border" aria-label={t("Seções de conversões")}>
         {(
           [
             ["configuracao", t("Configuração")],
@@ -284,8 +284,8 @@ export default async function ConversoesPage({
             aria-current={aba === chave ? "page" : undefined}
             className={
               aba === chave
-                ? "-mb-px border-b-2 border-primary px-3 py-2 text-sm font-medium"
-                : "px-3 py-2 text-sm text-muted-foreground hover:text-foreground"
+                ? "-mb-px shrink-0 border-b-2 border-primary px-3 py-2 text-sm font-medium text-foreground"
+                : "shrink-0 px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
             }
           >
             {rotulo}
@@ -345,7 +345,7 @@ export default async function ConversoesPage({
       ) : (
         <>
           {erroDoGoogle && (
-            <div className="rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm">
+            <div role="alert" className="rounded-md border border-error/40 bg-error-bg p-4 text-sm text-error-fg">
               {t(
                 ERRO_DO_GOOGLE_EM_PORTUGUES[erroDoGoogle] ??
                   "Não consegui conectar com o Google Ads.",
@@ -353,13 +353,13 @@ export default async function ConversoesPage({
             </div>
           )}
           {okDoGoogle && (
-            <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm">
+            <div role="status" className="rounded-md border border-success/40 bg-success-bg p-4 text-sm text-success-fg">
               {t("Google Ads autorizado. Agora informe a conta e a ação de conversão abaixo.")}
             </div>
           )}
 
           {estado.conectada && !estado.habilitada && (
-            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
+            <div role="status" className="rounded-md border border-warning/40 bg-warning-bg p-4 text-sm text-warning-fg">
               {t(
                 "O envio está pausado. As vendas continuam sendo registradas aqui, mas não vão para a plataforma enquanto isto estiver desligado.",
               )}
@@ -367,7 +367,7 @@ export default async function ConversoesPage({
           )}
 
           {estado.testEventCode && (
-            <div className="rounded-md border border-sky-500/40 bg-sky-500/10 p-4 text-sm">
+            <div role="status" className="rounded-md border border-info/40 bg-info-bg p-4 text-sm text-info-fg">
               {t(
                 "Modo de teste ligado: as vendas vão marcadas como teste e não contam para a otimização. Apague o código de teste quando terminar de conferir.",
               )}
@@ -441,15 +441,15 @@ export default async function ConversoesPage({
             )}
           </p>
           <section className="flex flex-col gap-3">
-            <div className="flex items-baseline justify-between">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2 className="text-lg font-semibold">{t("Conversões que não foram reportadas")}</h2>
-              <span className="text-sm text-muted-foreground">
+              <span className="text-sm tabular-nums text-muted-foreground">
                 {enviadas} {t("conversões aceitas pela plataforma")}
               </span>
             </div>
 
             {pendencias.length === 0 ? (
-              <p className="rounded-md border p-4 text-sm text-muted-foreground">
+              <p className="rounded-md border border-border p-4 text-sm text-muted-foreground">
                 {/*
               Ausência de pendência tem DUAS causas com significados opostos, e
               dizer só "tudo certo" esconderia a segunda: ou nada falhou, ou nunca
@@ -461,14 +461,14 @@ export default async function ConversoesPage({
                 )}
               </p>
             ) : (
-              <div className="overflow-x-auto rounded-md border">
+              <div className="overflow-x-auto rounded-lg border border-border bg-surface">
                 <table className="w-full text-sm">
                   <thead className="bg-muted/50 text-left">
                     <tr>
                       <th className="p-3 font-medium">{t("Negócio")}</th>
                       <th className="p-3 font-medium">{t("Evento")}</th>
                       <th className="p-3 font-medium">{t("Origem")}</th>
-                      <th className="p-3 font-medium">{t("Valor")}</th>
+                      <th className="p-3 text-right font-medium">{t("Valor")}</th>
                       <th className="p-3 font-medium">{t("O que houve")}</th>
                       <th className="p-3 font-medium">{t("Quando")}</th>
                       <th className="p-3 font-medium">{t("Próximo passo")}</th>
@@ -476,7 +476,7 @@ export default async function ConversoesPage({
                   </thead>
                   <tbody>
                     {pendencias.map((p) => (
-                      <tr key={`${p.leadId}:${p.evento}`} className="border-t align-top">
+                      <tr key={`${p.leadId}:${p.evento}`} className="border-t border-border/60 align-top">
                         <td className="p-3">
                           <LinkDoNegocio className="underline underline-offset-2" leadId={p.leadId}>
                             {p.tituloDoLead ?? t("(sem título)")}
@@ -499,7 +499,7 @@ export default async function ConversoesPage({
                               ? "Google Ads"
                               : "—"}
                         </td>
-                        <td className="p-3 whitespace-nowrap">
+                        <td className="p-3 text-right whitespace-nowrap tabular-nums">
                           {p.valorCentavos === null ? "—" : formatCentsBRL(p.valorCentavos)}
                         </td>
                         <td className="p-3">
@@ -510,7 +510,7 @@ export default async function ConversoesPage({
                             </span>
                           )}
                         </td>
-                        <td className="p-3 whitespace-nowrap text-muted-foreground">
+                        <td className="p-3 whitespace-nowrap tabular-nums text-muted-foreground">
                           {new Date(p.tentadoEm).toLocaleString(idioma)}
                         </td>
                         <td className="p-3">
@@ -601,7 +601,7 @@ export default async function ConversoesPage({
                 numerosConectados={numerosConectados}
               />
             ) : (
-              <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
+              <div role="status" className="rounded-md border border-warning/40 bg-warning-bg p-4 text-sm text-warning-fg">
                 {t(
                   "Esta organização ainda não tem um apelido de URL, e o endereço de captura precisa de um. Fale com quem administra o servidor.",
                 )}

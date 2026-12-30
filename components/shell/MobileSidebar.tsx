@@ -57,7 +57,7 @@ export function GavetaDeNavegacao({ comoAba = false }: { comoAba?: boolean }) {
             comoAba
               ? // Como aba: ocupa a vaga inteira na fila do rodapé, ícone em
                 // cima e rótulo embaixo, igual às outras quatro.
-                "flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md px-1 py-1 text-muted-foreground"
+                "flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md px-0.5 py-1 text-muted-foreground"
               : // Como hambúrguer: 44px de alvo, e só no celular — acima de `md`
                 // a barra lateral já está na tela.
                 "h-11 w-11 md:hidden",
@@ -69,7 +69,7 @@ export function GavetaDeNavegacao({ comoAba = false }: { comoAba?: boolean }) {
         >
           {comoAba ? <DotsThree size={22} aria-hidden /> : <List size={22} aria-hidden />}
           {comoAba ? (
-            <span className="w-full truncate text-center text-[10px] leading-tight">
+            <span className="w-full truncate text-center text-[11px] leading-tight">
               {t("Mais")}
             </span>
           ) : null}

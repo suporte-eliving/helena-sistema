@@ -41,7 +41,7 @@
  * a falha diga "Âmbar" e não só `#ffb224`.
  */
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -87,7 +87,7 @@ function arquivosDe(pasta: string, extensao: string): string[] {
 /** Todo `.tsx` da UI, com o caminho relativo à raiz do repo. */
 function arquivosDaUi(): string[] {
   return [...arquivosDe(join(raiz, "app"), ".tsx"), ...arquivosDe(join(raiz, "components"), ".tsx")].map(
-    (c) => c.slice(raiz.length + 1),
+    (c) => relative(raiz, c).split(sep).join("/"),
   );
 }
 

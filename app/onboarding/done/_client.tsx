@@ -54,10 +54,10 @@ export function DoneClient({
       : t("Seu funcionário já está de pé. O que ficou para depois continua te esperando.");
 
   return (
-    <div className="space-y-6 rounded-lg border bg-background p-6">
-      <div className="space-y-1 text-center">
-        <h2 className="text-2xl font-semibold tracking-tight">{titulo}</h2>
-        <p className="text-sm text-muted-foreground">{resumo}</p>
+    <div className="space-y-6 rounded-xl border border-border/90 bg-surface p-6 shadow-xs">
+      <div className="space-y-1.5 text-center">
+        <h2 className="text-2xl font-semibold tracking-tight text-text">{titulo}</h2>
+        <p className="text-sm leading-relaxed text-text-muted">{resumo}</p>
       </div>
 
       <ul className="mx-auto max-w-sm space-y-2 text-left text-sm">
@@ -67,10 +67,10 @@ export function DoneClient({
               aria-hidden
               className={
                 "inline-block h-2 w-2 rounded-full " +
-                (it.feito ? "bg-emerald-500" : "bg-muted-foreground/30")
+                (it.feito ? "bg-success" : "bg-border-strong")
               }
             />
-            <span className={it.feito ? "" : "text-muted-foreground"}>
+            <span className={it.feito ? "text-text" : "text-text-muted"}>
               {t(it.rotulo)}
               {/*
                 "Pulado" é escolha da pessoa; "ainda não" é o que ela não
@@ -126,10 +126,10 @@ export function DoneClient({
                 </summary>
                 <ol className="mt-2 space-y-1.5">
                   {p.comoFunciona.map((passo, i) => (
-                    <li key={passo} className="flex gap-2 text-xs text-muted-foreground">
+                    <li key={passo} className="flex gap-2 text-xs text-text-muted">
                       <span
                         aria-hidden
-                        className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[10px]"
+                        className="mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border border-border bg-surface-elevated text-xs font-medium tabular-nums"
                       >
                         {i + 1}
                       </span>

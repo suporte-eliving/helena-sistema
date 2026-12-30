@@ -7,16 +7,18 @@
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
+import { z } from "zod";
 
+import { prepararIntencao } from "@/lib/api/intencao-de-escrita";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { resolverItensDaProposta } from "@/lib/propostas/itens";
-import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { moedaConfirmadaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { resolverPadroesDaProposta } from "@/lib/propostas/padroes-da-organizacao";
 import { propostaCreateSchema } from "@/lib/schemas/propostas";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { gravarRascunho } from "@/lib/propostas/gravar-rascunho";
 import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { fusoDaOrganizacao, somarDiasNoFuso } from "@/lib/propostas/data-no-fuso";
@@ -34,20 +36,47 @@ export async function GET(req: NextRequest): Promise<Response> {
   const supabase = await createClient();
   const status = req.nextUrl.searchParams.get("status");
   const leadId = req.nextUrl.searchParams.get("lead_id");
+  // Clientes antigos do Kanban continuam recebendo a lista sem metadados.
+  // O painel pede contagem exata e um intervalo estável em cada leitura.
+  const deslocamento = req.nextUrl.searchParams.get("offset");
+  const paginado = deslocamento !== null;
+  const limite = 500;
+  const inicio = Number(deslocamento ?? 0);
+  if (paginado && (!/^(0|[1-9][0-9]{0,9})$/.test(deslocamento) || inicio > 2_147_483_647 - limite)) {
+    return fail("validation_failed", traduzir("Campos inválidos.", authz.user.idioma), 422, { requestId });
+  }
+  const orgDaTela = req.nextUrl.searchParams.get("organization_id");
+  if (orgDaTela !== null && orgDaTela !== authz.org.orgId) {
+    return fail("conflict", traduzir("Falha ao listar propostas.", authz.user.idioma), 409, { requestId });
+  }
+
   let q = supabase
     .from("crm_proposals")
-    .select("id, lead_id, titulo, status, total_cents, moeda, numero, ano, versao, valid_until, created_at, drafted_by_agent_id")
+    .select(
+      "id, lead_id, titulo, status, total_cents, moeda, numero, ano, versao, valid_until, created_at, drafted_by_agent_id",
+      paginado ? { count: "exact" } : {},
+    )
     .eq("organization_id", authz.org.orgId)
     .order("created_at", { ascending: false })
-    .limit(500);
+    .order("id", { ascending: false });
+  q = paginado ? q.range(inicio, inicio + limite - 1) : q.limit(limite);
   if (status) q = q.eq("status", status);
   // D10: a tela de excluir negócio consulta este filtro para avisar quando
   // há proposta enviada antes de apagar (KanbanCardActions / BulkActionBar).
   if (leadId) q = q.eq("lead_id", leadId);
 
-  const { data, error } = await q;
+  const { data, error, count } = await q;
   if (error) return fail("internal_error", "Falha ao listar propostas.", 500, { requestId });
-  return ok(data ?? [], { requestId });
+  if (!paginado) return ok(data ?? [], { requestId });
+
+  const proximo = inicio + (data?.length ?? 0);
+  if (count == null || !Number.isSafeInteger(count) || !data || proximo > count || (!data.length && proximo < count)) {
+    return fail("internal_error", traduzir("Falha ao listar propostas.", authz.user.idioma), 500, { requestId });
+  }
+  return ok(data, {
+    requestId,
+    meta: { total: count, has_more: proximo < count, cursor: proximo < count ? String(proximo) : null },
+  });
 }
 
 export async function POST(req: NextRequest): Promise<Response> {
@@ -75,17 +104,16 @@ export async function POST(req: NextRequest): Promise<Response> {
   // O lead_id do body nunca é confiado sozinho: confirma que pertence à
   // organização ativa ANTES de gravar qualquer coisa vinculada a ele
   // (CLAUDE.md — multi-tenancy é inegociável).
-  const { data: lead } = await supabase
+  const { data: lead, error: erroLead } = await supabase
     .from("crm_leads")
     .select("id, contact_id")
     .eq("organization_id", authz.org.orgId)
     .eq("id", input.lead_id)
     .maybeSingle();
+  if (erroLead) return fail("internal_error", t("Falha ao carregar as propostas."), 500, { requestId });
   if (!lead) return fail("not_found", t("Negócio não encontrado nesta organização."), 404, { requestId });
 
-  // crm_proposals.contact_id é NOT NULL (baseline.sql), e crm_leads.contact_id
-  // é opcional — um negócio sem contato vinculado quebraria o INSERT com um
-  // 500 cru em vez de uma recusa legível.
+  // Este fluxo de criação requer um contato associado ao negócio.
   if (!lead.contact_id) {
     return fail(
       "validation_failed",
@@ -98,13 +126,24 @@ export async function POST(req: NextRequest): Promise<Response> {
   // §5.3 — um rascunho aberto por negócio. Pré-checagem para dar mensagem
   // clara; o índice único (migration 0402) é quem garante de verdade sob
   // corrida (capturado como 23505 logo abaixo).
-  const { data: rascunhoExistente } = await supabase
+  const intencao = await prepararIntencao({
+    req, db: supabase, organizationId: authz.org.orgId, actorId: authz.user.id, requestId,
+    endpoint: "POST /api/v1/proposals", corpo: input, alvo: input.lead_id, status: 201,
+    reler: (registro) => supabase.from("crm_proposals").select("id")
+      .eq("organization_id", authz.org.orgId).eq("id", registro)
+      .eq("lead_id", input.lead_id).eq("contact_id", lead.contact_id)
+      .maybeSingle(),
+  });
+  if ("resposta" in intencao) return intencao.resposta;
+
+  const { data: rascunhoExistente, error: erroRascunho } = await supabase
     .from("crm_proposals")
     .select("id")
     .eq("organization_id", authz.org.orgId)
     .eq("lead_id", input.lead_id)
     .eq("status", "rascunho")
     .maybeSingle();
+  if (erroRascunho) return fail("internal_error", t("Falha ao carregar as propostas."), 500, { requestId });
   if (rascunhoExistente) {
     return fail(
       "validation_failed",
@@ -116,13 +155,16 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   // D11 — a proposta nasce na moeda da organização; item de catálogo em
   // moeda diferente é recusado dentro do resolvedor, nunca convertido.
-  const moeda = await moedaDaOrganizacao(supabase, authz.org.orgId);
+  const moeda = await moedaConfirmadaDaOrganizacao(supabase, authz.org.orgId);
+  if (!moeda) return fail("internal_error", t("Não foi possível confirmar a moeda da organização."), 500, { requestId });
   const resolvido = await resolverItensDaProposta(supabase, authz.org.orgId, input.itens, moeda);
   if (!resolvido.ok) {
     return fail("validation_failed", t(resolvido.motivo), 422, { requestId });
   }
 
-  const { data: org } = await supabase.from("organizations").select("settings").eq("id", authz.org.orgId).single();
+  const { data: org, error: erroPadroes } = await supabase.from("organizations")
+    .select("settings").eq("id", authz.org.orgId).single();
+  if (erroPadroes || !org) return fail("internal_error", t("Falha ao carregar as propostas."), 500, { requestId });
   const padroes = resolverPadroesDaProposta((org as { settings?: unknown } | null)?.settings);
 
   let validUntil = input.valid_until;
@@ -132,62 +174,46 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
   const condicoes = input.condicoes ?? padroes.defaultConditions;
 
-  const { data: proposta, error: propErr } = await supabase
-    .from("crm_proposals")
-    .insert({
-      organization_id: authz.org.orgId,
-      lead_id: input.lead_id,
-      contact_id: lead.contact_id,
-      titulo: input.titulo,
-      condicoes,
-      valid_until: validUntil ?? null,
-      total_cents: resolvido.totalCents,
-      pricing_status: resolvido.pricingStatus,
-      moeda,
-      status: "rascunho",
-    })
-    .select("id")
-    .single();
-  if (propErr) {
-    // 23505 = a corrida que a pré-checagem acima não pegou (dois cliques
-    // quase simultâneos) — o índice único do banco é quem decide de verdade.
-    if ((propErr as { code?: string }).code === "23505") {
+  const bloqueio = await intencao.reservar();
+  if (bloqueio) return bloqueio;
+
+  // O rascunho nasce junto com os itens, sob as permissões da sessão.
+  // A transação elimina a exclusão compensatória após uma gravação parcial.
+  const salvo = await gravarRascunho(supabase, authz.org.orgId, null, {
+    lead_id: input.lead_id,
+    contact_id: lead.contact_id,
+    titulo: input.titulo,
+    condicoes,
+    valid_until: validUntil ?? null,
+    total_cents: resolvido.totalCents,
+    pricing_status: resolvido.pricingStatus,
+    moeda,
+  }, resolvido.itens);
+  const semConfirmacao = () => fail(
+    "idempotency_in_progress", t("Não foi possível confirmar a criação. Confira as propostas antes de repetir."), 409, { requestId },
+  );
+  if (!salvo.ok) {
+    if (salvo.incompleto) return semConfirmacao();
+    if (salvo.recusa === "unico") {
       return fail("validation_failed", t("Este negócio já tem um rascunho de proposta aberto."), 409, { requestId });
+    }
+    if (salvo.recusa === "catalogo") {
+      return fail("state_conflict", t("O preço do catálogo mudou. Confira os itens antes de criar a proposta."), 409, { requestId });
     }
     return fail("internal_error", t("Falha ao criar a proposta."), 500, { requestId });
   }
-  if (!proposta) return fail("internal_error", t("Falha ao criar a proposta."), 500, { requestId });
-
-  if (resolvido.itens.length > 0) {
-    const { error: itensErr } = await supabase.from("crm_proposal_items").insert(
-      resolvido.itens.map((it) => ({
-        proposal_id: proposta.id,
-        organization_id: authz.org.orgId,
-        product_id: it.product_id,
-        descricao: it.descricao,
-        quantidade: it.quantidade,
-        preco_unitario_cents: it.preco_unitario_cents,
-        desconto_cents: it.desconto_cents,
-        position: it.position,
-      })),
-    );
-    if (itensErr) {
-      // Sem isto, a proposta ficava um rascunho VAZIO — e, depois da C3, um
-      // rascunho vazio ainda ocupa a trava de "um rascunho por negócio"
-      // (§5.3), bloqueando toda tentativa nova para o mesmo lead atrás de um
-      // erro que nem sequer apareceu na tela.
-      // Pelo servidor, e não pela sessão: a RLS não deixa `agent` apagar
-      // proposta (descartar é de `manager`, e enviada ninguém apaga — 0464).
-      // Seguro com service role porque o alvo é a linha que ESTA requisição
-      // acabou de criar, na organização da sessão.
-      await createAdminClient().from("crm_proposals").delete().eq("organization_id", authz.org.orgId).eq("id", proposta.id);
-      return fail("internal_error", t("Falha ao gravar os itens."), 500, { requestId });
-    }
+  const { proposta } = salvo;
+  if (!z.string().uuid().safeParse(proposta.id).success || proposta.revision !== 1 ||
+      proposta.status !== "rascunho" || proposta.moeda !== moeda ||
+      proposta.total_cents !== resolvido.totalCents || proposta.pricing_status !== resolvido.pricingStatus ||
+      salvo.itens.length !== resolvido.itens.length) {
+    return semConfirmacao();
   }
 
   // Vocabulário fechado da timeline (lib/leads/activity-vocabulary.ts) e
   // escritor canônico (lib/leads/activity-emitter.ts) — mesmo caminho que o
   // resto do CRM usa para gravar em crm_lead_activities, nunca um insert cru.
+  await intencao.confirmar(proposta.id);
   await emitLeadActivity(supabase, {
     organizationId: authz.org.orgId,
     leadId: input.lead_id,

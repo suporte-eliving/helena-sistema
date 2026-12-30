@@ -147,15 +147,15 @@ export function VersionHistory({ agentId, versions, readOnly }: Props) {
               <Badge variant={STATUS_VARIANT[v.status] ?? "outline"} className="text-xs">
                 {t(STATUS_LABEL_PT[v.status] ?? v.status)}
               </Badge>
-              <span className="font-mono">v{v.version_number}</span>
-              <span className="text-xs text-muted-foreground">
+              <span className="font-mono tabular-nums">v{v.version_number}</span>
+              <span className="text-xs text-muted-foreground tabular-nums">
                 {new Date(v.created_at).toLocaleString()}
               </span>
               <span className="font-mono text-xs text-muted-foreground">
                 {v.provider}/{v.model}
               </span>
               {v.published_at ? (
-                <span className="text-xs text-muted-foreground">
+                <span className="text-xs text-muted-foreground tabular-nums">
                   {t("publicada em")} {new Date(v.published_at).toLocaleString()}
                 </span>
               ) : null}

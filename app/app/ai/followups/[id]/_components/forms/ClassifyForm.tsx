@@ -99,6 +99,7 @@ export function ClassifyForm({
           id="classify-grace"
           type="number"
           min={ESPERA_PELA_RESPOSTA.minimoMinutos}
+          className="tabular-nums"
           value={graceMin}
           onChange={(e) => {
             const v = Number(e.target.value);
@@ -142,7 +143,7 @@ export function ClassifyForm({
           }}
         />
       </div>
-      {error && <p className="text-xs text-error-fg">{error}</p>}
+      {error && <p role="alert" className="text-xs text-error-fg">{error}</p>}
     </div>
   );
 }

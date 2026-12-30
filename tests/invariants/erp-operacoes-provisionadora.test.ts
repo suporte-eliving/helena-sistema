@@ -1,5 +1,5 @@
 /**
- * A PROVISIONADORA DO MÓDULO `erp_operacoes` — os 6 cadastros de retaguarda
+ * A PROVISIONADORA DO MÓDULO `erp_operacoes` — os 7 cadastros de retaguarda
  * operacional nascem na instalação do módulo (ADR-0002, D2/D3/D4/D5).
  */
 import { moldeDeProvisionadora } from "./molde-de-provisionadora";

@@ -13,6 +13,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import {
   getNewLauncherConfig,
+  NewLauncherConfigConflict,
   saveNewLauncherConfig,
   toPublicNewLauncherConfig,
 } from "@/lib/newlauncher/config";
@@ -149,6 +150,9 @@ export async function PUT(req: NextRequest): Promise<Response> {
       { requestId },
     );
   } catch (err) {
+    if (err instanceof NewLauncherConfigConflict) {
+      return fail("newlauncher_config_conflict", err.message, 409, { requestId });
+    }
     const msg = err instanceof Error ? err.message : String(err);
     logger.error("[integrations.newlauncher] falha ao salvar configuração", {
       requestId,

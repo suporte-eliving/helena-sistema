@@ -190,7 +190,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     actorUserId: authz.user.id,
     action: "catalog_product.created",
     resourceType: "catalog_products",
-    resourceId: (data as unknown as { id: string }).id,
+    resourceId: data.id,
     requestId,
   });
 

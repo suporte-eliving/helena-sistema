@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
+import type * as Cabecalhos from "next/headers";
+import type * as Suporte from "@/lib/impersonate/support";
 
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
@@ -27,11 +29,11 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 // O `x-pathname` que o `proxy.ts` grava; o guarda monta dele o `next` do desafio.
 const cabecalho = vi.hoisted(() => ({ caminho: "/admin" }));
 vi.mock("next/headers", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next/headers")>()),
+  ...(await importOriginal<typeof Cabecalhos>()),
   headers: async () => new Headers({ "x-pathname": cabecalho.caminho }),
 }));
 vi.mock("@/lib/impersonate/support", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/impersonate/support")>()),
+  ...(await importOriginal<typeof Suporte>()),
   requireSupportWrite: async () => null,
 }));
 
@@ -150,7 +152,7 @@ describe("cerca: o catch do guarda não engole a recusa nomeada", () => {
     return achou;
   }
 
-  const rotas = arquivosDeCodigo(["app/api"]).filter((f) => f.endsWith("/route.ts"));
+  const rotas = arquivosDeCodigo(["app/api"]).filter((f) => caminhoRelativo(f).endsWith("/route.ts"));
   const guardados: { arquivo: string; traduz: boolean }[] = [];
   for (const arquivo of rotas) {
     const sf = ts.createSourceFile(arquivo, readFileSync(arquivo, "utf-8"), ts.ScriptTarget.Latest, true);

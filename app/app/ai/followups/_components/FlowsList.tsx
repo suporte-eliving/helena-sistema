@@ -160,7 +160,10 @@ export function FlowsList({ initialData, canWrite, surface }: Props) {
         {flows.map((flow) => (
           <li key={flow.id}>
             <Card className="flex h-full flex-col gap-3 p-4 transition-colors hover:border-accent-400">
-              <Link href={`${baseHref}/${flow.id}`} className="flex flex-1 flex-col gap-3">
+              <Link
+                href={`${baseHref}/${flow.id}`}
+                className="flex flex-1 flex-col gap-3 rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              >
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="min-w-0 flex-1 truncate font-medium" title={flow.name}>
                     {flow.name}
@@ -179,7 +182,7 @@ export function FlowsList({ initialData, canWrite, surface }: Props) {
                     </dd>
                   </div>
                 </dl>
-                <p className="mt-auto pt-2 text-xs text-text-muted">
+                <p className="mt-auto pt-2 text-xs text-text-muted tabular-nums">
                   {t("Atualizado em")} {formatUpdatedAt(flow.updated_at, tagDoIdioma)}
                 </p>
               </Link>

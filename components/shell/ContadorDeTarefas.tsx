@@ -48,8 +48,8 @@ export function ContadorDeTarefas({ compacto }: { compacto: boolean }) {
       aria-label={rotulo}
       title={rotulo}
       className={cn(
-        "rounded-full bg-red-600 text-[10px] leading-none font-semibold text-white tabular-nums",
-        compacto ? "absolute top-1 right-1 h-2 w-2" : "ml-auto px-1.5 py-0.5",
+        "rounded-full bg-destructive text-[11px] leading-none font-semibold text-destructive-foreground tabular-nums",
+        compacto ? "absolute top-1 right-1 h-2 w-2" : "ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center px-1.5",
       )}
     >
       {compacto ? null : emAberto}

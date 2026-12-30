@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { useT } from "@/hooks/i18n/useT";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaAtual } from "@/lib/i18n/IdiomaProvider";
+import { AVISO_DE_CRIACAO_INCERTA } from "@/lib/api/intencao-de-criacao";
 import { ApiError } from "@/lib/api/types";
 
 type Variant = "error" | "warning" | "info";
@@ -195,8 +196,19 @@ function toastFor(err: unknown, t: (texto: string) => string): void {
  * espelho que `IdiomaProvider` mantém fora da árvore React para viabilizar
  * exatamente isto: traduzir sem mudar a assinatura pública da função.
  */
-export function showApiError(err: unknown): void {
-  toastFor(err, (texto) => traduzir(texto, idiomaAtual()));
+export function showApiError(err: unknown, contexto: unknown = undefined): void {
+  const t = (texto: string) => traduzir(texto, idiomaAtual());
+  // onError também recebe variáveis como segundo argumento. Somente este
+  // símbolo explícito seleciona o aviso da criação que pode ter sido aceita.
+  if (contexto === AVISO_DE_CRIACAO_INCERTA) {
+    const id = requestIdDoErro(err);
+    const mensagem = err instanceof ApiError && err.code === "idempotency_conflict"
+      ? t("Os dados não correspondem à tentativa anterior. Confira o resultado antes de iniciar outra operação.")
+      : t("Não foi possível confirmar a operação. Confira o resultado antes de repetir.");
+    toast.warning(mensagem, { description: id ? `ID: ${id}` : undefined });
+    return;
+  }
+  toastFor(err, t);
 }
 
 export function useApiErrorHandler(): (err: unknown) => void {

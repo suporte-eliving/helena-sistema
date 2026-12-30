@@ -45,8 +45,8 @@ export function TenantActions({ organization, counts }: TenantActionsProps) {
 
   return (
     <>
-      <div className="rounded-lg border bg-card p-5 space-y-4">
-        <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">
+      <div className="space-y-4 rounded-lg border bg-card p-5">
+        <h2 className="text-sm font-semibold text-foreground">
           {t("Ações")}
         </h2>
 

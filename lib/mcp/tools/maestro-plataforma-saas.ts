@@ -16,7 +16,7 @@ import { z } from "zod";
 
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
-import { invalidarOrg } from "@/lib/auth/cache-curto";
+import { invalidarOrg, invalidarUsuario } from "@/lib/auth/cache-curto";
 import { issueInvite } from "@/lib/auth/issue-invite";
 import { lerPlano } from "@/lib/cobranca/dono";
 import { moduloLigado } from "@/lib/instalacao/modulos";
@@ -896,12 +896,20 @@ export const platformCreateTenant: McpToolDefinition<typeof createTenantToolShap
     const requestPayload = cobrancaLigada ? { ...normalizado, plan: undefined } : normalizado;
     const idempotencyKey = randomUUID();
 
-    const { data: org, error } = await ctx.supabase.rpc("fn_create_tenant_with_owner", {
-      p_actor: adminActor.userId,
-      p_key: idempotencyKey,
-      p_request: requestPayload,
-      p_hash: createHash("sha256").update(JSON.stringify(requestPayload)).digest("hex"),
-    });
+    // A criação já vincula o ator, mesmo se o proprietário for assumir depois.
+    let gravacao;
+    invalidarUsuario(adminActor.userId);
+    try {
+      gravacao = await ctx.supabase.rpc("fn_create_tenant_with_owner", {
+        p_actor: adminActor.userId,
+        p_key: idempotencyKey,
+        p_request: requestPayload,
+        p_hash: createHash("sha256").update(JSON.stringify(requestPayload)).digest("hex"),
+      });
+    } finally {
+      invalidarUsuario(adminActor.userId);
+    }
+    const { data: org, error } = gravacao;
 
     if (error) {
       if (error.code === "22023" && /cobranca_desligada|plano_invalido/.test(error.message ?? "")) {

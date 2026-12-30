@@ -30,6 +30,7 @@ import {
 	workspaceRequest,
 } from "./client";
 import { TaskThumbnail } from "./task-card";
+import { avisoDeEnvioWhatsapp } from "./aviso-de-envio-whatsapp";
 import type {
 	ContentAsset,
 	PicsartSocialPlatform,
@@ -467,6 +468,7 @@ export interface MatonConnectionInfo {
 }
 
 export interface UniversalSocialSnapshot {
+	canOpenMarketing?: boolean;
 	checkedAt: string;
 	picsartConnected: boolean;
 	accounts: UniversalSocialAccount[];
@@ -549,6 +551,7 @@ export function normalizeSocialSnapshot(
 				? inner.checkedAt
 				: new Date().toISOString(),
 		picsartConnected: Boolean(inner.picsartConnected),
+		canOpenMarketing: inner.canOpenMarketing === true,
 		accounts,
 		matonConnections,
 	};
@@ -1501,6 +1504,8 @@ export function SocialPublishComposer({
 	const [connectMessage, setConnectMessage] = useState("");
 	const [showQuickConnect, setShowQuickConnect] = useState(false);
 	const [busy, setBusy] = useState(false);
+	const enviando = useRef(false);
+	const [conferencia, setConferencia] = useState<string | null>(null);
 	const [error, setError] = useState("");
 	const [publishedResult, setPublishedResult] =
 		useState<PicsartSocialPublishRecord | null>(null);
@@ -1526,6 +1531,11 @@ export function SocialPublishComposer({
 	const totalSelectedTargetsCount =
 		selectedAccounts.length +
 		(whatsappEnabled ? selectedWaConversations.length : 0);
+	const destinosMarketing = selectedAccounts.filter(
+		(acc) => (acc.provider || getUniversalPlatformMeta(acc.platform).defaultProvider) === "crm_social",
+	);
+	const haMarketing = destinosMarketing.length > 0;
+	const misturaDestinos = haMarketing && destinosMarketing.length !== totalSelectedTargetsCount;
 
 	function toggleAccount(accountId: string) {
 		setPublishedResult(null);
@@ -1600,11 +1610,16 @@ export function SocialPublishComposer({
 	}
 
 	async function handleSubmit() {
+		if (enviando.current || conferencia) return;
 		setError("");
 		setPublishedResult(null);
 
 		if (!selectedAsset) {
 			setError("Selecione um vídeo ou imagem do acervo para publicar.");
+			return;
+		}
+		if (misturaDestinos) {
+			setError("Solicite a revisão do Marketing separadamente dos envios diretos.");
 			return;
 		}
 		if (whatsappEnabled && selectedWaConversations.length === 0 && selectedAccounts.length === 0) {
@@ -1730,6 +1745,8 @@ export function SocialPublishComposer({
 			}
 		}
 
+		const conversas = targets.filter(t => t.platform === "whatsapp").map(t => t.accountId);
+		enviando.current = true;
 		setBusy(true);
 		try {
 			const res = await workspaceRequest<{
@@ -1744,16 +1761,51 @@ export function SocialPublishComposer({
 				scheduledFor: scheduledForIso,
 				timezone: orgTimeZone,
 			});
+			if (haMarketing) {
+				const registro = res?.publication;
+				const destinosCertos = registro?.assetId === selectedAsset.id &&
+					Array.isArray(registro.targets) && registro.targets.length === targets.length &&
+					targets.every((alvo) => registro.targets.some((t) =>
+						t.accountId === alvo.accountId && t.platform === alvo.platform &&
+						t.provider === "crm_social" && t.status === registro.status));
+				if (destinosCertos && res?.ok === false && registro.status === "failed" && registro.error) {
+					setError(registro.error);
+					return;
+				}
+				const avisoMarketing = destinosCertos && res?.ok === true &&
+					registro.status === "review" && registro.marketingPostId
+					? "Revisão solicitada. A aprovação e o agendamento são feitos no Marketing."
+					: destinosCertos && registro.status === "draft" && registro.marketingPostId
+						? "Rascunho criado. Confira a solicitação de revisão no Marketing antes de repetir."
+						: "Solicitação não confirmada. Confira as postagens no Marketing antes de repetir.";
+				if (avisoMarketing) {
+					setConferencia(avisoMarketing);
+					await refresh();
+					return;
+				}
+			}
+			const aviso = avisoDeEnvioWhatsapp(res.ok ? res.publication : null, conversas, Boolean(scheduledForIso));
+			if (aviso) {
+				setConferencia(aviso);
+				await refresh();
+				return;
+			}
 			setPublishedResult(res.publication);
 			await refresh();
 			onPublished?.(res.publication);
 		} catch (err) {
+			if (haMarketing) {
+				setConferencia(atual => atual ?? "Solicitação não confirmada. Confira as postagens no Marketing antes de repetir.");
+			} else if (conversas.length) {
+				setConferencia(atual => atual ?? avisoDeEnvioWhatsapp(null, conversas, Boolean(scheduledForIso)));
+			}
 			setError(
 				err instanceof Error
 					? err.message
 					: "Não foi possível concluir a publicação nas redes selecionadas.",
 			);
 		} finally {
+			enviando.current = false;
 			setBusy(false);
 		}
 	}
@@ -1786,6 +1838,36 @@ export function SocialPublishComposer({
 		}
 		return notes;
 	}, [socialSnapshot.matonConnections]);
+
+	if (conferencia) {
+		return (
+			<div className="ops-alert" role="alert">
+				<p>{conferencia}</p>
+				{error && <p>{error}</p>}
+				<div className="ops-intake-actions">
+					{haMarketing ? (
+						socialSnapshot.canOpenMarketing ? (
+							<a className="ops-button" href="/app/marketing/postagens" target="_top">
+								Conferir no Marketing
+							</a>
+						) : (
+							<span>Peça a um gestor que confira a postagem no Marketing antes de repetir.</span>
+						)
+					) : (
+						<Link className="ops-button" href="/agenda" onClick={() => onCancel?.()}>
+							Ver na Agenda
+						</Link>
+					)}
+					<button type="button" className="ops-button" disabled={busy} onClick={() => {
+						setError("");
+						setConferencia(null);
+					}}>
+						{haMarketing ? "Conferi a postagem" : "Conferi os destinos"}
+					</button>
+				</div>
+			</div>
+		);
+	}
 
 	if (publishedResult && compact) {
 		return (
@@ -2793,6 +2875,13 @@ export function SocialPublishComposer({
 
 			{/* 5. Publicar Agora ou Agendar no Fuso IANA da Empresa */}
 			<div style={{ display: "grid", gap: 10 }}>
+				{haMarketing && (
+					<p className="ops-diagnostic-note" role={misturaDestinos ? "alert" : "status"}>
+						{misturaDestinos
+							? "Solicite a revisão do Marketing separadamente dos envios diretos."
+							: "A publicação exige aprovação no Marketing. O horário escolhido é apenas uma sugestão."}
+					</p>
+				)}
 				<div className="ops-intake-switch">
 					<button
 						type="button"
@@ -2802,7 +2891,7 @@ export function SocialPublishComposer({
 							setPublishMode("now");
 						}}
 					>
-						Publicar agora
+						{haMarketing ? "Sem sugestão de horário" : "Publicar agora"}
 					</button>
 					<button
 						type="button"
@@ -2813,7 +2902,7 @@ export function SocialPublishComposer({
 							size={13}
 							style={{ display: "inline", marginRight: 5, verticalAlign: -2 }}
 						/>
-						Agendar horário
+						{haMarketing ? "Sugerir horário" : "Agendar horário"}
 					</button>
 				</div>
 
@@ -2933,6 +3022,7 @@ export function SocialPublishComposer({
 					className="ops-button primary"
 					disabled={
 						busy ||
+						misturaDestinos ||
 						!selectedAsset ||
 						totalSelectedTargetsCount === 0 ||
 						(Boolean(selectedTikTok) && tiktokLoading) ||
@@ -2943,7 +3033,9 @@ export function SocialPublishComposer({
 					onClick={() => void handleSubmit()}
 				>
 					<Send size={14} />
-					{busy
+					{haMarketing
+						? busy ? "Solicitando revisão…" : "Solicitar revisão no Marketing"
+						: busy
 						? publishMode === "schedule"
 							? "Agendando…"
 							: "Publicando…"

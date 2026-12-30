@@ -45,9 +45,25 @@ export function ImpersonateBanner({ impersonating, ended = false }: {
       toast.error(error instanceof Error ? error.message : "Falha de conexão.");
     }
   }
-  return <div role="alert" className="sticky top-0 z-50 flex items-center justify-between gap-4 border-b border-amber-300 bg-amber-100 px-4 py-2 text-sm text-amber-950">
-    <span>{ended ? t("Acompanhamento encerrado") : t("Suporte à organização")} <strong>{impersonating.tenantName}</strong>
-      {!ended && (impersonating.accessMode === "support_readonly" ? ` — ${t("Somente leitura")}` : ` — ${t("Edição permitida")}`)}</span>
-    <Button size="sm" variant="outline" onClick={handleEnd} disabled={busy}>{t("Sair do acompanhamento")}</Button>
-  </div>;
+  return (
+    <div
+      role="alert"
+      className="sticky top-0 z-50 flex flex-wrap items-center justify-between gap-3 border-b border-warning/40 bg-surface px-4 py-2 text-sm text-text shadow-xs"
+    >
+      <span className="flex items-center gap-2">
+        <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-warning" />
+        <span>
+          {ended ? t("Acompanhamento encerrado") : t("Suporte à organização")}{" "}
+          <strong className="font-semibold">{impersonating.tenantName}</strong>
+          {!ended &&
+            (impersonating.accessMode === "support_readonly"
+              ? ` — ${t("Somente leitura")}`
+              : ` — ${t("Edição permitida")}`)}
+        </span>
+      </span>
+      <Button size="sm" variant="outline" onClick={handleEnd} disabled={busy}>
+        {t("Sair do acompanhamento")}
+      </Button>
+    </div>
+  );
 }

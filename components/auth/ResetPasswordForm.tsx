@@ -78,11 +78,12 @@ export function ResetPasswordForm() {
             autoFocus
             className="pr-12"
             aria-invalid={errors.password ? true : undefined}
+            aria-describedby={errors.password ? "reset-password-error" : undefined}
             {...register("password")}
           />
           <button
             type="button"
-            className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden focus-visible:ring-inset"
+            className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-md text-text-muted transition-colors duration-fast ease-out hover:text-text focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden focus-visible:ring-inset"
             aria-label={t(showPassword ? "Ocultar nova senha" : "Mostrar nova senha")}
             aria-pressed={showPassword}
             onClick={() => setShowPassword((visible) => !visible)}
@@ -91,7 +92,9 @@ export function ResetPasswordForm() {
           </button>
         </div>
         {errors.password && (
-          <p className="text-xs text-destructive">{t(errors.password.message ?? "")}</p>
+          <p id="reset-password-error" role="alert" className="text-xs text-error-fg">
+            {t(errors.password.message ?? "")}
+          </p>
         )}
         <PasswordStrength password={password} />
       </div>
@@ -104,11 +107,12 @@ export function ResetPasswordForm() {
             autoComplete="new-password"
             className="pr-12"
             aria-invalid={errors.password_confirm ? true : undefined}
+            aria-describedby={errors.password_confirm ? "reset-password-confirm-error" : undefined}
             {...register("password_confirm")}
           />
           <button
             type="button"
-            className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden focus-visible:ring-inset"
+            className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-md text-text-muted transition-colors duration-fast ease-out hover:text-text focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:outline-hidden focus-visible:ring-inset"
             aria-label={t(
               showPasswordConfirm ? "Ocultar confirmação da senha" : "Mostrar confirmação da senha",
             )}
@@ -123,7 +127,9 @@ export function ResetPasswordForm() {
           </button>
         </div>
         {errors.password_confirm && (
-          <p className="text-xs text-destructive">{t(errors.password_confirm.message ?? "")}</p>
+          <p id="reset-password-confirm-error" role="alert" className="text-xs text-error-fg">
+            {t(errors.password_confirm.message ?? "")}
+          </p>
         )}
       </div>
       {needsMfa && (

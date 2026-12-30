@@ -7,6 +7,8 @@ interface LinhaFalsa {
   organization_id: string;
   status: string;
   message_id?: string | null;
+  ultima_falha_envio?: string | null;
+  atualizada?: boolean;
 }
 
 /**
@@ -20,7 +22,13 @@ interface LinhaFalsa {
  * `apósSelecionar` roda DEPOIS que a sonda já capturou seu retrato (mas antes
  * do UPDATE) — é o gancho que simula o ack chegando NO MEIO da rodada do cron.
  */
-function bancoFalso(linhas: LinhaFalsa[], apósSelecionar?: () => void, mensagens: Record<string, string> = {}) {
+function bancoFalso(
+  linhas: LinhaFalsa[],
+  apósSelecionar?: () => void,
+  mensagens: Record<string, string> = {},
+  codigo?: string,
+  externo?: string,
+) {
   const avisos: Array<{ organization_id: string }> = [];
   const admin = {
     from: (tabela: string) => {
@@ -28,7 +36,10 @@ function bancoFalso(linhas: LinhaFalsa[], apósSelecionar?: () => void, mensagen
         return {
           select: () => ({
             in: async (_c: string, ids: string[]) => ({
-              data: ids.filter((id) => id in mensagens).map((id) => ({ id, status: mensagens[id] })),
+              data: ids.filter((id) => id in mensagens).map((id) => ({
+                id, status: mensagens[id], error_code: codigo, external_id: externo,
+                organization_id: linhas.find((l) => l.message_id === id)?.organization_id,
+              })),
               error: null,
             }),
           }),
@@ -42,25 +53,33 @@ function bancoFalso(linhas: LinhaFalsa[], apósSelecionar?: () => void, mensagen
                 limit: async () => {
                   const retrato = linhas
                     .filter((l) => l.status === "enviando")
-                    .map((l) => ({ id: l.id, organization_id: l.organization_id, message_id: l.message_id ?? null }));
+                    .map((l) => ({ id: l.id, organization_id: l.organization_id, message_id: l.message_id ?? null, ultima_falha_envio: l.ultima_falha_envio ?? null }));
                   apósSelecionar?.();
                   return { data: retrato, error: null };
                 },
               }),
             }),
           }),
-          update: (_dados: unknown) => ({
-            in: (_c: string, ids: string[]) => ({
-              eq: (campo: string, valor: string) => ({
-                select: async () => {
-                  if (campo !== "status" || valor !== "enviando") throw new Error("UPDATE sem a trava .eq('status','enviando')");
-                  const alvo = linhas.filter((l) => ids.includes(l.id) && l.status === "enviando");
-                  for (const l of alvo) l.status = "rascunho";
-                  return { data: alvo.map((l) => ({ id: l.id })), error: null };
-                },
-              }),
-            }),
-          }),
+          update: () => {
+            const filtros = new Map<string, unknown>();
+            let ids: string[] = [];
+            const cadeia = {
+              in(_campo: string, valores: string[]) { ids = valores; return cadeia; },
+              eq(campo: string, valor: unknown) { filtros.set(campo, valor); return cadeia; },
+              is(campo: string, valor: unknown) { filtros.set(campo, valor); return cadeia; },
+              lt(campo: string, valor: unknown) { filtros.set(campo, valor); return cadeia; },
+              select: async () => {
+                if (filtros.get("status") !== "enviando") throw new Error("UPDATE sem a trava .eq('status','enviando')");
+                const alvo = linhas.filter((l) => ids.includes(l.id) && l.status === "enviando"
+                  && (!filtros.has("organization_id") || filtros.get("organization_id") === l.organization_id)
+                  && (!filtros.has("ultima_falha_envio") || (l.ultima_falha_envio ?? null) === filtros.get("ultima_falha_envio"))
+                  && (!filtros.has("updated_at") || !l.atualizada));
+                for (const l of alvo) l.status = "rascunho";
+                return { data: alvo.map((l) => ({ id: l.id })), error: null };
+              },
+            };
+            return cadeia;
+          },
         };
       }
       if (tabela === "agent_inbox_items") {
@@ -119,12 +138,46 @@ describe("recuperarPropostasTravadas", () => {
 
   it("mensagem 'failed' de verdade: reverte normalmente", async () => {
     const linhas: LinhaFalsa[] = [{ id: "prop-1", organization_id: "org-1", status: "enviando", message_id: "msg-1" }];
-    const { admin, avisos } = bancoFalso(linhas, undefined, { "msg-1": "failed" });
+    const { admin, avisos } = bancoFalso(linhas, undefined, { "msg-1": "failed" }, "channel_disabled");
 
     const result = await recuperarPropostasTravadas(admin, new Date(), "req-1");
     expect(result).toEqual({ scanned: 1, revertidas: 1, organizations: 1 });
     expect(avisos.length).toBe(1);
     expect(linhas[0]!.status).toBe("rascunho");
+  });
+
+  it.each([
+    ["transport_send_failed", undefined], [undefined, undefined], ["channel_disabled", "aceite-1"],
+  ])("não reabre com failed sem garantia de recusa anterior ao envio (%s)", async (codigo, externo) => {
+    const { admin, linhas } = bancoFalso(
+      [{ id: "p", organization_id: "org", status: "enviando", message_id: "m" }],
+      undefined, { m: "failed" }, codigo, externo,
+    );
+    expect((await recuperarPropostasTravadas(admin, new Date(), "req")).revertidas).toBe(0);
+    expect(linhas[0]!.status).toBe("enviando");
+  });
+
+  it.each(["sent", "delivered", "read", "desconhecido", "ausente"])(
+    "não libera novo disparo para um recibo %s", async (status) => {
+      const { admin, avisos, linhas } = bancoFalso(
+        [{ id: "p", organization_id: "org", status: "enviando", message_id: "m" }],
+        undefined, status === "ausente" ? {} : { m: status },
+      );
+      expect((await recuperarPropostasTravadas(admin, new Date(), "req")).revertidas).toBe(0);
+      expect(linhas[0]!.status).toBe("enviando");
+      expect(avisos).toHaveLength(0);
+    },
+  );
+
+  it.each(["antes", "durante", "novo envio"])("preserva a tentativa iniciada %s a leitura", async (quando) => {
+    const linha: LinhaFalsa = { id: "p", organization_id: "org", status: "enviando" };
+    if (quando === "antes") linha.ultima_falha_envio = "Envio sem confirmação";
+    const { admin } = bancoFalso([linha], () => {
+      if (quando === "durante") linha.ultima_falha_envio = "Envio sem confirmação";
+      if (quando === "novo envio") linha.atualizada = true;
+    });
+    expect((await recuperarPropostasTravadas(admin, new Date(), "req")).revertidas).toBe(0);
+    expect(linha.status).toBe("enviando");
   });
 
   it("sem message_id (processo morreu antes de enviar): reverte normalmente", async () => {

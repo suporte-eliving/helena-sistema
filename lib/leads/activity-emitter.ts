@@ -31,7 +31,7 @@ export interface EmitLeadActivityInput {
    * tela e o banco divergiram sem ninguém perceber.
    */
   type: ActivityType;
-  /** O QUE ORIGINOU (um ponteiro) — não confundir com evidence. */
+  /** UUID da origem ou, para integrações, referência externa de até 160 caracteres. */
   sourceModule: string;
   sourceId?: string | null;
   actor: Actor;
@@ -62,12 +62,28 @@ export interface LeadActivityRow {
   type: ActivityType;
   source_module: string;
   source_id: string | null;
+  metadata: { external_source_id?: string };
   actor_kind: ActivityActorKind;
   actor_agent_id: string | null;
   performed_by_user_id: string | null;
   reason: string;
   evidence: ActivityEvidence | null;
   payload: Record<string, unknown>;
+}
+
+/** O PostgreSQL aceita UUIDs com ou sem hífens e chaves, sem limitar a versão.
+ * IDs externos nunca devem ocupar a coluna uuid. Mantemos o mesmo conjunto de
+ * colunas em todas as linhas, inclusive nos inserts em lote do PostgREST. */
+function origemDaAtividade(sourceId: string | null | undefined): Pick<LeadActivityRow, "source_id" | "metadata"> {
+  const valor = typeof sourceId === "string" ? sourceId.trim() : "";
+  if (!valor || valor.length > 160 || valor.includes("\u0000")) {
+    return { source_id: null, metadata: {} };
+  }
+  const uuid = valor.startsWith("{") && valor.endsWith("}") ? valor.slice(1, -1) : valor;
+  if (/^(?:[a-f0-9]{4}-?){7}[a-f0-9]{4}$/i.test(uuid)) {
+    return { source_id: valor, metadata: {} };
+  }
+  return { source_id: null, metadata: { external_source_id: valor } };
 }
 
 /**
@@ -98,7 +114,7 @@ export function buildLeadActivityRow(input: EmitLeadActivityInput): LeadActivity
     contact_id: input.contactId ?? null,
     type: input.type,
     source_module: input.sourceModule,
-    source_id: input.sourceId ?? null,
+    ...origemDaAtividade(input.sourceId),
     actor_kind: actorKind,
     actor_agent_id: agentId,
     performed_by_user_id: userId,

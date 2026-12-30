@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { X } from "@/lib/ui/icons";
 import {
   Select,
   SelectContent,
@@ -74,7 +74,7 @@ export function LgpdAdminClient() {
       {/* Header */}
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">{t("LGPD — Cross-tenant")}</h1>
-        <p className="text-sm text-muted-foreground mt-1">
+        <p className="mt-1 text-sm text-muted-foreground tabular-nums">
           {isLoading
             ? t("Carregando...")
             : `${total} ${total !== 1 ? t("solicitações") : t("solicitação")}${hasNextPage ? "+" : ""}`}
@@ -82,9 +82,9 @@ export function LgpdAdminClient() {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
         <Select onValueChange={setStatus} value={filters.status ?? NONE}>
-          <SelectTrigger className="h-8 w-[160px] text-xs">
+          <SelectTrigger className="h-9 w-full text-sm sm:w-[160px]" aria-label={t("Filtrar por status")}>
             <SelectValue placeholder={t("Status")} />
           </SelectTrigger>
           <SelectContent>
@@ -98,7 +98,7 @@ export function LgpdAdminClient() {
         </Select>
 
         <Select onValueChange={setType} value={filters.request_type ?? NONE}>
-          <SelectTrigger className="h-8 w-[200px] text-xs">
+          <SelectTrigger className="h-9 w-full text-sm sm:w-[200px]" aria-label={t("Tipo")}>
             <SelectValue placeholder={t("Tipo")} />
           </SelectTrigger>
           <SelectContent>
@@ -110,7 +110,7 @@ export function LgpdAdminClient() {
         </Select>
 
         <Select onValueChange={setRisk} value={filters.risk_level ?? NONE}>
-          <SelectTrigger className="h-8 w-[160px] text-xs">
+          <SelectTrigger className="h-9 w-full text-sm sm:w-[160px]" aria-label={t("Risco")}>
             <SelectValue placeholder={t("Risco")} />
           </SelectTrigger>
           <SelectContent>
@@ -123,13 +123,16 @@ export function LgpdAdminClient() {
         </Select>
 
         {hasActiveFilters && (
-          <Badge
-            variant="secondary"
-            className="cursor-pointer text-xs"
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-9 gap-1 text-muted-foreground"
             onClick={clearFilters}
           >
-            {t("Limpar filtros")} ×
-          </Badge>
+            <X size={14} aria-hidden />
+            {t("Limpar filtros")}
+          </Button>
         )}
       </div>
 

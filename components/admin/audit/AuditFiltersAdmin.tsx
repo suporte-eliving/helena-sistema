@@ -70,7 +70,7 @@ function MultiSelectPopover({
         >
           {label}
           {selected.length > 0 && (
-            <Badge variant="info" className="h-4 px-1 text-[10px]">
+            <Badge variant="info" className="h-5 px-1.5 text-xs tabular-nums">
               {selected.length}
             </Badge>
           )}
@@ -81,19 +81,21 @@ function MultiSelectPopover({
         <div className="space-y-1">
           <Input
             placeholder={t("Buscar...")}
+            aria-label={t("Buscar...")}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="h-8 text-sm"
           />
           {selected.length > 0 && (
             <button
+              type="button"
               onClick={() => { onClear(); setSearch(""); }}
-              className="w-full rounded-md px-2 py-1 text-left text-xs text-muted-foreground hover:bg-accent"
+              className="w-full rounded-md px-2 py-1 text-left text-xs text-muted-foreground transition-colors duration-fast ease-out hover:bg-surface-elevated focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               {t("Limpar seleção")} ({selected.length})
             </button>
           )}
-          <div className="max-h-52 overflow-y-auto space-y-0.5">
+          <div className="max-h-52 space-y-0.5 overflow-y-auto">
             {filtered.length === 0 && (
               <p className="px-2 py-4 text-center text-xs text-muted-foreground">
                 {t("Nenhum resultado")}
@@ -102,11 +104,12 @@ function MultiSelectPopover({
             {filtered.map((o) => (
               <button
                 key={o.value}
+                type="button"
                 onClick={() => onToggle(o.value)}
-                className={`w-full rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
+                className={`w-full rounded-md px-2 py-1.5 text-left text-sm transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
                   selected.includes(o.value)
-                    ? "bg-accent font-medium"
-                    : "hover:bg-accent/50"
+                    ? "bg-accent-soft font-medium text-accent"
+                    : "hover:bg-surface-elevated"
                 }`}
               >
                 {o.label}
@@ -209,7 +212,7 @@ export function AuditFiltersAdmin({
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2.5">
       <MultiSelectPopover
         label="Tenants"
         options={tenantOptions}
@@ -228,35 +231,36 @@ export function AuditFiltersAdmin({
         placeholder="Actor (user ID)"
         value={actorInput}
         onChange={(e) => handleActorChange(e.target.value)}
-        className="h-9 w-60 text-sm"
+        className="h-9 w-full text-sm sm:w-56"
         aria-label={t("Filtrar por actor user ID")}
       />
-      <div className="flex items-center gap-1">
-        <label className="text-xs text-muted-foreground sr-only" htmlFor="audit-from">
+      <div className="flex w-full items-center gap-1 sm:w-auto">
+        <label className="sr-only text-xs text-muted-foreground" htmlFor="audit-from">
           {t("De")}
         </label>
         <Input
           id="audit-from"
           type="datetime-local"
-          className="h-9 w-48 text-sm"
+          className="h-9 w-full text-sm tabular-nums sm:w-44"
           onChange={(e) => handleFromChange(e.target.value)}
           aria-label={t("Data de início")}
         />
       </div>
-      <div className="flex items-center gap-1">
-        <label className="text-xs text-muted-foreground sr-only" htmlFor="audit-to">
+      <div className="flex w-full items-center gap-1 sm:w-auto">
+        <label className="sr-only text-xs text-muted-foreground" htmlFor="audit-to">
           {t("Até")}
         </label>
         <Input
           id="audit-to"
           type="datetime-local"
-          className="h-9 w-48 text-sm"
+          className="h-9 w-full text-sm tabular-nums sm:w-44"
           onChange={(e) => handleToChange(e.target.value)}
           aria-label={t("Data de fim")}
         />
       </div>
       {hasAnyFilter && (
         <Button
+          type="button"
           variant="ghost"
           size="sm"
           className="h-9 gap-1 text-muted-foreground"

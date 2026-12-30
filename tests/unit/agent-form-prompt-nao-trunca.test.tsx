@@ -1,7 +1,9 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
+
+import { cacheDoEditor } from "@/tests/helpers/cache-do-editor";
 
 /**
  * O EDITOR DE INSTRUÇÕES NÃO PODE COMER O TEXTO EM SILÊNCIO.
@@ -53,7 +55,7 @@ const SESSOES = [
 ];
 
 function montar() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const qc = cacheDoEditor();
   render(
     <QueryClientProvider client={qc}>
       <AgentForm

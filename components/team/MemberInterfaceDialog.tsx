@@ -47,13 +47,15 @@ export function MemberInterfaceDialog({
   });
   return (
     <Dialog open onOpenChange={(open) => !open && !save.isPending && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+      <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("Interface de")} {rotuloDoMembro(member, t)}</DialogTitle>
           <DialogDescription>{t("A alteração vale apenas nesta organização e aparece para o membro sem sair da conta.")}</DialogDescription>
         </DialogHeader>
         {lerInterface(member.interface_settings).needsAdjustment && (
-          <p role="status">{t("A seleção anterior contém áreas que não existem mais. Confira e salve novamente.")}</p>
+          <p role="status" className="rounded-md border border-warning/40 bg-warning-bg px-3 py-2 text-xs text-warning-fg">
+            {t("A seleção anterior contém áreas que não existem mais. Confira e salve novamente.")}
+          </p>
         )}
         <InterfaceEditor
           value={settings}

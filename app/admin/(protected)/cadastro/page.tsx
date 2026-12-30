@@ -58,7 +58,7 @@ export default async function Page() {
   const alvoDoGoTrue = modo === "so_convite" ? "true" : "false";
 
   return (
-    <div className="space-y-6">
+    <div className="max-w-3xl space-y-6">
       <div className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">
           {traduzir("Cadastro", usuario.idioma)}
@@ -70,7 +70,7 @@ export default async function Page() {
       {aviso && (
         <div
           role="status"
-          className="rounded-md border border-amber-300/60 bg-amber-50 px-4 py-3 text-sm dark:border-amber-500/30 dark:bg-amber-950/20"
+          className="rounded-md border border-warning/35 bg-warning-bg px-4 py-3 text-sm text-warning-fg"
         >
           <p className="font-medium">
             {traduzir("A troca de modo ainda não chegou ao servidor.", usuario.idioma)}

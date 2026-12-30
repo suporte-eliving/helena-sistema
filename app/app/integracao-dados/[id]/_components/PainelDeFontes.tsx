@@ -113,13 +113,13 @@ function DetalheDaFonte({
           placeholder={t("Ex.: pedidos dos clientes, com status e valor")}
           onChange={(e) => aplicar((l) => definirDescricao(l, tabela.schema, tabela.nome, e.target.value))}
         />
-        <span className="text-xs text-muted-foreground">
+        <span className="text-xs text-muted-foreground tabular-nums">
           {fonte.descricao.length}/{MAX_DESCRICAO}
         </span>
       </label>
 
       {colunaDoCliente !== null && tabelaSemColunaDoCliente(tabela, colunaDoCliente) && (
-        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
+        <p role="status" className="rounded-md border border-warning/40 bg-warning-bg p-2 text-xs text-warning-fg">
           {t("Esta tabela não tem a coluna que identifica o cliente:")} <code>{colunaDoCliente}</code>.{" "}
           {t("Nas conversas, o assistente não consegue consultá-la.")}
         </p>
@@ -148,7 +148,7 @@ function DetalheDaFonte({
           <span>{t("Todas, inclusive as que forem criadas depois")}</span>
         </label>
         {todasEFuturas ? (
-          <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
+          <p role="status" className="rounded-md border border-warning/40 bg-warning-bg p-2 text-xs text-warning-fg">
             {t("Uma coluna nova (por exemplo, uma senha) passaria a ser lida sem ninguém marcar.")}
           </p>
         ) : (
@@ -248,7 +248,7 @@ export function PainelDeFontes({ connectionId, canWrite, colunaDoCliente, aberto
         type="button"
         aria-expanded={aberto}
         onClick={() => setAberto((v) => !v)}
-        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors duration-150 ease-out hover:bg-surface-elevated/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="flex items-center gap-2">
           {aberto ? <CaretDown size={14} aria-hidden /> : <CaretRight size={14} aria-hidden />}
@@ -303,7 +303,10 @@ export function PainelDeFontes({ connectionId, canWrite, colunaDoCliente, aberto
               </fieldset>
 
               {atual.modo === "all" && (
-                <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+                <div
+                  role="status"
+                  className="rounded-md border border-warning/40 bg-warning-bg p-3 text-sm text-warning-fg"
+                >
                   <p className="font-medium">
                     {t("O assistente enxerga todas as tabelas que o usuário do banco enxerga.")}
                   </p>
@@ -314,7 +317,10 @@ export function PainelDeFontes({ connectionId, canWrite, colunaDoCliente, aberto
               )}
 
               {atual.modo === "list" && guardado !== null && guardado.modo === "list" && guardado.fontes.length === 0 && (
-                <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+                <div
+                  role="status"
+                  className="rounded-md border border-warning/40 bg-warning-bg p-3 text-sm text-warning-fg"
+                >
                   {t("Falta escolher o que o assistente pode ler. Até lá, ele não enxerga nada deste banco.")}
                 </div>
               )}
@@ -323,7 +329,7 @@ export function PainelDeFontes({ connectionId, canWrite, colunaDoCliente, aberto
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <Input
-                      className="h-8 w-64"
+                      className="h-8 w-full sm:w-64"
                       value={busca}
                       placeholder={t("Buscar tabela ou view")}
                       aria-label={t("Buscar tabela ou view")}
@@ -363,7 +369,7 @@ export function PainelDeFontes({ connectionId, canWrite, colunaDoCliente, aberto
                       {t("Desmarcar as visíveis")}
                     </Button>
                     {contagem && (
-                      <span className="ml-auto text-sm text-muted-foreground">
+                      <span className="ml-auto text-sm text-muted-foreground tabular-nums">
                         {contagem.liberadas} / {contagem.total} {t("liberadas")}
                       </span>
                     )}
@@ -391,7 +397,7 @@ export function PainelDeFontes({ connectionId, canWrite, colunaDoCliente, aberto
                   <div className="max-h-[420px] space-y-3 overflow-y-auto">
                     {porSchema.map(([schema, lista]) => (
                       <div key={schema}>
-                        <p className="px-1 py-1 text-xs font-semibold uppercase text-muted-foreground">{schema}</p>
+                        <p className="px-1 py-1 text-xs font-medium text-muted-foreground">{schema}</p>
                         <ul className="space-y-1">
                           {lista.map((tabela) => {
                             const nomeCompleto = `${tabela.schema}.${tabela.nome}`;
@@ -438,7 +444,10 @@ export function PainelDeFontes({ connectionId, canWrite, colunaDoCliente, aberto
                   </div>
 
                   {sumidas.length > 0 && (
-                    <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3">
+                    <div
+                      role="status"
+                      className="space-y-2 rounded-md border border-warning/40 bg-warning-bg p-3 text-warning-fg"
+                    >
                       <p className="text-sm font-medium">{t("Marcadas, mas não encontradas no banco")}</p>
                       <ul className="space-y-1">
                         {sumidas.map((f) => (

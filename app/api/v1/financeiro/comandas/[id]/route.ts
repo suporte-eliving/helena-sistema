@@ -19,6 +19,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { alterarComandaSchema } from "@/lib/financeiro/comanda";
+import { recusaDoProduto } from "@/lib/financeiro/produto-da-comanda";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -44,12 +45,13 @@ export async function GET(_req: NextRequest, ctx: Ctx): Promise<Response> {
     .from("sales")
     // Literal único — ver a nota em `comandas/route.ts`.
     .select(
-      "id, number, status, contact_id, attendant_user_id, appointment_id, discount_cents, total_cents, currency, payment_method_id, notes, finalized_at, cancelled_at, cancel_reason, reversed_at, reverse_reason, created_at, sale_items(id, description, quantity, unit_price_cents, discount_cents, total_cents, commission_percent, attendant_user_id, event_type_id, created_at)",
+      "id, number, status, contact_id, attendant_user_id, appointment_id, discount_cents, total_cents, currency, payment_method_id, notes, finalized_at, cancelled_at, cancel_reason, reversed_at, reverse_reason, stock_returned, created_at, sale_items(id, product_id, product_controls_stock, description, quantity, unit_price_cents, discount_cents, total_cents, commission_percent, attendant_user_id, event_type_id, created_at)",
     )
     .eq("id", id)
+    .eq("organization_id", authz.org.orgId)
     .maybeSingle();
 
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+  if (error) return fail("internal_error", "Não foi possível consultar a comanda.", 500, { requestId });
   if (!data) return fail("not_found", "Comanda não encontrada.", 404, { requestId });
 
   const itens = (data.sale_items ?? []) as Array<{ total_cents: number }>;
@@ -67,6 +69,13 @@ export async function GET(_req: NextRequest, ctx: Ctx): Promise<Response> {
   );
 }
 
+// Um erro no nome de "cancel" não pode virar uma edição parcial com sucesso.
+// Zero e null são comandos válidos para retirar desconto ou limpar a observação.
+const alteracaoDeComandaAberta = alterarComandaSchema.strict().refine(
+  (v) => v.cancel === true || v.discount_cents !== undefined || v.notes !== undefined,
+  { message: "Informe cancelamento, desconto ou observação para alterar a comanda." },
+);
+
 export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   const requestId = randomUUID();
   // #1907 item 4 — comanda é MÓDULO DE TABELA: sem `modulos_instalados` a
@@ -80,21 +89,26 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   const authz = await requireRole("agent", { requestId, resource: "financeiro" });
   if (!authz.ok) return authz.response;
 
-  const lido = alterarComandaSchema.safeParse(await req.json().catch(() => ({})));
+  const corpo = await req.json().catch(() => null);
+  const lido = alteracaoDeComandaAberta.safeParse(corpo);
   if (!lido.success) {
-    return fail("validation_failed", lido.error.issues[0]?.message ?? "corpo inválido", 422, {
-      requestId,
-    });
+    const causa = lido.error.issues[0];
+    const mensagem = corpo === null || causa?.code === "unrecognized_keys"
+      ? "Envie apenas cancelamento, desconto ou observação da comanda."
+      : causa?.message ?? "Corpo inválido.";
+    return fail("validation_failed", mensagem, 422, { requestId });
   }
 
   const { id } = await ctx.params;
   const supabase = await createClient();
 
-  const { data: atual } = await supabase
+  const { data: atual, error: erroLeitura } = await supabase
     .from("sales")
     .select("id, status, number")
     .eq("id", id)
+    .eq("organization_id", authz.org.orgId)
     .maybeSingle();
+  if (erroLeitura) return fail("internal_error", "Não foi possível consultar a comanda.", 500, { requestId });
   if (!atual) return fail("not_found", "Comanda não encontrada.", 404, { requestId });
 
   if (atual.status !== "open") {
@@ -116,8 +130,21 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     mudanca.cancelled_at = new Date().toISOString();
   }
 
-  const { error } = await supabase.from("sales").update(mudanca).eq("id", id);
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+  // O caixa pode finalizar em outra sessão entre a leitura e este comando.
+  const { data: gravada, error } = await supabase.from("sales")
+    .update(mudanca)
+    .eq("organization_id", authz.org.orgId)
+    .eq("id", id)
+    .eq("status", "open")
+    .select("id, status")
+    .maybeSingle();
+  const recusa = error && recusaDoProduto(error.message);
+  if (recusa) return fail(recusa.code, recusa.texto, recusa.status, { requestId });
+  if (error) return fail("internal_error", "Não foi possível confirmar a alteração da comanda.", 500, { requestId });
+  const esperado = lido.data.cancel ? "cancelled" : "open";
+  if (gravada?.id !== id || gravada.status !== esperado) {
+    return fail("conflict", "A comanda mudou. Confira a situação atual antes de continuar.", 409, { requestId });
+  }
 
   // ⚠️ NUNCA espalhe o corpo lido aqui. `lib/audit` grava `metadata` CRU em
   // `api_audit_log`, sem sanitizador, com retenção de anos — e a cascata de
@@ -131,6 +158,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   // derivados respondem "quem alterou a observação da comanda 42?" sem gravar
   // a observação. Este é o padrão que o POST de abertura já segue.
   await audit({
+    organizationId: authz.org.orgId,
+    actorUserId: authz.user.id,
     action: lido.data.cancel ? "comanda.cancelada" : "comanda.alterada",
     resourceType: "sale",
     resourceId: id,
@@ -143,5 +172,5 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     },
   });
 
-  return ok({ id, status: lido.data.cancel ? "cancelled" : "open" }, { requestId });
+  return ok({ id, status: gravada.status }, { requestId });
 }

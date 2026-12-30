@@ -60,8 +60,9 @@ case " $* " in
     esac
     exit 0 ;;
 esac
+case " $* " in *" HELENA_ACL_V1=1 "*) printf '%s\n' 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'; exit 0 ;; esac
 case " $* " in *" run "*) ;; *) exit 0 ;; esac
-case " $* " in *" tar czf - "*) ;; *) exit 0 ;; esac   # não é o snapshot (ex.: o pg_dump do banco)
+case " $* " in *" pg_dump "*) echo "-- dump"; exit 0 ;; *" tar czf - "*) ;; *) exit 0 ;; esac
 origem=""
 anterior=""
 for arg in "$@"; do

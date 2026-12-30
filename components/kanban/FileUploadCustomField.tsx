@@ -198,18 +198,18 @@ export function FileUploadCustomField({
       onDragEnter={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className={`space-y-2 md:col-span-2 rounded-md border p-3 transition-colors ${
+      className={`space-y-2 md:col-span-2 rounded-md border p-3 transition-colors duration-fast ease-out ${
         isDragging
-          ? "border-primary bg-primary/10 ring-2 ring-primary/20"
-          : "border-border bg-card/40"
+          ? "border-accent bg-accent-soft/50 ring-2 ring-accent/20"
+          : "border-border bg-surface-elevated/40"
       }`}
     >
-      <div className="flex items-center justify-between">
-        <Label className="text-xs font-semibold text-text">
+      <div className="flex items-center justify-between gap-2">
+        <Label htmlFor={`upload-${fieldKey}`} className="text-xs font-semibold text-text">
           {label}
           {required && <span className="ml-1 text-error-fg">*</span>}
         </Label>
-        <span className="text-[11px] text-text-muted">
+        <span className="text-xs text-text-muted tabular-nums">
           {files.length} {files.length === 1 ? t("arquivo") : t("arquivos")}
         </span>
       </div>
@@ -227,18 +227,18 @@ export function FileUploadCustomField({
             return (
               <div
                 key={file.id}
-                className="flex items-center justify-between gap-2 rounded-md border border-border/80 bg-background/80 px-2.5 py-1.5 text-xs shadow-sm"
+                className="flex items-center justify-between gap-2 rounded-md border border-border/80 bg-surface px-2.5 py-1.5 text-xs"
               >
                 <div className="flex items-center gap-2 min-w-0">
                   {isImage ? (
-                    <ImageIcon className="h-4 w-4 shrink-0 text-sky-500" />
+                    <ImageIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-info-fg" />
                   ) : (
-                    <FileText className="h-4 w-4 shrink-0 text-amber-500" />
+                    <FileText aria-hidden="true" className="h-4 w-4 shrink-0 text-warning-fg" />
                   )}
                   <span className="truncate font-medium text-text" title={file.name}>
                     {file.name}
                   </span>
-                  <span className="shrink-0 text-[10px] text-text-muted">
+                  <span className="shrink-0 text-xs text-text-muted tabular-nums">
                     ({formatBytes(file.size)})
                   </span>
                 </div>
@@ -249,10 +249,11 @@ export function FileUploadCustomField({
                     <button
                       type="button"
                       onClick={() => setPreviewAttachment({ ...file, url: fileUrl })}
-                      className="inline-flex items-center gap-1 rounded-md p-1 text-text-muted hover:text-primary hover:bg-muted"
+                      className="inline-flex items-center justify-center rounded-md p-1.5 text-text-muted transition-[background-color,color,scale] duration-fast ease-out hover:bg-surface-elevated hover:text-accent active:scale-[0.96] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                       title={t("Visualizar documento")}
+                      aria-label={`${t("Visualizar documento")}: ${file.name}`}
                     >
-                      <Eye className="h-3.5 w-3.5" />
+                      <Eye aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
                   )}
 
@@ -262,10 +263,11 @@ export function FileUploadCustomField({
                       href={fileUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded-md p-1 text-text-muted hover:text-text hover:bg-muted"
+                      className="inline-flex items-center justify-center rounded-md p-1.5 text-text-muted transition-[background-color,color,scale] duration-fast ease-out hover:bg-surface-elevated hover:text-text active:scale-[0.96] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                       title={t("Abrir em nova aba / Baixar")}
+                      aria-label={`${t("Abrir em nova aba / Baixar")}: ${file.name}`}
                     >
-                      <ExternalLink className="h-3.5 w-3.5" />
+                      <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
                     </a>
                   )}
 
@@ -273,10 +275,11 @@ export function FileUploadCustomField({
                     <button
                       type="button"
                       onClick={() => handleRemove(file.id)}
-                      className="rounded-md p-1 text-error-fg hover:bg-error-fg/10"
+                      className="inline-flex items-center justify-center rounded-md p-1.5 text-error-fg transition-[background-color,scale] duration-fast ease-out hover:bg-error-bg active:scale-[0.96] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                       title={t("Remover arquivo")}
+                      aria-label={`${t("Remover arquivo")}: ${file.name}`}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
                   )}
                 </div>
@@ -290,6 +293,7 @@ export function FileUploadCustomField({
       {!disabled && (
         <div className="pt-1">
           <input
+            id={`upload-${fieldKey}`}
             ref={fileInputRef}
             type="file"
             multiple
@@ -299,36 +303,38 @@ export function FileUploadCustomField({
             disabled={isUploading || disabled}
           />
 
-          <div
+          <button
+            type="button"
+            disabled={isUploading || disabled}
             onClick={() => !isUploading && fileInputRef.current?.click()}
-            className={`flex flex-col items-center justify-center gap-1.5 rounded-md border border-dashed py-3 px-4 text-center cursor-pointer transition-colors ${
+            className={`flex w-full flex-col items-center justify-center gap-1.5 rounded-md border border-dashed py-3 px-4 text-center transition-colors duration-fast ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
               isDragging
-                ? "border-primary bg-primary/15 text-primary"
-                : "border-border/80 hover:border-primary/50 hover:bg-muted/40 text-text-muted"
-            } ${isUploading ? "opacity-60 cursor-not-allowed" : ""}`}
+                ? "border-accent bg-accent-soft text-accent"
+                : "border-border-strong/70 bg-surface/60 text-text-muted hover:border-accent/60 hover:bg-surface-elevated"
+            } ${isUploading ? "opacity-60 cursor-not-allowed" : "cursor-pointer"}`}
           >
             {isUploading ? (
-              <div className="flex items-center gap-2 text-xs font-medium text-primary">
-                <Loader2 className="h-4 w-4 animate-spin" />
+              <div className="flex items-center gap-2 text-xs font-medium text-accent">
+                <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
                 <span>{t("Enviando arquivo(s)…")}</span>
               </div>
             ) : isDragging ? (
-              <div className="flex items-center gap-2 text-xs font-semibold text-primary">
-                <Upload className="h-4 w-4 animate-bounce" />
+              <div className="flex items-center gap-2 text-xs font-semibold text-accent">
+                <Upload aria-hidden="true" className="h-4 w-4" />
                 <span>{t("Solte os arquivos aqui para enviar")}</span>
               </div>
             ) : (
               <div className="flex flex-col items-center gap-1">
                 <div className="flex items-center gap-1.5 text-xs font-medium text-text">
-                  <Upload className="h-3.5 w-3.5 text-text-muted" />
+                  <Upload aria-hidden="true" className="h-3.5 w-3.5 text-text-muted" />
                   <span>{t("Arraste arquivos aqui ou clique para selecionar")}</span>
                 </div>
-                <span className="text-[10px] text-text-muted">
+                <span className="text-xs text-text-muted">
                   {t("PDF, PNG, JPG ou WebP (até 50 MB)")}
                 </span>
               </div>
             )}
-          </div>
+          </button>
         </div>
       )}
 
@@ -337,19 +343,19 @@ export function FileUploadCustomField({
         open={!!previewAttachment}
         onOpenChange={(aberto) => !aberto && setPreviewAttachment(null)}
       >
-        <DialogContent className="max-w-4xl w-[95vw] max-h-[92vh] flex flex-col p-4 rounded-md">
-          <DialogHeader className="flex flex-row items-center justify-between pb-2 border-b border-border/80">
+        <DialogContent className="max-w-4xl w-[95vw] max-h-[92vh] flex flex-col p-4 rounded-lg">
+          <DialogHeader className="flex flex-row items-center justify-between gap-2 pb-2 border-b border-border/80">
             <div className="flex items-center gap-2 min-w-0 pr-4">
               {previewAttachment?.type?.startsWith("image/") ? (
-                <ImageIcon className="h-4 w-4 shrink-0 text-sky-500" />
+                <ImageIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-info-fg" />
               ) : (
-                <FileText className="h-4 w-4 shrink-0 text-amber-500" />
+                <FileText aria-hidden="true" className="h-4 w-4 shrink-0 text-warning-fg" />
               )}
               <DialogTitle className="text-sm font-semibold truncate text-text">
                 {previewAttachment?.name}
               </DialogTitle>
               {previewAttachment?.size ? (
-                <span className="shrink-0 text-xs text-text-muted font-normal">
+                <span className="shrink-0 text-xs text-text-muted font-normal tabular-nums">
                   ({formatBytes(previewAttachment.size)})
                 </span>
               ) : null}
@@ -359,10 +365,10 @@ export function FileUploadCustomField({
               <a
                 href={previewAttachment.url}
                 download={previewAttachment.name}
-                className="inline-flex items-center gap-1.5 text-xs font-medium rounded-md px-2.5 py-1.5 bg-muted hover:bg-muted/80 text-text transition-colors mr-6"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-surface-elevated px-2.5 py-1.5 text-xs font-medium text-text transition-colors duration-fast ease-out hover:border-border-strong hover:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring mr-6"
                 title={t("Baixar arquivo")}
               >
-                <Download className="h-3.5 w-3.5" />
+                <Download aria-hidden="true" className="h-3.5 w-3.5" />
                 <span>{t("Baixar")}</span>
               </a>
             )}
@@ -370,16 +376,16 @@ export function FileUploadCustomField({
 
           <div className="flex-1 w-full overflow-hidden flex items-center justify-center min-h-[50vh] pt-2">
             {previewAttachment?.type?.startsWith("image/") ? (
-              <div className="flex items-center justify-center w-full h-full p-2 bg-muted/20 rounded-md overflow-auto">
+              <div className="flex items-center justify-center w-full h-full p-2 bg-surface-elevated/40 rounded-md overflow-auto">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={previewAttachment.url}
                   alt={previewAttachment.name}
-                  className="max-h-[75vh] w-auto max-w-full object-contain rounded-md shadow-sm"
+                  className="max-h-[75vh] w-auto max-w-full object-contain rounded-md shadow-xs"
                 />
               </div>
             ) : previewAttachment?.type === "application/pdf" ? (
-              <div className="w-full h-[75vh] rounded-md overflow-hidden border border-border bg-muted/10">
+              <div className="w-full h-[75vh] rounded-md overflow-hidden border border-border bg-surface-elevated/20">
                 <iframe
                   src={previewAttachment.url}
                   title={previewAttachment.name}
@@ -388,7 +394,7 @@ export function FileUploadCustomField({
               </div>
             ) : (
               <div className="flex flex-col items-center justify-center gap-3 p-8 text-center text-text-muted">
-                <FileText className="h-12 w-12 text-muted-foreground" />
+                <FileText aria-hidden="true" className="h-12 w-12 text-text-muted" />
                 <p className="text-sm">
                   {t("Pré-visualização indisponível para este formato.")}
                 </p>
@@ -396,9 +402,9 @@ export function FileUploadCustomField({
                   <a
                     href={previewAttachment.url}
                     download={previewAttachment.name}
-                    className="inline-flex items-center gap-1.5 rounded-md px-3 py-2 bg-primary text-primary-foreground text-xs font-medium shadow-sm hover:bg-primary/90"
+                    className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-2 text-xs font-medium text-accent-foreground shadow-xs transition-colors duration-fast ease-out hover:bg-accent-hover focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <Download className="h-4 w-4" />
+                    <Download aria-hidden="true" className="h-4 w-4" />
                     <span>{t("Baixar arquivo para visualizar")}</span>
                   </a>
                 )}

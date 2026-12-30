@@ -134,7 +134,7 @@ function ComContato({ atalhos, lead, contactId }: Props) {
               // clique ao softphone.
               {...(atalho.externo ? { target: "_blank", rel: "noopener noreferrer" } : {})}
               data-atalho={atalho.icone}
-              className="inline-flex max-w-full items-center gap-1 rounded-md border border-border px-2 py-1 text-xs text-text hover:bg-accent/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+              className="inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-xs text-text transition-[background-color,border-color,color,scale] duration-fast ease-out hover:border-accent/40 hover:bg-accent-soft/50 hover:text-accent active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Icone size={12} weight="regular" aria-hidden className="shrink-0" />
               <span className="truncate">{atalho.rotulo}</span>

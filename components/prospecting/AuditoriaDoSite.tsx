@@ -85,7 +85,7 @@ export function AuditoriaDoSite({
               : ""}
         </p>
         {verificadoEm && !Number.isNaN(verificadoEm.getTime()) && (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground tabular-nums">
             {t("Verificado em")} {format(verificadoEm, "P", { locale })}
           </p>
         )}

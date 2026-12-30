@@ -111,13 +111,13 @@ export function EntregasDoAviso({
                 >
                   {t(situacao(entrega.status))}
                 </span>
-                <span className="text-xs text-muted-foreground">{entrega.destino_mascarado}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">{entrega.destino_mascarado}</span>
                 <Link
                   href={`/app/ai/cases?caso=${entrega.case_id}`}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                  className="inline-flex items-center gap-1 rounded-sm text-xs font-medium text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {t("Abrir o atendimento")}
-                  <ArrowSquareOut className="h-3 w-3" />
+                  <ArrowSquareOut className="h-3 w-3" aria-hidden="true" />
                 </Link>
                 {frase ? (
                   <span className="basis-full text-xs text-muted-foreground">{t(frase)}</span>
@@ -170,7 +170,7 @@ function LacoDeRetorno({ laco }: { laco: LacoDoAviso }) {
           />
         </div>
       )}
-      <p className="mt-2 text-[11px] text-muted-foreground">
+      <p className="mt-2 text-xs text-muted-foreground">
         {t(
           "Tempo típico entre o assistente travar e alguém da equipe agir, nos últimos 30 dias. Os dois grupos contam a partir do mesmo momento.",
         )}
@@ -197,7 +197,7 @@ function Medida({
       <p className="text-lg font-semibold tabular-nums">
         {minutos === null ? "—" : `${minutos} min`}
       </p>
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-xs text-muted-foreground tabular-nums">
         {respondidos}/{casos} {t("casos já tiveram uma ação da equipe")}
       </p>
     </div>

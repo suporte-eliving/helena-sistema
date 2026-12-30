@@ -1,7 +1,13 @@
+import { STATUS_OPERANTE } from "@/lib/organizacao/operante";
+import { CompartilhamentoIA } from "./_components/CompartilhamentoIA";
+import { lerEstadoCompartilhamento, origemCompartilhada } from "@/lib/ai/credenciais/compartilhamento";
+import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
+import { supportWriteError } from "@/lib/impersonate/support";
+import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
-import { ROLE_RANK } from "@/lib/auth/types";
+import { ROLE_RANK, escreveComoPlatformAdmin } from "@/lib/auth/types";
 import { createClient } from "@/lib/supabase/server";
 import type { CredentialRow } from "@/hooks/ai/useCredentials";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -24,6 +30,7 @@ import { lerAmbiente } from "@/lib/instalacao/ambiente";
 import { logger } from "@/lib/logger";
 import { criarSessaoPkce, gerarNonceSiwc, CLIENTE_DINAMICO_SIWC } from "@/lib/ai/pontos/pkce-da-assinatura";
 import { lerLoginCodex } from "@/lib/ai/credenciais/login-codex";
+import { resumoDasContas } from "@/lib/ai/credenciais/contas-da-assinatura";
 import { lerOuCriarHostIdSiwc } from "@/lib/ai/credenciais/host-siwc";
 import { emitirEstado } from "@/lib/agenda/google/estado";
 import { env } from "@/lib/env";
@@ -48,6 +55,43 @@ export default async function CredentialsPage() {
     redirect("/403");
   }
 
+  const moduloLoginCodex = await moduloLigado(createAdminClient(), "login_codex");
+  const sharedAvailable = Boolean(
+    await origemCompartilhada(createAdminClient(), activeOrg.orgId).catch(() => null),
+  );
+  let sharing = null;
+  let falhaNaConsulta = false;
+  if (escreveComoPlatformAdmin(user) && !user.support) {
+    const ctx = await requirePlatformAdmin();
+    if (ctx.platformAdmin.scope === "full" && ctx.user.id === user.id) {
+      const db = createAdminClient();
+      const [estado, orgs, creds] = await Promise.all([
+        lerEstadoCompartilhamento(db).catch(() => null),
+        db.from("organizations").select("id,display_name").eq("status", STATUS_OPERANTE).order("display_name"),
+        db.from("ai_provider_credentials_safe")
+          .select("id,organization_id,provider,label")
+          .in("provider", moduloLoginCodex ? ["openai", PROVEDOR_POR_ASSINATURA] : ["openai"])
+          .eq("is_active", true)
+          .is("validation_error", null)
+          .not("validated_at", "is", null),
+      ]);
+      if (!estado || orgs.error || creds.error) {
+        falhaNaConsulta = true;
+      } else {
+        const organizations = (orgs.data ?? []).map((o) => ({ id: String(o.id), name: String(o.display_name ?? o.id) }));
+        const credentials = (creds.data ?? []).flatMap((c) => {
+          const org = organizations.find((o) => o.id === c.organization_id);
+          if (!org) return [];
+          const tipo = c.provider === PROVEDOR_POR_ASSINATURA
+            ? traduzir("Assinatura ChatGPT", idioma)
+            : traduzir("API OpenAI paga", idioma);
+          return [{ id: String(c.id), orgId: org.id, label: `${tipo} · ${org.name} · ${c.label}` }];
+        });
+        sharing = { initial: estado.policy, revisao: estado.revisao, pendente: estado.pendente, organizations, credentials };
+      }
+    }
+  }
+
   const supabase = await createClient();
   const { data } = await supabase
     .from("ai_provider_credentials_safe")
@@ -63,7 +107,6 @@ export default async function CredentialsPage() {
   // cifrada e protegida por RLS), mas ninguém a enxerga: o leitor próprio
   // (`lib/ai/credenciais/login-codex.ts`) também recusa quando o módulo está
   // fora.
-  const moduloLoginCodex = await moduloLigado(createAdminClient(), "login_codex");
 
   // A linha do login por assinatura não é uma CHAVE de API: ela guarda o par
   // de tokens da conta da empresa, e vai para o painel próprio. Fora da lista
@@ -88,7 +131,9 @@ export default async function CredentialsPage() {
   // ninguém consegue conferir não deve ser oferecido.
   let sessaoPkce: ReturnType<typeof criarSessaoPkce> | null = null;
   let siwcAutorizado = false;
-  if (moduloLoginCodex) {
+  let contas: ReturnType<typeof resumoDasContas> = [];
+  const podeConectar = podeAdministrarEmpresa(user, activeOrg) && !supportWriteError(user.support);
+  if (moduloLoginCodex && podeConectar) {
     try {
       const admin = createAdminClient();
       const [hostId, tokens] = await Promise.all([
@@ -96,19 +141,19 @@ export default async function CredentialsPage() {
         lerLoginCodex({ admin, orgId: activeOrg.orgId }),
       ]);
       siwcAutorizado = tokens !== null;
+      contas = resumoDasContas(tokens, traduzir("Conta ChatGPT", idioma), traduzir("anterior", idioma));
       if (!hostId) throw new Error("host_siwc_nao_persistido");
-      const clientId = tokens?.client_id;
       const nonce = gerarNonceSiwc();
       sessaoPkce = criarSessaoPkce(
         emitirEstado(
           {
             organizationId: activeOrg.orgId,
             userId: user.id,
-            authSessionId: clientId ?? CLIENTE_DINAMICO_SIWC,
+            authSessionId: CLIENTE_DINAMICO_SIWC,
           },
           { segredo: env.INTERNAL_SECRET, agora: new Date(), nonce },
         ),
-        { nonce, ...(clientId ? { clientId } : {}), extAgentHostId: hostId },
+        { nonce, extAgentHostId: hostId },
       );
     } catch (err) {
       logger.warn("[ai/credentials] login SIWC indisponível (state/host do servidor)", {
@@ -217,10 +262,10 @@ export default async function CredentialsPage() {
     ambiente.gateway || Object.values(ambiente.chavesDeProvedor).some(Boolean);
 
   return (
-    <div className="flex h-full flex-col gap-6 p-6">
-      <header>
+    <div className="flex h-full min-w-0 flex-col gap-6 md:p-2">
+      <header className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">{traduzir("Chaves de acesso à IA", idioma)}</h1>
-        <p className="text-sm text-muted-foreground">
+        <p className="max-w-3xl text-sm text-muted-foreground">
           {/* Os provedores saem da lista única: escritos à mão, a frase citava
               três quando já eram cinco. */}
           {traduzir(
@@ -236,19 +281,32 @@ export default async function CredentialsPage() {
       </header>
       {moduloLoginCodex && sessaoPkce && (
         <PainelDeLoginCodex
+          key={activeOrg.orgId}
+          organizationId={activeOrg.orgId}
           url={sessaoPkce.url}
           codeVerifier={sessaoPkce.codeVerifier}
           conectado={linhaDeLogin !== null}
           validada={linhaDeLogin?.validated_at != null}
           siwcAutorizado={siwcAutorizado}
+          contas={contas}
         />
+      )}
+      {sharing && <CompartilhamentoIA key={activeOrg.orgId} {...sharing} />}
+      {falhaNaConsulta && <p role="alert">{traduzir("Não foi possível verificar o compartilhamento. Recarregue a página.", idioma)}</p>}
+      {sharedAvailable && (
+        <p role="status" className="rounded-lg border border-border p-4 text-sm">
+          {traduzir(
+            "Esta empresa pode usar uma conexão compartilhada de IA. A conexão própria tem prioridade.",
+            idioma,
+          )}
+        </p>
       )}
       <CredentialsList
         initialData={credentials}
         canWrite={canWrite}
         usageMap={usageMap}
         jev={jev}
-        instalacaoTemIa={instalacaoTemIa}
+        instalacaoTemIa={instalacaoTemIa || sharedAvailable}
       />
     </div>
   );

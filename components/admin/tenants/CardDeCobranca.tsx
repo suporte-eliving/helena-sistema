@@ -152,7 +152,7 @@ export function CardDeCobranca({
         </p>
       )}
       {assinatura ? (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm tabular-nums">
           <dt className="text-muted-foreground">{t("Plano")}</dt>
           <dd>{nomeDoPlano(assinatura.plano_id)}</dd>
           {assinatura.plano_agendado_id && (
@@ -230,7 +230,7 @@ export function CardDeCobranca({
       )}
 
       {remover.length > 0 && (
-        <div role="alert" className="rounded-md border p-3 text-sm text-warning-fg">
+        <div role="alert" className="rounded-md border border-warning/35 bg-warning-bg p-3 text-sm text-warning-fg">
           <p className="font-medium">{t("O uso atual não cabe no plano escolhido. Para trocar, primeiro:")}</p>
           <ul className="mt-1 list-disc pl-5">
             {remover.map(({ recurso, n }) => (
@@ -255,7 +255,7 @@ export function CardDeCobranca({
             <Label htmlFor="plano-da-empresa">{t("Plano da empresa")}</Label>
             <select
               id="plano-da-empresa"
-              className="h-9 rounded-md border bg-background px-2 text-sm"
+              className="h-9 rounded-md border border-input bg-background px-2.5 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               value={escolhido}
               onChange={(e) => setEscolhido(e.target.value)}
             >

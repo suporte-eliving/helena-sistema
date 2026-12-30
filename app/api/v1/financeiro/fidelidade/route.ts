@@ -135,6 +135,8 @@ export async function POST(req: NextRequest): Promise<Response> {
   // service key. O ledger é a fonte do motivo (`loyalty_ledger.reason`), e lá a
   // LGPD chega; o audit guarda só quantos pontos e que houve justificativa.
   await audit({
+    organizationId: authz.org.orgId,
+    actorUserId: authz.user.id,
     action: lido.data.points > 0 ? "fidelidade.ponto_dado" : "fidelidade.ponto_resgatado",
     resourceType: "contact",
     resourceId: lido.data.contact_id,

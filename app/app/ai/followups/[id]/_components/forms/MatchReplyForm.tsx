@@ -84,7 +84,7 @@ export function MatchReplyForm({
               onChange={(e) => atualizar(index, { label: e.target.value })}
               placeholder={t("Rótulo")}
             />
-            <div className="flex gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               <Select
                 value={branch.op}
                 onValueChange={(v) => atualizar(index, { op: v as MatchReplyBranch["op"] })}
@@ -145,6 +145,7 @@ export function MatchReplyForm({
           id="match-reply-grace"
           type="number"
           min={ESPERA_PELA_RESPOSTA.minimoMinutos}
+          className="tabular-nums"
           value={graceMin}
           onChange={(e) => {
             const v = Number(e.target.value);
@@ -228,7 +229,7 @@ export function MatchReplyForm({
           {t("Crie os campos em Configurações → Funis. A resposta só grava quando o contato responde (não no timeout).")}
         </p>
       </div>
-      {error && <p className="text-xs text-error-fg">{error}</p>}
+      {error && <p role="alert" className="text-xs text-error-fg">{error}</p>}
     </div>
   );
 }

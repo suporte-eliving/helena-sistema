@@ -170,7 +170,7 @@ export function InstalledExtensionCard({
           <h2 className="text-base font-semibold">{title}</h2>
           <Badge variant="neutral">{t("Removida")}</Badge>
         </div>
-        <p className="mt-1 font-mono text-xs text-muted-foreground">
+        <p className="mt-1 font-mono text-xs tabular-nums text-muted-foreground">
           {extension.publisher}/{extension.name}@{extension.version}
         </p>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground" data-testid={`extension-removed-${extension.id}`}>
@@ -214,7 +214,7 @@ export function InstalledExtensionCard({
     <Card className="flex h-full flex-col p-5" data-testid={`extension-installed-${extension.id}`}>
       <div className="flex items-start gap-3">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent">
-          <Icon size={22} weight="duotone" aria-hidden />
+          <Icon size={22} weight="duotone" aria-hidden="true" />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -234,7 +234,7 @@ export function InstalledExtensionCard({
       <dl className="mt-4 grid gap-2 rounded-md border border-border bg-surface-elevated/55 p-3 text-xs sm:grid-cols-2">
         <div>
           <dt className="text-muted-foreground">{t("Versão")}</dt>
-          <dd className="mt-0.5 font-mono">{extension.version}</dd>
+          <dd className="mt-0.5 font-mono tabular-nums">{extension.version}</dd>
         </div>
         <div>
           <dt className="text-muted-foreground">{t("Origem")}</dt>
@@ -295,7 +295,7 @@ export function InstalledExtensionCard({
           <div className="flex items-center justify-between gap-4">
             <div>
               <Label htmlFor={`enabled-${extension.id}`}>{t("Ativa no CRM")}</Label>
-              <p className="mt-0.5 text-xs text-muted-foreground">
+              <p id={`enabled-hint-${extension.id}`} className="mt-0.5 text-xs text-muted-foreground">
                 {enabled
                   ? t("Os guias aparecem no hub do CRM.")
                   : t("A configuração fica preservada enquanto estiver desativada.")}
@@ -307,6 +307,7 @@ export function InstalledExtensionCard({
               checked={enabled}
               disabled={actionsDisabled}
               onCheckedChange={setEnabled}
+              aria-describedby={`enabled-hint-${extension.id}`}
             />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -358,6 +359,7 @@ export function InstalledExtensionCard({
                   <SelectTrigger
                     id={`theme-${extension.id}`}
                     data-testid={`extension-theme-${extension.id}`}
+                    aria-describedby={`theme-hint-${extension.id}`}
                   >
                     <SelectValue />
                   </SelectTrigger>
@@ -368,7 +370,7 @@ export function InstalledExtensionCard({
                     </SelectItem>
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-muted-foreground">
+                <p id={`theme-hint-${extension.id}`} className="text-xs text-muted-foreground">
                   {t("Pinta o produto com as cores desta extensão, só nesta organização.")}
                 </p>
               </div>
@@ -397,7 +399,7 @@ export function InstalledExtensionCard({
               disabled={!changed || busy || actionsDisabled}
               onClick={() => void save()}
             >
-              {busy ? <CircleNotch className="animate-spin" aria-hidden /> : null}
+              {busy ? <CircleNotch className="animate-spin" aria-hidden="true" /> : null}
               {busy ? t("Salvando…") : t("Salvar configuração")}
             </Button>
           </div>
@@ -483,7 +485,7 @@ function PlatformBlock({
     >
       <div>
         <h3 className="text-sm font-semibold">{t("Em todas as organizações")}</h3>
-        <p className="mt-0.5 text-xs text-muted-foreground" data-testid={`extension-active-count-${extension.id}`}>
+        <p className="mt-0.5 text-xs tabular-nums text-muted-foreground" data-testid={`extension-active-count-${extension.id}`}>
           {organizacoesAtivas(t, active)}
         </p>
       </div>
@@ -496,7 +498,7 @@ function PlatformBlock({
             disabled={!previous.compatible || blocked}
             onClick={() => setDialog("revert")}
           >
-            {busyAction === "revert" ? <CircleNotch className="animate-spin" aria-hidden /> : null}
+            {busyAction === "revert" ? <CircleNotch className="animate-spin" aria-hidden="true" /> : null}
             {t("Desfazer a última troca (volta para {versao})").replace("{versao}", previous.version)}
           </Button>
         ) : null}
@@ -508,7 +510,7 @@ function PlatformBlock({
           disabled={blocked}
           onClick={() => setDialog("remove")}
         >
-          {busyAction === "remove" ? <CircleNotch className="animate-spin" aria-hidden /> : null}
+          {busyAction === "remove" ? <CircleNotch className="animate-spin" aria-hidden="true" /> : null}
           {t("Remover da instalação")}
         </Button>
       </div>

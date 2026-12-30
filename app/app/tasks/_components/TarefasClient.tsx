@@ -107,9 +107,14 @@ export function TarefasClient({
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 sm:p-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
+    <div
+      className={cn(
+        "mx-auto flex w-full flex-col gap-6",
+        modo === "quadro" ? "max-w-[1440px]" : "max-w-6xl",
+      )}
+    >
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight">{t("Tarefas")}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {t(
@@ -118,7 +123,7 @@ export function TarefasClient({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           {/* No QUADRO o filtro de situação não aparece: as colunas SÃO as
               situações, e filtrar por uma delas deixaria três colunas vazias
               ao lado da única escolhida. Os outros filtros continuam valendo. */}
@@ -129,7 +134,7 @@ export function TarefasClient({
             >
               <SelectTrigger
                 aria-label={t("Situação")}
-                className="h-11 w-[168px] text-xs lg:h-9"
+                className="h-11 w-[152px] text-xs lg:h-9"
                 data-testid="tarefas-filtro-situacao"
               >
                 <SelectValue />
@@ -145,7 +150,7 @@ export function TarefasClient({
           )}
 
           <Select value={responsavel} onValueChange={(v) => setResponsavel(v as FiltroDeResponsavel)}>
-            <SelectTrigger aria-label={t("Responsável")} className="h-11 w-[168px] text-xs lg:h-9" data-testid="tarefas-filtro-responsavel">
+            <SelectTrigger aria-label={t("Responsável")} className="h-11 w-[152px] text-xs lg:h-9" data-testid="tarefas-filtro-responsavel">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -165,7 +170,7 @@ export function TarefasClient({
           {/* Com um funil só não há o que escolher: o seletor aparece quando há dois ou mais. */}
           {funis.length > 1 && (
             <Select value={funil} onValueChange={setFunil}>
-              <SelectTrigger aria-label={t("Funil")} className="h-11 w-[168px] text-xs lg:h-9" data-testid="tarefas-filtro-funil">
+              <SelectTrigger aria-label={t("Funil")} className="h-11 w-[152px] text-xs lg:h-9" data-testid="tarefas-filtro-funil">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -189,13 +194,13 @@ export function TarefasClient({
               onClick={() => setModo("lista")}
               aria-pressed={modo === "lista"}
               className={cn(
-                "flex min-h-11 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors lg:min-h-0",
+                "flex min-h-11 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:min-h-0",
                 modo === "lista"
                   ? "bg-background text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              <ListChecks size={14} aria-hidden />
+              <ListChecks size={14} aria-hidden="true" />
               {t("Lista")}
             </button>
             <button
@@ -203,13 +208,13 @@ export function TarefasClient({
               onClick={() => setModo("calendario")}
               aria-pressed={modo === "calendario"}
               className={cn(
-                "flex min-h-11 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors lg:min-h-0",
+                "flex min-h-11 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:min-h-0",
                 modo === "calendario"
                   ? "bg-background text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              <CalendarBlank size={14} aria-hidden />
+              <CalendarBlank size={14} aria-hidden="true" />
               {t("Calendário")}
             </button>
             <button
@@ -218,13 +223,13 @@ export function TarefasClient({
               aria-pressed={modo === "quadro"}
               data-testid="tarefas-modo-quadro"
               className={cn(
-                "flex min-h-11 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors lg:min-h-0",
+                "flex min-h-11 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:min-h-0",
                 modo === "quadro"
                   ? "bg-background text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              <Kanban size={14} aria-hidden />
+              <Kanban size={14} aria-hidden="true" />
               {t("Quadro")}
             </button>
           </div>
@@ -236,13 +241,13 @@ export function TarefasClient({
             onClick={() => recarregar()}
             disabled={carregando}
           >
-            <ArrowsClockwise size={14} className={cn(carregando && "animate-spin")} aria-hidden />
+            <ArrowsClockwise size={14} className={cn(carregando && "animate-spin")} aria-hidden="true" />
             {t("Atualizar")}
           </Button>
 
           {podeEditar && (
             <Button size="sm" className="gap-1.5 text-xs md:h-9" onClick={() => abrirNova()}>
-              <Plus size={14} aria-hidden />
+              <Plus size={14} aria-hidden="true" />
               {t("Nova tarefa")}
             </Button>
           )}

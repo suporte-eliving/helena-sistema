@@ -50,7 +50,7 @@ export default async function MaterialPage({ params }: { params: Promise<{ id: s
 
   if (!leitura.ok) {
     return (
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-6">
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 md:p-2">
         <VoltarAoAcervo rotulo={t("Voltar ao acervo")} />
         <p className="text-sm text-error-fg" data-testid="material-erro">
           {t("Não consegui ler este material agora.")}
@@ -63,7 +63,7 @@ export default async function MaterialPage({ params }: { params: Promise<{ id: s
   const meta = TIPO_DE_FONTE_POR_ID.get(material.tipo);
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-6">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 md:p-2">
       <header className="space-y-2">
         <VoltarAoAcervo rotulo={t("Voltar ao acervo")} />
         <h1 className="text-2xl font-semibold tracking-tight" data-testid="material-nome">
@@ -80,13 +80,13 @@ export default async function MaterialPage({ params }: { params: Promise<{ id: s
                 key={`${i + 1}-${item.question}`}
                 className="rounded-lg border border-border bg-surface p-4"
               >
-                <p className="text-xs font-medium tracking-wide text-text-muted uppercase">
+                <p className="text-xs font-medium text-text-muted">
                   {t("Pergunta")}
                 </p>
                 <p className="mt-1 font-medium" data-testid={`material-pergunta-${i}`}>
                   {item.question}
                 </p>
-                <p className="mt-3 text-xs font-medium tracking-wide text-text-muted uppercase">
+                <p className="mt-3 text-xs font-medium text-text-muted">
                   {t("Resposta")}
                 </p>
                 <p
@@ -119,7 +119,7 @@ export default async function MaterialPage({ params }: { params: Promise<{ id: s
         ) : null}
 
         {material.truncado ? (
-          <p className="text-xs text-text-muted">
+          <p className="text-xs text-text-muted tabular-nums">
             {t("Mostrando os primeiros trechos de")} {material.total}.{" "}
             {t(
               "Uma tela não folheia mil pedaços — o restante está no acervo e o agente alcança todos.",
@@ -136,9 +136,9 @@ function VoltarAoAcervo({ rotulo }: { rotulo: string }) {
   return (
     <Link
       href="/app/ai/knowledge/sources"
-      className="inline-flex items-center gap-1 text-sm text-text-muted hover:text-foreground focus-visible:underline"
+      className="inline-flex items-center gap-1 self-start rounded-xs text-sm text-text-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <ArrowLeft className="h-4 w-4" aria-hidden />
+      <ArrowLeft className="h-4 w-4" aria-hidden="true" />
       {rotulo}
     </Link>
   );

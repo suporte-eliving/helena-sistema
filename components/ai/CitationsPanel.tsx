@@ -56,7 +56,7 @@ export function CitationsPanel({
                     {sourceLabel ? t(sourceLabel) : (c.source_type ?? t("Fonte"))}
                   </Badge>
                   {typeof c.score === "number" && (
-                    <span className="text-xs text-muted-foreground">
+                    <span className="text-xs text-muted-foreground tabular-nums">
                       {Math.round(c.score * 100)}%
                     </span>
                   )}
@@ -76,7 +76,7 @@ export function CitationsPanel({
             })
           )}
           {messageId && (
-            <p className="pt-2 text-[10px] text-muted-foreground">
+            <p className="pt-2 text-xs text-muted-foreground">
               message_id: {messageId}
             </p>
           )}

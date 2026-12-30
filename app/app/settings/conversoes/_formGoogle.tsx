@@ -167,9 +167,9 @@ export function FormularioDeConversoesGoogle({
               "Autorize o acesso à conta de anúncios do Google. Depois de autorizar, você informa aqui qual conta e qual ação de conversão recebem as vendas.",
             )}
           </p>
-          <a href={linkDeConexao}>
-            <Button type="button">{t("Conectar com Google")}</Button>
-          </a>
+          <Button asChild className="self-start">
+            <a href={linkDeConexao}>{t("Conectar com Google")}</a>
+          </Button>
         </div>
       </Card>
     );
@@ -185,19 +185,21 @@ export function FormularioDeConversoesGoogle({
               : "Integração anterior do Google Ads. Novas contas podem precisar autorizar a Data Manager API.",
           )}
         </p>
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-medium">{t("Google Ads")}</h3>
-          {api === "google_ads" && dataManagerConfigurado && (
-            <a
-              className="text-sm underline"
-              href="/api/v1/plataformas-de-anuncio/google/connect?api=data_manager"
-            >
-              {t("Autorizar nova integração do Google")}
+          <div className="flex flex-wrap items-center gap-3">
+            {api === "google_ads" && dataManagerConfigurado && (
+              <a
+                className="text-sm underline underline-offset-2"
+                href="/api/v1/plataformas-de-anuncio/google/connect?api=data_manager"
+              >
+                {t("Autorizar nova integração do Google")}
+              </a>
+            )}
+            <a href={linkDeConexao} className="text-xs underline underline-offset-2">
+              {t("Reconectar")}
             </a>
-          )}
-          <a href={linkDeConexao} className="text-xs underline underline-offset-2">
-            {t("Reconectar")}
-          </a>
+          </div>
         </div>
 
         <div className="flex flex-col gap-2">
@@ -208,8 +210,9 @@ export function FormularioDeConversoesGoogle({
             value={customerId}
             onChange={(e) => setCustomerId(e.target.value)}
             placeholder="123-456-7890"
+            aria-describedby="google_customer_id_hint"
           />
-          <p className="text-xs text-muted-foreground">
+          <p id="google_customer_id_hint" className="text-xs text-muted-foreground">
             {t("10 dígitos. Com ou sem hífen — tanto faz, a gente limpa.")}
           </p>
         </div>
@@ -222,25 +225,27 @@ export function FormularioDeConversoesGoogle({
             value={loginCustomerId}
             onChange={(e) => setLoginCustomerId(e.target.value)}
             placeholder="123-456-7890"
+            aria-describedby="google_login_customer_id_hint"
           />
-          <p className="text-xs text-muted-foreground">
+          <p id="google_login_customer_id_hint" className="text-xs text-muted-foreground">
             {t("Preencha só se você acessa a conta acima através de uma conta MCC/gerente.")}
           </p>
         </div>
 
-        <fieldset className="flex flex-col gap-4 rounded-md border p-4">
+        <fieldset className="flex flex-col gap-4 rounded-md border border-border bg-surface-elevated/30 p-4">
           <legend className="px-1 text-sm font-medium">{t("Venda (negócio ganho)")}</legend>
           <div className="flex flex-col gap-2">
             <Label htmlFor="google_conversion_action_id">
               {t("Ação de conversão da venda (ID)")}
             </Label>
-            <div className="flex gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row">
               <Input
                 id="google_conversion_action_id"
                 inputMode="numeric"
                 value={conversionActionId}
                 onChange={(e) => setConversionActionId(e.target.value.replace(/\D/g, ""))}
                 placeholder="123456789"
+                aria-describedby="google_conversion_action_id_hint"
               />
               <CriarAcaoNoGoogle
                 idioma={idioma}
@@ -251,7 +256,7 @@ export function FormularioDeConversoesGoogle({
                 onCriada={(id) => setConversionActionId(id)}
               />
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p id="google_conversion_action_id_hint" className="text-xs text-muted-foreground">
               {t(
                 "Recebe a compra quando o negócio é marcado como ganho. Deixe vazio se você só quer enviar etapas do funil.",
               )}
@@ -261,7 +266,7 @@ export function FormularioDeConversoesGoogle({
             <Label htmlFor="google_purchase_category">{t("Categoria da conversão")}</Label>
             <select
               id="google_purchase_category"
-              className="rounded-md border bg-background p-2 text-sm"
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               value={categoriaDaVenda}
               onChange={(e) => setCategoriaDaVenda(e.target.value as CategoriaDeConversao)}
             >
@@ -276,9 +281,10 @@ export function FormularioDeConversoesGoogle({
             <Label htmlFor="google_purchase_value_mode">{t("Valor do negócio")}</Label>
             <select
               id="google_purchase_value_mode"
-              className="rounded-md border bg-background p-2 text-sm"
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               value={modoDeValor}
               onChange={(e) => setModoDeValor(e.target.value as ModoDeValorDaVenda)}
+              aria-describedby="google_purchase_value_mode_hint"
             >
               {MODOS_DE_VALOR.map((m) => (
                 <option key={m.valor} value={m.valor}>
@@ -286,7 +292,7 @@ export function FormularioDeConversoesGoogle({
                 </option>
               ))}
             </select>
-            <p className="text-xs text-muted-foreground">
+            <p id="google_purchase_value_mode_hint" className="text-xs text-muted-foreground">
               {t(
                 "Com o valor, o Google pode otimizar por receita e não só por volume. Venda sem valor vai sem valor — nunca como zero.",
               )}
@@ -297,14 +303,16 @@ export function FormularioDeConversoesGoogle({
         <div className="flex items-start gap-3">
           <Switch
             id="google_send_hashed_phone"
+            aria-label={t("Enviar o telefone do contato criptografado")}
             checked={enviarTelefone}
             onCheckedChange={setEnviarTelefone}
+            aria-describedby="google_send_hashed_phone_hint"
           />
           <div>
             <Label htmlFor="google_send_hashed_phone">
               {t("Enviar o telefone do contato criptografado")}
             </Label>
-            <p className="text-xs text-muted-foreground">
+            <p id="google_send_hashed_phone_hint" className="text-xs text-muted-foreground">
               {t(
                 "O telefone vai em SHA-256, nunca em claro, e ajuda o Google a ligar a conversão a quem clicou no anúncio. É dado pessoal: ligue só se a sua política de privacidade cobre esse uso.",
               )}
@@ -313,7 +321,12 @@ export function FormularioDeConversoesGoogle({
         </div>
 
         <div className="flex items-center gap-3">
-          <Switch id="google_enabled" checked={habilitada} onCheckedChange={setHabilitada} />
+          <Switch
+            id="google_enabled"
+            aria-label={t("Enviar conversões para o Google Ads")}
+            checked={habilitada}
+            onCheckedChange={setHabilitada}
+          />
           <Label htmlFor="google_enabled">{t("Enviar conversões para o Google Ads")}</Label>
         </div>
 

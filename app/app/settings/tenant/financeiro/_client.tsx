@@ -151,10 +151,10 @@ export function CatalogoFinanceiro({
     id ? (contas.data?.find((c) => c.id === id)?.name ?? t("conta removida")) : null;
 
   return (
-    <div className="space-y-4" data-testid="catalogo-financeiro">
+    <div className="space-y-6" data-testid="catalogo-financeiro">
       {/* ─── contas ─────────────────────────────────────────────────── */}
-      <section className="space-y-3 rounded-xl border p-4">
-        <h2 className="font-semibold">{t("Contas")}</h2>
+      <section className="space-y-3 rounded-xl border border-border bg-surface p-5">
+        <h2 className="text-base font-semibold">{t("Contas")}</h2>
         <p className="text-sm text-text-muted">
           {t(
             "Onde o dinheiro fica. O saldo que aparece nos relatórios é sempre somado dos lançamentos — o valor aqui é só o ponto de partida.",
@@ -164,14 +164,14 @@ export function CatalogoFinanceiro({
           <div className="flex flex-wrap items-end gap-2">
             <input
               aria-label={t("Nome da conta")}
-              className="min-h-11 rounded-md border p-2"
+              className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               placeholder={t("Ex.: Caixa")}
               value={nomeConta}
               onChange={(e) => setNomeConta(e.target.value)}
             />
             <select
               aria-label={t("Tipo da conta")}
-              className="min-h-11 rounded-md border p-2"
+              className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               value={tipoConta}
               onChange={(e) => setTipoConta(e.target.value)}
             >
@@ -221,8 +221,8 @@ export function CatalogoFinanceiro({
       </section>
 
       {/* ─── formas de pagamento ────────────────────────────────────── */}
-      <section className="space-y-3 rounded-xl border p-4">
-        <h2 className="font-semibold">{t("Formas de pagamento")}</h2>
+      <section className="space-y-3 rounded-xl border border-border bg-surface p-5">
+        <h2 className="text-base font-semibold">{t("Formas de pagamento")}</h2>
         <p className="text-sm text-text-muted">
           {t(
             "Como o cliente paga. A conta escolhida aqui é onde esse dinheiro entra quando a comanda é fechada.",
@@ -232,14 +232,14 @@ export function CatalogoFinanceiro({
           <div className="flex flex-wrap items-end gap-2">
             <input
               aria-label={t("Nome da forma de pagamento")}
-              className="min-h-11 rounded-md border p-2"
+              className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               placeholder={t("Ex.: Pix")}
               value={nomeForma}
               onChange={(e) => setNomeForma(e.target.value)}
             />
             <select
               aria-label={t("Conta de destino")}
-              className="min-h-11 rounded-md border p-2"
+              className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               value={contaDaForma}
               onChange={(e) => setContaDaForma(e.target.value)}
             >
@@ -306,8 +306,8 @@ export function CatalogoFinanceiro({
       </section>
 
       {/* ─── plano de contas ────────────────────────────────────────── */}
-      <section className="space-y-3 rounded-xl border p-4">
-        <h2 className="font-semibold">{t("Plano de contas")}</h2>
+      <section className="space-y-3 rounded-xl border border-border bg-surface p-5">
+        <h2 className="text-base font-semibold">{t("Plano de contas")}</h2>
         <p className="text-sm text-text-muted">
           {t("Como cada lançamento é classificado. Entrada e saída são coisas diferentes.")}
         </p>
@@ -315,14 +315,14 @@ export function CatalogoFinanceiro({
           <div className="flex flex-wrap items-end gap-2">
             <input
               aria-label={t("Código do plano")}
-              className="min-h-11 w-28 rounded-md border p-2"
+              className="min-h-11 w-28 rounded-md border border-input bg-background px-3 py-2 text-sm tabular-nums text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               placeholder={t("Ex.: 1.01")}
               value={codigoPlano}
               onChange={(e) => setCodigoPlano(e.target.value)}
             />
             <input
               aria-label={t("Nome do plano de contas")}
-              className="min-h-11 rounded-md border p-2"
+              className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               placeholder={t("Ex.: Serviços")}
               value={nomePlano}
               onChange={(e) => setNomePlano(e.target.value)}
@@ -335,7 +335,7 @@ export function CatalogoFinanceiro({
             */}
             <select
               aria-label={t("Entrada ou saída")}
-              className="min-h-11 rounded-md border p-2"
+              className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               value={direcaoPlano}
               onChange={(e) => setDirecaoPlano(e.target.value as "in" | "out" | "")}
             >
@@ -345,7 +345,7 @@ export function CatalogoFinanceiro({
             </select>
             <select
               aria-label={t("Grupo do DRE")}
-              className="min-h-11 rounded-md border p-2"
+              className="min-h-11 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               value={grupoDrePlano}
               onChange={(e) => setGrupoDrePlano(e.target.value)}
             >
@@ -433,7 +433,7 @@ export function CatalogoFinanceiro({
 
       <Recorrencias
         recorrencias={recorrencias.data ?? []}
-        contas={(contas.data ?? []).map((c) => ({ id: c.id, name: c.name }))}
+        contas={(contas.data ?? []).filter((c) => c.currency)}
         planos={(planos.data ?? []).map((p) => ({
           id: p.id,
           code: p.code,
@@ -442,9 +442,17 @@ export function CatalogoFinanceiro({
         }))}
         podeEditar={podeEditar}
         carregando={recorrencias.isLoading}
-        onCriar={(corpo) => criar.mutate({ tipo: "recorrencias", corpo })}
+        carregandoContas={contas.isLoading}
+        erroLista={recorrencias.isError}
+        erroContas={contas.isError}
+        repetindo={recorrencias.isFetching || contas.isFetching}
+        onRepetir={() => {
+          if (recorrencias.isError) void recorrencias.refetch();
+          if (contas.isError) void contas.refetch();
+        }}
+        onCriar={(corpo) => criar.mutateAsync({ tipo: "recorrencias", corpo })}
         onEditar={(id, corpo, aoSalvar) =>
-          editar.mutate({ tipo: "recorrencias", id, corpo }, { onSuccess: aoSalvar })
+          editar.mutateAsync({ tipo: "recorrencias", id, corpo }).then(aoSalvar)
         }
         onInativar={(id) => inativar.mutate({ tipo: "recorrencias", id })}
       />
@@ -482,10 +490,10 @@ function Lista<T extends { id: string }>({
   if (carregando) return <p>{t("Carregando…")}</p>;
   if (itens.length === 0) return <p className="text-sm text-text-muted">{vazio}</p>;
   return (
-    <ul className="space-y-1">
+    <ul className="divide-y divide-border">
       {itens.map((i) => (
-        <li key={i.id} className="flex items-center justify-between gap-2 text-sm">
-          <span>{rotulo(i)}</span>
+        <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm first:pt-0 last:pb-0">
+          <span className="tabular-nums">{rotulo(i)}</span>
           {podeEditar ? (
             <span className="flex items-center gap-1">
               {aoEditar ? (

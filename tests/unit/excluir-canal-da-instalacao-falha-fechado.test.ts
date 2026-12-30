@@ -42,16 +42,22 @@ vi.mock("@/lib/channels/connect", async (original) => ({
   desfazerNoProvedor: h.desfazer,
 }));
 // As contagens do impacto: canal virgem, então a saída é o hard delete. A
-// escrita pelo service role fica registrada com o prefixo `admin:`.
+// leitura da sessão via service role (hardening de `meta_token_encrypted` na
+// 9230) usa `.maybeSingle()`; a escrita pelo service role fica registrada com o
+// prefixo `admin:`.
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
-    from() {
+    from(tabela?: string) {
       let op = "select";
       const q = {
         select: () => q,
         eq: () => q,
         update: () => ((op = "update"), q),
         delete: () => ((op = "delete"), q),
+        maybeSingle: async () => ({
+          data: tabela === "channel_sessions" ? h.sessao : null,
+          error: null,
+        }),
         then: (ok: (r: unknown) => unknown) => {
           if (op !== "select") h.escritas.push(`admin:${op}`);
           return Promise.resolve({ count: 0, data: null, error: null }).then(ok);

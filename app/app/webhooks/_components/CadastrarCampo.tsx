@@ -179,9 +179,11 @@ export function CadastrarCampo({
         />
       </div>
       <div className="space-y-1">
-        <Label className="text-xs text-muted-foreground">{t("Tipo")}</Label>
+        <Label className="text-xs text-muted-foreground" htmlFor={`tipo-${chave}`}>
+          {t("Tipo")}
+        </Label>
         <Select value={tipo} onValueChange={(v) => setTipo(v as TipoCadastravel)}>
-          <SelectTrigger>
+          <SelectTrigger id={`tipo-${chave}`}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

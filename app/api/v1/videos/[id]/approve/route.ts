@@ -11,6 +11,12 @@ import { validarContasPublicacaoDaOrg } from "@/lib/channels/social/publicacao";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { CONFERIR_ENVIO } from "@/lib/video-approval/confirmacao";
+import { videosAConferir } from "@/lib/video-approval/conferir-reenvio";
+import { baixarArquivoDriveParaTemporario, podeRevisarNovaVersao } from "@/lib/video-approval/google-drive";
+import { ABRIR_REVISAO, PRESERVAR_PARCIAL, REVISAR_ARQUIVO, requerConferenciaDoDrive, requerRevisaoIndividual, versaoDoDrive } from "@/lib/video-approval/versao-do-drive";
+import { confereAprovacao } from "@/lib/video-approval/recibo-da-grade";
+import { motivoDaPausaDeVideos } from "@/lib/video-approval/fila-de-videos";
 import { publicarVideoDaFila } from "@/lib/video-approval/publisher";
 import {
   calcularProximosHorariosDaGrade,
@@ -27,6 +33,10 @@ import {
 export const dynamic = "force-dynamic";
 
 const uuidSchema = z.string().uuid();
+const conferirDriveSchema = z.object({
+  mode: z.literal("review_drive"),
+  expectedUpdatedAt: z.string().datetime({ offset: true }),
+}).strict();
 
 function inicioDoDiaNoFusoIso(agora: Date, timezone: string): string {
   try {
@@ -91,8 +101,71 @@ export async function POST(req: NextRequest, context: RouteContext) {
     return fail("validation_failed", "Identificador de vídeo inválido.", 400, { requestId });
   }
 
-  const rawBody = await req.json().catch(() => ({}));
-  const parsed = approveVideoSchema.safeParse(rawBody ?? {});
+  const rawBody = await req.json().catch(() => null);
+
+  // A conferência é uma ação distinta. Nunca delegar para uma aprovação
+  // padrão se o corpo estiver incompleto, nem disparar por uma nova tentativa.
+  if (rawBody?.mode === "review_drive") {
+    const leitura = conferirDriveSchema.safeParse(rawBody);
+    if (!leitura.success) {
+      return fail("validation_failed", "Informe a versão do vídeo a conferir.", 422, { requestId });
+    }
+    const orgId = authz.org.orgId;
+    const admin = createAdminClient();
+    const { data, error } = await admin.from("social_video_queue")
+      .select("id, organization_id, drive_file_id, drive_md5, status, last_error, published_at, updated_at")
+      .eq("id", id).eq("organization_id", orgId).maybeSingle();
+    if (error) return fail("internal_error", "Não foi possível consultar o vídeo.", 500, { requestId });
+    if (!data || data.id !== id || data.organization_id !== orgId) {
+      return fail("not_found", "Vídeo não encontrado nesta organização.", 404, { requestId });
+    }
+    if (!data.drive_file_id || data.updated_at !== leitura.data.expectedUpdatedAt ||
+        !["pending_approval", "approved", "scheduled", "failed", "rejected"].includes(data.status) ||
+        !requerConferenciaDoDrive(data)) {
+      return fail("state_conflict", "O vídeo mudou. Atualize a fila antes de continuar.", 409, { requestId });
+    }
+    if (!await podeRevisarNovaVersao(admin, orgId, data)) {
+      return fail("state_conflict", PRESERVAR_PARCIAL, 409, { requestId });
+    }
+
+    let md5: string | null;
+    let tamanho: number;
+    try {
+      const arquivo = await baixarArquivoDriveParaTemporario(admin, orgId, data.drive_file_id);
+      try {
+        md5 = versaoDoDrive(arquivo.md5);
+        tamanho = arquivo.sizeBytes;
+      } finally {
+        await arquivo.cleanup();
+      }
+    } catch {
+      return fail("upstream_unavailable", "Não foi possível conferir o vídeo no Drive.", 502, { requestId });
+    }
+    if (!md5 || !Number.isSafeInteger(tamanho) || tamanho <= 0) {
+      return fail("upstream_unavailable", "Não foi possível conferir o vídeo no Drive.", 502, { requestId });
+    }
+
+    const { data: salvo, error: erro } = await admin.from("social_video_queue")
+      .update({
+        status: "pending_approval", drive_md5: md5, size_bytes: tamanho, last_error: REVISAR_ARQUIVO,
+        approved_by: null, approved_at: null, scheduled_for: null, rejected_reason: null,
+        retry_count: 0, next_retry_at: null, updated_at: new Date().toISOString(),
+      })
+      .eq("id", id).eq("organization_id", orgId).eq("drive_file_id", data.drive_file_id)
+      .eq("status", data.status).eq("updated_at", data.updated_at)
+      .select("id, organization_id, drive_md5, status, updated_at").maybeSingle();
+    if (erro) return fail("internal_error", "Não foi possível confirmar a alteração. Atualize a fila.", 500, { requestId });
+    if (!salvo || salvo.id !== id || salvo.organization_id !== orgId || salvo.status !== "pending_approval" ||
+        salvo.drive_md5 !== md5 || !salvo.updated_at || salvo.updated_at === data.updated_at) {
+      return fail("state_conflict", "O vídeo mudou. Atualize a fila antes de continuar.", 409, { requestId });
+    }
+    await audit({
+      action: "video_approval.drive_synced", actorUserId: authz.user.id, organizationId: orgId,
+      resourceType: "social_video_queue", resourceId: id, requestId, metadata: { mode: "review_drive" },
+    });
+    return ok({ reviewed: true, id, organizationId: orgId, status: salvo.status, updatedAt: salvo.updated_at }, { requestId });
+  }
+  const parsed = approveVideoSchema.safeParse(rawBody);
   if (!parsed.success) {
     return fail("validation_failed", "Dados de aprovação inválidos.", 422, {
       requestId,
@@ -101,6 +174,11 @@ export async function POST(req: NextRequest, context: RouteContext) {
   }
 
   const input = parsed.data;
+  // Os três modos de aprovação entram na fila. Não acumular autorizações
+  // durante a pausa para que não disparem quando ela terminar.
+  const pausa = motivoDaPausaDeVideos();
+  if (pausa) return fail("state_conflict", pausa, 409, { requestId });
+
   const admin = createAdminClient();
 
   const [{ data: videoRow, error: videoError }, { data: sourceRow, error: sourceError }] =
@@ -137,6 +215,12 @@ export async function POST(req: NextRequest, context: RouteContext) {
   }
 
   const video = videoRow as SocialVideoQueueRecord;
+  if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== video.updated_at) {
+    return fail("state_conflict", "O vídeo mudou. Atualize a fila e confira a aprovação.", 409, { requestId });
+  }
+  if (video.status === "published") {
+    return fail("state_conflict", "Este vídeo já foi publicado.", 409, { requestId });
+  }
   if (video.status === "publishing") {
     return fail(
       "state_conflict",
@@ -145,6 +229,16 @@ export async function POST(req: NextRequest, context: RouteContext) {
       { requestId },
     );
   }
+  const aConferir = await videosAConferir(admin, authz.org.orgId, [video]);
+  if (!aConferir) {
+    return fail("internal_error", "Não foi possível conferir os envios anteriores.", 500, { requestId });
+  }
+  if (aConferir.has(id)) return fail("state_conflict", CONFERIR_ENVIO, 409, { requestId });
+
+  if (requerConferenciaDoDrive(video) || (requerRevisaoIndividual(video) && !input.expectedUpdatedAt)) {
+    return fail("state_conflict", ABRIR_REVISAO, 409, { requestId });
+  }
+
   const defaultTargets = Array.isArray(sourceRow?.default_targets)
     ? (sourceRow.default_targets as VideoTargetAccount[])
     : [];
@@ -223,6 +317,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
     updated_at: nowIso,
   };
 
+  if (input.title !== undefined) baseUpdates.title = input.title;
   if (input.captionInstagram !== undefined) {
     baseUpdates.caption_instagram = input.captionInstagram;
   }
@@ -284,10 +379,12 @@ export async function POST(req: NextRequest, context: RouteContext) {
       })
       .eq("id", id)
       .eq("organization_id", authz.org.orgId)
+      .eq("status", video.status)
+      .eq("updated_at", video.updated_at)
       .select("*")
-      .single();
+      .maybeSingle();
 
-    if (updateError || !updated) {
+    if (updateError) {
       logger.error("video_approval.approve: erro ao agendar manualmente", {
         requestId,
         organizationId: authz.org.orgId,
@@ -295,6 +392,10 @@ export async function POST(req: NextRequest, context: RouteContext) {
         error: updateError?.message,
       });
       return fail("internal_error", "Não foi possível agendar o vídeo.", 500, { requestId });
+    }
+
+    if (!confereAprovacao(updated, authz.org.orgId, id, input.mode, input.scheduledFor)) {
+      return fail("state_conflict", "O vídeo mudou. Atualize a fila e confira a aprovação.", 409, { requestId });
     }
 
     await audit({
@@ -391,10 +492,12 @@ export async function POST(req: NextRequest, context: RouteContext) {
       })
       .eq("id", id)
       .eq("organization_id", authz.org.orgId)
+      .eq("status", video.status)
+      .eq("updated_at", video.updated_at)
       .select("*")
-      .single();
+      .maybeSingle();
 
-    if (updateError || !updated) {
+    if (updateError) {
       logger.error("video_approval.approve: erro ao salvar agendamento na grade", {
         requestId,
         organizationId: authz.org.orgId,
@@ -404,6 +507,10 @@ export async function POST(req: NextRequest, context: RouteContext) {
       return fail("internal_error", "Não foi possível agendar o vídeo na grade.", 500, {
         requestId,
       });
+    }
+
+    if (!confereAprovacao(updated, authz.org.orgId, id, input.mode, nextSlot)) {
+      return fail("state_conflict", "O vídeo mudou. Atualize a fila e confira a aprovação.", 409, { requestId });
     }
 
     await audit({
@@ -425,7 +532,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
   }
 
   // mode === "immediate"
-  const { error: approveImmediateError } = await admin
+  const { data: aprovado, error: approveImmediateError } = await admin
     .from("social_video_queue")
     .update({
       ...baseUpdates,
@@ -434,7 +541,11 @@ export async function POST(req: NextRequest, context: RouteContext) {
       scheduled_for: nowIso,
     })
     .eq("id", id)
-    .eq("organization_id", authz.org.orgId);
+    .eq("organization_id", authz.org.orgId)
+    .eq("status", video.status)
+    .eq("updated_at", video.updated_at)
+    .select("id")
+    .maybeSingle();
 
   if (approveImmediateError) {
     logger.error("video_approval.approve: erro ao aprovar publicacao imediata", {
@@ -446,6 +557,10 @@ export async function POST(req: NextRequest, context: RouteContext) {
     return fail("internal_error", "Não foi possível aprovar o vídeo para publicação imediata.", 500, {
       requestId,
     });
+  }
+
+  if (aprovado?.id !== id) {
+    return fail("state_conflict", "O vídeo mudou. Atualize a fila e confira a aprovação.", 409, { requestId });
   }
 
   await audit({
@@ -465,7 +580,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
 
   const publishResult = await publicarVideoDaFila(admin, authz.org.orgId, id);
 
-  if (publishResult.ok) {
+  if (publishResult.ok && publishResult.videoId === id && publishResult.status === "published") {
     await audit({
       action: "video_approval.published",
       actorUserId: authz.user.id,

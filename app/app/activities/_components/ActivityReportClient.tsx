@@ -36,7 +36,7 @@ const PERIODOS = [7, 30, 90] as const;
 function MarcadorDeAtor({ forma }: { forma: LinhaDeAtor["forma"] }) {
   return (
     <span
-      aria-hidden
+      aria-hidden="true"
       className={cn(
         "h-2 w-2 shrink-0",
         forma === "filled" && "rounded-full bg-accent",
@@ -58,7 +58,7 @@ function BarraDeLinha({ fatia }: { fatia: number }) {
   return (
     <div className="h-2 w-full overflow-hidden rounded-full bg-surface-elevated">
       <div
-        className="h-full rounded-full bg-accent transition-[width] duration-300"
+        className="h-full rounded-full bg-accent transition-[width] duration-200 ease-out"
         style={{ width: `${clamped}%` }}
       />
     </div>
@@ -108,7 +108,7 @@ function SerieDiaria({ dias }: { dias: LinhaDoDia[] }) {
             >
               <div
                 className={cn(
-                  "w-full max-w-[36px] origin-bottom rounded-t-sm transition-[background-color,transform] duration-150 group-hover:scale-y-[1.04]",
+                  "w-full max-w-[36px] origin-bottom rounded-t-sm transition-[background-color,transform] duration-150 ease-out group-hover:scale-y-[1.04]",
                   ehPico
                     ? "bg-accent shadow-xs ring-1 ring-accent/25"
                     : d.quantidade > 0
@@ -122,7 +122,7 @@ function SerieDiaria({ dias }: { dias: LinhaDoDia[] }) {
               />
               <span
                 className={cn(
-                  "h-3.5 text-[10px] leading-none tabular-nums",
+                  "h-4 text-[11px] leading-none tabular-nums",
                   ehPico ? "font-semibold text-text" : "text-text-muted",
                 )}
               >
@@ -131,7 +131,7 @@ function SerieDiaria({ dias }: { dias: LinhaDoDia[] }) {
               {/* O número do dia, escrito. Com mouse ele mora no `title` da barra
                   (passar o cursor mostra); no dedo não há hover, e a altura da
                   barra sozinha não diz quanto foi. */}
-              <span className="h-3.5 text-[10px] leading-none font-medium tabular-nums text-text [@media(hover:hover)]:sr-only">
+              <span className="h-4 text-[11px] leading-none font-medium tabular-nums text-text [@media(hover:hover)]:sr-only">
                 {d.quantidade}
               </span>
             </div>
@@ -242,7 +242,7 @@ export function ActivityReportClient() {
     return (
       <div className="flex flex-col gap-6">
         {seletor}
-        <p className="text-sm text-destructive">{t("Erro ao carregar o relatório.")}</p>
+        <p role="alert" className="text-sm text-error-fg">{t("Erro ao carregar o relatório.")}</p>
       </div>
     );
   }
@@ -334,21 +334,21 @@ export function ActivityReportClient() {
               <div className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full bg-surface-elevated">
                 {resumo.pessoas > 0 && (
                   <div
-                    className="h-full rounded-l-full bg-accent transition-[width] duration-300 first:rounded-l-full last:rounded-r-full"
+                    className="h-full rounded-l-full bg-accent transition-[width] duration-200 ease-out first:rounded-l-full last:rounded-r-full"
                     style={{ width: `${(resumo.pessoas / total) * 100}%` }}
                     title={`${t("A equipe")}: ${resumo.pessoas} (${pctPessoas}%)`}
                   />
                 )}
                 {resumo.agentes > 0 && (
                   <div
-                    className="h-full bg-accent/55 transition-[width] duration-300 first:rounded-l-full last:rounded-r-full"
+                    className="h-full bg-accent/55 transition-[width] duration-200 ease-out first:rounded-l-full last:rounded-r-full"
                     style={{ width: `${(resumo.agentes / total) * 100}%` }}
                     title={`${t("Os agentes")}: ${resumo.agentes} (${pctAgentes}%)`}
                   />
                 )}
                 {resumo.automatico > 0 && (
                   <div
-                    className="h-full rounded-r-full bg-border-strong transition-[width] duration-300 first:rounded-l-full last:rounded-r-full"
+                    className="h-full rounded-r-full bg-border-strong transition-[width] duration-200 ease-out first:rounded-l-full last:rounded-r-full"
                     style={{ width: `${(resumo.automatico / total) * 100}%` }}
                     title={`${t("Automático")}: ${resumo.automatico} (${pctAutomatico}%)`}
                   />
@@ -409,7 +409,7 @@ export function ActivityReportClient() {
               {atividades.map((i: LinhaDeAtividade) => (
                 <li
                   key={i.id}
-                  className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 rounded-lg border border-border/80 bg-surface px-3 py-2.5 text-sm transition-colors duration-150 hover:border-border-strong hover:bg-surface-elevated/40"
+                  className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 rounded-lg border border-border/80 bg-surface px-3 py-2.5 text-sm transition-colors duration-150 ease-out hover:border-border-strong hover:bg-surface-elevated/40"
                 >
                   <span className="shrink-0 tabular-nums text-xs text-text-muted">
                     {quandoLegivel(i.quando, "pt-BR")}
@@ -422,7 +422,7 @@ export function ActivityReportClient() {
                   {i.negocioId && (
                     <Link
                       href={`/app/leads/${i.negocioId}`}
-                      className="text-xs font-medium text-accent underline underline-offset-2 transition-colors hover:text-accent/80 max-md:inline-flex max-md:min-h-11 max-md:items-center"
+                      className="text-xs font-medium text-accent underline underline-offset-2 transition-colors duration-150 ease-out hover:text-accent-hover max-md:inline-flex max-md:min-h-11 max-md:items-center"
                     >
                       {i.negocioTitulo ?? `${t(vocabulario.deal)} ${i.negocioId.slice(0, 8)}`}
                     </Link>
@@ -469,7 +469,7 @@ function CartaoDeOrigem({
   return (
     <Card
       data-testid={`origem-${forma}`}
-      className="group relative overflow-hidden border-border bg-surface shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-border-strong hover:shadow-sm"
+      className="group relative overflow-hidden border-border bg-surface shadow-xs transition-[border-color,box-shadow] duration-150 ease-out hover:border-border-strong hover:shadow-sm"
     >
       <CardContent className="flex flex-col gap-2.5 p-4">
         <div className="flex items-center justify-between gap-2">
@@ -489,7 +489,7 @@ function CartaoDeOrigem({
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-elevated">
           <div
             className={cn(
-              "h-full rounded-full transition-[width] duration-300",
+              "h-full rounded-full transition-[width] duration-200 ease-out",
               COR_BARRA_ORIGEM[forma],
             )}
             style={{ width: `${fatia}%` }}
@@ -521,7 +521,7 @@ function LinhaComBarra({
         </span>
         <span className="flex shrink-0 items-center gap-2 tabular-nums">
           <span className="font-semibold text-text">{quantidade}</span>
-          <span className="rounded bg-surface-elevated px-1.5 py-0.5 text-[11px] font-medium text-text-muted">
+          <span className="rounded-sm bg-surface-elevated px-1.5 py-0.5 text-[11px] font-medium text-text-muted">
             {percentual}%
           </span>
         </span>

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
@@ -23,8 +23,10 @@ import { logger } from "@/lib/logger";
 import { MediaTooLargeError } from "@/lib/messaging/media/types";
 import { decryptWebhookSecret, encryptWebhookSecret } from "@/lib/webhooks/secrets";
 
+import { CONFERIR_ENVIO } from "./confirmacao";
 import { extrairCodigoBaseDoArquivo } from "./schedule";
 import { MAX_SOCIAL_VIDEO_BYTES } from "./types";
+import { REVISAR_ARQUIVO, versaoDoDrive } from "./versao-do-drive";
 
 export const CAMINHO_CALLBACK_DRIVE = "/api/v1/videos/drive/callback";
 
@@ -94,7 +96,10 @@ interface DriveFileEntry {
 }
 
 interface ExistingQueueRow {
+  last_error: string | null;
+  published_at: string | null;
   id: string;
+  updated_at: string;
   drive_file_id: string;
   drive_file_name?: string | null;
   drive_md5?: string | null;
@@ -131,6 +136,7 @@ export interface BufferArquivoDrive {
 }
 
 export interface ArquivoTemporarioDrive {
+  md5: string;
   filePath: string;
   contentType: string;
   sizeBytes: number;
@@ -809,6 +815,24 @@ async function executarComConcorrencia<T, R>(
   return resultados;
 }
 
+// Só mude a referência depois de conferir todos os destinos. A comparação de
+// status e updated_at na escrita impede tomar a vez de um publicador concorrente.
+export async function podeRevisarNovaVersao(
+  admin: SupabaseClient, orgId: string,
+  video: Pick<ExistingQueueRow, "id" | "published_at" | "last_error">,
+) {
+  if (video.published_at || video.last_error?.startsWith(CONFERIR_ENVIO)) return false;
+  const { data, error, count } = await admin.from("social_publish_jobs")
+    .select("organization_id, video_id, status, error_message, external_post_id, permalink, published_at, submitted_at", { count: "exact" })
+    .eq("organization_id", orgId)
+    .eq("video_id", video.id);
+  return !error && data && count === data.length && data.every((item) =>
+    item.organization_id === orgId && item.video_id === video.id &&
+    (item.status === "queued" || item.status === "failed") &&
+    !item.submitted_at && !item.published_at && !item.external_post_id && !item.permalink &&
+    !item.error_message?.startsWith(CONFERIR_ENVIO));
+}
+
 async function carregarFilaExistentePaginada(
   admin: SupabaseClient,
   orgId: string,
@@ -820,7 +844,7 @@ async function carregarFilaExistentePaginada(
     const { data, error } = await admin
       .from("social_video_queue")
       .select(
-        "id, drive_file_id, drive_file_name, drive_md5, drive_web_view_link, drive_thumbnail_link, size_bytes, drive_srt_file_id, drive_caption_file_id, character_name, status, caption_instagram, caption_tiktok, srt_content",
+        "id, updated_at, drive_file_id, drive_file_name, drive_md5, drive_web_view_link, drive_thumbnail_link, size_bytes, drive_srt_file_id, drive_caption_file_id, character_name, status, published_at, last_error, caption_instagram, caption_tiktok, srt_content",
       )
       .eq("organization_id", orgId)
       .order("created_at", { ascending: true })
@@ -972,13 +996,17 @@ export async function sincronizarPastaDrive(
         continue;
       }
 
+      // Não mude a versão reservada para envio nem a referência do histórico.
+      if (!existente.updated_at || existente.published_at || existente.status === "publishing" ||
+          existente.status === "published" || existente.last_error?.startsWith(CONFERIR_ENVIO)) continue;
       const sizeBytes = parseSizeBytes(grupo.video.size);
       const captionSize = parseSizeBytes(grupo.caption?.size);
       const srtSize = parseSizeBytes(grupo.srt?.size);
 
+      const novaVersao = versaoDoDrive(grupo.video.md5Checksum);
       const metadadosAlterados =
         (existente.drive_file_name ?? null) !== grupo.video.name ||
-        (existente.drive_md5 ?? null) !== (grupo.video.md5Checksum ?? null) ||
+        (novaVersao !== null && versaoDoDrive(existente.drive_md5) !== novaVersao) ||
         (existente.drive_web_view_link ?? null) !== (grupo.video.webViewLink ?? null) ||
         (existente.drive_thumbnail_link ?? null) !== (grupo.video.thumbnailLink ?? null) ||
         normalizarSizeBytesExistente(existente.size_bytes) !== sizeBytes ||
@@ -1041,7 +1069,7 @@ export async function sincronizarPastaDrive(
             source_id: fonte.id,
             drive_file_id: grupo.video.id,
             drive_file_name: grupo.video.name,
-            drive_md5: grupo.video.md5Checksum ?? null,
+            drive_md5: versaoDoDrive(grupo.video.md5Checksum),
             drive_web_view_link: grupo.video.webViewLink ?? null,
             drive_thumbnail_link: grupo.video.thumbnailLink ?? null,
             size_bytes: sizeBytes,
@@ -1099,10 +1127,23 @@ export async function sincronizarPastaDrive(
           return;
         }
 
-        // Atualiza apenas metadados do Drive para não sobrescrever vídeos já decididos/editados.
+        // Uma listagem incompleta não deve apagar a referência já conferida.
+        const atual = versaoDoDrive(grupo.video.md5Checksum);
+        const mudou = atual !== null && atual !== versaoDoDrive(existente.drive_md5);
+        const revisar = mudou && ["approved", "scheduled", "failed"].includes(existente.status);
+        if (revisar && !await podeRevisarNovaVersao(admin, orgId, existente)) return;
         const patch: Record<string, unknown> = {
           drive_file_name: grupo.video.name,
-          drive_md5: grupo.video.md5Checksum ?? null,
+          ...(mudou ? { drive_md5: atual } : {}),
+          ...(revisar ? {
+            status: "pending_approval",
+            scheduled_for: null,
+            approved_at: null,
+            approved_by: null,
+            next_retry_at: null,
+            retry_count: 0,
+            last_error: REVISAR_ARQUIVO,
+          } : {}),
           drive_web_view_link: grupo.video.webViewLink ?? null,
           drive_thumbnail_link: grupo.video.thumbnailLink ?? null,
           size_bytes: sizeBytes,
@@ -1119,11 +1160,14 @@ export async function sincronizarPastaDrive(
           patch.srt_content = srt;
         }
 
-        const { error: updErr } = await admin
+        const { data: recibo, error: updErr } = await admin
           .from("social_video_queue")
           .update(patch)
           .eq("id", existente.id)
-          .eq("organization_id", orgId);
+          .eq("organization_id", orgId)
+          .eq("status", existente.status)
+          .eq("updated_at", existente.updated_at)
+          .select("id").maybeSingle();
 
         if (updErr) {
           logger.warn("[video-approval-drive] falha ao atualizar metadados de vídeo existente", {
@@ -1131,7 +1175,7 @@ export async function sincronizarPastaDrive(
             videoId: existente.id,
             error: updErr.message,
           });
-        } else {
+        } else if (recibo?.id === existente.id) {
           atualizados += 1;
         }
       },
@@ -1231,7 +1275,8 @@ async function escreverStreamEmArquivoLimitado(
   resposta: Response,
   filePath: string,
   maxBytes: number,
-): Promise<number> {
+): Promise<{ sizeBytes: number; md5: string }> {
+  const hash = createHash("md5");
   const contentLength = Number(resposta.headers.get("content-length") ?? "");
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
     await resposta.body?.cancel().catch(() => undefined);
@@ -1243,8 +1288,9 @@ async function escreverStreamEmArquivoLimitado(
     if (arr.byteLength > maxBytes) {
       throw new VideoTooLargeError(maxBytes);
     }
-    await fsp.writeFile(filePath, Buffer.from(arr));
-    return arr.byteLength;
+    const conteudo = Buffer.from(arr);
+    await fsp.writeFile(filePath, conteudo, { flag: "wx" });
+    return { sizeBytes: arr.byteLength, md5: hash.update(conteudo).digest("hex") };
   }
 
   const reader = resposta.body.getReader();
@@ -1283,6 +1329,7 @@ async function escreverStreamEmArquivoLimitado(
         throw new VideoTooLargeError(maxBytes);
       }
 
+      hash.update(value);
       const ok = ws.write(value);
       if (!ok) {
         await new Promise<void>((resolve, reject) => {
@@ -1302,7 +1349,7 @@ async function escreverStreamEmArquivoLimitado(
 
     if (writeError) throw writeError;
     await fecharStream(false);
-    return total;
+    return { sizeBytes: total, md5: hash.digest("hex") };
   } catch (err) {
     await reader.cancel().catch(() => undefined);
     await fecharStream(true).catch(() => undefined);
@@ -1341,7 +1388,7 @@ export async function baixarArquivoDriveParaTemporario(
   }
 
   const filePath = path.join(os.tmpdir(), `helena-social-video-${randomUUID()}.tmp`);
-  const sizeBytes = await escreverStreamEmArquivoLimitado(resposta, filePath, maxBytes);
+  const { sizeBytes, md5 } = await escreverStreamEmArquivoLimitado(resposta, filePath, maxBytes);
   const contentType = resposta.headers.get("content-type")?.split(";")[0]?.trim() || "video/mp4";
 
   let cleaned = false;
@@ -1355,6 +1402,7 @@ export async function baixarArquivoDriveParaTemporario(
     filePath,
     contentType,
     sizeBytes,
+    md5,
     cleanup,
   };
 }

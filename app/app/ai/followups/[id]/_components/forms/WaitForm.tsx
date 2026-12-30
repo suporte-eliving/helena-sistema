@@ -110,6 +110,7 @@ export function WaitForm({
             id="wait-duration"
             type="number"
             min={5}
+            className="tabular-nums"
             value={durationMin}
             onChange={(e) => {
               const v = Number(e.target.value);
@@ -134,6 +135,7 @@ export function WaitForm({
                 id="wait-min"
                 type="number"
                 min={5}
+                className="tabular-nums"
                 value={minMin}
                 onChange={(e) => {
                   const v = Number(e.target.value);
@@ -148,6 +150,7 @@ export function WaitForm({
                 id="wait-max"
                 type="number"
                 min={5}
+                className="tabular-nums"
                 value={maxMin}
                 onChange={(e) => {
                   const v = Number(e.target.value);
@@ -171,7 +174,7 @@ export function WaitForm({
           </div>
         </>
       )}
-      {error && <p className="text-xs text-error-fg">{error}</p>}
+      {error && <p role="alert" className="text-xs text-error-fg">{error}</p>}
     </div>
   );
 }

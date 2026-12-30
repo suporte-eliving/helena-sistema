@@ -20,8 +20,10 @@ import type { NextRequest } from "next/server";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { recusaNoFechamento, reciboDeFechamento } from "@/lib/financeiro/recibo-de-comanda";
 import { requireRole } from "@/lib/auth/require-role";
 import { finalizarSchema } from "@/lib/financeiro/comanda";
+import { recusaDoProduto } from "@/lib/financeiro/produto-da-comanda";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -46,9 +48,14 @@ function traduzirErro(mensagem: string): { code: string; status: number; texto: 
   if (mensagem.includes("comanda_nao_encontrada")) {
     return { code: "not_found", status: 404, texto: "Comanda não encontrada." };
   }
+  if (mensagem === "comanda_estornada") {
+    return { code: "conflict", status: 409, texto: "A comanda já foi estornada e não pode ser finalizada novamente." };
+  }
   if (mensagem.includes("comanda_cancelada")) {
     return { code: "conflict", status: 409, texto: "Comanda cancelada não pode ser finalizada." };
   }
+  const recusa = recusaNoFechamento(mensagem);
+  if (recusa) return { code: "validation_failed", status: 422, texto: recusa.texto };
   if (mensagem.includes("forma_sem_conta")) {
     return {
       code: "validation_failed",
@@ -94,19 +101,24 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   });
 
   if (error) {
-    const traduzido = traduzirErro(error.message);
+    const traduzido = recusaDoProduto(error.message) ?? traduzirErro(error.message);
     if (traduzido) {
-      return fail(traduzido.code as never, traduzido.texto, traduzido.status as never, { requestId });
+      return fail(traduzido.code, traduzido.texto, traduzido.status, { requestId });
     }
-    return fail("internal_error", error.message, 500, { requestId });
+    return fail("internal_error", "Não foi possível confirmar o fechamento. Confira a comanda e o caixa antes de repetir.", 500, { requestId });
   }
 
-  const desfecho = (data ?? {}) as { sale_id?: string; ja_finalizada?: boolean };
+  const desfecho = reciboDeFechamento(data, id);
+  if (!desfecho) {
+    return fail("unavailable", "Não foi possível confirmar o fechamento. Confira a comanda e o caixa antes de repetir.", 503, { requestId });
+  }
 
   // Auditar a chamada REPETIDA seria contar duas vezes o mesmo faturamento para
   // quem for ler o audit depois. A função diz qual das duas aconteceu.
   if (!desfecho.ja_finalizada) {
     await audit({
+      organizationId: authz.org.orgId,
+      actorUserId: authz.user.id,
       action: "comanda.finalizada",
       resourceType: "sale",
       resourceId: id,
@@ -114,6 +126,7 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
       metadata: {
         payment_method_id: lido.data.payment_method_id,
         loyalty_points: lido.data.loyalty_points,
+        ...(desfecho.stock_debited !== undefined ? { stock_debited: desfecho.stock_debited } : {}),
       },
     });
   }

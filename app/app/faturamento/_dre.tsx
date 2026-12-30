@@ -1,5 +1,6 @@
 "use client";
 
+import type { PendenciasDre } from "@/lib/financeiro/gerencial";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -25,7 +26,7 @@ import {
 } from "@/components/charts";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
-import { apiClient } from "@/lib/api/client";
+import { apiDoFaturamento } from "./_api";
 import { blocosPorMoedaGenerico, type GrupoDre } from "@/lib/financeiro/gerencial";
 import { formatCents } from "@/lib/money";
 import { CaretDown, CaretRight } from "@/lib/ui/icons";
@@ -98,19 +99,32 @@ export function AbaDreGerencial({
   de,
   ate,
   moedaDaOrg,
+  orgId,
+  podeClassificar = true,
+  regimeInicial = "competencia",
+  onMudarRegime,
   onIrParaClassificacao,
 }: {
   de: string;
   ate: string;
   moedaDaOrg: string;
-  onIrParaClassificacao: () => void;
+  orgId?: string;
+  podeClassificar?: boolean;
+  regimeInicial?: PendenciasDre["regime"];
+  onMudarRegime?: (regime: PendenciasDre["regime"]) => void;
+  onIrParaClassificacao: (filtro: PendenciasDre) => void;
 }) {
   const t = useT();
-  const [regime, setRegime] = useState<"competencia" | "caixa">("competencia");
+  const apiClient = apiDoFaturamento(orgId);
+  const [regime, aplicarRegime] = useState(regimeInicial);
+  function setRegime(novo: PendenciasDre["regime"]) {
+    aplicarRegime(novo);
+    onMudarRegime?.(novo);
+  }
   const [grupoAberto, setGrupoAberto] = useState<string | null>(null);
 
   const consulta = useQuery({
-    queryKey: ["relatorio", "dre", de, ate, regime],
+    queryKey: ["relatorio", "dre", orgId, de, ate, regime],
     queryFn: async () =>
       (
         await apiClient.get<{ data: RespostaDre }>(
@@ -144,9 +158,9 @@ export function AbaDreGerencial({
             onClick={() => setRegime("competencia")}
             data-testid="dre-regime-competencia"
             aria-pressed={regime === "competencia"}
-            className={`rounded-sm px-3 py-1.5 text-xs font-medium transition-all ${
+            className={`rounded-sm px-3 py-1.5 text-xs font-medium transition-[color,background-color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
               regime === "competencia"
-                ? "bg-accent text-white shadow-xs"
+                ? "bg-accent text-accent-foreground shadow-xs"
                 : "text-text-muted hover:text-text"
             }`}
           >
@@ -157,9 +171,9 @@ export function AbaDreGerencial({
             onClick={() => setRegime("caixa")}
             data-testid="dre-regime-caixa"
             aria-pressed={regime === "caixa"}
-            className={`rounded-sm px-3 py-1.5 text-xs font-medium transition-all ${
+            className={`rounded-sm px-3 py-1.5 text-xs font-medium transition-[color,background-color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
               regime === "caixa"
-                ? "bg-accent text-white shadow-xs"
+                ? "bg-accent text-accent-foreground shadow-xs"
                 : "text-text-muted hover:text-text"
             }`}
           >
@@ -322,21 +336,20 @@ export function AbaDreGerencial({
           return (
             <section key={moeda} className="flex flex-col gap-4" data-testid={`dre-moeda-${moeda}`}>
               {blocos.length > 1 ? (
-                <div className="flex items-center gap-2 border-b border-border/70 pb-1.5">
-                  <span className="h-2 w-2 rounded-full bg-accent" aria-hidden />
-                  <h3 className="text-base font-semibold tracking-tight">{moeda}</h3>
+                <div className="border-b border-border/70 pb-1.5">
+                  <h3 className="text-base font-semibold tracking-tight text-text">{moeda}</h3>
                 </div>
               ) : null}
 
               {dre.sem_plano_qtd > 0 ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[color:var(--color-warning)]/40 bg-[color:var(--color-warning-bg)] px-4 py-3 text-sm text-[color:var(--color-warning-fg)]">
-                  <span>
+                  <span className="tabular-nums">
                     {dre.sem_plano_qtd}{" "}
                     {t("lançamento(s) manual(is) sem plano de contas neste período")} (
                     {formatCents(dre.sem_plano_cents, moeda)}).
                   </span>
-                  <Button variant="outline" size="sm" onClick={onIrParaClassificacao}>
-                    {t("Classificar lançamentos")}
+                  <Button variant="outline" size="sm" onClick={() => onIrParaClassificacao({ regime, moeda })}>
+                    {podeClassificar ? t("Classificar lançamentos") : t("Ver lançamentos sem plano")}
                   </Button>
                 </div>
               ) : null}
@@ -523,7 +536,7 @@ function FragmentDre({
                 type="button"
                 onClick={aoAlternar}
                 aria-expanded={aberto}
-                className="inline-flex items-center gap-1.5 text-left transition-colors hover:text-accent"
+                className="inline-flex items-center gap-1.5 rounded-sm text-left transition-colors hover:text-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {aberto ? (
                   <CaretDown size={13} aria-hidden className="shrink-0 text-text-muted" />
@@ -531,8 +544,8 @@ function FragmentDre({
                   <CaretRight size={13} aria-hidden className="shrink-0 text-text-muted" />
                 )}
                 <span>{rotulo}</span>
-                <span className="rounded-full bg-surface-elevated px-1.5 py-0.5 text-[11px] font-medium text-text-muted tabular-nums">
-                  {planos.length}
+                <span className="text-xs font-normal text-text-muted tabular-nums">
+                  ({planos.length})
                 </span>
               </button>
             ) : (

@@ -103,8 +103,10 @@ export function Parcelas({
   const proximoNumero = lista.reduce((max, p) => Math.max(max, p.numero), 0) + 1;
 
   return (
-    <section className="rounded-md border border-border p-3">
-      <h2 className="mb-2 text-sm font-semibold">{t("Parcelas")}</h2>
+    <section className="rounded-lg border border-border bg-surface p-5 shadow-xs">
+      <h2 className="mb-3 border-b border-border/60 pb-2 text-sm font-semibold tracking-tight text-text">
+        {t("Parcelas")}
+      </h2>
 
       {podeGerenciar ? (
         <FormularioDeParcela
@@ -115,13 +117,13 @@ export function Parcelas({
       ) : null}
 
       {podeGerenciar ? (
-        <label className="mb-2 flex flex-col gap-1 text-xs text-text-muted">
+        <label className="mb-4 flex max-w-xs flex-col gap-1 text-xs font-medium text-text-muted">
           {t("Conta para receber o pagamento")}
           <select
             value={contaId}
             data-testid="parcela-conta"
             onChange={(e) => setContaId(e.target.value)}
-            className="w-64 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
+            className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             <option value="">{t("Escolha")}</option>
             {(contas.data ?? []).map((c) => (
@@ -134,37 +136,70 @@ export function Parcelas({
       ) : null}
 
       {lista.length === 0 ? (
-        <p className="text-sm text-text-muted">{t("Nenhuma parcela ainda.")}</p>
+        <p className="py-4 text-center text-sm text-text-muted">{t("Nenhuma parcela ainda.")}</p>
       ) : (
-        <table className="w-full text-sm">
-          <tbody>
-            {lista.map((p) => (
-              <tr key={p.id} className="border-b border-border/60" data-testid={`parcela-${p.id}`}>
-                <td className="py-1 text-text-muted">#{p.numero}</td>
-                <td className="py-1">{new Date(p.vencimento).toLocaleDateString(tagDoIdioma)}</td>
-                <td className="py-1 text-right tabular-nums">
-                  {formatCents(p.valor_cents, p.currency)}
-                </td>
-                <td className="py-1 text-right text-xs text-text-muted">
-                  {p.status === "pago" ? t("pago") : t("pendente")}
-                </td>
-                <td className="w-24 py-1 text-right">
-                  {podeGerenciar && p.status === "pendente" ? (
-                    <button
-                      type="button"
-                      disabled={!contaId || pagar.isPending}
-                      onClick={() => pagar.mutate(p.id)}
-                      className="text-xs text-accent disabled:opacity-50"
-                      data-testid={`pagar-parcela-${p.id}`}
-                    >
-                      {t("Pagar")}
-                    </button>
-                  ) : null}
-                </td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-border text-left text-xs font-medium text-text-muted">
+                <th scope="col" className="pb-2.5 pr-4">
+                  {t("Número")}
+                </th>
+                <th scope="col" className="pb-2.5 pr-4">
+                  {t("Vencimento")}
+                </th>
+                <th scope="col" className="pb-2.5 pr-4 text-right">
+                  {t("Valor")}
+                </th>
+                <th scope="col" className="pb-2.5 pr-4 text-right">
+                  {t("Situação")}
+                </th>
+                {podeGerenciar ? (
+                  <th scope="col" className="w-24 pb-2.5 text-right">
+                    {t("Ações")}
+                  </th>
+                ) : null}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {lista.map((p) => (
+                <tr
+                  key={p.id}
+                  className="border-b border-border/50 transition-colors last:border-b-0 hover:bg-surface-elevated/40"
+                  data-testid={`parcela-${p.id}`}
+                >
+                  <td className="py-2.5 pr-4 font-medium text-text-muted tabular-nums">
+                    #{p.numero}
+                  </td>
+                  <td className="whitespace-nowrap py-2.5 pr-4 text-text tabular-nums">
+                    {new Date(p.vencimento).toLocaleDateString(tagDoIdioma)}
+                  </td>
+                  <td className="whitespace-nowrap py-2.5 pr-4 text-right font-medium text-text tabular-nums">
+                    {formatCents(p.valor_cents, p.currency)}
+                  </td>
+                  <td className="whitespace-nowrap py-2.5 pr-4 text-right text-xs text-text-muted">
+                    {p.status === "pago" ? t("pago") : t("pendente")}
+                  </td>
+                  {podeGerenciar ? (
+                    <td className="w-24 whitespace-nowrap py-2.5 text-right">
+                      {p.status === "pendente" ? (
+                        <button
+                          type="button"
+                          disabled={!contaId || pagar.isPending}
+                          onClick={() => pagar.mutate(p.id)}
+                          className="rounded-sm text-xs font-medium text-accent transition-colors hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                          data-testid={`pagar-parcela-${p.id}`}
+                        >
+                          {t("Pagar")}
+                        </button>
+                      ) : null}
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );
@@ -195,7 +230,7 @@ function FormularioDeParcela({
 
   return (
     <form
-      className="mb-3 flex flex-wrap items-end gap-2 border-b border-border pb-3"
+      className="mb-4 flex flex-wrap items-end gap-3 border-b border-border pb-4"
       onSubmit={(e) => {
         e.preventDefault();
         if (!pode) return;
@@ -205,7 +240,7 @@ function FormularioDeParcela({
         setValor("");
       }}
     >
-      <label className="flex flex-col gap-1 text-xs text-text-muted">
+      <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
         {t("Número")}
         <input
           value={numero}
@@ -213,22 +248,22 @@ function FormularioDeParcela({
           min={1}
           data-testid="parcela-numero"
           onChange={(e) => setNumero(e.target.value)}
-          className="w-16 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
+          className="w-20 rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-right text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         />
       </label>
 
-      <label className="flex flex-col gap-1 text-xs text-text-muted">
+      <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
         {t("Vencimento")}
         <input
           type="date"
           value={vencimento}
           data-testid="parcela-vencimento"
           onChange={(e) => setVencimento(e.target.value)}
-          className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
+          className="rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         />
       </label>
 
-      <label className="flex flex-col gap-1 text-xs text-text-muted">
+      <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
         {t("Valor")}
         <input
           value={valor}
@@ -236,7 +271,7 @@ function FormularioDeParcela({
           placeholder="0,00"
           data-testid="parcela-valor"
           onChange={(e) => setValor(e.target.value)}
-          className="w-28 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
+          className="w-28 rounded-md border border-border bg-surface-elevated/70 px-3 py-2 text-right text-sm text-text tabular-nums transition-colors focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         />
       </label>
 

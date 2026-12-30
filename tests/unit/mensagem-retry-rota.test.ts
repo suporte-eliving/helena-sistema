@@ -179,10 +179,19 @@ describe("POST /api/v1/messages/{id}/retry", () => {
     });
   });
 
+  it("recusa local com identificador do provedor não perde o registro sem confirmação", async () => {
+    state.linha = { ...state.linha, external_id: "id-do-canal-velho" };
+    const res = await POST(req(), ctx());
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("confirmacao_necessaria");
+    expect(updates()).toHaveLength(0);
+    expect(state.handler).not.toHaveBeenCalled();
+  });
+
   it("ApiError do handler devolve o estado lido, pela trava, e repassa o erro", async () => {
     state.linha = { ...state.linha, external_id: "id-do-canal-velho" };
     state.handler.mockRejectedValueOnce(new ApiError(403, "forbidden", undefined, "r", "Contato bloqueou o atendimento."));
-    const res = await POST(req(), ctx());
+    const res = await POST(req({ confirmado: true }), ctx());
     expect(res.status).toBe(403);
     const [, volta] = updates();
     expect(volta!.payload).toEqual({

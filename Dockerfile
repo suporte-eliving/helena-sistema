@@ -82,6 +82,42 @@ RUN PDFJS_DIR=$(basename node_modules/.pnpm/pdfjs-dist@*) && \
     cp "node_modules/.pnpm/$PDFJS_DIR/node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs" \
        ".next/standalone/.next/server/chunks/pdf.worker.mjs"
 
+# O rastreador pode preservar o vínculo interno do pnpm e omitir o pacote do React DOM.
+# Confere a versão fixada e completa apenas o destino ausente, mantendo o vínculo original.
+RUN set -eu; \
+    export LC_ALL=C; \
+    base=/app/.next/standalone/node_modules/.pnpm; \
+    rel=scheduler@0.28.0/node_modules/scheduler; \
+    src=/app/node_modules/.pnpm/$rel; \
+    dst=$base/$rel; \
+    link=$base/node_modules/scheduler; \
+    test "$(realpath "$src")" = "$src"; \
+    test "$(realpath "$base/node_modules")" = "$base/node_modules"; \
+    test -L "$link"; \
+    test "$(readlink "$link")" = "../$rel"; \
+    conferir_scheduler() { \
+        test -d "$1"; \
+        test "$(realpath "$1")" = "$1"; \
+        test -z "$(find "$1" ! -type d ! -type f -print)"; \
+        test "$(find "$1" -type d | wc -l)" -eq 2; \
+        test "$(find "$1" -type f | wc -l)" -eq 15; \
+        test "$(sha256sum "$1/package.json" | cut -d' ' -f1)" = 06290718f22bcd93f29eaa1ac8d2ec9a7592ba4fec12bf1230e7cdd9a871b324; \
+        test "$(cd "$1" && sha256sum ./LICENSE ./README.md ./cjs/*.js ./index.js ./index.native.js ./package.json ./unstable_mock.js ./unstable_post_task.js | sha256sum | cut -d' ' -f1)" = 3b562f057ccc537f6f80925fea4121db952c2404fa1e1ae9025bce4005510225; \
+    }; \
+    conferir_scheduler "$src"; \
+    for dir in "$base/scheduler@0.28.0" "$base/scheduler@0.28.0/node_modules"; do \
+        test ! -L "$dir"; \
+        if [ ! -e "$dir" ]; then mkdir "$dir"; fi; \
+        test -d "$dir"; \
+        test "$(realpath "$dir")" = "$dir"; \
+    done; \
+    test ! -L "$dst"; \
+    if [ ! -e "$dst" ]; then cp -R "$src" "$dst"; fi; \
+    conferir_scheduler "$dst"; \
+    test -L "$link"; \
+    test "$(readlink "$link")" = "../$rel"; \
+    test "$(realpath "$link")" = "$dst"
+
 # ---- runner: imagem slim de produção ----
 FROM node:22-alpine AS runner
 WORKDIR /app

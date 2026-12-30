@@ -161,10 +161,8 @@ export const produtoCreateSchema = z.object({
   // moeda é a organização (`organizations.currency`, migration 0208), e o
   // servidor a copia na escrita via `moedaDaOrganizacao()`.
   //
-  // Fora do schema, o Zod descarta a chave: um corpo com `moeda` não falha, é
-  // ignorado — corpo não decide unidade, como não decide escopo. Some também
-  // do `produtoPatchSchema` (que é este `.partial()`), e isso é o certo: a
-  // linha guarda a moeda com que nasceu.
+  // O Zod ignora a chave `moeda` na criação e no PATCH. A linha guarda a
+  // moeda com que nasceu.
   custo_cents: z.number().int().min(0).nullable().optional(),
   controla_estoque: z.boolean().default(true),
   quantidade: z.number().int().min(0).default(0),
@@ -174,8 +172,26 @@ export const produtoCreateSchema = z.object({
   fotos: fotos.optional(),
 });
 
-/** Tudo opcional: o PATCH muda o que veio e não encosta no resto. */
-export const produtoPatchSchema = produtoCreateSchema.partial();
+/** A coluna quantidade é integer no catálogo. O editor e a API usam o mesmo limite. */
+export const quantidadeEmEstoque = z.number().int().min(0).max(2_147_483_647);
+
+// No Zod 4, um default dentro de um campo opcional pode preencher uma chave
+// ausente. PATCH de preço, fotos ou ativação precisa preservar o estoque.
+export const produtoPatchSchema = produtoCreateSchema.partial().extend({
+  controla_estoque: z.boolean().optional(),
+  quantidade: quantidadeEmEstoque.optional(),
+  ativo: z.boolean().optional(),
+  // As integrações antigas aceitam saldo absoluto. O editor envia também o
+  // estado que mostrou ao operador, usado só no filtro da atualização.
+  estoque_esperado: z.object({
+    quantidade: quantidadeEmEstoque,
+    controla_estoque: z.boolean(),
+    updated_at: z.string().datetime({ offset: true }),
+  }).strict().optional(),
+}).refine(
+  (v) => v.estoque_esperado === undefined || v.quantidade !== undefined || v.controla_estoque !== undefined,
+  { path: ["estoque_esperado"], message: "Informe a mudança de estoque a conferir." },
+);
 
 export type ProdutoCreate = z.infer<typeof produtoCreateSchema>;
 export type ProdutoPatch = z.infer<typeof produtoPatchSchema>;
@@ -200,7 +216,6 @@ export interface Produto {
   updated_at: string;
 }
 
-/** As colunas que a tela e a rota leem — uma lista, não duas. */
+/** Mantenha a projeção como literal para o Supabase inferir os campos da resposta. */
 export const COLUNAS_DO_PRODUTO =
-  "id, codigo, nome, descricao, marca, categoria, preco_cents, moeda, custo_cents, " +
-  "controla_estoque, quantidade, ativo, origem, imagem_url, fotos, updated_at";
+  "id, codigo, nome, descricao, marca, categoria, preco_cents, moeda, custo_cents, controla_estoque, quantidade, ativo, origem, imagem_url, fotos, updated_at";

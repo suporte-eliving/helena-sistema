@@ -178,8 +178,8 @@ function Bloco({
     <section className="flex flex-col gap-4" data-testid={testId}>
       <div className="flex items-start gap-3 border-b border-border/60 pb-3">
         <span
-          aria-hidden
-          className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-surface-elevated text-[11px] font-semibold tabular-nums text-text-muted"
+          aria-hidden="true"
+          className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-surface-elevated text-xs font-semibold tabular-nums text-text-muted"
         >
           {passo}
         </span>
@@ -241,7 +241,7 @@ function Vazio({
             <Link
               key={a.href}
               href={a.href}
-              className="text-sm font-medium text-accent underline underline-offset-4 transition-colors hover:text-accent-hover"
+              className="rounded-xs text-sm font-medium text-accent underline underline-offset-4 transition-colors hover:text-accent-hover focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               {a.label}
             </Link>
@@ -480,10 +480,10 @@ export function EvolutionClient({ defaultRange }: { defaultRange: { from: string
       <Card className="flex flex-col gap-4 border-border/80 bg-surface p-4 shadow-xs sm:flex-row sm:items-end sm:justify-between">
         <div className="flex items-start gap-3">
           <span
-            aria-hidden
+            aria-hidden="true"
             className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface-elevated text-text-muted"
           >
-            <CalendarBlank size={16} />
+            <CalendarBlank size={16} aria-hidden="true" />
           </span>
           <div className="min-w-0 space-y-0.5">
             <p className="text-sm font-semibold text-text">{t("Período analisado")}</p>
@@ -572,7 +572,7 @@ function Conteudo({ payload }: { payload: NonNullable<ReturnType<typeof useEvolu
               "Instruções publicadas na Memória da IA. Valem para toda conversa, de todos os agentes.",
             )}
             tone="accent"
-            icon={<Brain size={16} />}
+            icon={<Brain size={16} aria-hidden="true" />}
           />
           <StatCard
             rotulo={t("Melhorias que você aprovou")}
@@ -581,7 +581,7 @@ function Conteudo({ payload }: { payload: NonNullable<ReturnType<typeof useEvolu
               "Sugestões que o sistema tirou dos próprios atendimentos e que você revisou e aceitou.",
             )}
             tone="warning"
-            icon={<Lightbulb size={16} />}
+            icon={<Lightbulb size={16} aria-hidden="true" />}
           />
           <StatCard
             rotulo={t("Habilidades instaladas")}
@@ -590,7 +590,7 @@ function Conteudo({ payload }: { payload: NonNullable<ReturnType<typeof useEvolu
               "Skills que o agente passou a carregar quando a conversa pede — por exemplo, fechar um agendamento.",
             )}
             tone="info"
-            icon={<PuzzlePiece size={16} />}
+            icon={<PuzzlePiece size={16} aria-hidden="true" />}
           />
         </div>
         <ChartCard
@@ -748,35 +748,35 @@ function Conteudo({ payload }: { payload: NonNullable<ReturnType<typeof useEvolu
             valor={num(outcome.won)}
             significa={t(SIGNIFICA_GANHOS)}
             tone="success"
-            icon={<CheckCircle size={16} />}
+            icon={<CheckCircle size={16} aria-hidden="true" />}
           />
           <StatCard
             rotulo={t("Negócios perdidos pelo agente")}
             valor={num(outcome.lost)}
             significa={t(SIGNIFICA_PERDIDOS)}
             tone="error"
-            icon={<XCircle size={16} />}
+            icon={<XCircle size={16} aria-hidden="true" />}
           />
           <StatCard
             rotulo={t("Mudanças de passo no atendimento")}
             valor={num(outcome.stage_transitions)}
             significa={t(SIGNIFICA_MUDANCAS)}
             tone="info"
-            icon={<FlowArrow size={16} />}
+            icon={<FlowArrow size={16} aria-hidden="true" />}
           />
           <StatCard
             rotulo={t("Casos que precisaram de uma pessoa")}
             valor={taxaDeAjuda(outcome.handoff_rate, t)}
             significa={t(SIGNIFICA_AJUDA)}
             tone={outcome.handoff_rate > 0 ? "warning" : "default"}
-            icon={<Users size={16} />}
+            icon={<Users size={16} aria-hidden="true" />}
           />
           <StatCard
             rotulo={t("Custo da IA no período")}
             valor={usd.format(outcome.cost_cents / 100)}
             significa={t("O que você pagou aos provedores de IA para tudo isto acontecer.")}
             tone="default"
-            icon={<Receipt size={16} />}
+            icon={<Receipt size={16} aria-hidden="true" />}
           />
         </div>
       </Bloco>

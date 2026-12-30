@@ -74,7 +74,10 @@ function espiao(respostaDoBanco: () => Response): Parameters<typeof fetch>[] {
     const alvo = typeof args[0] === "string" ? args[0] : String(args[0]);
     if (!alvo.startsWith(URL_DO_PROJETO)) {
       return Promise.resolve(
-        new Response("{}", { status: 200, headers: { "content-type": "application/json" } }),
+        new Response(JSON.stringify({ result: "PONG" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
       );
     }
     const resposta = respostaDoBanco();

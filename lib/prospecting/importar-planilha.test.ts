@@ -17,7 +17,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { CandidatoNaPlanilha } from "./importacao-previa";
 import type { Prospect } from "./schema";
-import { importarPlanilha } from "./store";
+import { importarPlanilha, previaDaPlanilha } from "./store";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const REQUEST_ID = "22222222-2222-4222-8222-222222222222";
@@ -51,7 +51,10 @@ const PLANILHA = {
   erros: [],
 };
 
-function dublê(opcoes: { campanhaExistente?: Record<string, unknown> | null } = {}) {
+function dublê(opcoes: {
+  campanhaExistente?: Record<string, unknown> | null;
+  pgcrypto?: string | null;
+} = {}) {
   const sqls: { sql: string; params: unknown[] | undefined }[] = [];
   const query = vi.fn(async (sql: string, params?: unknown[]) => {
     sqls.push({ sql, params });
@@ -62,6 +65,15 @@ function dublê(opcoes: { campanhaExistente?: Record<string, unknown> | null } =
     if (sql.includes("from contact_phones cp"))
       return { rows: [{ phone: FONE_CONTATO }], rowCount: 1 };
     if (sql.includes("from contacts c")) return { rows: [], rowCount: 0 };
+    const esquema = opcoes.pgcrypto === undefined ? "extensions" : opcoes.pgcrypto;
+    if (sql.includes("from pg_catalog.pg_extension")) {
+      return { rows: esquema ? [{ esquema }] : [], rowCount: esquema ? 1 : 0 };
+    }
+    // Simula o pool com search_path restrito. Uma chamada sem schema falhava
+    // até numa base limpa sem nenhuma linha suprimida.
+    if (sql.includes("from unnest($2::text[])") && !sql.includes(`${esquema}.hmac(`)) {
+      throw new Error("function hmac(bytea, bytea, unknown) does not exist");
+    }
     // A supressão da LGPD: uma das três linhas foi apagada a pedido do titular.
     if (sql.includes("from unnest($2::text[])"))
       return { rows: [{ phone: FONE_SUPRIMIDO }], rowCount: 1 };
@@ -145,5 +157,43 @@ describe("importarPlanilha — a campanha em rascunho", () => {
     expect(r.campaign.id).toBe(CAMPANHA);
     expect(sqls.some((q) => q.sql.includes("insert into prospecting_candidates"))).toBe(false);
     expect(sqls.some((q) => q.sql.includes("insert into prospecting_campaigns"))).toBe(false);
+  });
+});
+
+describe("localização do pgcrypto na conferência e na importação", () => {
+  it.each(["extensions", "public"])("respeita a instalação em %s sem mudar a sessão", async (pgcrypto) => {
+    const { pool, sqls } = dublê({ pgcrypto });
+    const previa = await previaDaPlanilha(pool, ORG, PLANILHA);
+    expect(previa.entram.map((item) => item.prospect.phone)).toEqual([FONE_ENTRA]);
+    expect(previa.fora.map((item) => item.codigo)).toEqual(["contato_do_crm", "suprimido_lgpd"]);
+    expect(sqls.some(({ sql }) => /insert into|update |delete from/i.test(sql))).toBe(false);
+
+    const final = await importarPlanilha(pool, ORG, REQUEST_ID, CAMPOS, PLANILHA);
+    expect(final.inseridos).toBe(previa.entram.length);
+    expect(final.fora).toEqual(previa.fora);
+    const consultas = sqls.filter(({ sql }) => sql.includes("p.suppression_phone"));
+    expect(consultas).toHaveLength(2);
+    for (const { sql, params } of consultas) {
+      expect(sql).toContain("p.organization_id = $1");
+      expect(sql).toContain(`${pgcrypto}.hmac(convert_to(t.phone,'UTF8'), p.suppression_salt, 'sha256')`);
+      expect(params).toEqual([ORG, [FONE_ENTRA, FONE_CONTATO, FONE_SUPRIMIDO]]);
+    }
+    expect(sqls.some(({ sql }) => /search_path/i.test(sql))).toBe(false);
+  });
+
+  it.each([null, "outro"])("sem localização suportada (%s), não classifica nem grava", async (pgcrypto) => {
+    const { pool, sqls } = dublê({ pgcrypto });
+    await expect(previaDaPlanilha(pool, ORG, PLANILHA)).rejects.toThrow("prospecting_suppression_unavailable");
+    await expect(importarPlanilha(pool, ORG, REQUEST_ID, CAMPOS, PLANILHA))
+      .rejects.toThrow("prospecting_suppression_unavailable");
+    expect(sqls.some(({ sql }) => /insert into|update |delete from|suppression_phone/i.test(sql))).toBe(false);
+    expect(sqls.some(({ sql }) => sql.includes("pg_advisory_unlock"))).toBe(true);
+  });
+
+  it("uma planilha sem telefone elegível não exige localizar a extensão", async () => {
+    const { pool, sqls } = dublê({ pgcrypto: null });
+    const previa = await previaDaPlanilha(pool, ORG, { candidatos: [], erros: [] });
+    expect(previa.entram).toHaveLength(0);
+    expect(sqls).toHaveLength(0);
   });
 });

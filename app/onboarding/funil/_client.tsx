@@ -86,19 +86,19 @@ export function QuadroClient({
         o primeiro cliente real.
       */}
       {sugestao.origem === "ia" ? (
-        <p className="rounded-md border border-emerald-500/30 bg-emerald-500/5 p-3 text-sm">
+        <p className="rounded-lg border border-success/35 bg-success-bg p-3.5 text-sm text-success-fg">
           {t(
             "Seu funcionário montou este quadro olhando o que você me contou sobre o negócio. Ajuste o que quiser.",
           )}
         </p>
       ) : (
-        <div className="space-y-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm">
+        <div className="space-y-2 rounded-lg border border-warning/35 bg-warning-bg p-3.5 text-sm text-warning-fg">
           <p>
             {t("Não consegui pedir uma sugestão para o seu funcionário agora")}
             {sugestao.porque ? <> — {t(sugestao.porque)}</> : null}. {t("Comecei por um quadro pronto de")}{" "}
             <strong>{t(sugestao.pacote.comoSeApresenta)}</strong>.
           </p>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-text-muted">
             {t(
               "Isso não trava nada: escolha outro modelo abaixo ou ajuste as colunas na mão. Dá para mudar tudo depois, quando quiser.",
             )}
@@ -106,7 +106,7 @@ export function QuadroClient({
         </div>
       )}
 
-      <div className="space-y-3 rounded-lg border bg-background p-6">
+      <div className="space-y-3 rounded-xl border border-border/90 bg-surface p-6 shadow-xs">
         <div className="space-y-2">
           <label className="block text-sm font-medium" htmlFor="nome_do_quadro">
             {t("Nome do quadro")}
@@ -123,10 +123,10 @@ export function QuadroClient({
           {quadro.etapas.map((etapa, i) => {
             const explicacao = etapa.passo ? explicacaoDoPasso(etapa.passo) : null;
             return (
-              <li key={i} className="flex items-start gap-2 rounded-md border p-3">
+              <li key={i} className="flex items-start gap-2 rounded-lg border border-border/80 bg-bg/50 p-3">
                 <span
                   aria-hidden
-                  className="mt-2 w-5 shrink-0 text-center text-xs text-muted-foreground"
+                  className="mt-2 w-5 shrink-0 text-center text-xs font-medium text-text-muted tabular-nums"
                 >
                   {i + 1}
                 </span>
@@ -243,7 +243,7 @@ export function QuadroClient({
 
         <div className="flex flex-wrap items-center gap-3">
           {semNome ? (
-            <span className="text-xs text-amber-700 dark:text-amber-500">
+            <span className="text-xs font-medium text-warning-fg">
               {t("Dê um nome à coluna em branco.")}
             </span>
           ) : null}

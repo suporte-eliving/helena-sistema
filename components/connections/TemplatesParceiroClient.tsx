@@ -53,10 +53,10 @@ interface TemplateParceiro {
 }
 
 const COR_DO_ESTADO: Record<string, string> = {
-  APPROVED: "text-emerald-700 dark:text-emerald-400",
-  PENDING: "text-amber-700 dark:text-amber-400",
-  REJECTED: "text-destructive",
-  PAUSED: "text-amber-700 dark:text-amber-400",
+  APPROVED: "text-success-fg",
+  PENDING: "text-warning-fg",
+  REJECTED: "text-error-fg",
+  PAUSED: "text-warning-fg",
   DISABLED: "text-muted-foreground",
 };
 
@@ -221,18 +221,18 @@ export function TemplatesParceiroClient({
                 <button
                   type="button"
                   onClick={() => setAberto(expandido ? null : chave)}
-                  className="flex w-full flex-wrap items-center gap-2 text-left"
+                  className="flex w-full flex-wrap items-center gap-2 rounded-sm text-left transition-colors duration-150 ease-out hover:text-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   aria-expanded={expandido}
                 >
                   <span className="break-all font-mono text-sm">{tpl.name}</span>
                   <span className="text-xs text-muted-foreground">{tpl.language}</span>
                   {tpl.category && (
-                    <span className="rounded-md bg-muted px-1.5 text-[10px] uppercase text-muted-foreground">
+                    <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                       {tpl.category}
                     </span>
                   )}
                   {c.variaveis > 0 && (
-                    <span className="text-[10px] text-muted-foreground">
+                    <span className="text-xs text-muted-foreground tabular-nums">
                       {c.variaveis} {t("valor(es)")}
                     </span>
                   )}
@@ -250,7 +250,7 @@ export function TemplatesParceiroClient({
                     à vista — não escondido atrás do clique: quem precisa dele
                     não sabe que precisa procurar. */}
                 {tpl.rejectedReason && (
-                  <p className="mt-1 text-[11px] text-destructive">{tpl.rejectedReason}</p>
+                  <p className="mt-1 text-xs text-destructive">{tpl.rejectedReason}</p>
                 )}
 
                 {expandido && (
@@ -272,7 +272,7 @@ export function TemplatesParceiroClient({
                       {gerenciar && (
                         <>
                           <Button type="button" variant="outline" size="sm" onClick={() => abrirEdicao(tpl)}>
-                            <PencilSimple size={14} className="mr-1.5" aria-hidden />
+                            <PencilSimple size={14} className="mr-1.5" aria-hidden="true" />
                             {t("Editar")}
                           </Button>
                           <Button
@@ -282,12 +282,12 @@ export function TemplatesParceiroClient({
                             className="text-destructive hover:text-destructive"
                             onClick={() => setApagando({ name: tpl.name, language: tpl.language, usos: null })}
                           >
-                            <Trash size={14} className="mr-1.5" aria-hidden />
+                            <Trash size={14} className="mr-1.5" aria-hidden="true" />
                             {t("Apagar")}
                           </Button>
                         </>
                       )}
-                      <span className="ml-auto text-[10px] text-muted-foreground">
+                      <span className="ml-auto text-xs text-muted-foreground tabular-nums">
                         {t("Sincronizado em")} {new Date(tpl.syncedAt).toLocaleString(tagDoIdioma)}
                       </span>
                     </div>

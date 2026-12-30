@@ -34,12 +34,12 @@ export default async function HoldingPage() {
   }));
 
   return (
-    <div className="flex h-full flex-col gap-6 overflow-y-auto p-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">
+    <div className="flex min-h-0 flex-1 flex-col gap-5">
+      <header className="space-y-1">
+        <h1 className="text-2xl font-semibold tracking-tight text-balance text-text">
           {t("Visão Consolidada da Holding")}
         </h1>
-        <p className="max-w-3xl text-sm text-muted-foreground">
+        <p className="max-w-3xl text-sm text-text-muted">
           {t(
             "Consolidação executiva multi-empresa por moeda, com ranking de unidades, consumo de IA e isolamento automático de carteiras pessoais.",
           )}

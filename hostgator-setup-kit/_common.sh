@@ -2299,7 +2299,7 @@ url_do_schema() {
 
 # ── A conexão de RESTORE é a MESMA da ATUALIZAÇÃO: a conta do dono (#2381) ──
 #
-# O backup sai SEM dono (`pg_dump --no-owner --no-privileges`, backup.sh) e a
+# O backup sai SEM dono (`pg_dump --no-owner`, backup.sh) e a
 # atualização reaplica o baseline por `url_do_schema` — no single-server, a
 # string de `SUPABASE_DB_URL`, que é a role `postgres`. Restaurar por OUTRA
 # conta deixava os objetos com outro dono: esta função montava, no
@@ -2322,6 +2322,39 @@ url_do_schema() {
 # num só lugar, ao lado de quem a usa.
 url_do_restore() {
   url_do_schema
+}
+
+# Cada resumo representa um objeto. A consulta é a mesma na origem e no destino.
+# Valide o formato para que uma conexão sem resposta nunca produza conjuntos
+# vazios que parecem iguais.
+manifesto_de_permissoes() {
+  local consulta="$1" alvo="$2" resumo
+  [ -s "$consulta" ] || return 1
+  resumo="$(pg_container -i postgres:17-alpine psql "$alvo" \
+    -X -qAt -v HELENA_ACL_V1=1 -f - < "$consulta")" || return 1
+  manifesto_valido "$resumo" || return 1
+  printf '%s\n' "$resumo"
+}
+
+manifesto_valido() {
+  printf '%s\n' "$1" | LC_ALL=C awk -F, '
+    NR != 1 || NF == 0 { exit 1 }
+    {
+      for (i = 1; i <= NF; i++) {
+        if (length($i) != 64 || $i ~ /[^0-9a-f]/ || visto[$i]++) exit 1
+      }
+    }
+  '
+}
+
+# Só o que veio da origem é obrigatório. Um objeto adicional no destino
+# gerenciado não altera o veredito dos objetos incluídos na cópia.
+permissoes_preservadas() {
+  printf '%s\n%s\n' "$1" "$2" | LC_ALL=C awk -F, '
+    NR == 1 { for (i = 1; i <= NF; i++) falta[$i] = 1 }
+    NR == 2 { for (i = 1; i <= NF; i++) delete falta[$i] }
+    END { if (NR != 2) exit 1; for (item in falta) exit 1 }
+  '
 }
 
 # psql efêmero via container (não exige psql no host). Usa a conexão de schema:

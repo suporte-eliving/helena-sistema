@@ -55,9 +55,9 @@ export default async function NotificationsPage() {
   const pushPronto = vapidPronto();
 
   return (
-    <div className="flex h-full flex-col gap-6 p-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{t("Notificações")}</h1>
+    <div className="mx-auto flex h-full w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
+      <header className="space-y-1">
+        <h1 className="text-balance text-2xl font-semibold tracking-tight">{t("Notificações")}</h1>
         <p className="text-sm text-muted-foreground">{t("Canais e categorias.")}</p>
         <Link
           href="/app/settings/aplicativo"
@@ -74,9 +74,9 @@ export default async function NotificationsPage() {
       ) : (
         <Card
           data-testid="push-status-faltando-chaves"
-          className="border-amber-500/40 bg-amber-50/40 p-4 text-sm dark:bg-amber-900/10"
+          className="border-warning/40 bg-warning-bg p-4 text-sm text-foreground"
         >
-          <p className="font-medium">
+          <p className="font-medium text-warning-fg">
             {t("Nesta instalação, os avisos só aparecem com o site aberto.")}
           </p>
           <p className="mt-2 text-muted-foreground">

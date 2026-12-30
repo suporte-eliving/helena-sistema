@@ -1,3 +1,4 @@
+import { criarModeloDaAssinatura } from "@/lib/ai/credenciais/fetch-da-assinatura";
 /**
  * @deprecated Fase 0 da convergência (spec 2026-07-23): fora do caminho quente.
  * O runtime canônico é lib/agent-engine (workers/agent-worker). Remoção física
@@ -37,7 +38,7 @@ import {
   REQUESTY_ENDPOINT,
 } from "@/lib/agent-engine/edge/llm/providers";
 import { CredentialUnavailableError, loadCredential } from "@/lib/ai/credentials";
-import { lerLoginCodexRenovandoSeProxima } from "@/lib/ai/credenciais/login-codex";
+import { lerLoginParaExecucao, resolverConexaoCompartilhada } from "@/lib/ai/credenciais/compartilhamento";
 import { PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
 import { PROVEDOR_DE_RESERVA_DA_ASSINATURA } from "@/lib/ai/pontos/reserva-da-assinatura";
 import { fetchParaDestinoDaOrganizacao } from "@/lib/automation/destinos-internos-autorizados";
@@ -207,7 +208,7 @@ export function buildModel(
     // A lista da conta vem de GET /v1/models, conforme o contrato oficial
     // Sign in with ChatGPT; a inferência usa a API pública de Responses abaixo.
     case PROVEDOR_POR_ASSINATURA:
-      return createOpenAI({ apiKey, baseURL: OPENAI_CODEX_ENDPOINT })(modelId);
+      return criarModeloDaAssinatura(apiKey, modelId, OPENAI_CODEX_ENDPOINT);
     case "google":
       return createGoogleGenerativeAI({ apiKey })(modelId);
     // O ensaio precisa alcançar o mesmo provedor que o turno real alcança.
@@ -352,16 +353,8 @@ export async function runAgent(input: RunAgentInput): Promise<RunAgentResult> {
 
     // 4) Load credential. Plaintext lives only in this scope.
     //
-    // Duas origens, na MESMA ordem que `resolveOrgLlmConfig` aplica no turno de
-    // produção: a credencial cadastrada pela tela vence, e na falta dela vale a
-    // chave de plataforma que veio na instalação.
-    //
-    // Sem o segundo caminho, o ensaio recusava com "version has no credential"
-    // justamente na instalação mais comum — a que rodou o `install.sh`, colou a
-    // chave no `.env` e nunca abriu a tela de Credenciais. O agente atendia um
-    // cliente de verdade normalmente, e o botão de testar dizia que não dava.
-    // Ensaio mais rígido que a produção não é cautela: é dizer que está
-    // quebrado o que está funcionando.
+    // A chave vinculada tem prioridade. Sem vínculo OpenAI, a mesma ordem
+    // de resolveOrgLlmConfig vale para a chamada direta e a reserva do login.
     let credentialApiKey: string;
     /** O endereço do provedor personalizado (#1642) — nasce junto da credencial. */
     let credentialBaseUrl: string | null = null;
@@ -373,35 +366,34 @@ export async function runAgent(input: RunAgentInput): Promise<RunAgentResult> {
      * provider andam juntos, como no `resolveOrgLlmConfig` do motor.
      */
     let providerDoTurno: string = version.provider;
-    /**
-     * A RESERVA DA ASSINATURA (#1639), na MESMA escada que o resolvedor do
-     * turno usa: a chave `openai` mais recente, ativa e validada da EMPRESA,
-     * e na falta dela a chave de plataforma da instalação. Sem nenhuma, `null`
-     * — e quem chama responde com o `failRun` de sempre.
-     */
-    const reservaDaAssinatura = async () => {
+    const chaveOpenAISemVinculo = async (): Promise<string | null> => {
+      const provider = PROVEDOR_DE_RESERVA_DA_ASSINATURA;
       try {
-        const { data } = await createAdminClient()
+        const { data, error } = await admin
           .from("ai_provider_credentials")
           .select("id")
           .eq("organization_id", run.organization_id)
-          .eq("provider", PROVEDOR_DE_RESERVA_DA_ASSINATURA)
+          .eq("provider", provider)
           .eq("is_active", true)
           .not("validated_at", "is", null)
           .order("created_at", { ascending: false })
           .limit(1)
           .maybeSingle();
-        if (data?.id) {
+        if (error) return null;
+        if (data) {
           const credential = await loadCredential(data.id, run.organization_id);
-          return { apiKey: credential.apiKey };
+          return credential.provider === provider ? credential.apiKey : null;
         }
       } catch {
-        // Sem linha utilizável (ou `loadCredential` recusou): a escada cai no
-        // `.env`, exatamente como o turno de produção cai.
+        // Só a ausência confirmada de chave própria permite trocar quem paga.
+        return null;
       }
-      const daInstalacao = chaveDePlataforma(PROVEDOR_DE_RESERVA_DA_ASSINATURA);
-      return { apiKey: daInstalacao };
-    }
+      const daInstalacao = chaveDePlataforma(provider);
+      if (daInstalacao) return daInstalacao;
+      const shared = await resolverConexaoCompartilhada(admin, run.organization_id, provider)
+        .catch(() => null);
+      return shared?.provider === provider ? shared.apiKey : null;
+    };
 
     if (version.provider === PROVEDOR_POR_ASSINATURA) {
       // A ASSINATURA NÃO É CHAVE: o par de tokens mora na linha de login da
@@ -411,15 +403,15 @@ export async function runAgent(input: RunAgentInput): Promise<RunAgentResult> {
       //
       // Sem linha utilizável → a RESERVA, e sem ela o `failRun` de sempre:
       // nenhum erro novo, só o caminho que já existia.
-      const tokens = await lerLoginCodexRenovandoSeProxima({
+      const tokens = await lerLoginParaExecucao({
         admin: createAdminClient(),
         orgId: run.organization_id,
       });
       if (tokens) {
         credentialApiKey = tokens.access_token;
       } else {
-        const reserva = await reservaDaAssinatura();
-        if (!reserva.apiKey) {
+        const reserva = await chaveOpenAISemVinculo();
+        if (!reserva) {
           return await failRun(
             run,
             "credential_invalid",
@@ -427,12 +419,15 @@ export async function runAgent(input: RunAgentInput): Promise<RunAgentResult> {
             startedAt,
           );
         }
-        credentialApiKey = reserva.apiKey;
+        credentialApiKey = reserva;
         providerDoTurno = PROVEDOR_DE_RESERVA_DA_ASSINATURA;
       }
     } else if (version.credential_id) {
       try {
         const credential = await loadCredential(version.credential_id, run.organization_id);
+        if (version.provider === PROVEDOR_DE_RESERVA_DA_ASSINATURA && credential.provider !== version.provider) {
+          return await failRun(run, "credential_invalid", "credential unavailable", startedAt);
+        }
         credentialApiKey = credential.apiKey;
         credentialBaseUrl = credential.baseUrl;
       } catch (err) {
@@ -440,8 +435,10 @@ export async function runAgent(input: RunAgentInput): Promise<RunAgentResult> {
         return await failRun(run, `credential_${reason}`, "credential unavailable", startedAt);
       }
     } else {
-      const daInstalacao = chaveDePlataforma(version.provider);
-      if (!daInstalacao) {
+      const chave = version.provider === PROVEDOR_DE_RESERVA_DA_ASSINATURA
+        ? await chaveOpenAISemVinculo()
+        : chaveDePlataforma(version.provider);
+      if (!chave) {
         return await failRun(
           run,
           "credential_invalid",
@@ -449,7 +446,7 @@ export async function runAgent(input: RunAgentInput): Promise<RunAgentResult> {
           startedAt,
         );
       }
-      credentialApiKey = daInstalacao;
+      credentialApiKey = chave;
     }
 
     // 5) Resolve inbound text + dispatch context.

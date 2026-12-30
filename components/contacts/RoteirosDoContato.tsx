@@ -60,38 +60,40 @@ function EscolhaDoNegocio({
   }
 
   return (
-    <div className="space-y-1 rounded-md border border-border p-2">
+    <div className="space-y-2 rounded-md border border-border p-2.5">
       <p className="text-xs text-muted-foreground">
         {t(
           "Este contato tem mais de um negócio aberto: até alguém escolher, as respostas de negócio não são gravadas.",
         )}
       </p>
-      <select
-        aria-label={t("Negócio desta execução")}
-        data-testid="roteiro-escolha-do-negocio"
-        className="h-9 rounded-md border border-input bg-background px-2 text-sm"
-        value={escolhido}
-        onChange={(e) => setEscolhido(e.target.value)}
-      >
-        <option value="">{t("Escolha o negócio")}</option>
-        {negocio.candidatos.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.titulo ?? t("Sem título")}
-          </option>
-        ))}
-      </select>{" "}
-      <Button
-        type="button"
-        size="sm"
-        data-testid="roteiro-confirmar-negocio"
-        disabled={escolhido === "" || escolher.isPending}
-        onClick={() => {
-          if (escolhido === "") return;
-          escolher.mutate({ enrollmentId, leadId: escolhido });
-        }}
-      >
-        {t("Confirmar negócio")}
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          aria-label={t("Negócio desta execução")}
+          data-testid="roteiro-escolha-do-negocio"
+          className="h-9 rounded-md border border-input bg-surface px-2.5 text-sm text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          value={escolhido}
+          onChange={(e) => setEscolhido(e.target.value)}
+        >
+          <option value="">{t("Escolha o negócio")}</option>
+          {negocio.candidatos.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.titulo ?? t("Sem título")}
+            </option>
+          ))}
+        </select>
+        <Button
+          type="button"
+          size="sm"
+          data-testid="roteiro-confirmar-negocio"
+          disabled={escolhido === "" || escolher.isPending}
+          onClick={() => {
+            if (escolhido === "") return;
+            escolher.mutate({ enrollmentId, leadId: escolhido });
+          }}
+        >
+          {t("Confirmar negócio")}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -119,7 +121,7 @@ export function RoteirosDoContato({ contactId, variante = "ficha" }: Props) {
   const conteudo = (
     <div className="space-y-4" data-testid="roteiros-do-contato">
       <h3 className="flex items-center gap-2 text-sm font-semibold">
-        <ListChecks size={16} aria-hidden className="text-text-muted" />
+        <ListChecks size={16} aria-hidden="true" className="text-text-muted" />
         {t("Respostas dos roteiros de atendimento")}
       </h3>
       {data.map((roteiro) => (
@@ -138,7 +140,7 @@ export function RoteirosDoContato({ contactId, variante = "ficha" }: Props) {
           <dl className={compacto ? "space-y-1 text-sm" : "grid grid-cols-1 gap-2 text-sm md:grid-cols-2"}>
             {roteiro.campos.map((campo) => (
               <div key={campo.key} data-testid={`roteiro-campo-${campo.key}`}>
-                <dt className="text-xs uppercase text-muted-foreground">{campo.label}</dt>
+                <dt className="text-xs font-medium text-muted-foreground">{campo.label}</dt>
                 <dd className={campo.valor === null ? "text-muted-foreground" : ""}>
                   {campo.valor ??
                     (campo.onde === "negocio" ? t("no card do negócio") : t("não respondido"))}

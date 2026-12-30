@@ -12,6 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -69,9 +70,20 @@ export function TagReportClient() {
 
   if (isLoading) {
     return (
-      <div className="flex flex-col gap-6">
-        {seletor}
-        <p className="text-sm text-muted-foreground">{t("Carregando…")}</p>
+      <div className="flex flex-col gap-6" role="status" aria-busy="true">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {seletor}
+          <Skeleton className="h-5 w-28 rounded-full" />
+        </div>
+        <span className="sr-only">{t("Carregando…")}</span>
+        <Card>
+          <CardContent className="space-y-2.5 p-5">
+            <Skeleton className="h-4 w-48" />
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-10 w-full rounded-md" />
+            ))}
+          </CardContent>
+        </Card>
       </div>
     );
   }
@@ -80,7 +92,7 @@ export function TagReportClient() {
     return (
       <div className="flex flex-col gap-6">
         {seletor}
-        <p className="text-sm text-destructive">{t("Erro ao carregar o relatório.")}</p>
+        <p role="alert" className="text-sm text-error-fg">{t("Erro ao carregar o relatório.")}</p>
       </div>
     );
   }
@@ -113,9 +125,12 @@ export function TagReportClient() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         {seletor}
-        <p className="text-sm text-muted-foreground" data-testid="total-de-etiquetagens">
+        <p
+          className="inline-flex items-center rounded-full border border-border bg-surface-elevated/70 px-3 py-1 text-xs font-medium tabular-nums text-text-muted"
+          data-testid="total-de-etiquetagens"
+        >
           {total_etiquetagens}{" "}
           {total_etiquetagens === 1 ? t("etiquetagem") : t("etiquetagens")}
         </p>
@@ -129,12 +144,12 @@ export function TagReportClient() {
           <Table data-testid="tabela-por-etiqueta" className="max-md:block">
             <TableHeader className="max-md:hidden">
               <TableRow>
-                <TableHead>{t("Etiqueta")}</TableHead>
-                <TableHead className="text-right">{t("Conversas")}</TableHead>
-                <TableHead className="text-right">{t("Abertas")}</TableHead>
-                <TableHead className="text-right">{t("Resolvidas")}</TableHead>
-                <TableHead className="text-right">{t("Espera média")}</TableHead>
-                <TableHead className="w-44">{t("Fatia")}</TableHead>
+                <TableHead className="normal-case tracking-normal">{t("Etiqueta")}</TableHead>
+                <TableHead className="text-right normal-case tracking-normal">{t("Conversas")}</TableHead>
+                <TableHead className="text-right normal-case tracking-normal">{t("Abertas")}</TableHead>
+                <TableHead className="text-right normal-case tracking-normal">{t("Resolvidas")}</TableHead>
+                <TableHead className="text-right normal-case tracking-normal">{t("Espera média")}</TableHead>
+                <TableHead className="w-44 normal-case tracking-normal">{t("Fatia")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody className="max-md:block">

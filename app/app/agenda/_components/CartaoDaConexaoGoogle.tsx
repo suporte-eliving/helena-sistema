@@ -88,7 +88,7 @@ export function CartaoDaConexaoGoogle({
           <a
             href={linkDeConfiguracao}
             data-testid="ir-configurar-google"
-            className="mt-2 inline-block text-xs font-medium text-accent underline underline-offset-2 hover:text-accent-strong"
+            className="mt-2 inline-block text-xs font-medium text-accent underline underline-offset-2 transition-colors duration-fast ease-out hover:text-accent-hover"
           >
             {t("Cadastrar as credenciais do Google")}
           </a>
@@ -122,14 +122,14 @@ export function CartaoDaConexaoGoogle({
     return (
       <div
         data-testid="google-conectado"
-        className="flex items-center gap-2 rounded-lg border border-border bg-surface p-3"
+        className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface p-3"
       >
         <GoogleLogo size={16} weight="bold" className="shrink-0 text-text-muted" aria-hidden />
         <p className="min-w-0 flex-1 truncate text-sm">
           <span className="text-text-muted">{t("Agenda conectada:")} </span>
           <span className="font-medium">{contaConectada}</span>
         </p>
-        <a href="/app/settings/tenant/agenda" className="text-xs underline">{t("Configurar suas agendas")}</a>
+        <a href="/app/settings/tenant/agenda" className="text-xs font-medium text-accent underline underline-offset-4 transition-colors duration-fast ease-out hover:text-accent-hover">{t("Configurar suas agendas")}</a>
         <Button
           variant="outline"
           size="sm"
@@ -155,7 +155,7 @@ export function CartaoDaConexaoGoogle({
   }
 
   return (
-    <div className="flex items-center gap-3 rounded-lg border border-border bg-surface p-3">
+    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface p-3">
       <p className="min-w-0 flex-1 text-sm text-text-muted">
         {t("Conecte sua agenda do Google para ver aqui o que já está marcado lá — e enviar para lá o que for marcado aqui.")}
       </p>

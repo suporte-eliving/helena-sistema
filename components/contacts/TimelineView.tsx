@@ -120,7 +120,7 @@ export function TimelineView({ contactId, types }: Props) {
         const date = diaLocalDaChave(key);
         return (
           <section key={key} className="space-y-2">
-            <h3 className="sticky top-0 z-10 bg-background py-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <h3 className="sticky top-0 z-10 bg-background py-1 text-xs font-semibold text-muted-foreground">
               {dayHeader(date, t, localeDaData)}
             </h3>
             <ul className="space-y-2">
@@ -158,9 +158,9 @@ export function TimelineView({ contactId, types }: Props) {
                         // quem" é o texto ao lado, não um quarto desenho.
                         forma === "dashed" && "rounded-full border border-dashed border-border-strong",
                       )}
-                      aria-hidden
+                      aria-hidden="true"
                     >
-                      <Icon size={16} weight="duotone" aria-hidden />
+                      <Icon size={16} weight="duotone" aria-hidden="true" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
@@ -172,7 +172,7 @@ export function TimelineView({ contactId, types }: Props) {
                             </span>
                           )}
                         </span>
-                        <span className="text-xs text-muted-foreground">{time}</span>
+                        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{time}</span>
                       </div>
                       {corpo && (
                         // `title` dá o texto completo em hover/foco — sem ele o

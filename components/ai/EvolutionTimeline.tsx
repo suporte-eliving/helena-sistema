@@ -52,7 +52,7 @@ export function EvolutionTimeline({ items }: { items: TimelineItem[] }) {
           <li key={`${it.day}-${it.kind}-${i}`} className="flex items-start gap-3 py-3">
             <tipo.Icone size={18} className={`mt-0.5 shrink-0 ${tipo.cor}`} aria-hidden />
             <div className="min-w-0 flex-1">
-              <p className="text-xs text-text-muted">
+              <p className="text-xs text-text-muted tabular-nums">
                 {dia(it.day, tagDoIdioma)} · {t(tipo.rotulo)}
               </p>
               <p className="mt-0.5 break-words text-sm">{titulo(it.title)}</p>

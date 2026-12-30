@@ -11,7 +11,13 @@ import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
-const patchSchema = personagemMarcaInputSchema.partial();
+// Em Zod 4, partial() sozinho reaplica os defaults de criação em um PATCH.
+const campos = personagemMarcaInputSchema.shape;
+const patchSchema = personagemMarcaInputSchema.extend({
+  catchphrases: campos.catchphrases.removeDefault(),
+  forbidden_terms: campos.forbidden_terms.removeDefault(),
+  is_active: campos.is_active.removeDefault(),
+}).partial().refine((dados) => Object.keys(dados).length > 0, "Informe o que deseja alterar.");
 
 export async function PATCH(
   req: NextRequest,
@@ -38,12 +44,14 @@ export async function PATCH(
 
   const supabase = await createClient();
   if (lido.data.agent_id) {
-    const { data: ag } = await supabase
+    const { data: ag, error: erroAgente } = await supabase
       .from("ai_agents")
       .select("id")
       .eq("organization_id", authz.org.orgId)
       .eq("id", lido.data.agent_id)
+      .is("archived_at", null)
       .maybeSingle();
+    if (erroAgente) return fail("internal_error", "Não foi possível conferir o agente.", 500, { requestId });
     if (!ag) {
       return fail("not_found", "Agente não encontrado nesta organização.", 404, { requestId });
     }
@@ -69,7 +77,7 @@ export async function PATCH(
         requestId,
       });
     }
-    return fail("internal_error", error.message, 500, { requestId });
+    return fail("internal_error", "Não foi possível alterar o personagem.", 500, { requestId });
   }
   if (!data) return fail("not_found", "Personagem não encontrado.", 404, { requestId });
 
@@ -114,7 +122,7 @@ export async function DELETE(
     .select("id")
     .maybeSingle();
 
-  if (error) return fail("internal_error", error.message, 500, { requestId });
+  if (error) return fail("internal_error", "Não foi possível alterar o personagem.", 500, { requestId });
   if (!data) return fail("not_found", "Personagem não encontrado.", 404, { requestId });
 
   audit({

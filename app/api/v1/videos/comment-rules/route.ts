@@ -9,6 +9,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { processarAutomacaoComentariosSociais } from "@/lib/video-approval/comment-automation";
+import { motivoDaPausaDeVideos } from "@/lib/video-approval/fila-de-videos";
 import { upsertCommentRuleSchema } from "@/lib/video-approval/types";
 
 export const dynamic = "force-dynamic";
@@ -52,6 +53,7 @@ export async function GET(req: NextRequest) {
 
   return ok(
     {
+      canRunNow: !motivoDaPausaDeVideos(),
       rules: rulesRes.data ?? [],
       recentDispatches: dispatchesRes.data ?? [],
       trackingLinks: linksRes.data ?? [],
@@ -76,6 +78,8 @@ export async function POST(req: NextRequest) {
   const admin = createAdminClient();
 
   if (body?.action === "run_now") {
+    const pausa = motivoDaPausaDeVideos();
+    if (pausa) return fail("state_conflict", pausa, 409, { requestId });
     const baseUrl = origemLocalDosCabecalhos(req.headers) ?? undefined;
     const summary = await processarAutomacaoComentariosSociais(admin, {
       orgId: authz.org.orgId,

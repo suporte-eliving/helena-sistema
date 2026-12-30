@@ -44,8 +44,8 @@ const bloco = (() => {
  * (CLAUDE.md, item 10).
  */
 function corpoDaFuncao(nome: string): string {
-  const f = bloco.slice(bloco.lastIndexOf(`create or replace function public.${nome}`));
-  const fim = f.indexOf(`revoke execute on function public.${nome}`);
+  const f = bloco.slice(bloco.lastIndexOf(`create or replace function public.${nome}(`));
+  const fim = f.indexOf(`revoke execute on function public.${nome}(`);
   expect(fim, `não achei o revoke de ${nome}`).toBeGreaterThan(0);
   return f.slice(0, fim);
 }
@@ -108,7 +108,7 @@ describe("invariante 3 — estorno é contra-lançamento", () => {
 });
 
 describe("invariante 4 — a comissão é congelada na inclusão", () => {
-  const corpo = corpoDaFuncao("fn_finalizar_comanda");
+  const corpo = corpoDaFuncao("fn_finalizar_comanda_servico");
 
   it("o percentual mora no ITEM", () => {
     expect(bloco).toMatch(/commission_percent numeric\(5, 2\) not null/);
@@ -133,7 +133,21 @@ describe("invariante 5 — a numeração não reinicia", () => {
 });
 
 describe("a finalização", () => {
-  const corpo = corpoDaFuncao("fn_finalizar_comanda");
+  const corpo = corpoDaFuncao("fn_finalizar_comanda_servico");
+
+  it("exige sessão autorizada antes de chamar o fechamento único com o próprio usuário", () => {
+    const sessao = corpoDaFuncao("fn_finalizar_comanda");
+    expect(sessao).toMatch(/auth\.uid\(\) is null or not public\.fn_role_at_least\(p_org, 'agent'\)/);
+    expect(sessao).toMatch(/raise exception 'comanda_forbidden'[\s\S]+return public\.fn_finalizar_comanda_servico\(p_org, p_sale, p_payment_method, p_loyalty_points, auth\.uid\(\)\)/);
+    expect(corpo).toMatch(/security invoker/i);
+  });
+
+  it("não inventa um centavo e só recebe na conta ativa da mesma moeda", () => {
+    expect(corpo).toMatch(/if v_total <= 0 then\s+raise exception 'comanda_sem_valor'/);
+    expect(corpo).not.toMatch(/greatest\(v_total,\s*1\)/);
+    expect(corpo).toMatch(/from public\.financial_accounts\s+where id = v_conta and organization_id = p_org and is_active\s+for share/);
+    expect(corpo).toMatch(/v_moeda is distinct from v_sale\.currency/);
+  });
 
   it("trava a linha — sem isso, duas chamadas geram lançamento em dobro", () => {
     // Ancorado na consulta que o lock protege, e no SQL sem comentários: foi

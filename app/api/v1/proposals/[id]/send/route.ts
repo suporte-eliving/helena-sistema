@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 
+import { ApiError } from "@/lib/api/types";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { falhaAntesDoCanal } from "@/lib/propostas/falha-de-envio";
+import { StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
@@ -24,6 +27,7 @@ import { sePropostasDesligadas } from "@/lib/propostas/porta";
 import { resolverAvisoDeRevisaoSeProntaOuEncerrada } from "@/lib/propostas/aviso-de-revisao";
 
 export const dynamic = "force-dynamic";
+const AVISO_DO_ENVIO = "Não foi possível confirmar o envio. Confira o estado da proposta antes de tentar novamente.";
 type Ctx = { params: Promise<{ id: string }> };
 
 /**
@@ -41,7 +45,7 @@ function motivoDaRecusa(codigo: string): string {
   return codigo;
 }
 
-export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
+export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
@@ -54,12 +58,13 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   const { id } = await ctx.params;
   const admin = createAdminClient();
 
-  const { data: proposta } = await admin
+  const { data: proposta, error: erroDeLeitura } = await admin
     .from("crm_proposals")
     .select("*")
     .eq("organization_id", authz.org.orgId)
     .eq("id", id)
     .maybeSingle();
+  if (erroDeLeitura) return fail("internal_error", t("Não foi possível abrir esta proposta."), 500, { requestId });
   if (!proposta) return fail("not_found", t("Proposta não encontrada."), 404, { requestId });
 
   // A chamada vale pelo efeito de validação: lança para qualquer status que
@@ -71,13 +76,28 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
     return fail("proposal_context_stale", t("Esta proposta não pode ser enviada neste estado."), 409, { requestId });
   }
 
-  const { data: itens } = await admin
+  // O cliente atual informa a revisão que conferiu, inclusive depois do
+  // salvamento automático. Clientes anteriores podem continuar sem o cabeçalho.
+  const revisaoEsperada = req.headers.get("X-Proposal-Revision");
+  const mudou = () => fail("proposal_context_stale",
+    t("A proposta mudou desde que você abriu. Recarregue antes de editar."), 409, { requestId });
+  const incerto = () => fail("unavailable", t(AVISO_DO_ENVIO), 503, { requestId });
+  if (revisaoEsperada !== null && (!/^[1-9]\d*$/.test(revisaoEsperada) || !Number.isSafeInteger(Number(revisaoEsperada)))) {
+    return fail("validation_failed", t("Campos inválidos."), 422, { requestId });
+  }
+  if (!Number.isSafeInteger(proposta.revision) || proposta.revision < 1 ||
+      (revisaoEsperada !== null && Number(revisaoEsperada) !== proposta.revision)) return mudou();
+
+  const { data: itens, error: erroItens, count: totalItens } = await admin
     .from("crm_proposal_items")
-    .select("*")
+    .select("*", { count: "exact" })
     .eq("organization_id", authz.org.orgId)
     .eq("proposal_id", id)
     .order("position");
-  if (!itens || itens.length === 0) {
+  if (erroItens || !Array.isArray(itens) || totalItens !== itens.length) {
+    return fail("internal_error", t("Falha ao carregar os itens."), 500, { requestId });
+  }
+  if (itens.length === 0) {
     return fail("validation_failed", t("A proposta não tem itens."), 422, { requestId });
   }
 
@@ -191,23 +211,57 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   // versão: `propostaAlvo` é sempre a própria proposta.
   const propostaAlvo = proposta;
 
-  // ─── Entra em `enviando` e aloca numero (D3+D9) — número reservado ao
-  // entrar em `enviando`, não ao confirmar entrega ───
+  // A primeira numeração e o reenvio disputam a MESMA reserva. Mesmo se a
+  // tentativa perder o canal e voltar a rascunho, a revisão anterior expirou.
+  const revisaoDoEnvio = propostaAlvo.revision + 1;
+  const { data: reserva, error: erroReserva } = await admin
+    .from("crm_proposals")
+    .update({ status: "enviando", revision: revisaoDoEnvio, ultima_falha_envio: null, message_id: null })
+    .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id)
+    .eq("status", "rascunho").eq("revision", propostaAlvo.revision)
+    .select("id, revision, status").maybeSingle();
+  if (erroReserva) return fail("internal_error", t(AVISO_DO_ENVIO), 500, { requestId });
+  if (!reserva || reserva.id !== propostaAlvo.id || reserva.revision !== revisaoDoEnvio ||
+      reserva.status !== "enviando") return mudou();
+
+  // Uma recuperação ou outra revisão nunca é sobrescrita por esta resposta.
+  const gravarNaReserva = async (dados: Record<string, unknown>) => {
+    // Uma recusa comprovada não precisa ficar travada só porque a primeira
+    // gravação local falhou. Repetimos no máximo a escrita condicional no
+    // banco. Nunca repetimos o envio ou o contador.
+    const tentativas = dados.status === "rascunho" ? 2 : 1;
+    for (let n = 0; n < tentativas; n++) {
+      try {
+        const { data, error } = await admin.from("crm_proposals").update(dados)
+          .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id)
+          .eq("status", "enviando").eq("revision", revisaoDoEnvio)
+          .select("*").maybeSingle();
+        if (error) continue;
+        if (!data || data.id !== propostaAlvo.id || data.revision !== revisaoDoEnvio ||
+            data.status !== (dados.status ?? "enviando") ||
+            ("message_id" in dados && data.message_id !== dados.message_id) ||
+            ("ultima_falha_envio" in dados && data.ultima_falha_envio !== dados.ultima_falha_envio)) return null;
+        return data;
+      } catch {
+        // Uma alteração de estado ou revisão invalida a condição da gravação.
+      }
+    }
+    logger.warn("[proposta] falha ao confirmar estado do envio", { requestId, propostaId: propostaAlvo.id });
+    return null;
+  };
+
   let numeroEAno: { numero: number; ano: number };
   if (propostaAlvo.numero != null && propostaAlvo.ano != null) {
-    // Reenvio depois de uma falha anterior (D3): o número já foi reservado e
-    // RETIDO na volta a rascunho — chamar o contador de novo gastaria outro
-    // número a cada tentativa e o UPDATE de alocarNumero (que exige
-    // `numero is null`) nunca casaria, sempre lançando.
     numeroEAno = { numero: propostaAlvo.numero, ano: propostaAlvo.ano };
-    await admin.from("crm_proposals")
-      .update({ status: "enviando", ultima_falha_envio: null })
-      .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id);
   } else {
-    numeroEAno = await alocarNumero(admin, { orgId: authz.org.orgId, propostaId: propostaAlvo.id });
-    await admin.from("crm_proposals")
-      .update({ status: "enviando", ultima_falha_envio: null })
-      .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id);
+    try {
+      numeroEAno = await alocarNumero(admin, {
+        orgId: authz.org.orgId, propostaId: propostaAlvo.id, revisaoDoEnvio,
+      });
+    } catch {
+      await gravarNaReserva({ status: "rascunho", ultima_falha_envio: t("Não foi possível numerar a proposta.") });
+      return fail("internal_error", t("Não foi possível numerar a proposta."), 500, { requestId });
+    }
   }
 
   const destinatarioNome = rotuloDoContato(contato, t);
@@ -222,11 +276,9 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
     ? { secoes: documento.secoes, variaveisFaltando: documento.pendencias }
     : null;
 
-  // ─── PDF, upload e envio: qualquer EXCEÇÃO aqui (não só um desfecho de
-  // mensagem) também é "falha em qualquer passo" (D3, ponto 3) — sem este
-  // try/catch a proposta ficava presa em `enviando` até o cron
-  // `proposta-travada` agir, 5 minutos depois, por um erro que já era
-  // conhecido no mesmo request. ───
+  // Até o início do disparo não houve efeito externo e o rascunho pode
+  // voltar. Depois, falta de resposta não significa que a mensagem falhou.
+  let tentativaIniciada = false;
   let pdfPath: string;
   let signedUrl: string;
   let mensagem: Awaited<ReturnType<typeof sendMessageHandler>>;
@@ -252,71 +304,73 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
 
     await espacarEnvio(conversa.channel_session_id);
 
+    // O marcador persiste antes do primeiro contato com o canal. Sem ele,
+    // o cron poderia reabrir um envio aceito cujo recibo não voltou à API.
+    const tentativa = await gravarNaReserva({ pdf_path: pdfPath, ultima_falha_envio: AVISO_DO_ENVIO });
+    if (!tentativa) return incerto();
+    tentativaIniciada = true;
     mensagem = await sendMessageHandler(
       admin,
       { organization_id: authz.org.orgId, actor: { type: "user", id: authz.user.id }, requestId, idioma: authz.user.idioma },
       { conversation_id: conversa.id, type: "document", media_url: signedUrl, media_mime: "application/pdf" },
     );
 
-    // O clique no anexo depois (GET /api/v1/messages/[id]/media) só reaproveita
-    // uma URL assinada quando a mensagem tem `media_storage_path` — é o único
-    // campo que a rota sabe reler. `sendMessageHandler` não aceita esse campo
-    // aqui: o PDF vive fora da conversa (bucket `propostas`, não
-    // `<org>/<conversationId>/…`), e a checagem de posse dele é para arquivo
-    // que UM USUÁRIO anexou de dentro da própria conversa. Por isso é uma
-    // segunda escrita, direto na linha, depois que ela já existe.
-    await admin
+  } catch (erro) {
+    // As recusas de validação do handler ocorrem antes do disparo. Erros
+    // sem um desfecho confiável (incluindo timeout) mantêm a reserva.
+    const recusaDoCanal = erro instanceof StaleServiceBoundaryError ||
+      (erro instanceof ApiError && erro.status >= 400 && erro.status < 500 && erro.status !== 408);
+    if (tentativaIniciada && !recusaDoCanal) return incerto();
+    const revertida = await gravarNaReserva({
+      status: "rascunho",
+      ultima_falha_envio: erro instanceof Error ? erro.message : "Falha desconhecida ao enviar.",
+    });
+    return revertida ? ok(revertida, { requestId }) : incerto();
+  }
+
+  if (typeof mensagem?.id !== "string" || !mensagem.id.trim() ||
+      (mensagem.conversation_id != null && mensagem.conversation_id !== conversa.id) ||
+      !["sent", "delivered", "read", "queued", "failed"].includes(mensagem.status)) return incerto();
+
+  // O PDF da proposta vive fora da conversa. Não desfazer o aceite do
+  // canal se a segunda gravação do caminho, usada na leitura do anexo, cair.
+  try {
+    const { error: erroAnexo } = await admin
       .from("messages")
       .update({ media_storage_path: pdfPath })
       .eq("organization_id", authz.org.orgId)
       .eq("id", mensagem.id);
-  } catch (erro) {
-    const { data: revertida } = await admin
-      .from("crm_proposals")
-      .update({
-        status: "rascunho",
-        ultima_falha_envio: erro instanceof Error ? erro.message : "Falha desconhecida ao enviar.",
-      })
-      .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id)
-      .select("*").single();
-    return ok(revertida, { requestId });
+    if (erroAnexo) throw erroAnexo;
+  } catch {
+    logger.warn("[proposta] falha ao vincular o PDF à mensagem", { requestId, propostaId: propostaAlvo.id });
   }
 
-  // ─── Desfecho decidido pelo status DEVOLVIDO pela mensagem, nunca pela
-  // ausência de exceção (D3 — "pior do que parece") ───
   if (mensagem.status === "failed") {
-    const { data: revertida } = await admin
-      .from("crm_proposals")
-      .update({
-        status: "rascunho",
-        pdf_path: pdfPath,
-        message_id: mensagem.id,
-        ultima_falha_envio: mensagem.error_message ?? "Falha desconhecida ao enviar.",
-      })
-      .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id)
-      .select("*").single();
-    return ok(revertida, { requestId });
+    if (!falhaAntesDoCanal(mensagem.error_code, mensagem.external_id)) {
+      // A mensagem existe. Mesmo se o provedor não respondeu, conservar a
+      // referência e a marca para uma conferência humana na conversa.
+      await gravarNaReserva({ message_id: mensagem.id, ultima_falha_envio: AVISO_DO_ENVIO });
+      return incerto();
+    }
+    const revertida = await gravarNaReserva({
+      status: "rascunho", pdf_path: pdfPath, message_id: mensagem.id,
+      ultima_falha_envio: mensagem.error_message ?? "Falha desconhecida ao enviar.",
+    });
+    return revertida ? ok(revertida, { requestId }) : incerto();
   }
 
   if (mensagem.status === "queued") {
-    const { data: emFila } = await admin
-      .from("crm_proposals")
-      .update({ pdf_path: pdfPath, message_id: mensagem.id })
-      .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id)
-      .select("*").single();
-    return ok(emFila, { requestId });
+    const emFila = await gravarNaReserva({ pdf_path: pdfPath, message_id: mensagem.id, ultima_falha_envio: null });
+    return emFila ? ok(emFila, { requestId }) : incerto();
   }
 
-  // sent | delivered | read → enviada de verdade.
-  const { data: enviada } = await admin
-    .from("crm_proposals")
-    .update({
-      status: "enviada", pdf_path: pdfPath, sent_at: new Date().toISOString(),
-      sent_by_user_id: authz.user.id, message_id: mensagem.id, destinatario_nome: destinatarioNome,
-      template_snapshot: templateSnapshot, rendered_snapshot: renderedSnapshot,
-    })
-    .eq("organization_id", authz.org.orgId).eq("id", propostaAlvo.id)
-    .select("*").single();
+  // Somente o recibo final confirmado resolve avisos e atualiza o negócio.
+  const enviada = await gravarNaReserva({
+    status: "enviada", pdf_path: pdfPath, sent_at: new Date().toISOString(),
+    sent_by_user_id: authz.user.id, message_id: mensagem.id, destinatario_nome: destinatarioNome,
+    template_snapshot: templateSnapshot, rendered_snapshot: renderedSnapshot, ultima_falha_envio: null,
+  });
+  if (!enviada) return incerto();
 
   // N2 (aviso de revisão): enviada não está mais em rascunho — não faz mais
   // sentido revisar. Fire-and-forget, nunca derruba o envio já confirmado.

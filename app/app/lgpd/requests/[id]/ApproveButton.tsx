@@ -83,7 +83,7 @@ export function ApproveButton({ requestId, requestType, status, titular }: Appro
     <AlertDialog open={open} onOpenChange={setOpen}>
       <AlertDialogTrigger asChild>
         <Button size="sm" className="gap-2">
-          <CheckCircle size={16} aria-hidden />
+          <CheckCircle size={16} aria-hidden="true" />
           {t(labels.button)}
         </Button>
       </AlertDialogTrigger>
@@ -121,8 +121,9 @@ export function ApproveButton({ requestId, requestType, status, titular }: Appro
             maxLength={500}
             className="resize-none"
             aria-describedby="approved_reason_hint"
+            aria-invalid={reason.length > 0 && !isValid}
           />
-          <p id="approved_reason_hint" className="text-xs text-muted-foreground">
+          <p id="approved_reason_hint" className="text-xs tabular-nums text-muted-foreground">
             {reason.trim().length}/500 {t("caracteres")}
           </p>
         </div>

@@ -40,13 +40,13 @@ function VisibleAlertsBell() {
           : t("Central de avisos")
       }
       data-testid="alerts-bell"
-      className="relative inline-flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground lg:h-9 lg:w-9"
+      className="relative inline-flex h-11 w-11 items-center justify-center rounded-md text-text-muted transition-[background-color,color,scale] duration-fast ease-out hover:bg-surface-elevated hover:text-text focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:outline-hidden active:scale-[0.96] lg:h-9 lg:w-9"
     >
       <Bell size={18} aria-hidden />
       {count > 0 ? (
         <span
           data-testid="alerts-bell-count"
-          className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] leading-none font-semibold text-destructive-foreground"
+          className="absolute -top-0.5 -right-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-destructive px-1 text-[11px] leading-none font-semibold text-destructive-foreground tabular-nums"
         >
           {count > 99 ? "99+" : count}
         </span>

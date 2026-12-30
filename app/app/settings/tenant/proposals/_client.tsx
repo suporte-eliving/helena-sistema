@@ -51,11 +51,11 @@ export function ProposalsSettingsClient() {
   if (!cfg) return <div className="p-6">{t("Carregando…")}</div>;
 
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-4 p-6">
-      <h1 className="text-xl font-semibold">{t("Propostas")}</h1>
+    <div className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6">
+      <h1 className="text-balance text-2xl font-semibold tracking-tight">{t("Propostas")}</h1>
       {enabledSalvo ? (
         <p className="text-sm">
-          <Link href="/app/settings/tenant/proposals/modelos" className="underline underline-offset-4">
+          <Link href="/app/settings/tenant/proposals/modelos" className="font-medium text-accent underline-offset-4 hover:underline">
             {t("Modelos de proposta")}
           </Link>
         </p>
@@ -64,11 +64,12 @@ export function ProposalsSettingsClient() {
         <Switch id="proposals_enabled" checked={cfg.enabled} onCheckedChange={(v) => setCfg({ ...cfg, enabled: v })} />
         <Label htmlFor="proposals_enabled">{t("Ligar propostas comerciais para esta organização")}</Label>
       </div>
-      <div className="space-y-1">
+      <div className="max-w-xs space-y-1">
         <Label htmlFor="proposals_valid_days">{t("Validade padrão (dias)")}</Label>
         <Input
           id="proposals_valid_days"
           type="number"
+          className="tabular-nums"
           min={1}
           value={cfg.default_valid_days}
           onChange={(e) => setCfg({ ...cfg, default_valid_days: Number(e.target.value) })}
@@ -86,6 +87,7 @@ export function ProposalsSettingsClient() {
       <div className="flex items-start gap-2">
         <Switch
           id="proposals_avisar_whatsapp"
+          aria-describedby="proposals_avisar_whatsapp_hint"
           checked={cfg.avisar_no_whatsapp !== false}
           onCheckedChange={(v) => setCfg({ ...cfg, avisar_no_whatsapp: v })}
         />
@@ -93,7 +95,7 @@ export function ProposalsSettingsClient() {
           <Label htmlFor="proposals_avisar_whatsapp">
             {t("Avisar no WhatsApp da equipe quando a IA rascunhar uma proposta")}
           </Label>
-          <p className="text-xs text-muted-foreground">
+          <p id="proposals_avisar_whatsapp_hint" className="text-xs text-muted-foreground">
             {t("Usa o número configurado em Aviso no WhatsApp. Sem ele configurado e ligado, nada é enviado.")}
           </p>
         </div>

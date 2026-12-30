@@ -35,7 +35,7 @@ import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 
 import { ok, fail } from "@/lib/api/wrappers";
-import { loadAuthUser } from "@/lib/auth/server";
+import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -57,16 +57,11 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const requestId = randomUUID();
   const { id: leadId } = await ctx.params;
 
+  const authz = await requireRole("viewer", { requestId, resource: "crm_leads" });
+  if (!authz.ok) return authz.response;
+  const orgId = authz.org.orgId;
   const supabase = await createClient();
-  const {
-    data: { user },
-    error: authErr,
-  } = await supabase.auth.getUser();
-  if (authErr || !user) {
-    return fail("unauthenticated", "Auth required.", 401, { requestId });
-  }
-  const authUser = await loadAuthUser();
-  const t = (texto: string) => traduzir(texto, authUser?.idioma ?? "pt-BR");
+  const t = (texto: string) => traduzir(texto, authz.user.idioma);
 
   const url = new URL(req.url);
   const types = url.searchParams.getAll("type").filter(Boolean);
@@ -78,10 +73,11 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     return fail("invalid_cursor", t("Cursor inválido."), 400, { requestId });
   }
 
-  // O lead vem pela RLS do caller — é ele que prova a org, nunca o body.
+  // Limitar a ficha e a atividade à empresa da sessão, inclusive para quem participa de várias.
   const { data: lead, error: leadErr } = await supabase
     .from("crm_leads")
     .select("id, contact_id, organization_id")
+    .eq("organization_id", orgId)
     .eq("id", leadId)
     .maybeSingle();
   if (leadErr) return fail("internal_error", leadErr.message, 500, { requestId });
@@ -92,6 +88,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   let q = supabase
     .from("crm_lead_activities")
     .select(TIMELINE_COLS)
+    .eq("organization_id", orgId)
     .order("performed_at", { ascending: false })
     .order("id", { ascending: false })
     .limit(limit + 1);

@@ -75,7 +75,6 @@ function extrairVoiceSnapshotInicial(
   credentials: MaestroOpenAiCredentialItem[],
 ): MaestroInitialVoiceSnapshot {
   const googleCred = credentials.find((c) => c.provider === "google") ?? null;
-  const openAiCred = credentials.find((c) => c.provider === "openai") ?? null;
 
   let voiceObj: Record<string, unknown> = {};
   if (settings && typeof settings === "object" && !Array.isArray(settings)) {
@@ -97,12 +96,12 @@ function extrairVoiceSnapshotInicial(
         ? voiceObj.speaking_rate
         : 1.0,
     auto_listen: typeof voiceObj.auto_listen === "boolean" ? voiceObj.auto_listen : false,
-    always_speak: typeof voiceObj.always_speak === "boolean" ? voiceObj.always_speak : false,
+    always_speak: false,
     has_google_key: Boolean(googleCred),
     google_key_label: googleCred?.label ?? null,
     google_key_last4: googleCred?.api_key_last4 ?? null,
     google_key_validated: Boolean(googleCred?.validated_at),
-    has_openai_fallback: Boolean(openAiCred),
+    has_openai_fallback: false,
   };
 }
 
@@ -379,13 +378,13 @@ export default async function MaestroPage({
   const idioma = user.idioma;
 
   return (
-    <div className="flex h-full flex-col gap-6 p-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
+    <div className="mx-auto flex h-full w-full max-w-[1400px] flex-col gap-5">
+      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-border/80 pb-4">
+        <div className="min-w-0 space-y-1">
+          <h1 className="text-2xl font-semibold tracking-tight text-text [text-wrap:balance]">
             {traduzir("Maestro & Esquadrão Autônomo", idioma)}
           </h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="max-w-[68ch] text-sm leading-relaxed text-muted-foreground">
             {traduzir(
               "Comande operações completas por texto ou voz com delegação em ondas, revisão do Inspetor e reversão segura.",
               idioma,

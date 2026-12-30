@@ -9,6 +9,14 @@ export class SocialError extends Error {
     super(message);
   }
 }
+/** Exclusiva das recusas locais na validação de todos os destinos, antes
+ * da primeira submissão da publicação. Nunca classifique um HTTP por esta classe. */
+export class RecusaDeContaAntesDoEnvio extends SocialError {
+  constructor(message: string, status: 403 | 422) {
+    super(message, status);
+  }
+}
+
 /** Fixed provider origin. Credentials never follow a redirect to another host. */
 export async function socialRequest(
   key: string,
@@ -16,6 +24,7 @@ export async function socialRequest(
   body?: unknown,
   method: "GET" | "POST" | "PUT" | "DELETE" = body === undefined ? "GET" : "POST",
   timeoutMs = 15_000,
+  aoReceberStatus?: (status: number) => void,
 ): Promise<unknown> {
   const response = await fetch(`${zernioBaseUrl()}/v1/${path}`, {
     method,
@@ -25,6 +34,7 @@ export async function socialRequest(
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
+  aoReceberStatus?.(response.status);
   if (!response.ok)
     throw new SocialError(
       response.status === 401 || response.status === 403

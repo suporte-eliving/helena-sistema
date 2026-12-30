@@ -325,9 +325,9 @@ export function EtiquetasDoContato({
                   onClick={() => remover(tag)}
                   disabled={disabled}
                   aria-label={`${t("Remover etiqueta")} ${tag}`}
-                  className="ml-1 rounded-sm hover:text-destructive"
+                  className="ml-1 rounded-sm transition-colors duration-150 ease-out hover:text-destructive focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <X size={10} weight="bold" aria-hidden />
+                  <X size={10} weight="bold" aria-hidden="true" />
                 </button>
               </ChipDeEtiqueta>
               {/* O repintar de quem JÁ está no contato, com a MESMA peça que o
@@ -404,11 +404,11 @@ export function EtiquetasDoContato({
                 }
               }}
               className={cn(
-                "border-dashed px-2 py-0.5 text-[10px]",
+                "border-dashed px-2 py-0.5 text-[11px] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                 disabled || noTeto ? "opacity-50" : "cursor-pointer hover:border-solid",
               )}
             >
-              <Plus size={10} weight="bold" aria-hidden />
+              <Plus size={10} weight="bold" aria-hidden="true" />
             </ChipDeEtiqueta>
           ))}
           {textoNovo && (
@@ -417,9 +417,9 @@ export function EtiquetasDoContato({
               onClick={confirmarDigitado}
               disabled={disabled || noTeto}
               data-testid="criar-etiqueta"
-              className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-2 py-0.5 text-[10px] text-muted-foreground hover:border-solid hover:text-foreground disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-2 py-0.5 text-[11px] text-muted-foreground transition-colors duration-150 ease-out hover:border-solid hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
-              <Plus size={10} weight="bold" aria-hidden />
+              <Plus size={10} weight="bold" aria-hidden="true" />
               {t("Criar etiqueta")} “{draft.trim()}”
             </button>
           )}

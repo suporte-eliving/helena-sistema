@@ -160,7 +160,7 @@ export function MetricsClient({ canCompare, currentUserId }: Props) {
   return (
     <div className="flex flex-col gap-6">
       {canCompare ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface-elevated/60 px-4 py-2.5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-2.5 shadow-xs">
           <div className="flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-2 text-sm font-medium text-text">
               <Users className="h-4 w-4 text-text-muted" aria-hidden />
@@ -184,9 +184,13 @@ export function MetricsClient({ canCompare, currentUserId }: Props) {
             </Select>
           </div>
           {selectedOwner ? (
-            <span className="inline-flex items-center rounded-full border border-border bg-surface px-2.5 py-0.5 text-xs font-medium text-text-muted">
-              {t("Filtro")}
-            </span>
+            <button
+              type="button"
+              onClick={() => setOwner(ALL)}
+              className="rounded-md px-2 py-1 text-xs font-medium text-text-muted transition-colors hover:bg-surface-elevated hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {t("Todos os atendentes")}
+            </button>
           ) : null}
         </div>
       ) : null}
@@ -313,48 +317,50 @@ export function MetricsClient({ canCompare, currentUserId }: Props) {
               {t("Sem atividade no período (ganhos/perdidos, conversas ou respostas).")}
             </p>
           ) : (
-            <Table className="max-md:block">
-              <TableHeader className="max-md:hidden">
-                <TableRow>
-                  <TableHead>{t("Atendente")}</TableHead>
-                  <TableHead className="text-right">{t("Ganhos")}</TableHead>
-                  <TableHead className="text-right">{t("Perdidos")}</TableHead>
-                  <TableHead className="text-right">{t("Conversas")}</TableHead>
-                  <TableHead className="text-right">{t("1ª resposta (média / mediana)")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody className="max-md:block">
-                {metrics.attendants.map((a) => (
-                  <TableRow
-                    key={a.user_id}
-                    className="max-md:grid max-md:grid-cols-2 max-md:gap-x-3 max-md:py-2"
-                  >
-                    <TableCell className="font-medium max-md:col-span-2 max-md:p-0">
-                      {attendantLabel(a, t)}
-                      {a.user_id === currentUserId ? (
-                        <span className="text-muted-foreground"> {t("(você)")}</span>
-                      ) : null}
-                    </TableCell>
-                    <TableCell data-rotulo={t("Ganhos")} className={CELULA_DE_NUMERO}>
-                      {a.won}
-                    </TableCell>
-                    <TableCell data-rotulo={t("Perdidos")} className={CELULA_DE_NUMERO}>
-                      {a.lost}
-                    </TableCell>
-                    <TableCell data-rotulo={t("Conversas")} className={CELULA_DE_NUMERO}>
-                      {a.conversations_handled}
-                    </TableCell>
-                    <TableCell
-                      data-rotulo={t("1ª resposta (média / mediana)")}
-                      className={`${CELULA_DE_NUMERO} max-md:col-span-2`}
-                    >
-                      {formatarDuracao(a.avg_first_response_seconds)} ·{" "}
-                      {formatarDuracao(a.median_first_response_seconds)}
-                    </TableCell>
+            <div className="overflow-x-auto">
+              <Table className="max-md:block">
+                <TableHeader className="max-md:hidden">
+                  <TableRow>
+                    <TableHead>{t("Atendente")}</TableHead>
+                    <TableHead className="text-right">{t("Ganhos")}</TableHead>
+                    <TableHead className="text-right">{t("Perdidos")}</TableHead>
+                    <TableHead className="text-right">{t("Conversas")}</TableHead>
+                    <TableHead className="text-right">{t("1ª resposta (média / mediana)")}</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody className="max-md:block">
+                  {metrics.attendants.map((a) => (
+                    <TableRow
+                      key={a.user_id}
+                      className="max-md:grid max-md:grid-cols-2 max-md:gap-x-3 max-md:py-2"
+                    >
+                      <TableCell className="font-medium max-md:col-span-2 max-md:p-0">
+                        {attendantLabel(a, t)}
+                        {a.user_id === currentUserId ? (
+                          <span className="text-muted-foreground"> {t("(você)")}</span>
+                        ) : null}
+                      </TableCell>
+                      <TableCell data-rotulo={t("Ganhos")} className={CELULA_DE_NUMERO}>
+                        {a.won}
+                      </TableCell>
+                      <TableCell data-rotulo={t("Perdidos")} className={CELULA_DE_NUMERO}>
+                        {a.lost}
+                      </TableCell>
+                      <TableCell data-rotulo={t("Conversas")} className={CELULA_DE_NUMERO}>
+                        {a.conversations_handled}
+                      </TableCell>
+                      <TableCell
+                        data-rotulo={t("1ª resposta (média / mediana)")}
+                        className={`${CELULA_DE_NUMERO} max-md:col-span-2`}
+                      >
+                        {formatarDuracao(a.avg_first_response_seconds)} ·{" "}
+                        {formatarDuracao(a.median_first_response_seconds)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
           )}
         </CardContent>
       </Card>

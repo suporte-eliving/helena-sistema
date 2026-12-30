@@ -43,6 +43,12 @@ export const PUBLIC_PATHS: RegExp[] = [
   /^\/503$/,
   /^\/api\/v1\/health$/,
   /^\/api\/v1\/webhooks\//,
+  // Links de escopo restrito, validados nas rotas por revisão, prazo e empresa ativa.
+  /^\/api\/v1\/marketing\/drive\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/delivery\/[A-Za-z0-9_-]{1,1535}\.[0-9a-f]{64}$/i,
+  /^\/aprovacao\/marketing\/[A-Za-z0-9_-]{32,128}$/,
+  /^\/api\/v1\/marketing\/public\/aprovacao\/[A-Za-z0-9_-]{32,128}$/,
+  /^\/relatorio\/marketing\/[A-Za-z0-9_-]{32,128}$/,
+  /^\/api\/v1\/marketing\/public\/relatorio\/[A-Za-z0-9_-]{32,128}$/,
   /^\/api\/v1\/cron\//,
   // Landing page de captura de clique do Google Ads (migration 0306). Quem
   // chega aqui é o NAVEGADOR de quem clicou no anúncio — nunca tem, e não

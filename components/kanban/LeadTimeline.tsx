@@ -71,13 +71,13 @@ function Linha({ item, aoVivo }: { item: TimelineItemView; aoVivo?: boolean }) {
           {aoVivo && (
             // O que chegou AGORA fica marcado: sem isto ele entraria na lista
             // idêntico ao resto e a chegada seria indistinguível do histórico.
-            <span className="ml-1.5 text-[10px] uppercase tracking-wide text-accent">
+            <span className="ml-1.5 text-xs font-medium text-accent">
               {t("agora")}
             </span>
           )}
         </p>
         {item.reason && <p className="mt-0.5 text-xs text-text-muted">{t(item.reason)}</p>}
-        <p className="mt-0.5 text-[11px] text-text-muted">
+        <p className="mt-0.5 text-xs text-text-muted tabular-nums">
           {nome} · {quando(item.performed_at, tagDoIdioma)}
         </p>
       </div>
@@ -143,15 +143,15 @@ export function LeadTimeline({ itens, chegouAoVivo, isLoading, isError }: Props)
                   })
                 }
                 aria-expanded={aberto}
-                className="flex w-full items-center gap-2 text-left text-xs text-text-muted hover:text-text"
+                className="flex w-full items-center gap-2 rounded-xs text-left text-xs text-text-muted transition-colors duration-fast ease-out hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {/* O marcador do dia é uma BARRA, não um ponto: ele não
                     representa um ator, e reusar a forma de ator diria que
                     alguém fez aquilo. */}
                 <span aria-hidden className="mt-1 h-2 w-0.5 shrink-0 bg-border" />
                 <span className="first-letter:uppercase">{b.rotulo}</span>
-                <span className="text-text-muted">· {b.itens.length} {t("ações")}</span>
-                <span aria-hidden className="ml-auto text-[10px]">
+                <span className="text-text-muted tabular-nums">· {b.itens.length} {t("ações")}</span>
+                <span aria-hidden className="ml-auto text-xs font-medium text-text-subtle">
                   {aberto ? "−" : "+"}
                 </span>
               </button>
@@ -191,13 +191,13 @@ export function LeadTimeline({ itens, chegouAoVivo, isLoading, isError }: Props)
                 })
               }
               aria-expanded={aberto}
-              className="flex w-full items-center gap-2 text-left text-xs text-text-muted hover:text-text"
+              className="flex w-full items-center gap-2 rounded-xs text-left text-xs text-text-muted transition-colors duration-fast ease-out hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Marcador item={primeiro} />
-              <span>
+              <span className="tabular-nums">
                 {nome} · {b.itens.length} {t("ações")}
               </span>
-              <span aria-hidden className="ml-auto text-[10px]">
+              <span aria-hidden className="ml-auto text-xs font-medium text-text-subtle">
                 {aberto ? "−" : "+"}
               </span>
             </button>

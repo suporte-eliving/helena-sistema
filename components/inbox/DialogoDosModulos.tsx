@@ -123,12 +123,12 @@ export function DialogoDosModulos({ modulos, onSalvos }: Props) {
           type="button"
           aria-label={t("Personalizar lateral")}
           title={t("Personalizar lateral")}
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-surface hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors duration-fast ease-out hover:bg-surface-elevated hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Gear size={14} aria-hidden />
         </button>
       </DialogTrigger>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-md">
+      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t("Personalizar lateral")}</DialogTitle>
           <DialogDescription>
@@ -167,7 +167,7 @@ export function DialogoDosModulos({ modulos, onSalvos }: Props) {
                           aria-label={`${t("Mover para cima")} · ${t(ROTULO_DO_MODULO[modulo.id])}`}
                           disabled={indice === 0}
                           onClick={() => mover(indice, indice - 1)}
-                          className="h-6 w-6 rounded-md text-xs text-muted-foreground hover:bg-surface disabled:opacity-40"
+                          className="h-6 w-6 rounded-md text-xs text-muted-foreground transition-colors duration-fast ease-out hover:bg-surface-elevated hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
                         >
                           ↑
                         </button>
@@ -176,7 +176,7 @@ export function DialogoDosModulos({ modulos, onSalvos }: Props) {
                           aria-label={`${t("Mover para baixo")} · ${t(ROTULO_DO_MODULO[modulo.id])}`}
                           disabled={indice === rascunho.length - 1}
                           onClick={() => mover(indice, indice + 1)}
-                          className="h-6 w-6 rounded-md text-xs text-muted-foreground hover:bg-surface disabled:opacity-40"
+                          className="h-6 w-6 rounded-md text-xs text-muted-foreground transition-colors duration-fast ease-out hover:bg-surface-elevated hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
                         >
                           ↓
                         </button>

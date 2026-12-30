@@ -56,13 +56,11 @@ function Bloco({
   const max = Math.max(1, ...linhas.map((l) => l.quantidade));
 
   return (
-    <div className="space-y-3 rounded-md border border-border/75 bg-surface-elevated/30 p-3.5">
-      <div className="flex items-center justify-between gap-2">
+    <div className="space-y-3 rounded-md bg-surface-elevated/35 p-3.5">
+      <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold text-text">{t(titulo)}</h3>
         {linhas.length > 0 ? (
-          <span className="rounded-full border border-border bg-surface px-2 py-0.5 text-xs font-medium tabular-nums text-text-muted">
-            {total}
-          </span>
+          <span className="text-xs font-medium tabular-nums text-text-muted">{total}</span>
         ) : null}
       </div>
       {linhas.length === 0 ? (

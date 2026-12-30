@@ -97,7 +97,7 @@ export function RunTrace({
                   </Badge>
                 ) : null}
               </span>
-              <span className="text-xs text-muted-foreground">
+              <span className="text-xs text-muted-foreground tabular-nums">
                 {typeof s.latency_ms === "number" ? `${s.latency_ms}ms` : "—"}
               </span>
             </summary>
@@ -122,7 +122,7 @@ export function RunTrace({
                   </pre>
                 </div>
               ) : null}
-              <div className="text-muted-foreground">
+              <div className="text-muted-foreground tabular-nums">
                 <span>{s.started_at ?? "—"}</span>
                 <span className="mx-2">→</span>
                 <span>{s.ended_at ?? "—"}</span>
@@ -134,7 +134,7 @@ export function RunTrace({
 
       {finalText ? (
         <div className="rounded-md border border-primary/30 bg-primary/5 p-3 text-sm">
-          <p className="mb-1 text-xs font-medium uppercase tracking-wide text-primary">
+          <p className="mb-1 text-xs font-medium text-primary">
             {t("Mensagem que SERIA enviada")}
           </p>
           <p className="whitespace-pre-wrap">{finalText}</p>

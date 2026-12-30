@@ -77,8 +77,8 @@ function Conferencia({
   return (
     <li data-testid={`item-conferencia-${c.nome}`} className="flex gap-3 py-3">
       <span
-        aria-hidden
-        className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground"
+        aria-hidden="true"
+        className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium tabular-nums text-muted-foreground"
       >
         {ordem ?? "•"}
       </span>
@@ -158,7 +158,7 @@ export function PainelDeSeguranca() {
   });
 
   return (
-    <div className="space-y-4" data-testid="painel-de-seguranca">
+    <div className="max-w-4xl space-y-4" data-testid="painel-de-seguranca">
       {/* A normalização acontece antes da cadeia abaixo; a ordem visual espelha o runtime. */}
       <AjustesDeEstilo />
 

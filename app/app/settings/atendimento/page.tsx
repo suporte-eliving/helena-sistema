@@ -80,9 +80,9 @@ export default async function AtendimentoSettingsPage() {
   const venda = regrasDeCliente({ crm: settings.crm });
 
   return (
-    <div className="flex h-full flex-col gap-6 overflow-y-auto p-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">
+    <div className="mx-auto flex h-full w-full max-w-3xl flex-col gap-6 overflow-y-auto p-4 sm:p-6">
+      <header className="space-y-1">
+        <h1 className="text-balance text-2xl font-semibold tracking-tight">
           {traduzir("Distribuição de atendimento", idioma)}
         </h1>
         <p className="max-w-2xl text-sm text-muted-foreground">

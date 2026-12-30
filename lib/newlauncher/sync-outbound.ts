@@ -35,6 +35,7 @@ import {
   type NewLauncherCustomerStatus,
   type NewLauncherOutboundEvent,
 } from "@/lib/newlauncher/protocol";
+import { lerConjunto } from "@/lib/operacoes/paginas";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const REQUEST_TIMEOUT_MS = 8_000;
@@ -263,6 +264,8 @@ async function postSignedToNewLauncher(params: {
         },
         body: rawBody,
         signal: controller.signal,
+        // Um 307/308 também pode repetir o POST sem passar pelo laço de tentativas.
+        ...(maxRetries === 0 ? { redirect: "error" as const } : {}),
       });
 
       lastLatency = Date.now() - started;
@@ -318,34 +321,66 @@ async function postSignedToNewLauncher(params: {
   };
 }
 
-function extractOutboundResponseMeta(body: unknown): {
-  customerId: string | null;
-  nextDueDate: string | null;
-  syncHash: string | null;
-} {
-  if (!body || typeof body !== "object") {
-    return { customerId: null, nextDueDate: null, syncHash: null };
-  }
-  const obj = body as Record<string, unknown>;
-  const dataObj =
-    obj.data && typeof obj.data === "object" ? (obj.data as Record<string, unknown>) : null;
-  const customerId =
-    stringOrNull(dataObj?.customer_id) ??
-    stringOrNull(dataObj?.newlauncher_customer_id) ??
-    stringOrNull(obj.customer_id) ??
-    stringOrNull(obj.newlauncher_customer_id);
-  const rawNextDue = stringOrNull(dataObj?.next_due_date) ?? stringOrNull(obj.next_due_date);
-  const normalizedDue = normalizeDateYmd(rawNextDue);
-  const nextDueDate = /^\d{4}-\d{2}-\d{2}$/.test(normalizedDue) ? normalizedDue : null;
-  const syncHash = stringOrNull(dataObj?.sync_hash) ?? stringOrNull(obj.sync_hash);
-  return { customerId, nextDueDate, syncHash };
+function rejeitado(item: Record<string, unknown>): boolean {
+  return (
+    ("ok" in item && item.ok !== true) ||
+    ("success" in item && item.success !== true) ||
+    Boolean(item.error) ||
+    stringOrNull(item.action)?.toLowerCase() === "error"
+  );
 }
+
+function aceiteDoLead(item: Record<string, unknown>) {
+  if (rejeitado(item)) return null;
+  if (
+    "action" in item &&
+    item.action !== "created" &&
+    item.action !== "updated" &&
+    item.action !== "unchanged"
+  )
+    return null;
+  const cliente = stringOrNull(item.customer_id);
+  const vinculo = stringOrNull(item.newlauncher_customer_id);
+  const customerId = cliente ?? vinculo;
+  if (!customerId || (cliente && vinculo && cliente !== vinculo)) return null;
+  const normalizedDue = normalizeDateYmd(stringOrNull(item.next_due_date));
+  const nextDueDate = /^\d{4}-\d{2}-\d{2}$/.test(normalizedDue) ? normalizedDue : null;
+  return { customerId, nextDueDate, syncHash: stringOrNull(item.sync_hash) };
+}
+
+// Só a devolução do id esperado comprova que o CRM gravou o aceite do parceiro.
+async function registrarAceite(
+  admin: SupabaseClient,
+  organizationId: string,
+  leadId: string,
+  update: Record<string, unknown>,
+): Promise<boolean> {
+  try {
+    const { data, error } = await admin
+      .from("crm_leads")
+      .update(update)
+      .eq("organization_id", organizationId)
+      .eq("id", leadId)
+      .select("id")
+      .maybeSingle();
+    return !error && data?.id === leadId;
+  } catch {
+    return false;
+  }
+}
+
+const ENTREGA_INCERTA =
+  "O CRM não conseguiu confirmar a sincronização. Confira o resultado antes de reenviar.";
+
+const FALHA_CONCILIACAO =
+  "NewLauncher aceitou, mas o CRM não confirmou a gravação. Confira o vínculo antes de reenviar.";
 
 const inFlightLeadSyncs = new Map<string, Promise<SyncLeadOutboundResult>>();
 const inFlightContactSyncs = new Map<string, Promise<void>>();
 
 export interface SyncLeadOutboundResult {
   sent: boolean;
+  remote_accepted?: boolean;
   skipped?: boolean;
   reason?: string;
   customer_id?: string | null;
@@ -419,7 +454,7 @@ async function runSyncLeadToNewLauncher(params: {
             .eq("organization_id", params.organizationId)
             .eq("id", lead.contact_id)
             .maybeSingle()
-        : Promise.resolve({ data: null }),
+        : Promise.resolve({ data: null, error: null }),
       admin
         .from("crm_stages")
         .select("id, slug, is_lost")
@@ -430,6 +465,9 @@ async function runSyncLeadToNewLauncher(params: {
 
     const contact = (contactRes.data as unknown as ContactRow | null) ?? null;
     const stage = (stageRes.data as unknown as StageRow | null) ?? null;
+    if (contactRes.error || (lead.contact_id && !contact) || stageRes.error || !stage) {
+      return { sent: false, error: "Não foi possível carregar o contato ou a etapa do lead." };
+    }
     const leadPayload = buildLeadSyncPayload(lead, contact, stage, config, params.event);
     const currentCf = asObject(lead.custom_fields);
 
@@ -455,7 +493,12 @@ async function runSyncLeadToNewLauncher(params: {
     const targetUrl = buildNewLauncherSyncEndpoint(config.base_url, config.tenant_slug);
     validateNewLauncherOutboundUrl(targetUrl);
 
+    // O destinatário deduplica atualizações por hash, mas trata cada
+    // pagamento ou cancelamento como uma instrução nova. Até um 429 de
+    // intermediário pode chegar sem comprovação de recusa pelo parceiro.
+    const semRepeticao = params.event === "lead.paid" || params.event === "lead.cancelled";
     const postResult = await postSignedToNewLauncher({
+      maxRetries: semRepeticao ? 0 : MAX_RETRIES,
       url: targetUrl,
       secret,
       payload: {
@@ -467,38 +510,65 @@ async function runSyncLeadToNewLauncher(params: {
     });
 
     if (!postResult.ok) {
+      const { status } = postResult;
+      const incerto = semRepeticao && (
+        status < 400 || status >= 500 || status === 408 || status === 425 || status === 429
+      );
+      const error = incerto ? ENTREGA_INCERTA : postResult.error ?? `HTTP ${status}`;
       logger.warn("[newlauncher.outbound] falha ao sincronizar lead para NewLauncher", {
         organizationId: params.organizationId,
         leadId: params.leadId,
         event: params.event,
         status: postResult.status,
-        error: postResult.error,
+        error,
       });
       await updateNewLauncherSyncTelemetry(admin, params.organizationId, {
         last_sync_status: "error",
-        last_sync_error: postResult.error ?? `HTTP ${postResult.status}`,
+        last_sync_error: error,
         last_sync_direction: "outbound",
       });
-      return { sent: false, status: postResult.status, error: postResult.error };
+      return { sent: false, status, error, ...(incerto ? { reason: "delivery_uncertain" } : {}) };
+    }
+
+    const envelope = asObject(postResult.body);
+    const item = "data" in envelope ? asObject(envelope.data) : envelope;
+    const aceite = aceiteDoLead(item);
+    if (
+      rejeitado(envelope) ||
+      !aceite ||
+      (item.event != null && item.event !== params.event) ||
+      ("crm_lead_id" in item && item.crm_lead_id !== lead.id) ||
+      // Compatibilidade com recibos antigos sem crm_lead_id: o vínculo
+      // conhecido é a única referência segura nesse formato.
+      (semRepeticao && !("crm_lead_id" in item) && aceite.customerId !== leadPayload.newlauncher_customer_id)
+    ) {
+      const error = semRepeticao ? ENTREGA_INCERTA : "O NewLauncher não confirmou o lead enviado.";
+      await updateNewLauncherSyncTelemetry(admin, params.organizationId, {
+        last_sync_status: "error",
+        last_sync_error: error,
+        last_sync_direction: "outbound",
+      });
+      return {
+        sent: false,
+        status: postResult.status,
+        error,
+        ...(semRepeticao ? { reason: "delivery_uncertain" } : {}),
+      };
     }
 
     const {
       customerId: returnedCustomerId,
       nextDueDate: returnedNextDueDate,
       syncHash: returnedSyncHash,
-    } = extractOutboundResponseMeta(postResult.body);
+    } = aceite;
     const shouldUpdateDueDate = params.event === "lead.paid" && Boolean(returnedNextDueDate);
 
     const nextCf: Record<string, unknown> = {
       ...currentCf,
       newlauncher_sync_hash: returnedSyncHash ?? leadPayload.sync_hash,
       ...(shouldUpdateDueDate ? { data_vencimento: returnedNextDueDate } : {}),
-      ...(returnedCustomerId
-        ? {
-            newlauncher_customer_id: returnedCustomerId,
-            newlauncher_launcher_ativo: true,
-          }
-        : {}),
+      newlauncher_customer_id: returnedCustomerId,
+      newlauncher_launcher_ativo: true,
     };
 
     const leadUpdate: Record<string, unknown> = {
@@ -507,11 +577,21 @@ async function runSyncLeadToNewLauncher(params: {
     };
 
     // Grava via admin direto sem acionar updateLeadHandler (sem loop).
-    await admin
-      .from("crm_leads")
-      .update(leadUpdate)
-      .eq("organization_id", params.organizationId)
-      .eq("id", lead.id);
+    if (!(await registrarAceite(admin, params.organizationId, lead.id, leadUpdate))) {
+      await updateNewLauncherSyncTelemetry(admin, params.organizationId, {
+        last_sync_status: "error",
+        last_sync_error: FALHA_CONCILIACAO,
+        last_sync_direction: "outbound",
+      });
+      return {
+        sent: false,
+        remote_accepted: true,
+        status: postResult.status,
+        customer_id: returnedCustomerId,
+        reason: "local_write_failed",
+        error: FALHA_CONCILIACAO,
+      };
+    }
 
     await updateNewLauncherSyncTelemetry(admin, params.organizationId, {
       last_sync_status: "ok",
@@ -522,7 +602,7 @@ async function runSyncLeadToNewLauncher(params: {
     return {
       sent: true,
       status: postResult.status,
-      customer_id: returnedCustomerId ?? leadPayload.newlauncher_customer_id,
+      customer_id: returnedCustomerId,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -663,18 +743,38 @@ export async function testNewLauncherConnection(
     maxRetries: 0,
   });
 
+  // O parceiro permite o ping mesmo com a entrada do CRM desligada.
+  const envelope = asObject(res.body);
+  const ping = "data" in envelope ? asObject(envelope.data) : envelope;
+  let error: string | undefined;
+  if (!res.ok) {
+    error = res.error ?? `HTTP ${res.status}`;
+  } else if (
+    rejeitado(envelope) ||
+    rejeitado(ping) ||
+    ping.pong !== true ||
+    ping.event !== "sync.ping" ||
+    stringOrNull(ping.tenant_slug)?.toLowerCase() !== config.tenant_slug.toLowerCase() ||
+    typeof ping.enabled !== "boolean" ||
+    typeof ping.sync_inbound !== "boolean"
+  ) {
+    error = "O NewLauncher não confirmou a conexão com o revendedor configurado.";
+  } else if (!ping.enabled || !ping.sync_inbound) {
+    error =
+      "Conexão confirmada. Ative a integração e a entrada de dados do CRM no NewLauncher para sincronizar.";
+  }
   await updateNewLauncherSyncTelemetry(admin, organizationId, {
-    last_sync_status: res.ok ? "ok" : "error",
-    last_sync_error: res.ok ? null : (res.error ?? `HTTP ${res.status}`),
+    last_sync_status: error ? "error" : "ok",
+    last_sync_error: error ?? null,
     last_sync_direction: "outbound",
   });
 
   return {
-    ok: res.ok,
+    ok: !error,
     status: res.status,
     latency_ms: res.latencyMs,
     remote: res.body,
-    ...(res.error ? { error: res.error } : {}),
+    ...(error ? { error } : {}),
   };
 }
 
@@ -688,6 +788,8 @@ export interface PushPipelineLeadsResult {
   selected: number;
   synced: number;
   failed: number;
+  /** Subconjunto de failed aceito pelo parceiro, ainda sem recibo de gravação local. */
+  reconciliation_failed?: number;
   batches: number;
   errors: string[];
 }
@@ -740,18 +842,31 @@ export async function pushAllPipelineLeadsToNewLauncher(
   validateNewLauncherOutboundUrl(targetUrl);
 
   let pipelineId = config.pipeline_id;
+  const semSelecao = (message: string): PushPipelineLeadsResult => ({
+    ok: false,
+    mode,
+    pipeline_id: pipelineId,
+    total_in_pipeline: 0,
+    selected: 0,
+    synced: 0,
+    failed: 0,
+    batches: 0,
+    errors: [message],
+  });
   if (!pipelineId) {
-    const { data: pipe } = await admin
+    const { data: pipe, error } = await admin
       .from("crm_pipelines")
       .select("id")
       .eq("organization_id", organizationId)
       .eq("slug", "assinaturas-topflix")
       .eq("is_archived", false)
       .maybeSingle();
+    if (error)
+      return semSelecao("Falha ao consultar o funil de assinaturas. Nenhum envio foi feito.");
     pipelineId = (pipe as { id?: string } | null)?.id ?? null;
   }
   if (!pipelineId) {
-    const { data: defaultPipe } = await admin
+    const { data: defaultPipe, error } = await admin
       .from("crm_pipelines")
       .select("id")
       .eq("organization_id", organizationId)
@@ -759,45 +874,30 @@ export async function pushAllPipelineLeadsToNewLauncher(
       .eq("is_archived", false)
       .limit(1)
       .maybeSingle();
+    if (error) return semSelecao("Falha ao consultar o funil padrão. Nenhum envio foi feito.");
     pipelineId = (defaultPipe as { id?: string } | null)?.id ?? null;
   }
 
   if (!pipelineId) {
-    return {
-      ok: false,
-      mode,
-      pipeline_id: null,
-      total_in_pipeline: 0,
-      selected: 0,
-      synced: 0,
-      failed: 0,
-      batches: 0,
-      errors: ["Nenhum funil ativo encontrado para sincronizar."],
-    };
+    return semSelecao("Nenhum funil ativo encontrado para sincronizar.");
   }
 
-  const { data: leadsData, error: leadsErr } = await admin
-    .from("crm_leads")
-    .select(
-      "id, organization_id, pipeline_id, stage_id, contact_id, title, description, value_cents, recurring_value_cents, expected_close_date, external_id, status, tags, custom_fields",
-    )
-    .eq("organization_id", organizationId)
-    .eq("pipeline_id", pipelineId)
-    .order("created_at", { ascending: true });
+  // Ler a seleção completa antes do primeiro envio, mesmo quando o servidor limita uma página.
+  const { data: leadsData, error: leadsErr } = await lerConjunto((inicio, fim) =>
+    admin
+      .from("crm_leads")
+      .select(
+        "id, organization_id, pipeline_id, stage_id, contact_id, title, description, value_cents, recurring_value_cents, expected_close_date, external_id, status, tags, custom_fields",
+        { count: "exact" },
+      )
+      .eq("organization_id", organizationId)
+      .eq("pipeline_id", pipelineId)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(inicio, fim),
+  );
 
-  if (leadsErr) {
-    return {
-      ok: false,
-      mode,
-      pipeline_id: pipelineId,
-      total_in_pipeline: 0,
-      selected: 0,
-      synced: 0,
-      failed: 0,
-      batches: 0,
-      errors: [leadsErr.message],
-    };
-  }
+  if (leadsErr) return semSelecao(leadsErr.message);
 
   const allLeads = (leadsData ?? []) as unknown as LeadRow[];
   const selectedLeads =
@@ -817,31 +917,60 @@ export async function pushAllPipelineLeadsToNewLauncher(
     };
   }
 
-  const contactIds = [...new Set(selectedLeads.map((l) => l.contact_id).filter(Boolean) as string[])];
-  const [contactsRes, stagesRes] = await Promise.all([
-    contactIds.length > 0
-      ? admin
-          .from("contacts")
-          .select("id, name, phone_number, email")
-          .eq("organization_id", organizationId)
-          .in("id", contactIds)
-      : Promise.resolve({ data: [] }),
+  const contactIds = [
+    ...new Set(selectedLeads.map((l) => l.contact_id).filter(Boolean) as string[]),
+  ];
+  const stagesRes = await lerConjunto((inicio, fim) =>
     admin
       .from("crm_stages")
-      .select("id, slug, is_lost")
+      .select("id, slug, is_lost", { count: "exact" })
       .eq("organization_id", organizationId)
-      .eq("pipeline_id", pipelineId),
-  ]);
-
-  const contactsMap = new Map<string, ContactRow>(
-    ((contactsRes.data ?? []) as unknown as ContactRow[]).map((c) => [c.id, c]),
+      .eq("pipeline_id", pipelineId)
+      .order("id")
+      .range(inicio, fim),
   );
+  // O filtro por IDs também tem limite de tamanho na URL do PostgREST.
+  const contactsMap = new Map<string, ContactRow>();
+  for (let i = 0; i < contactIds.length; i += BATCH_CHUNK_SIZE) {
+    const ids = contactIds.slice(i, i + BATCH_CHUNK_SIZE);
+    const contacts = await lerConjunto((inicio, fim) =>
+      admin
+        .from("contacts")
+        .select("id, name, phone_number, email", { count: "exact" })
+        .eq("organization_id", organizationId)
+        .in("id", ids)
+        .order("id")
+        .range(inicio, fim),
+    );
+    if (contacts.error) break;
+    for (const c of contacts.data as unknown as ContactRow[]) contactsMap.set(c.id, c);
+  }
   const stagesMap = new Map<string, StageRow>(
     ((stagesRes.data ?? []) as unknown as StageRow[]).map((s) => [s.id, s]),
   );
 
+  if (
+    stagesRes.error ||
+    selectedLeads.some(
+      (lead) =>
+        !stagesMap.has(lead.stage_id) || (lead.contact_id && !contactsMap.has(lead.contact_id)),
+    )
+  ) {
+    return {
+      ok: false,
+      mode,
+      pipeline_id: pipelineId,
+      total_in_pipeline: allLeads.length,
+      selected: selectedLeads.length,
+      synced: 0,
+      failed: selectedLeads.length,
+      batches: 0,
+      errors: ["Não foi possível carregar todos os contatos e etapas. Nenhum lote foi enviado."],
+    };
+  }
+
   let synced = 0;
-  let failed = 0;
+  let reconciliationFailed = 0;
   let batches = 0;
   const errors: string[] = [];
 
@@ -871,125 +1000,106 @@ export async function pushAllPipelineLeadsToNewLauncher(
     });
 
     if (!postRes.ok) {
-      failed += chunk.length;
       errors.push(`Lote ${batches}: ${postRes.error ?? `HTTP ${postRes.status}`}`);
       continue;
     }
 
-    const responseObj =
-      postRes.body && typeof postRes.body === "object"
-        ? (postRes.body as Record<string, unknown>)
-        : null;
-    const dataObj =
-      responseObj?.data && typeof responseObj.data === "object"
-        ? (responseObj.data as Record<string, unknown>)
-        : responseObj;
-    const resultsList = Array.isArray(dataObj?.results)
-      ? (dataObj.results as Array<Record<string, unknown>>)
-      : null;
-    const reportedFailed =
-      typeof dataObj?.failed === "number" && Number.isFinite(dataObj.failed) && dataObj.failed > 0
-        ? Math.floor(dataObj.failed)
-        : 0;
+    const envelope = asObject(postRes.body);
+    const data = "data" in envelope ? asObject(envelope.data) : envelope;
+    // O contrato de sync.batch sempre informa results. Um 2xx sem recibos não identifica aceites.
+    if (
+      rejeitado(envelope) ||
+      rejeitado(data) ||
+      (data.event != null && data.event !== "sync.batch") ||
+      !Array.isArray(data.results)
+    ) {
+      errors.push(`Lote ${batches}: resposta inválida ou sem confirmações individuais.`);
+      continue;
+    }
 
-    if (resultsList) {
-      const byLeadId = new Map<string, LeadRow>(chunk.map((l) => [l.id, l]));
-      const hashByLeadId = new Map<string, string>(payloads.map((p) => [p.crm_lead_id, p.sync_hash]));
-      let batchFailedFromItems = 0;
+    // Indexar primeiro para que um resultado duplicado, mesmo contraditório, não cause gravação.
+    const enviados = new Set(chunk.map((lead) => lead.id));
+    const porId = new Map<string, Record<string, unknown> | null>();
+    let semId = 0;
+    let alheios = 0;
+    for (const raw of data.results) {
+      const item = asObject(raw);
+      const id = stringOrNull(item.crm_lead_id);
+      if (!id) semId += 1;
+      else if (!enviados.has(id)) alheios += 1;
+      else porId.set(id, porId.has(id) ? null : item);
+    }
+    if (semId || alheios) {
+      errors.push(`Lote ${batches}: ${semId} resultado(s) sem ID e ${alheios} fora do lote.`);
+    }
 
-      for (const item of resultsList) {
-        const crmLeadId = stringOrNull(item.crm_lead_id);
-        const customerId =
-          stringOrNull(item.customer_id) ?? stringOrNull(item.newlauncher_customer_id);
-        const itemError = stringOrNull(item.error);
-        const itemAction = stringOrNull(item.action);
-        const itemFailed =
-          Boolean(itemError) ||
-          item.ok === false ||
-          itemAction?.toLowerCase() === "error";
-
-        if (itemFailed) {
-          batchFailedFromItems += 1;
-          failed += 1;
-          errors.push(
-            `Lead ${crmLeadId ?? "?"}: ${itemError ?? "Falha reportada pelo NewLauncher"}`,
-          );
-          continue;
-        }
-
-        synced += 1;
-        if (crmLeadId) {
-          const lead = byLeadId.get(crmLeadId);
-          if (lead) {
-            const returnedItemHash = stringOrNull(item.sync_hash);
-            const currentCf = asObject(lead.custom_fields);
-            const nextCf: Record<string, unknown> = {
-              ...currentCf,
-              newlauncher_sync_hash:
-                returnedItemHash ?? hashByLeadId.get(crmLeadId) ?? currentCf.newlauncher_sync_hash,
-              ...(customerId
-                ? {
-                    newlauncher_customer_id: customerId,
-                    newlauncher_launcher_ativo: true,
-                  }
-                : {}),
-            };
-            await admin
-              .from("crm_leads")
-              .update({ custom_fields: nextCf as Json })
-              .eq("organization_id", organizationId)
-              .eq("id", crmLeadId);
-          }
-        }
+    let aceitos = 0;
+    const acoes = { created: 0, updated: 0, unchanged: 0 };
+    for (const [indice, lead] of chunk.entries()) {
+      const item = porId.get(lead.id);
+      const aceite = item && aceiteDoLead(item);
+      if (!item || !aceite) {
+        const motivo =
+          item === null
+            ? "resultado duplicado"
+            : !item
+              ? "sem confirmação"
+              : (stringOrNull(item.error) ?? "aceite não confirmado");
+        errors.push(`Lead ${lead.id}: ${motivo}.`);
+        continue;
       }
-
-      if (reportedFailed > batchFailedFromItems) {
-        const extraFailed = reportedFailed - batchFailedFromItems;
-        failed += extraFailed;
-        errors.push(
-          `Lote ${batches}: ${extraFailed} falha(s) adicional(is) reportada(s) pelo NewLauncher.`,
-        );
+      aceitos += 1;
+      if (item.action === "created" || item.action === "updated" || item.action === "unchanged") {
+        acoes[item.action] += 1;
       }
-    } else if (reportedFailed > 0) {
-      failed += reportedFailed;
-      synced += Math.max(0, chunk.length - reportedFailed);
-      errors.push(`Lote ${batches}: ${reportedFailed} lead(s) falharam no NewLauncher.`);
-    } else {
-      // Resposta 2xx sem array detalhado: grava o hash calculado em cada lead do lote.
-      for (const payload of payloads) {
+      const { customerId, syncHash } = aceite;
+      const nextCf = {
+        ...asObject(lead.custom_fields),
+        newlauncher_sync_hash: syncHash ?? payloads[indice]!.sync_hash,
+        newlauncher_customer_id: customerId,
+        newlauncher_launcher_ativo: true,
+      };
+      if (
+        await registrarAceite(admin, organizationId, lead.id, { custom_fields: nextCf as Json })
+      ) {
         synced += 1;
-        const lead = chunk.find((l) => l.id === payload.crm_lead_id);
-        if (lead) {
-          const currentCf = asObject(lead.custom_fields);
-          await admin
-            .from("crm_leads")
-            .update({
-              custom_fields: {
-                ...currentCf,
-                newlauncher_sync_hash: payload.sync_hash,
-              } as Json,
-            })
-            .eq("organization_id", organizationId)
-            .eq("id", lead.id);
-        }
+      } else {
+        reconciliationFailed += 1;
+        errors.push(`Lead ${lead.id}: ${FALHA_CONCILIACAO}`);
+      }
+    }
+
+    // Os totais remotos devem bater com os recibos, sem criar falhas extras por pessoa.
+    const esperado = {
+      total: chunk.length,
+      failed: chunk.length - aceitos,
+      synced: aceitos,
+      ...acoes,
+    };
+    for (const [campo, valor] of Object.entries(esperado)) {
+      if (campo in data && data[campo] !== valor) {
+        errors.push(`Lote ${batches}: divergência no total ${campo}. Esperado ${valor}.`);
       }
     }
   }
 
+  const failed = selectedLeads.length - synced;
+  const ok = failed === 0 && errors.length === 0;
   await updateNewLauncherSyncTelemetry(admin, organizationId, {
-    last_sync_status: failed === 0 ? "ok" : "error",
+    last_sync_status: ok ? "ok" : "error",
     last_sync_error: errors.length > 0 ? errors.slice(0, 3).join("; ") : null,
     last_sync_direction: "outbound",
   });
 
   return {
-    ok: failed === 0,
+    ok,
     mode,
     pipeline_id: pipelineId,
     total_in_pipeline: allLeads.length,
     selected: selectedLeads.length,
     synced,
     failed,
+    reconciliation_failed: reconciliationFailed,
     batches,
     errors,
   };

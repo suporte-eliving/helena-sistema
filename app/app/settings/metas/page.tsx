@@ -52,9 +52,9 @@ export default async function MetaDeVendasPage() {
   const t = (texto: string) => traduzir(texto, idioma);
 
   return (
-    <div className="flex h-full flex-col gap-6 overflow-y-auto p-6">
-      <header className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{t("Meta de vendas")}</h1>
+    <div className="mx-auto flex h-full w-full max-w-3xl flex-col gap-6 overflow-y-auto p-4 sm:p-6">
+      <header className="flex flex-col gap-1">
+        <h1 className="text-balance text-2xl font-semibold tracking-tight">{t("Meta de vendas")}</h1>
         <p className="max-w-2xl text-sm text-muted-foreground">
           {t(
             "Quanto a empresa quer vender neste mês. O Desempenho passa a mostrar o quanto já foi feito contra esse número — o realizado, o percentual e o quanto falta.",

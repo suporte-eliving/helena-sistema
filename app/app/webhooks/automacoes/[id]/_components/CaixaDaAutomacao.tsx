@@ -276,7 +276,7 @@ export function CaixaDaAutomacao({ id, data, selected }: NodeProps<NoDaAutomacao
   return (
     <div
       className={cn(
-        "w-56 rounded-md border border-l-4 border-border bg-surface shadow-sm transition-shadow",
+        "w-56 rounded-md border border-l-4 border-border bg-surface shadow-sm transition-shadow duration-150 ease-out",
         visual.borderClassName,
         selected && "ring-2 ring-accent-500 ring-offset-1 ring-offset-bg",
         temProblema && "border-error ring-2 ring-error ring-offset-1 ring-offset-bg",
@@ -291,7 +291,7 @@ export function CaixaDaAutomacao({ id, data, selected }: NodeProps<NoDaAutomacao
         </span>
         <div className="min-w-0 flex-1">
           {data.etapa ? (
-            <p className="text-[10px] font-medium uppercase tracking-wide text-text-muted">{data.etapa}</p>
+            <p className="text-xs font-medium text-text-muted tabular-nums">{data.etapa}</p>
           ) : null}
           <p className="line-clamp-2 break-words text-sm font-medium text-text">{titulo}</p>
           <p className="line-clamp-2 break-words text-xs text-text-muted">

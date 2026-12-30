@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type * as Turno from "@/lib/agent-engine/agent/inbound-turn";
+import type * as FilaDoAgente from "@/lib/agent-engine/queue/queue";
+import type * as RegistroDoAgente from "@/lib/agent-engine/obs/logger";
 import pg from "pg";
+
+import { pgComoSupabase } from "../pg-como-supabase";
 
 /**
  * Fase 4B (robustez BYOK) — turno SEM credencial nenhuma (nem env, nem BYOK).
@@ -19,9 +24,9 @@ if (!container) {
   throw new Error("TEST_DB_CONTAINER not set — rode via `pnpm test:invariants` (scripts/test-db.sh)");
 }
 
-// Placeholders ANTES dos imports dinâmicos do engine (módulos da borda leem env
-// de app no uso; nada disso é chamado antes do erro de credencial).
-process.env.NEXT_PUBLIC_SUPABASE_URL ??= "https://placeholder.supabase.co";
+// As consultas do turno usam o PG do teste. Outros clientes da aplicação
+// herdam a porta local indisponível do vitest.db.config.ts.
+process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:1";
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "placeholder-anon";
 process.env.SUPABASE_SERVICE_ROLE_KEY ??= "placeholder-service";
 
@@ -38,10 +43,9 @@ const CONV = "dddddddd-0000-4000-8000-000000000004";
 const MSG = "dddddddd-0000-4000-8000-000000000005";
 
 type EngineModules = {
-  createInboundTurnHandler: typeof import("@/lib/agent-engine/agent/inbound-turn")["createInboundTurnHandler"];
-  queue: typeof import("@/lib/agent-engine/queue/queue");
-  createLogger: typeof import("@/lib/agent-engine/obs/logger")["createLogger"];
-  crmEdgeConfigFromEnv: typeof import("@/lib/agent-engine/edge/crm/mcp-client")["crmEdgeConfigFromEnv"];
+  createInboundTurnHandler: typeof Turno["createInboundTurnHandler"];
+  queue: typeof FilaDoAgente;
+  createLogger: typeof RegistroDoAgente["createLogger"];
 };
 let m: EngineModules;
 
@@ -51,8 +55,6 @@ beforeAll(async () => {
       .createInboundTurnHandler,
     queue: await import("@/lib/agent-engine/queue/queue"),
     createLogger: (await import("@/lib/agent-engine/obs/logger")).createLogger,
-    crmEdgeConfigFromEnv: (await import("@/lib/agent-engine/edge/crm/mcp-client"))
-      .crmEdgeConfigFromEnv,
   };
 
   await pool.query(
@@ -102,10 +104,7 @@ describe("4B — turno sem credencial NENHUMA (nem env, nem BYOK)", () => {
   it("falha EXPLÍCITA e ISOLADA: dead + inbox critical + fila viva + zero envio", async () => {
     const log = m.createLogger();
     const handler = m.createInboundTurnHandler({
-      crmCfg: m.crmEdgeConfigFromEnv({
-        SUPABASE_URL: "https://placeholder.supabase.co",
-        SUPABASE_SERVICE_ROLE_KEY: "placeholder-service",
-      }),
+      crmCfg: { supabase: pgComoSupabase(pool) },
       llmCfg: {}, // SEM anthropicApiKey — e o banco não tem BYOK para a org
       knobs: {
         historyLimit: 10,

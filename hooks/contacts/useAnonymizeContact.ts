@@ -8,12 +8,10 @@ interface AnonymizeResponse {
   data: {
     contact_id: string;
     anonymized_at: string | null;
-    /**
-     * `resumed` é o desfecho que faltava: o contato já constava anonimizado e a
-     * cascata completou o que tinha ficado para trás. Sem ele, esse caso caía em
-     * `already_anonymized` e a tela dizia que nada acontecera bem na hora em que
-     * a redação pendente acontecia.
-     */
+    // A ação classifica as alterações observáveis pela API. A RPC não
+    // discrimina as interações sociais que pode ter reprocessado.
+    social_interactions: "not_reported_by_rpc";
+    redaction_partial: boolean;
     action: "anonymized" | "resumed" | "already_anonymized";
     redacted_lead_ids: string[];
     redacted_activities: number;

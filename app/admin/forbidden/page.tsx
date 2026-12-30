@@ -28,7 +28,7 @@ export default async function AdminForbiddenPage() {
   // resolvem o idioma "como `admin/forbidden`" fazem o mesmo.
   return (
     <IdiomaProvider locale={idioma}>
-      <main className="flex min-h-screen items-center justify-center p-8">
+      <main className="flex min-h-dvh items-center justify-center p-6 sm:p-8">
         <Card className="w-full max-w-lg p-8 text-center">
           <h1 className="text-2xl font-semibold">{traduzir("Acesso negado", idioma)}</h1>
           <p className="mt-3 text-sm text-muted-foreground">

@@ -59,10 +59,13 @@ function ResumoDasFontes({ conexao, canWrite }: { conexao: ConexaoExternaRow; ca
   }
   if (conexao.sources_count === 0) {
     return (
-      <p className="text-xs text-amber-700 dark:text-amber-400">
+      <p className="text-xs text-warning-fg">
         {t("O assistente ainda não enxerga nada deste banco.")}{" "}
         {canWrite && (
-          <Link href={`/app/integracao-dados/${conexao.id}?fontes=1`} className="underline">
+          <Link
+            href={`/app/integracao-dados/${conexao.id}?fontes=1`}
+            className="rounded-sm underline underline-offset-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          >
             {t("Escolher o que ele pode ler")}
           </Link>
         )}
@@ -70,7 +73,7 @@ function ResumoDasFontes({ conexao, canWrite }: { conexao: ConexaoExternaRow; ca
     );
   }
   return (
-    <p className="text-xs text-muted-foreground">
+    <p className="text-xs text-muted-foreground tabular-nums">
       {conexao.sources_count === 1 ? t("1 tabela liberada") : `${conexao.sources_count} ${t("tabelas liberadas")}`}
     </p>
   );
@@ -162,13 +165,13 @@ export function ListaDeConexoes({ initialData, canWrite }: Props) {
 
   return (
     <>
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-medium text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-medium text-muted-foreground tabular-nums">
           {conexoes.length === 1 ? t("1 conexão") : `${conexoes.length} ${t("conexões")}`}
         </h2>
         {canWrite && (
           <Button size="sm" onClick={abrirNova}>
-            <Plus size={14} aria-hidden className="mr-2" /> {t("Nova conexão")}
+            <Plus size={14} aria-hidden="true" className="mr-2" /> {t("Nova conexão")}
           </Button>
         )}
       </div>
@@ -177,17 +180,17 @@ export function ListaDeConexoes({ initialData, canWrite }: Props) {
         {conexoes.map((conexao) => (
           <Card key={conexao.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 space-y-1">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Link
                   href={`/app/integracao-dados/${conexao.id}`}
-                  className="truncate font-medium hover:underline"
+                  className="truncate rounded-sm font-medium text-text hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {conexao.label}
                 </Link>
                 <EstadoDaConexao conexao={conexao} />
                 <Badge variant="outline">{conexao.db_type === "mysql" ? "MySQL" : "PostgreSQL"}</Badge>
               </div>
-              <p className="truncate text-sm text-muted-foreground">
+              <p className="truncate text-sm text-muted-foreground tabular-nums">
                 {conexao.host}:{conexao.port}/{conexao.database_name} · {conexao.username}
               </p>
               {conexao.last_test_ok === false && conexao.last_test_error && (
@@ -196,7 +199,7 @@ export function ListaDeConexoes({ initialData, canWrite }: Props) {
               <AvisoDoTeste aviso={conexao.last_test_aviso} />
               <ResumoDasFontes conexao={conexao} canWrite={canWrite} />
               {!conexao.customer_key_column && (
-                <p className="text-xs text-amber-700 dark:text-amber-400">
+                <p className="text-xs text-warning-fg">
                   {t(
                     "Nas conversas, o assistente consulta este banco sem limitar ao cliente que está falando. Escolha, em Editar, a coluna que identifica o cliente.",
                   )}
@@ -204,7 +207,7 @@ export function ListaDeConexoes({ initialData, canWrite }: Props) {
               )}
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex flex-wrap shrink-0 items-center gap-2">
               <Button variant="outline" size="sm" asChild>
                 <Link href={`/app/integracao-dados/${conexao.id}`}>{t("Explorar")}</Link>
               </Button>

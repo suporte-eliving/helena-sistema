@@ -9,7 +9,7 @@ import { motivoDoErro } from "./psql-transporte";
  * `zernio_credencial_da_instalacao`, `zernio_account_id`, `zernio_profile_id` e
  * `zernio_webhook_id` decidem com que chave e por qual conta a instalação fala
  * com o provedor, e a chave da instalação alcança todos os números da conta
- * dela. `channel_sessions` tem GRANT ALL para `authenticated`, e as policies
+ * dela. `authenticated` tem leitura por coluna em `channel_sessions`, e as policies
  * deixam o admin da organização inserir e alterar a própria linha direto pela
  * API do banco. Sem o gatilho da 9093, esse admin escreveria "use a chave da
  * instalação com a conta X" sem que o servidor tivesse conectado X.
@@ -285,11 +285,21 @@ describe("9104: o admin da organização não grava a credencial do número ofic
     ).toContain("LINHAS:1");
   });
 
+  it("9230: o administrador pode renomear sem ler o token do canal", () => {
+    expect(sql(`
+      select has_column_privilege('authenticated', 'public.channel_sessions', 'meta_token_encrypted', 'select'),
+             has_column_privilege('authenticated', 'public.channel_sessions', 'display_name', 'update'),
+             has_column_privilege('service_role', 'public.channel_sessions', 'meta_token_encrypted', 'select');
+    `)).toBe("f|t|t");
+  });
+
   it("CONTROLE: reescrever o MESMO valor não é alteração", () => {
+    // Atribuir a própria coluna também exige SELECT. Repita o byte da
+    // fixture sem conceder ao administrador a leitura do token cifrado.
     expect(
       comoAdminNoOficial(`
         update public.channel_sessions
-           set meta_token_encrypted = meta_token_encrypted, meta_phone_number_id = meta_phone_number_id,
+           set meta_token_encrypted = '\\x01'::bytea, meta_phone_number_id = meta_phone_number_id,
                meta_waba_id = meta_waba_id
          where id = '${CANAL_OFICIAL}'`),
     ).toContain("LINHAS:1");

@@ -17,9 +17,10 @@
  *
  * ─── Transporte — escolha declarada na PR da #2335 ──────────────────────────
  * - Rotas `/api/v1/**`: HEADER `X-Org-Da-Aba`, carimbado pelo `apiClient`
- *   SOMENTE em método mutante. Leitura (GET) não carrega o header, então a
- *   recusa acontece só em escrita — e o ponto de validação é o `requireRole`,
- *   o gate único que toda rota /api/v1 já atravessa.
+ *   nas escritas e em leituras de conexões, que podem até consultar o
+ *   provedor e atualizar o estado do canal. O GET genérico continua sem
+ *   carimbo. Se presente, ele só permite recusar a divergência, nunca
+ *   escolher outra organização no servidor.
  * - Server actions: PARÂMETRO explícito, como no #2068
  *   (`requireOnboardingCtx(orgIdDaAba)`) — server action não recebe header
  *   custom do cliente. Esta PR declara a escolha; o amortecimento das server
@@ -29,7 +30,7 @@
 import { ApiErrorCodes } from "@/lib/api/errors";
 import type { Idioma } from "@/lib/i18n/idiomas";
 
-/** Header enviado pelo `apiClient` em toda mutação. */
+/** Header enviado pelo `apiClient` nas escritas e nas leituras de conexões. */
 export const HEADER_ORG_DA_ABA = "X-Org-Da-Aba";
 
 /** Código próprio da recusa — a tela o traduz no MESMO aviso da metade 1. */

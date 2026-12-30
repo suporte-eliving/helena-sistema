@@ -18,7 +18,7 @@ import { z } from "zod";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
-import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { moedaConfirmadaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import {
   COLUNAS_POR_ENTIDADE,
   ENTIDADES_DO_CATALOGO,
@@ -28,6 +28,14 @@ import {
   lerAlteracao,
   temColunaDeMoeda,
 } from "@/lib/financeiro/catalogo";
+import {
+  conferirAlteracaoDeRecorrencia,
+  conferirContaDoLancamento,
+} from "@/lib/financeiro/conta-do-lancamento";
+import {
+  AVISO_CLASSIFICACAO_ALTERADA,
+  conferirPlanoDoCatalogo,
+} from "@/lib/financeiro/plano-do-catalogo";
 import { grupoDrePadrao } from "@/lib/financeiro/gerencial";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -112,8 +120,7 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   // `default 'BRL'` no banco, e nenhum dos dois schemas declara o campo: sem
   // esta linha a conta e o molde de uma organização em dólar nasciam em real —
   // e o cron da recorrência copiava essa moeda para cada lançamento do mês, para
-  // sempre. O leitor é o mesmo do cadastro de produto (`moedaDaOrganizacao`),
-  // porque são a mesma pergunta: qual é a moeda desta organização.
+  // sempre. Se a consulta da moeda falhar, preserve os dados e permita uma nova tentativa.
   const linha: Record<string, unknown> = {
     ...lido.data,
     organization_id: authz.org.orgId,
@@ -134,7 +141,33 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
       });
     }
   }
-  if (temColunaDeMoeda(e.tipo)) linha.currency = await moedaDaOrganizacao(supabase, authz.org.orgId);
+  const plano = await conferirPlanoDoCatalogo(supabase, authz.org.orgId, e.tipo, linha, undefined);
+  if (!plano.ok) {
+    const status = { validation_failed: 422, conflict: 409, not_found: 404, internal_error: 500 } as const;
+    return fail(plano.codigo, t(plano.mensagem), status[plano.codigo], { requestId });
+  }
+  if (temColunaDeMoeda(e.tipo)) {
+    const moeda = await moedaConfirmadaDaOrganizacao(supabase, authz.org.orgId);
+    if (!moeda) {
+      return fail("internal_error", t("Não foi possível confirmar a moeda da organização."), 500, {
+        requestId,
+      });
+    }
+    linha.currency = moeda;
+    if (e.tipo === "recorrencias") {
+      const recusa = await conferirContaDoLancamento(
+        supabase,
+        authz.org.orgId,
+        typeof linha.account_id === "string" ? linha.account_id : null,
+        moeda,
+      );
+      if (recusa) {
+        return fail(recusa.codigo, t(recusa.mensagem), recusa.codigo === "internal_error" ? 500 : 422, {
+          requestId,
+        });
+      }
+    }
+  }
 
   const { data, error } = await supabase
     .from(e.tabela)
@@ -206,6 +239,18 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   }
 
   const supabase = await createClient();
+  if (e.tipo === "recorrencias" && typeof campos.account_id === "string") {
+    const recusa = await conferirAlteracaoDeRecorrencia(
+      supabase,
+      authz.org.orgId,
+      base.data.id,
+      campos.account_id,
+    );
+    if (recusa) {
+      const status = { validation_failed: 422, not_found: 404, internal_error: 500 } as const;
+      return fail(recusa.codigo, t(recusa.mensagem), status[recusa.codigo], { requestId });
+    }
+  }
   if (e.tipo === "recorrencias" && typeof campos.supplier_id === "string") {
     const { data: fornecedor, error: erroFornecedor } = await supabase
       .from("erp_suppliers")
@@ -219,13 +264,18 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
       });
     }
   }
-  const { data, error } = await supabase
+  const plano = await conferirPlanoDoCatalogo(supabase, authz.org.orgId, e.tipo, campos, base.data.id);
+  if (!plano.ok) {
+    const status = { validation_failed: 422, conflict: 409, not_found: 404, internal_error: 500 } as const;
+    return fail(plano.codigo, t(plano.mensagem), status[plano.codigo], { requestId });
+  }
+  let edicao = supabase
     .from(e.tabela)
-    .update(campos)
+    .update(plano.versao ? { ...campos, updated_at: new Date().toISOString() } : campos)
     .eq("id", base.data.id)
-    .eq("organization_id", authz.org.orgId)
-    .select(COLUNAS_POR_ENTIDADE[e.tipo])
-    .maybeSingle();
+    .eq("organization_id", authz.org.orgId);
+  if (plano.versao) edicao = edicao.eq("updated_at", plano.versao);
+  const { data, error } = await edicao.select(COLUNAS_POR_ENTIDADE[e.tipo]).maybeSingle();
 
   if (error) {
     if (error.code === "23505") {
@@ -247,6 +297,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     }
     return fail("internal_error", error.message, 500, { requestId });
   }
+  if (!data && plano.versao) return fail("conflict", t(AVISO_CLASSIFICACAO_ALTERADA), 409, { requestId });
   if (!data) return fail("not_found", t("Não encontrado."), 404, { requestId });
 
   void audit({

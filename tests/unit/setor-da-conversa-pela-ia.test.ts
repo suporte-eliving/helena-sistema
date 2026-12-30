@@ -10,6 +10,7 @@ import {
   origemGravada,
   podeSobrescreverSetorManual,
 } from "@/lib/atendimento/setor-da-conversa";
+import type * as Modulos from "@/lib/instalacao/modulos";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { allTools } from "@/lib/mcp/tools";
 import { TOOL_CATALOG } from "@/lib/mcp/tools/catalogo";
@@ -39,7 +40,10 @@ import { ENTIDADE_ESPERADA_POR_GATILHO, actionSchema } from "@/lib/schemas/webho
  */
 
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
-vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: vi.fn(async () => true) }));
+vi.mock("@/lib/instalacao/modulos", async (importOriginal) => ({
+  ...(await importOriginal<typeof Modulos>()),
+  moduloLigado: vi.fn(async () => true),
+}));
 
 const ORG = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const OUTRA_ORG = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";

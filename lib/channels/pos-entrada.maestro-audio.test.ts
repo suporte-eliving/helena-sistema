@@ -81,6 +81,8 @@ const CUSTOMER_PHONE = "+5511977776666";
 
 function criarAdminMock(opts: {
   contactPhone?: string | null;
+  contactName?: string | null;
+  contactDisplayName?: string | null;
   teamPhones?: string[];
   messageDbType?: string;
   provider?: "meta_cloud" | "waha";
@@ -97,7 +99,13 @@ function criarAdminMock(opts: {
         b.eq = () => b;
         b.maybeSingle = async () => ({
           data: opts.contactPhone
-            ? { phone_number: opts.contactPhone, wa_identity: null, wa_lid: null }
+            ? {
+                phone_number: opts.contactPhone,
+                name: opts.contactName ?? null,
+                display_name: opts.contactDisplayName ?? null,
+                wa_identity: null,
+                wa_lid: null,
+              }
             : null,
           error: null,
         });
@@ -446,6 +454,52 @@ describe("lib/channels/pos-entrada — anti-dupla-execução de áudio da equipe
     expect(tratado).toBe(false);
     expect(mocks.garantirLeadDaConversa).toHaveBeenCalledTimes(1);
     expect(rpcCalls.map((c) => c.args.p_event_type)).toContain("ai_agent.dispatch_requested");
+  });
+
+  it("retomada de áudio sem transcrição prefere o nome escolhido (`name`) ao apelido do perfil e descarta identificador técnico", async () => {
+    const { admin } = criarAdminMock({
+      contactPhone: TEAM_PHONE,
+      contactName: "Marina Souza",
+      contactDisplayName: "🌸 Marina",
+      teamPhones: [TEAM_PHONE],
+    });
+
+    const retomado = await retomarAudioAdiadoDeMembroSemTranscricao(admin, {
+      organizationId: ORG_ID,
+      conversationId: CONV_ID,
+      messageId: MSG_ID,
+      motivo: "transcricao_indisponivel",
+    });
+
+    expect(retomado).toBe(true);
+    expect(mocks.garantirLeadDaConversa).toHaveBeenLastCalledWith(
+      admin,
+      expect.objectContaining({
+        nomeDoContato: "Marina Souza",
+      }),
+    );
+
+    const { admin: adminTecnico } = criarAdminMock({
+      contactPhone: TEAM_PHONE,
+      contactName: null,
+      contactDisplayName: "Contato 543134@lid",
+      teamPhones: [TEAM_PHONE],
+    });
+
+    const retomadoTecnico = await retomarAudioAdiadoDeMembroSemTranscricao(adminTecnico, {
+      organizationId: ORG_ID,
+      conversationId: CONV_ID,
+      messageId: MSG_ID,
+      motivo: "transcricao_indisponivel",
+    });
+
+    expect(retomadoTecnico).toBe(true);
+    expect(mocks.garantirLeadDaConversa).toHaveBeenLastCalledWith(
+      adminTecnico,
+      expect.objectContaining({
+        nomeDoContato: null,
+      }),
+    );
   });
 
   it("repassa conversationId, contactId e channelSessionId ao Maestro via WhatsApp (texto e áudio transcrito)", async () => {

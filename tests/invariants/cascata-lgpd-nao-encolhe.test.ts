@@ -83,6 +83,7 @@ const TABELAS_NA_CASCATA = [
   // `contacts`, sem coluna de nome-de-PII), então aquele gate ficaria VERDE sem
   // este passo. É esta catraca que o segura.
   "entregas_de_aviso_de_caso",
+  "marketing_social_interactions", // 9241 — autoria, conteúdo e metadados das respostas
   "messages", //           0019 — corpo, mídia e metadata
   "orders", //             0019 — dados pessoais dentro do payload do pedido
   // 0291 — o briefing da passagem: title/body/notes/content e as tentativas.

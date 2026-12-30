@@ -84,12 +84,12 @@ export function IncidentDetailClient({ id }: IncidentDetailClientProps) {
   const status = incident.status as IncidentStatus;
 
   return (
-    <div className="space-y-6">
+    <div className="max-w-5xl space-y-6">
       {/* Back link */}
       <div>
         <Link
           href="/admin/incidents"
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors"
+          className="inline-flex items-center gap-1 rounded-sm text-sm text-muted-foreground transition-colors duration-fast ease-out hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           <CaretLeft size={14} aria-hidden />
           {t("Incidentes")}
@@ -115,7 +115,7 @@ export function IncidentDetailClient({ id }: IncidentDetailClientProps) {
               </Badge>
             )}
           </div>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground tabular-nums">
             {t("Criado")}{" "}
             {formatDistanceToNow(new Date(incident.created_at), {
               addSuffix: true,
@@ -168,12 +168,12 @@ export function IncidentDetailClient({ id }: IncidentDetailClientProps) {
                     key={entry.id}
                     className="flex items-start gap-2 text-xs"
                   >
-                    <span className="mt-0.5 h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground/60 mt-1.5" />
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground/60" aria-hidden />
                     <div className="min-w-0 flex-1">
-                      <span className="font-mono text-muted-foreground">
+                      <span className="font-mono text-foreground">
                         {entry.action}
                       </span>
-                      <span className="ml-2 text-muted-foreground">
+                      <span className="ml-2 text-muted-foreground tabular-nums">
                         {format(new Date(entry.created_at), "dd/MM HH:mm:ss", {
                           locale: localeDaData,
                         })}
@@ -198,7 +198,7 @@ export function IncidentDetailClient({ id }: IncidentDetailClientProps) {
               {incident.resolution_note}
             </p>
             {incident.resolved_at && (
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-muted-foreground tabular-nums">
                 {t("Resolvido em")}{" "}
                 {format(new Date(incident.resolved_at), "dd/MM/yyyy HH:mm", {
                   locale: localeDaData,

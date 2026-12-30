@@ -13,6 +13,8 @@ const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
 vi.mock("@/lib/api/client", () => ({ apiClient: api }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (text: string) => text }));
 
+import { ApiError } from "@/lib/api/types";
+import { definirOrgDaAba, HEADER_ORG_DA_ABA } from "@/lib/auth/org-da-aba";
 import { ProspectingClient } from "./_client";
 
 const COMPLETA = "11111111-1111-4111-8111-111111111111";
@@ -160,11 +162,11 @@ function fixture() {
   };
 }
 
-function openPage() {
+function openPage(orgIdDaPagina?: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <ProspectingClient />
+      <ProspectingClient orgIdDaPagina={orgIdDaPagina} />
     </QueryClientProvider>,
   );
 }
@@ -711,5 +713,146 @@ describe("WhatsApp conferido antes da abordagem (lib/prospecting/whatsapp.ts)", 
     expect(within(linha).queryByRole("checkbox")).toBeNull();
     // A desmarcada pelo operador (c5) continua marcável: a trava é só de quem não tem WhatsApp.
     expect(within(screen.getByRole("row", { name: /Desmarcada/ })).getByRole("checkbox")).toBeVisible();
+  });
+});
+
+describe("a planilha e a campanha pertencem à empresa da aba", () => {
+  const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const enviar = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
+  const sucesso = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
+  const previa = () => sucesso({ previa: true, entram: 3, total_recusadas: 2, total_linhas: 5, recusadas: [] });
+  const empresa = (orgId: string) => definirOrgDaAba({ orgId, idioma: "pt-BR", nome: "Empresa de teste" });
+
+  beforeEach(() => {
+    empresa(A);
+    enviar.mockReset();
+    vi.stubGlobal("fetch", enviar);
+  });
+  afterEach(() => {
+    definirOrgDaAba(null);
+    vi.unstubAllGlobals();
+  });
+
+  it("o primeiro GET usa a empresa validada da página antes do registro da aba", async () => {
+    definirOrgDaAba(null);
+    openPage(A);
+    expect(await screen.findByRole("row", { name: /Sem auditoria ainda/ })).toBeVisible();
+    expect(api.get).toHaveBeenCalledExactlyOnceWith("/api/v1/prospecting", expect.objectContaining({
+      headers: { [HEADER_ORG_DA_ABA]: A },
+    }));
+    empresa(A);
+    fireEvent.click(screen.getByRole("tab", { name: "Usar minha planilha" }));
+    fireEvent.change(screen.getByLabelText("Arquivo da planilha"), {
+      target: { files: [new File(["empresa;telefone"], "lista.csv", { type: "text/csv" })] },
+    });
+    enviar.mockResolvedValueOnce(previa());
+    fireEvent.click(screen.getByRole("button", { name: "Conferir a lista antes de importar" }));
+    expect(await screen.findByText("3 entram · 2 ficam de fora")).toBeVisible();
+    expect(new Headers(enviar.mock.calls[0]?.[1].headers).get(HEADER_ORG_DA_ABA)).toBe(A);
+  });
+
+  it("se a navegação trouxer outra empresa, não consulta a campanha errada", async () => {
+    openPage(B);
+    expect(await screen.findByRole("button", { name: "Recarregar a página" })).toBeEnabled();
+    expect(api.get).not.toHaveBeenCalled();
+    expect(enviar).not.toHaveBeenCalled();
+  });
+
+  async function selecionar() {
+    openPage(A);
+    expect(await screen.findByRole("row", { name: /Sem auditoria ainda/ })).toBeVisible();
+    fireEvent.click(await screen.findByRole("tab", { name: "Usar minha planilha" }));
+    const arquivo = new File(["empresa;telefone"], "lista.csv", { type: "text/csv" });
+    fireEvent.change(screen.getByLabelText("Arquivo da planilha"), { target: { files: [arquivo] } });
+    return screen.getByRole("tabpanel", { name: "Usar minha planilha" });
+  }
+
+  it("a conferência e o cadastro usam a mesma empresa e o mesmo request_id, sem redirecionar", async () => {
+    enviar.mockResolvedValueOnce(previa()).mockResolvedValueOnce(
+      sucesso({ campaign_id: COMPLETA, inseridos: 3, total_recusadas: 2, recusadas: [] }),
+    );
+    const painel = await selecionar();
+    fireEvent.click(within(painel).getByRole("button", { name: "Conferir a lista antes de importar" }));
+    expect(await screen.findByText("3 entram · 2 ficam de fora")).toBeVisible();
+    expect(enviar).toHaveBeenCalledOnce();
+    fireEvent.submit(painel);
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
+    expect(enviar).toHaveBeenCalledTimes(2);
+    for (const [destino, init] of enviar.mock.calls) {
+      expect(destino).toBe("/api/v1/prospecting/importar");
+      expect(init).toMatchObject({ method: "POST", credentials: "same-origin", redirect: "manual" });
+      expect(new Headers(init.headers).get(HEADER_ORG_DA_ABA)).toBe(A);
+      expect(new Headers(init.headers).has("Content-Type")).toBe(false);
+    }
+    for (const [destino, init] of api.get.mock.calls) {
+      expect(destino).toBe("/api/v1/prospecting");
+      expect(init.headers[HEADER_ORG_DA_ABA]).toBe(A);
+    }
+    const formularios = enviar.mock.calls.map(([, init]) => init.body as FormData);
+    expect(formularios.map((form) => form.get("previa"))).toEqual(["true", "false"]);
+    expect(formularios[0]?.get("request_id")).toBeTruthy();
+    expect(formularios[0]?.get("request_id")).toBe(formularios[1]?.get("request_id"));
+  });
+
+  it("prefere recarregar a enviar uma planilha selecionada por outra empresa", async () => {
+    const painel = await selecionar();
+    empresa(B);
+    fireEvent.submit(painel);
+    expect(await screen.findByRole("button", { name: "Recarregar a página" })).toBeVisible();
+    expect(enviar).not.toHaveBeenCalled();
+  });
+
+  it.each(["prévia", "importação"])("recusa por empresa na %s não repete nem reabre a ficha", async (acao) => {
+    const painel = await selecionar();
+    enviar.mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "org_divergente" } }), { status: 409 }));
+    if (acao === "prévia") {
+      fireEvent.click(within(painel).getByRole("button", { name: "Conferir a lista antes de importar" }));
+    } else {
+      fireEvent.submit(painel);
+    }
+    expect(await screen.findByRole("alert")).toHaveTextContent("organização diferente");
+    expect(screen.queryByRole("tab", { name: "Usar minha planilha" })).toBeNull();
+    expect(enviar).toHaveBeenCalledOnce();
+    expect(api.get).toHaveBeenCalledOnce();
+  });
+
+  it("409 de negócio continua visível e preserva a planilha para uma tentativa explícita", async () => {
+    const painel = await selecionar();
+    enviar.mockResolvedValueOnce(new Response(JSON.stringify({
+      error: { code: "prospecting_unavailable", message: "Operação em andamento." },
+    }), { status: 409 }));
+    fireEvent.submit(painel);
+    expect(await screen.findByText("Operação em andamento.")).toBeVisible();
+    expect(screen.queryByText("Recarregar a página")).toBeNull();
+    expect((screen.getByLabelText("Arquivo da planilha") as HTMLInputElement).files?.[0]?.name).toBe("lista.csv");
+    expect(enviar).toHaveBeenCalledOnce();
+  });
+
+  it("na releitura recusada pelo servidor, não exibe a campanha em cache", async () => {
+    const painel = await selecionar();
+    api.get.mockRejectedValueOnce(new ApiError(409, "org_divergente", undefined, "teste"));
+    enviar.mockResolvedValueOnce(sucesso({ campaign_id: COMPLETA, inseridos: 3, total_recusadas: 2, recusadas: [] }));
+    fireEvent.submit(painel);
+    expect(await screen.findByRole("button", { name: "Recarregar a página" })).toBeVisible();
+    expect(screen.queryByText("Sem auditoria ainda")).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Usar minha planilha" })).toBeNull();
+    expect(api.get).toHaveBeenCalledTimes(2);
+    expect(enviar).toHaveBeenCalledOnce();
+  });
+
+  it("duplo envio com o mesmo cadastro em andamento não dispara outra chamada", async () => {
+    const painel = await selecionar();
+    let soltar!: (r: Response) => void;
+    enviar.mockReturnValueOnce(new Promise((resolve) => { soltar = resolve; }));
+    fireEvent.submit(painel);
+    fireEvent.submit(painel);
+    expect(enviar).toHaveBeenCalledOnce();
+    empresa(B);
+    await act(async () => {
+      soltar(sucesso({ campaign_id: COMPLETA, inseridos: 3, total_recusadas: 2, recusadas: [] }));
+    });
+    expect(await screen.findByRole("button", { name: "Recarregar a página" })).toBeVisible();
+    expect(api.get).toHaveBeenCalledOnce();
   });
 });

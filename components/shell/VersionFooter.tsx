@@ -35,14 +35,51 @@ export function VersionFooter({
   // número vazio, apontando para uma tela que não tem o que oferecer.
   const alerta = data.is_owner && data.update_available;
 
+  const descricao = data.identity && data.identity.status !== "confirmed"
+    ? `${titulo} — ${t("Execução não confirmada")}`
+    : titulo;
+
+  // Identificador incorporado à cópia local. Ele não comprova a execução de
+  // uma versão oficial e não interfere na decisão de atualização do servidor.
+  const pacote = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?\/?$/.test(
+    process.env.NEXT_PUBLIC_APP_URL ?? "",
+  ) && /^(R[1-9][0-9]{0,4}[a-z]?)-([0-9a-f]{8})$/.exec(process.env.NEXT_PUBLIC_HELENA_TEST_BUILD ?? "");
+  if (pacote && !label && !alerta && data.identity?.status !== "confirmed") {
+    const [, revisao, identificador] = pacote;
+    const nome = `${t("Homologação local")} · ${revisao}`;
+    const codigo = `${t("Pacote")} ${identificador}`;
+    // O pacote vem da compilação. Só o servidor compara a aplicação e os
+    // demais serviços, e uma divergência não é apenas falta de informação.
+    const estado = data.identity?.status === "divergent"
+      ? t("Este código identifica o pacote usado na compilação. Os serviços informaram versões ou revisões diferentes.")
+      : t("Este código identifica o pacote usado na compilação. Falta confirmar se todos os serviços executam a mesma versão.");
+    const detalhe = `${nome} — ${codigo} — ${estado}`;
+    return (
+      <p className={cn("px-3 py-1 text-[11px] text-text-muted", collapsed && "px-1 text-center")}
+        title={detalhe} role="status" aria-label={detalhe}>
+        <span className="block truncate">{collapsed ? revisao : nome}</span>
+        {!collapsed && <span className="block truncate tabular-nums">{codigo}</span>}
+      </p>
+    );
+  }
+
   const instalada = (
     <p
-      className={cn("px-3 py-1 text-[11px] text-muted-foreground", collapsed && "px-0 text-center")}
-      title={titulo}
+      className={cn(
+        "truncate px-3 py-1 text-[11px] text-text-muted tabular-nums",
+        collapsed && "px-1 text-center",
+      )}
+      title={descricao}
+      role={collapsed ? "status" : undefined}
+      aria-label={collapsed ? descricao : undefined}
     >
-      {collapsed && label ? label.split(".").slice(0, 2).join(".") : titulo}
-      {data.identity && data.identity.status !== "confirmed" && (
-        <span className="block text-[10px]">{t("Execução não confirmada")}</span>
+      {collapsed
+        ? label
+          ? label.split(".").slice(0, 2).join(".")
+          : "—"
+        : titulo}
+      {!collapsed && data.identity && data.identity.status !== "confirmed" && (
+        <span className="block text-[11px] leading-tight">{t("Execução não confirmada")}</span>
       )}
     </p>
   );
@@ -55,9 +92,10 @@ export function VersionFooter({
       <Link
         href="/app/settings/atualizacao"
         onClick={onNavigate}
+        aria-label={collapsed ? [t("Nova versão"), novo, t("disponível")].filter(Boolean).join(" ") : undefined}
         title={`${t("Nova versão")} ${novo} ${t("disponível")}`}
         className={cn(
-          "flex items-center gap-2 rounded-md px-3 py-2 text-xs text-foreground hover:bg-accent/50",
+          "flex items-center gap-2 rounded-md px-3 py-2 text-xs text-text transition-colors duration-fast ease-out hover:bg-surface-elevated",
           collapsed && "justify-center px-2",
         )}
       >

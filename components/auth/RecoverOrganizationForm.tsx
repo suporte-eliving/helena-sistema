@@ -87,6 +87,7 @@ export function RecoverOrganizationForm({
           autoFocus
           disabled={isPending}
           aria-invalid={Boolean(error)}
+          aria-describedby={error ? "recovery-org-error" : undefined}
         />
       </div>
       {planos.length > 0 && (
@@ -94,7 +95,7 @@ export function RecoverOrganizationForm({
           <Label htmlFor="recovery-plano">{t("Plano")}</Label>
           <select
             id="recovery-plano"
-            className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+            className="h-10 min-h-11 w-full rounded-md border border-border bg-surface px-3 text-base text-text shadow-xs transition-[border-color,box-shadow] duration-fast ease-out hover:border-border-strong focus-visible:border-accent-500 focus-visible:ring-2 focus-visible:ring-accent-soft focus-visible:outline-hidden md:text-sm lg:min-h-0"
             value={plano}
             onChange={(event) => setPlano(event.target.value)}
             disabled={isPending}
@@ -109,7 +110,7 @@ export function RecoverOrganizationForm({
         </div>
       )}
       {error && (
-        <p className="text-sm text-destructive" role="alert">
+        <p id="recovery-org-error" className="text-sm text-error-fg" role="alert">
           {error}
         </p>
       )}

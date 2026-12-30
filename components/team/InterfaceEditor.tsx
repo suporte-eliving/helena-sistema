@@ -38,7 +38,7 @@ export function InterfaceEditor({
         id={id}
         value={value.preset}
         onChange={(e) => onChange({ preset: e.target.value as InterfaceSettings["preset"] })}
-        className="h-10 w-full rounded-md border bg-background px-3 text-sm max-md:min-h-11"
+        className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
       >
         <option value="completa">{t("Completa")}</option>
         <option value="simplificada">{t("Simplificada")}</option>
@@ -57,7 +57,7 @@ export function InterfaceEditor({
             if (!items.length) return null;
             return (
               <fieldset key={group.id} className="space-y-2">
-                <legend className="mb-2 text-xs font-medium text-muted-foreground uppercase">
+                <legend className="mb-2 text-xs font-semibold text-muted-foreground">
                   {t(group.label)}
                 </legend>
                 {items.map((d) => (
@@ -89,7 +89,7 @@ export function InterfaceEditor({
         </div>
       </details>
       {!interfaceTemDestino(value, role) || value.destinos?.length === 0 ? (
-        <p role="alert" className="text-sm text-destructive">{t("Selecione ao menos uma área de trabalho permitida ao papel.")}</p>
+        <p role="alert" className="text-sm text-error-fg">{t("Selecione ao menos uma área de trabalho permitida ao papel.")}</p>
       ) : null}
     </fieldset>
   );

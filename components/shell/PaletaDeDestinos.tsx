@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -101,6 +101,7 @@ export function PaletaDeDestinos({
   onAskMaestro,
 }: PaletaDeDestinosProps) {
   const rotuloGrupo = useMemo(() => new Map(grupos.map((g) => [g.id, g.label])), [grupos]);
+  const origem = useRef<HTMLElement | null>(null);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -119,13 +120,29 @@ export function PaletaDeDestinos({
         notebook, passava do rodapé. Centralizada, a sobra se reparte nas duas
         pontas e o teto do `DialogContent` resolve o resto com rolagem.
       */}
-      <DialogContent className="max-w-2xl gap-0 overflow-hidden p-0 sm:max-w-3xl">
+      <DialogContent
+        className="max-w-2xl gap-0 overflow-hidden p-0 sm:max-w-3xl"
+        onOpenAutoFocus={() => {
+          // A paleta não tem DialogTrigger. Guarde a origem antes de o Radix
+          // focar o primeiro campo, inclusive quando o atalho veio de outro editor.
+          const atual = document.activeElement;
+          origem.current = atual instanceof HTMLElement && atual !== document.body ? atual : null;
+        }}
+        onCloseAutoFocus={(evento) => {
+          const anterior = origem.current;
+          origem.current = null;
+          if (!anterior?.isConnected || document.activeElement !== document.body) return;
+          evento.preventDefault();
+          anterior.focus({ preventScroll: true });
+        }}
+      >
         <DialogTitle className="sr-only">{titulo}</DialogTitle>
         {/* O miolo é um componente à parte porque o Radix o DESMONTA ao fechar:
             busca e destaque nascem zerados na próxima abertura por construção,
             sem um efeito de reset para manter em sincronia. */}
         <Resultados
           aoEscolher={() => onOpenChange(false)}
+          titulo={titulo}
           destinos={destinos}
           grupos={grupos}
           rotuloGrupo={rotuloGrupo}
@@ -142,6 +159,7 @@ export function PaletaDeDestinos({
 
 function Resultados({
   aoEscolher,
+  titulo,
   destinos,
   grupos,
   rotuloGrupo,
@@ -152,6 +170,7 @@ function Resultados({
   onAskMaestro,
 }: {
   aoEscolher: () => void;
+  titulo: string;
   destinos: readonly DestinoDaPaleta[];
   grupos: readonly GrupoDaPaleta[];
   rotuloGrupo: Map<string, string>;
@@ -261,8 +280,8 @@ function Resultados({
       <div className="flex items-center gap-3 border-b px-4 pr-14">
         <MagnifyingGlass size={18} aria-hidden className="shrink-0 text-muted-foreground" />
         <input
-          autoFocus
           role="combobox"
+          aria-label={titulo}
           aria-expanded
           aria-controls="palette-resultados"
           aria-activedescendant={resultados[destacado] ? `palette-${destacado}` : undefined}
@@ -291,15 +310,15 @@ function Resultados({
       })}
 
       {/* Categorias rápidas para navegação instantânea */}
-      <div className="flex items-center gap-1.5 overflow-x-auto border-b bg-muted/30 px-3 py-2 text-xs">
+      <div className="flex items-center gap-1.5 overflow-x-auto border-b border-border/90 bg-surface-elevated/60 px-3 py-2 text-xs">
         <button
           type="button"
           onClick={() => mudarCategoria("todos")}
           className={cn(
-            "rounded-md px-2.5 py-1 font-medium whitespace-nowrap transition-colors pointer-coarse:min-h-11",
+            "rounded-md px-2.5 py-1 font-medium whitespace-nowrap tabular-nums transition-[background-color,color,box-shadow,scale] duration-fast ease-out active:scale-[0.98] pointer-coarse:min-h-11",
             categoriaAtiva === "todos"
-              ? "bg-foreground text-background shadow-xs"
-              : "text-muted-foreground hover:bg-muted hover:text-foreground",
+              ? "bg-text text-bg shadow-xs"
+              : "text-text-muted hover:bg-surface hover:text-text",
           )}
         >
           {t("Todas")} ({destinos.length})
@@ -312,10 +331,10 @@ function Resultados({
               type="button"
               onClick={() => mudarCategoria(cat.id)}
               className={cn(
-                "rounded-md px-2.5 py-1 font-medium whitespace-nowrap transition-colors pointer-coarse:min-h-11",
+                "rounded-md px-2.5 py-1 font-medium whitespace-nowrap tabular-nums transition-[background-color,color,box-shadow,scale] duration-fast ease-out active:scale-[0.98] pointer-coarse:min-h-11",
                 categoriaAtiva === cat.id
-                  ? "bg-foreground text-background shadow-xs"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                  ? "bg-text text-bg shadow-xs"
+                  : "text-text-muted hover:bg-surface hover:text-text",
               )}
             >
               {t(cat.label)} ({qtd})
@@ -350,11 +369,11 @@ function Resultados({
             const label = rotuloGrupo.get(grupoId) ?? grupoId;
             return (
               <div key={grupoId} role="group" aria-label={t(label)} className="space-y-2">
-                <div className="flex items-center justify-between border-b pb-1">
-                  <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                <div className="flex items-center justify-between border-b border-border/80 pb-1.5">
+                  <h3 className="text-xs font-semibold text-text">
                     {t(label)}
                   </h3>
-                  <span className="text-[11px] text-muted-foreground">
+                  <span className="text-xs text-text-muted tabular-nums">
                     {itens.length} {itens.length === 1 ? t("ferramenta") : t("ferramentas")}
                   </span>
                 </div>
@@ -364,7 +383,7 @@ function Resultados({
                     const idxGlobal = resultados.findIndex((r) => r.href === d.href);
                     const ativo = idxGlobal === destacado;
                     // Mesmo par do modo lista: cinza sobre o destaque dava 1,2:1.
-                    const secundario = ativo ? "text-accent-foreground" : "text-muted-foreground";
+                    const secundario = ativo ? "text-accent-foreground" : "text-text-muted";
                     return (
                       <div
                         key={d.href}
@@ -375,27 +394,27 @@ function Resultados({
                         onMouseEnter={() => setDestacado(idxGlobal)}
                         onClick={() => navegar(d)}
                         className={cn(
-                          "group flex cursor-pointer items-start gap-3 rounded-lg border border-border/50 p-2.5 transition-all",
+                          "group flex cursor-pointer items-start gap-3 rounded-lg border border-border/70 p-2.5 transition-[border-color,background-color,box-shadow] duration-fast ease-out",
                           ativo
-                            ? "border-primary/40 bg-accent text-accent-foreground shadow-xs ring-1 ring-primary/20"
-                            : "hover:border-border hover:bg-muted/50",
+                            ? "border-accent bg-accent text-accent-foreground shadow-xs"
+                            : "bg-surface hover:border-border-strong hover:bg-surface-elevated/70",
                         )}
                       >
                         <div
                           className={cn(
-                            "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border/40 bg-background/80 transition-colors",
-                            ativo && "bg-primary text-primary-foreground",
+                            "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border/60 bg-surface-elevated transition-colors duration-fast ease-out",
+                            ativo && "border-transparent bg-primary text-primary-foreground",
                           )}
                         >
                           <Icon size={16} aria-hidden />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-xs leading-tight font-semibold">
+                          <p className="truncate text-[13px] leading-tight font-semibold">
                             {t(d.label)}
                           </p>
                           <p
                             className={cn(
-                              "mt-0.5 line-clamp-2 text-[11px] leading-snug",
+                              "mt-0.5 line-clamp-2 text-xs leading-snug",
                               secundario,
                             )}
                           >
@@ -454,7 +473,7 @@ function Resultados({
                     <span className="text-sm font-medium">{t(d.label)}</span>
                     <span
                       className={cn(
-                        "truncate text-[10px] font-medium tracking-wider uppercase",
+                        "truncate text-[11px] font-medium uppercase",
                         secundario,
                       )}
                     >
@@ -470,7 +489,7 @@ function Resultados({
           })}
         </ul>
       )}
-      <div className="flex items-center justify-between border-t bg-muted/20 px-4 py-2 text-[11px] text-muted-foreground pointer-coarse:hidden">
+      <div className="flex items-center justify-between border-t border-border/80 bg-surface-elevated/50 px-4 py-2 text-xs text-text-muted pointer-coarse:hidden">
         <span>{t("Use as setas ↑↓ e Enter para navegar")}</span>
         <span>{t("ESC para fechar")}</span>
       </div>

@@ -10,6 +10,8 @@ type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 export type RequestOpts = {
   schema?: ZodSchema<unknown>;
   idempotencyKey?: string;
+  /** Use false em escritas sem garantia de idempotência. Não muda leituras nem 429. */
+  retryOn503?: boolean;
   timeoutMs?: number;
   headers?: Record<string, string>;
   signal?: AbortSignal;
@@ -243,6 +245,58 @@ function isApiErrorBody(value: unknown): value is ApiErrorBody {
   );
 }
 
+// Somente leituras do painel de conexões. Não inclua GET genérico, URLs
+// absolutas, subcaminhos arbitrários ou uma rota escrita na query string.
+const LEITURAS_DE_CONEXAO = new Set([
+  "/api/v1/channel-sessions",
+  "/api/v1/channels/social",
+  "/api/v1/channels/official",
+  "/api/v1/channels/templates",
+  "/api/v1/channels/partner",
+  "/api/v1/channels/partner/templates",
+  "/api/v1/channels/graph-partner",
+  "/api/v1/channels/graph-partner/templates",
+  "/api/v1/settings/routing/channels",
+  "/api/v1/ai/pacing",
+  "/api/v1/voice/sessions/status",
+  "/api/v1/voice/opt-in",
+]);
+
+function leituraDeConexao(rota: string): boolean {
+  return LEITURAS_DE_CONEXAO.has(rota) ||
+    /^\/api\/v1\/channel-sessions\/[a-zA-Z0-9_-]+(?:\/(?:qr|acervo|ai-access|historico|groups))?$/.test(rota);
+}
+
+function carimbarOrganizacao(
+  path: string,
+  method: HttpMethod,
+  headers: Record<string, string>,
+  requestId: string,
+): boolean {
+  const nomes = Object.keys(headers).filter((nome) => nome.toLowerCase() === HEADER_ORG_DA_ABA.toLowerCase());
+  const rota = path.split(/[?#]/, 1)[0] ?? "";
+  const local =
+    rota.startsWith("/api/v1/") &&
+    !rota.includes("//") &&
+    !rota.includes("\\") &&
+    !/[\r\n\t]|%(?:2f|5c|25)|\/(?:\.|%2e){1,2}(?:\/|$)/i.test(rota);
+
+  // Um contexto explícito da tela tem precedência, inclusive quando a aba
+  // mudou enquanto um formulário ficava aberto. Não misture grafias do header.
+  if (nomes.length > 0) {
+    const nome = nomes[0];
+    if (!local || nomes.length > 1 || !nome || !headers[nome]?.trim()) {
+      throw new ApiError(400, "invalid_request", undefined, requestId);
+    }
+    return true;
+  }
+  if (!local || (!MUTATING_METHODS.has(method) && !leituraDeConexao(rota))) return false;
+  const aba = orgDaAba();
+  if (!aba?.orgId) return false;
+  headers[HEADER_ORG_DA_ABA] = aba.orgId;
+  return true;
+}
+
 async function request<T>(
   method: HttpMethod,
   path: string,
@@ -262,12 +316,8 @@ async function request<T>(
 
   if (MUTATING_METHODS.has(method)) {
     headers["Idempotency-Key"] ??= opts.idempotencyKey ?? randomId();
-    // A organização DESTA aba, declarada em toda ESCRITA (#2335, metade 2).
-    // Só em método mutante: leitura não carrega o header, então a recusa do
-    // servidor (`org_divergente`) nunca alcança um GET.
-    const aba = orgDaAba();
-    if (aba?.orgId) headers[HEADER_ORG_DA_ABA] = aba.orgId;
   }
+  const comOrganizacao = carimbarOrganizacao(path, method, headers, requestId);
 
   const serializedBody =
     body === undefined || body === null ? undefined : JSON.stringify(body);
@@ -299,6 +349,8 @@ async function request<T>(
         headers,
         body: serializedBody,
         credentials: "same-origin",
+        // Um redirecionamento para outro domínio não pode levar o contexto da aba.
+        ...(comOrganizacao ? { redirect: "manual" as const } : {}),
         signal,
       });
 
@@ -315,8 +367,10 @@ async function request<T>(
         return parsed;
       }
 
-      // Retry on 429/503
-      if (RETRYABLE_STATUSES.has(res.status) && attempt < MAX_ATTEMPTS) {
+      // Um 503 no caminho de volta pode ocorrer depois de a criação ser aceita.
+      // O padrão preserva rotas que pedem outra tentativa, como o discador.
+      const evitarRepeticao = res.status === 503 && MUTATING_METHODS.has(method) && opts.retryOn503 === false;
+      if (!evitarRepeticao && RETRYABLE_STATUSES.has(res.status) && attempt < MAX_ATTEMPTS) {
         const retryAfter = parseRetryAfterSeconds(res.headers.get("Retry-After"));
         const delay = retryAfter !== null ? retryAfter * 1000 : backoffMs(attempt);
         await sleep(delay, opts.signal);

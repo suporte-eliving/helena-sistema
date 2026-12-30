@@ -80,9 +80,9 @@ export function CalendarioDeTarefas({ tarefas, podeEditar, aoAbrirTarefa, aoClic
           aria-label={t("Mês anterior")}
           onClick={() => mover(-1)}
         >
-          <CaretLeft size={16} aria-hidden />
+          <CaretLeft size={16} aria-hidden="true" />
         </Button>
-        <h2 className="text-base font-semibold capitalize">{nomeDoMes}</h2>
+        <h2 className="text-base font-semibold first-letter:uppercase">{nomeDoMes}</h2>
         <Button
           variant="ghost"
           size="icon"
@@ -90,7 +90,7 @@ export function CalendarioDeTarefas({ tarefas, podeEditar, aoAbrirTarefa, aoClic
           aria-label={t("Próximo mês")}
           onClick={() => mover(1)}
         >
-          <CaretRight size={16} aria-hidden />
+          <CaretRight size={16} aria-hidden="true" />
         </Button>
       </div>
 
@@ -98,7 +98,7 @@ export function CalendarioDeTarefas({ tarefas, podeEditar, aoAbrirTarefa, aoClic
         {cabecalhos.map((rotulo) => (
           <div
             key={rotulo}
-            className="py-2 text-center text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+            className="py-2 text-center text-xs font-medium text-muted-foreground first-letter:uppercase"
           >
             {rotulo}
           </div>
@@ -119,13 +119,13 @@ export function CalendarioDeTarefas({ tarefas, podeEditar, aoAbrirTarefa, aoClic
               className={cn(
                 "flex min-h-[104px] flex-col gap-1 p-1.5",
                 chave === diaDeHoje && "bg-primary/5",
-                podeEditar && "cursor-pointer transition-colors hover:bg-muted/30",
+                podeEditar && "cursor-pointer transition-colors duration-150 ease-out hover:bg-muted/30",
               )}
               onClick={podeEditar ? () => aoClicarNoDia(chave) : undefined}
             >
               <span
                 className={cn(
-                  "flex h-6 w-6 items-center justify-center self-start rounded-full text-xs font-semibold",
+                  "flex h-6 w-6 items-center justify-center self-start rounded-full text-xs font-semibold tabular-nums",
                   chave === diaDeHoje
                     ? "bg-primary font-bold text-primary-foreground"
                     : "text-muted-foreground",
@@ -144,11 +144,11 @@ export function CalendarioDeTarefas({ tarefas, podeEditar, aoAbrirTarefa, aoClic
                     aoAbrirTarefa(tarefa);
                   }}
                   className={cn(
-                    "w-full truncate rounded-md px-1.5 py-0.5 text-left text-[10px] font-medium",
+                    "w-full truncate rounded-md px-1.5 py-0.5 text-left text-[11px] font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                     estaEncerrada(tarefa)
                       ? "bg-muted text-muted-foreground line-through"
                       : estaAtrasada(tarefa)
-                        ? "bg-destructive/15 font-semibold text-destructive"
+                        ? "bg-error-bg font-semibold text-error-fg"
                         : "bg-primary/10 text-primary",
                   )}
                 >
@@ -157,7 +157,7 @@ export function CalendarioDeTarefas({ tarefas, podeEditar, aoAbrirTarefa, aoClic
               ))}
 
               {excedente > 0 ? (
-                <span className="pl-1 text-[10px] font-semibold text-muted-foreground">
+                <span className="pl-1 text-[11px] font-semibold tabular-nums text-muted-foreground">
                   +{excedente} {t("mais")}
                 </span>
               ) : null}

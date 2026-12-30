@@ -43,7 +43,7 @@ function SlaTimelineInline({ received_at, due_at, request_type }: SlaTimelinePro
   const daysElapsed = Math.floor(elapsed / (1000 * 60 * 60 * 24));
 
   const progressColor =
-    progress >= 1 ? "bg-red-500" : progress >= 0.75 ? "bg-yellow-500" : "bg-emerald-500";
+    progress >= 1 ? "bg-error" : progress >= 0.75 ? "bg-warning" : "bg-success";
 
   const milestones =
     request_type === "data_request"
@@ -60,8 +60,8 @@ function SlaTimelineInline({ received_at, due_at, request_type }: SlaTimelinePro
 
   return (
     <div className="space-y-4">
-      <div className="space-y-1">
-        <div className="flex justify-between text-xs text-muted-foreground">
+      <div className="space-y-1.5">
+        <div className="flex justify-between text-xs text-muted-foreground tabular-nums">
           <span>D+{daysElapsed} ({t("hoje")})</span>
           <span>
             {diasRestantes > 0
@@ -73,7 +73,7 @@ function SlaTimelineInline({ received_at, due_at, request_type }: SlaTimelinePro
         </div>
         <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
           <div
-            className={`h-full rounded-full transition-all ${progressColor}`}
+            className={`h-full rounded-full transition-[width] duration-base ease-out ${progressColor}`}
             style={{ width: `${progressPct}%` }}
             role="progressbar"
             aria-valuenow={progressPct}
@@ -91,7 +91,7 @@ function SlaTimelineInline({ received_at, due_at, request_type }: SlaTimelinePro
           const isPast = milestoneDate.getTime() < now.getTime();
           const isLast = idx === milestones.length - 1;
           const dotColor = isPast
-            ? "bg-emerald-500 border-emerald-500"
+            ? "bg-success border-success"
             : "bg-muted border-border";
 
           return (
@@ -104,10 +104,10 @@ function SlaTimelineInline({ received_at, due_at, request_type }: SlaTimelinePro
                 {!isLast && <div className="mt-1 h-8 w-px bg-border" aria-hidden />}
               </div>
               <div className={`pb-1 text-sm ${isLast ? "" : "pb-3"}`}>
-                <p className="leading-tight text-muted-foreground">
+                <p className="leading-tight text-foreground tabular-nums">
                   D+{m.day} — {m.label}
                 </p>
-                <p className="text-xs text-muted-foreground opacity-70">
+                <p className="text-xs text-muted-foreground tabular-nums">
                   {format(milestoneDate, "dd 'de' MMM yyyy", { locale: localeDaData })}
                 </p>
               </div>
@@ -157,8 +157,8 @@ function AuditTrailInline({ entries }: { entries: AuditEntry[] }) {
               )}
             </div>
             <div className={`pb-3 min-w-0 flex-1 ${isLast ? "pb-0" : ""}`}>
-              <p className="text-sm font-mono font-medium truncate">{entry.action}</p>
-              <p className="text-xs text-muted-foreground">
+              <p className="truncate font-mono text-sm font-medium">{entry.action}</p>
+              <p className="text-xs text-muted-foreground tabular-nums">
                 {format(new Date(entry.created_at), "dd/MM/yyyy HH:mm:ss", { locale: localeDaData })}
                 {entry.actor_user_id && (
                   <span className="ml-2 opacity-60">
@@ -210,8 +210,8 @@ const STATUS_VARIANT: Record<
 function Row({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
   return (
     <div className="flex justify-between gap-4">
-      <span className="text-muted-foreground shrink-0">{label}</span>
-      <span className={`text-right truncate ${mono ? "font-mono text-xs" : ""}`}>{value}</span>
+      <span className="shrink-0 text-muted-foreground">{label}</span>
+      <span className={`truncate text-right tabular-nums ${mono ? "font-mono text-xs" : ""}`}>{value}</span>
     </div>
   );
 }
@@ -256,7 +256,7 @@ export function LgpdRequestAdminDetail({ id }: Props) {
   const statusLabel = t(STATUS_LABELS[request.status] ?? request.status);
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex max-w-5xl flex-col gap-6">
       {/* Back nav */}
       <div>
         <Button
@@ -282,7 +282,7 @@ export function LgpdRequestAdminDetail({ id }: Props) {
           {tenant && <TenantBadge name={tenant.display_name} slug={tenant.slug} />}
         </div>
 
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground tabular-nums">
           {t("Recebido em")}{" "}
           {format(new Date(request.received_at), `dd/MM/yyyy '${t("às")}' HH:mm`, { locale: localeDaData })}
           {request.due_at && (
@@ -362,7 +362,7 @@ export function LgpdRequestAdminDetail({ id }: Props) {
         {/* Audit trail — spans both cols */}
         <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle className="text-sm font-medium">
+            <CardTitle className="text-sm font-medium tabular-nums">
               {t("Trilha de auditoria")} ({audit_trail.length})
             </CardTitle>
           </CardHeader>

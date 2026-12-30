@@ -66,18 +66,19 @@ export function ImportsListClient() {
   }
 
   return (
-    <div className="flex flex-col gap-4 p-4 md:p-6">
-      <div>
-        <h1 className="text-xl font-semibold">{t("Importações")}</h1>
-        <p className="text-sm text-muted-foreground">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 sm:p-6">
+      <header className="space-y-1">
+        <h1 className="text-balance text-2xl font-semibold tracking-tight">{t("Importações")}</h1>
+        <p className="max-w-2xl text-sm text-muted-foreground">
           {t("CSV ou XLSX com empresa, CNPJ, pessoa, cargo, telefone e e-mail.")}
         </p>
-      </div>
+      </header>
 
       <Card className="flex flex-wrap items-end gap-3 p-4">
         <div className="grid gap-1.5">
-          <label className="text-sm font-medium">{t("Arquivo")}</label>
+          <label htmlFor="import-file" className="text-sm font-medium">{t("Arquivo")}</label>
           <Input
+            id="import-file"
             type="file"
             accept=".csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
@@ -86,50 +87,56 @@ export function ImportsListClient() {
         <Button disabled={!file || uploading} onClick={() => void upload()}>
           {uploading ? t("Importando…") : t("Importar")}
         </Button>
-        {message ? <p className="w-full text-sm text-muted-foreground">{message}</p> : null}
+        {message ? (
+          <p role="status" className="w-full text-sm tabular-nums text-muted-foreground">
+            {message}
+          </p>
+        ) : null}
       </Card>
 
       <Card className="overflow-hidden">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t("Arquivo")}</TableHead>
-              <TableHead>{t("Status")}</TableHead>
-              <TableHead>{t("Linhas")}</TableHead>
-              <TableHead>{t("Sucesso")}</TableHead>
-              <TableHead>{t("Conflitos")}</TableHead>
-              <TableHead>{t("Falhas")}</TableHead>
-              <TableHead>{t("Data")}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.length === 0 ? (
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
               <TableRow>
-                <TableCell colSpan={7} className="text-muted-foreground">
-                  {t("Nenhuma importação ainda.")}
-                </TableCell>
+                <TableHead>{t("Arquivo")}</TableHead>
+                <TableHead>{t("Status")}</TableHead>
+                <TableHead className="text-right">{t("Linhas")}</TableHead>
+                <TableHead className="text-right">{t("Sucesso")}</TableHead>
+                <TableHead className="text-right">{t("Conflitos")}</TableHead>
+                <TableHead className="text-right">{t("Falhas")}</TableHead>
+                <TableHead className="text-right">{t("Data")}</TableHead>
               </TableRow>
-            ) : (
-              rows.map((b) => (
-                <TableRow key={b.id}>
-                  <TableCell>
-                    <Link className="hover:underline" href={`/app/imports/${b.id}`}>
-                      {b.filename}
-                    </Link>
-                  </TableCell>
-                  <TableCell>{b.status}</TableCell>
-                  <TableCell>{b.total_rows}</TableCell>
-                  <TableCell>{b.successful_rows}</TableCell>
-                  <TableCell>{b.conflict_rows}</TableCell>
-                  <TableCell>{b.failed_rows}</TableCell>
-                  <TableCell className="text-xs">
-                    {new Date(b.created_at).toLocaleString()}
+            </TableHeader>
+            <TableBody>
+              {rows.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={7} className="text-muted-foreground">
+                    {t("Nenhuma importação ainda.")}
                   </TableCell>
                 </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
+              ) : (
+                rows.map((b) => (
+                  <TableRow key={b.id}>
+                    <TableCell className="font-medium">
+                      <Link className="underline-offset-4 hover:underline" href={`/app/imports/${b.id}`}>
+                        {b.filename}
+                      </Link>
+                    </TableCell>
+                    <TableCell>{b.status}</TableCell>
+                    <TableCell className="text-right tabular-nums">{b.total_rows}</TableCell>
+                    <TableCell className="text-right tabular-nums">{b.successful_rows}</TableCell>
+                    <TableCell className="text-right tabular-nums">{b.conflict_rows}</TableCell>
+                    <TableCell className="text-right tabular-nums">{b.failed_rows}</TableCell>
+                    <TableCell className="text-right text-xs tabular-nums text-muted-foreground">
+                      {new Date(b.created_at).toLocaleString()}
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </div>
       </Card>
     </div>
   );

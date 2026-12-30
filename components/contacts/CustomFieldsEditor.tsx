@@ -216,6 +216,7 @@ export function CustomFieldsEditor({ fields, value, onChange, mode, disabled, cl
                 <Input
                   id={id}
                   type="number"
+                  className="tabular-nums"
                   value={typeof v === "number" ? v : ""}
                   onChange={(e) =>
                     set(f.key, e.target.value === "" ? null : Number(e.target.value))
@@ -237,6 +238,7 @@ export function CustomFieldsEditor({ fields, value, onChange, mode, disabled, cl
                   id={id}
                   type="text"
                   inputMode="decimal"
+                  className="tabular-nums"
                   value={rascunhosDeMoeda[f.key] ?? formatado}
                   onChange={(e) => setRascunhosDeMoeda((current) => ({ ...current, [f.key]: e.target.value }))}
                   onBlur={() => gravarMoeda(f.key)}
@@ -408,7 +410,7 @@ export function CustomFieldsEditor({ fields, value, onChange, mode, disabled, cl
                           <button
                             type="button"
                             aria-label={`${t("Remover")} ${rotulo}`}
-                            className="text-text-muted hover:text-error-fg"
+                            className="rounded-xs text-text-muted transition-colors duration-150 ease-out hover:text-error-fg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                             onClick={() => set(f.key, escolhidos.filter((x) => x !== valor))}
                             disabled={disabled}
                           >
@@ -495,10 +497,10 @@ export function CustomFieldsEditor({ fields, value, onChange, mode, disabled, cl
                           role="option"
                           aria-selected={i === destacado}
                           className={cn(
-                            "flex min-h-11 cursor-pointer items-center px-3 py-2 text-sm",
+                            "flex min-h-11 cursor-pointer items-center px-3 py-2 text-sm transition-colors duration-150 ease-out",
                             i === destacado
                               ? "bg-accent text-accent-foreground"
-                              : "hover:bg-accent/50",
+                              : "hover:bg-surface-elevated",
                           )}
                           onClick={() => escolher(o.value)}
                         >

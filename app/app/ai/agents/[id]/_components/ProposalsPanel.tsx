@@ -83,7 +83,7 @@ export function ProposalsPanel({
           locale: localeDaData,
         });
         return (
-          <li key={p.id} className="flex items-start gap-3 px-4 py-3" data-testid="proposal-item">
+          <li key={p.id} className="flex flex-wrap items-start gap-3 px-4 py-3" data-testid="proposal-item">
             <Badge variant={p.applied_at ? "success" : "info"} className="mt-0.5 shrink-0">
               {p.applied_at ? t("aplicada") : t("pendente")}
             </Badge>

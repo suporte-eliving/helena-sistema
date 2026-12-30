@@ -43,6 +43,7 @@ import {
   useRemarcarAgendamento,
 } from "@/hooks/agenda/useRemarcarAgendamento";
 import { usePessoasDaAgenda } from "@/hooks/agenda/usePessoasDaAgenda";
+import { ApiError } from "@/lib/api/types";
 import { CalendarPlus, CaretLeft, CaretRight } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
 
@@ -255,6 +256,7 @@ export function AgendaClient({
     () => busca.get("tipo") ?? tiposIniciais[0]?.id ?? null,
   );
   const tipo = tiposIniciais.find((t) => t.id === tipoId) ?? tiposIniciais[0] ?? null;
+  const [duracaoEscolhida, setDuracaoEscolhida] = React.useState<number | null>(null);
   /**
    * ESCOLHER O TIPO GRAVA NA URL — a outra metade do `useState` acima.
    *
@@ -267,6 +269,12 @@ export function AgendaClient({
    */
   const escolherTipo = React.useCallback(
     (id: string) => {
+      // A primeira consulta do novo tipo já deve usar a duração dele. Um
+      // horário escolhido na grade anterior também não vale para o novo dono.
+      if (id !== tipo?.id) {
+        setHorarioEscolhido(null);
+        setDuracaoEscolhida(null);
+      }
       setTipoId(id);
       const parametros = new URLSearchParams(busca.toString());
       if (id) parametros.set("tipo", id);
@@ -274,7 +282,7 @@ export function AgendaClient({
       const query = parametros.toString();
       window.history.replaceState(null, "", query ? `${caminho}?${query}` : caminho);
     },
-    [busca, caminho],
+    [busca, caminho, tipo?.id],
   );
   const endereco = enderecoEditado ?? tipo?.localDetalhes ?? "";
   const [visao, setVisao] = React.useState<VisaoDaAgenda>("semana");
@@ -343,20 +351,6 @@ export function AgendaClient({
   // A estabilidade continua: a chave do React Query só muda quando o mês, o
   // tipo ou a abertura mudam — nunca a cada render. `new Date()` aqui corre
   // uma vez por essas mudanças, não no corpo.
-  /**
-   * A DURAÇÃO ESCOLHIDA NA MARCAÇÃO (issue #3709) — `null` = a do serviço.
-   *
-   * Vive AQUI, e não no painel, porque é ela que entra na chave da consulta de
-   * horários: quem oferece os slots é a rota. O painel é quem a escolhe e a
-   * anuncia (`onDuracaoMudar`), inclusive ao abrir — é assim que os dois lados
-   * nunca discordam sobre "para quanto tempo" a lista foi calculada.
-   */
-  const [duracaoEscolhida, setDuracaoEscolhida] = React.useState<number | null>(null);
-  // Trocar o serviço volta ao padrão DELE: a duração escolhida era do outro, e
-  // não deve nem por um render viajar na consulta do serviço novo.
-  React.useEffect(() => {
-    setDuracaoEscolhida(null);
-  }, [tipoId]);
   // Mesmo relógio da grade: o mini-calendário abre no mês da ORGANIZAÇÃO.
   const [mesDoPainel, setMesDoPainel] = React.useState(() =>
     startOfMonth(ancoraLocalDoDia(hojeNaOrganizacao)),
@@ -424,8 +418,10 @@ export function AgendaClient({
     recorteDaGrade.de === recorteDoServidor.de && recorteDaGrade.ate === recorteDoServidor.ate;
 
   const { data: agendamentosVivos } = useAgendamentos(recorteDaGrade);
-  const todos: Agendamento[] =
-    agendamentosVivos ?? (naJanelaDoServidor ? agendamentosIniciais : []);
+  const todos = React.useMemo<Agendamento[]>(
+    () => agendamentosVivos ?? (naJanelaDoServidor ? agendamentosIniciais : []),
+    [agendamentosVivos, naJanelaDoServidor, agendamentosIniciais],
+  );
 
   const agendamentos = React.useMemo(
     () => (isolada === null ? todos : todos.filter((a) => a.responsavelId === isolada)),
@@ -459,7 +455,7 @@ export function AgendaClient({
   // "a consulta falhou" em "publicou, só não tem vaga" — dias travados e aviso
   // nenhum, que é exatamente o que uma instalação fresca produz (a rota devolve
   // 422 porque ninguém está em `attendant_availability`).
-  const { data: horarios, isError: horariosFalharam } = useHorariosLivres(
+  const { data: horarios, isError: horariosFalharam, error: erroDosHorarios } = useHorariosLivres(
     marcando && tipo
       ? {
           event_type_id: tipo.id,
@@ -571,7 +567,7 @@ export function AgendaClient({
       />
 
       <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-        <div className="min-w-0">
+        <div className="min-w-0 space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">{tituloDaAgenda ?? t("Agendamentos")}</h1>
           <p className="text-sm text-muted-foreground">
             {t("O que está marcado, com quem, e quem atende — seu e da equipe.")}
@@ -689,7 +685,7 @@ export function AgendaClient({
               nunca chegava a acontecer, e manter o `truncate` protege a barra
               de uma data longa num idioma mais verboso.
             */
-            className="text-sm font-semibold text-balance first-letter:uppercase lg:truncate"
+            className="text-sm font-semibold tabular-nums text-balance first-letter:uppercase lg:truncate"
           >
             {periodo}
           </span>
@@ -722,7 +718,7 @@ export function AgendaClient({
                   //
                   // `lg:` devolve o compacto onde quem aciona é cursor, no mesmo
                   // corte que `components/ui/button.tsx` já usa.
-                  "min-h-11 rounded-sm px-3 py-1 text-xs transition-colors duration-fast ease-out lg:min-h-0 lg:px-2.5",
+                  "min-h-11 rounded-sm px-3 py-1 text-xs transition-[color,background-color,transform] duration-fast ease-out active:scale-[0.98] lg:min-h-0 lg:px-2.5",
                   "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500",
                   visao === v.id
                     ? "bg-accent font-semibold text-accent-foreground"
@@ -830,26 +826,17 @@ export function AgendaClient({
         */}
         <SheetContent
           side="right"
-          className="flex w-full flex-col overflow-x-hidden overflow-y-auto sm:max-w-3xl lg:max-w-[1040px] lg:px-3"
+          className="flex w-full flex-col overflow-x-hidden overflow-y-auto sm:max-w-3xl lg:max-w-[1040px] lg:px-3 lg:py-4"
         >
           <SheetHeader>
             <SheetTitle>
               {remarcandoId ? t("Remarcar agendamento") : t("Novo agendamento")}
             </SheetTitle>
           </SheetHeader>
-          <div className="grid shrink-0 gap-3 rounded-lg border p-3 lg:grid-cols-2">
-            {!remarcandoId ? (
-              <div className="lg:col-span-2">
-                <VinculoDaMarcacao
-                  contactId={contactId}
-                  conversationId={conversationId}
-                  onChange={(contact, conversation) => escolherVinculo({ contact, conversation })}
-                />
-              </div>
-            ) : null}
+          <div className="grid shrink-0 gap-2.5 rounded-lg border p-3 lg:grid-cols-2">
             {tiposIniciais.length > 1 && (
               <div className="lg:col-span-2" data-testid="tipos-de-agendamento">
-                <p className="mb-2 text-sm font-medium">{t("Tipo de agendamento")}</p>
+                <p className="mb-1.5 text-sm font-medium">{t("Tipo de agendamento")}</p>
                 <div className="flex flex-wrap gap-1.5">
                   {tiposIniciais.map((opcao) => (
                     <button
@@ -878,38 +865,47 @@ export function AgendaClient({
               </div>
             )}
             {!remarcandoId ? (
-              /*
-                O TÍTULO LIVRE (#3766) — opcional, e por isso vem ANTES dos
-                outros campos opcionais: é o que a grade mostra no bloco.
+              <>
+                <div>
+                  <VinculoDaMarcacao
+                    contactId={contactId}
+                    conversationId={conversationId}
+                    onChange={(contact, conversation) => escolherVinculo({ contact, conversation })}
+                  />
+                </div>
+                {/*
+                  O TÍTULO LIVRE (#3766) — opcional, e por isso vem ANTES dos
+                  outros campos opcionais: é o que a grade mostra no bloco.
 
-                Sem texto, o corpo do POST sai sem `title` e a rota grava o
-                nome do tipo, como sempre. Com texto, é ELE o título do
-                compromisso na grade, no histórico, no evento do Google e
-                no lembrete que vai ao cliente (`montarLembrete` usa `title`).
-              */
-              <div className="lg:col-span-2">
-                <label className="block" htmlFor="titulo-do-compromisso">
-                  {t("Título do compromisso")}{" "}
-                  <span className="font-normal opacity-70">({t("opcional")})</span>
-                </label>
-                <input
-                  id="titulo-do-compromisso"
-                  data-testid="titulo-do-compromisso"
-                  type="text"
-                  autoComplete="off"
-                  // 200 é o teto do schema da rota (`marcarSchema`): o mesmo
-                  // número aqui evita um 422 por uma letra a mais.
-                  maxLength={200}
-                  value={tituloLivre}
-                  onChange={(e) => setTituloLivre(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-border bg-surface p-2 outline-hidden focus:border-border-strong"
-                  placeholder={t("OS 1234 · Atendimento fulano")}
-                  aria-describedby="ajuda-do-titulo"
-                />
-                <p id="ajuda-do-titulo" className="mt-1 text-xs text-text-muted">
-                  {t("Aparece na agenda e também para o cliente, no lembrete e no convite. Em branco, usa o nome do tipo de agendamento.")}
-                </p>
-              </div>
+                  Sem texto, o corpo do POST sai sem `title` e a rota grava o
+                  nome do tipo, como sempre. Com texto, é ELE o título do
+                  compromisso na grade, no histórico, no evento do Google e
+                  no lembrete que vai ao cliente (`montarLembrete` usa `title`).
+                */}
+                <div>
+                  <label className="block" htmlFor="titulo-do-compromisso">
+                    {t("Título do compromisso")}{" "}
+                    <span className="font-normal opacity-70">({t("opcional")})</span>
+                  </label>
+                  <input
+                    id="titulo-do-compromisso"
+                    data-testid="titulo-do-compromisso"
+                    type="text"
+                    autoComplete="off"
+                    // 200 é o teto do schema da rota (`marcarSchema`): o mesmo
+                    // número aqui evita um 422 por uma letra a mais.
+                    maxLength={200}
+                    value={tituloLivre}
+                    onChange={(e) => setTituloLivre(e.target.value)}
+                    className="mt-1 w-full rounded-md border border-border bg-surface p-2 outline-hidden focus:border-border-strong"
+                    placeholder={t("OS 1234 · Atendimento fulano")}
+                    aria-describedby="ajuda-do-titulo"
+                  />
+                  <p id="ajuda-do-titulo" className="mt-1 text-xs text-text-muted">
+                    {t("Aparece na agenda e também para o cliente, no lembrete e no convite. Em branco, usa o nome do tipo de agendamento.")}
+                  </p>
+                </div>
+              </>
             ) : null}
             {/*
               O CONVIDADO — opcional. O e-mail da ficha do cliente já entra no
@@ -921,67 +917,69 @@ export function AgendaClient({
               alguém decide isso ANTES de escolher o horário, e um campo abaixo de
               uma lista rolável de horários é um campo que ninguém vê.
             */}
-            <div>
-              <label className="block" htmlFor="email-do-convidado">
-                {t("E-mail do convidado")}{" "}
-                <span className="font-normal opacity-70">({t("opcional")})</span>
-              </label>
-              <input
-                id="email-do-convidado"
-                data-testid="email-do-convidado"
-                type="email"
-                inputMode="email"
-                autoComplete="off"
-                value={emailConvidado}
-                onChange={(e) => setEmailConvidado(e.target.value)}
-                className={cn(
-                  // `outline-hidden`, não `outline-none`: no Tailwind 4 os dois
-                  // trocaram de significado, e o `outline-none` do v4 apaga o
-                  // contorno que o modo de alto contraste do sistema usa.
-                  "mt-1 w-full rounded-md border bg-surface p-2 outline-hidden",
-                  emailConvidadoInvalido
-                    ? "border-danger focus:border-danger"
-                    : "border-border focus:border-border-strong",
-                )}
-                placeholder={t("cliente@empresa.com")}
-                aria-invalid={emailConvidadoInvalido || undefined}
-                aria-describedby="ajuda-do-convidado"
-              />
-              <p id="ajuda-do-convidado" className="mt-1 text-xs text-text-muted">
-                {emailConvidadoInvalido
-                  ? t("Endereço inválido — confira antes de marcar.")
-                  : t(
-                      "O cliente com e-mail na ficha já recebe o convite. Preencha só se quiser chamar mais alguém.",
-                    )}
-              </p>
+            <div className={cn("grid gap-2.5 lg:col-span-2", !remarcandoId && "lg:grid-cols-3")}>
+              <div>
+                <label className="block" htmlFor="email-do-convidado">
+                  {t("E-mail do convidado")}{" "}
+                  <span className="font-normal opacity-70">({t("opcional")})</span>
+                </label>
+                <input
+                  id="email-do-convidado"
+                  data-testid="email-do-convidado"
+                  type="email"
+                  inputMode="email"
+                  autoComplete="off"
+                  value={emailConvidado}
+                  onChange={(e) => setEmailConvidado(e.target.value)}
+                  className={cn(
+                    // `outline-hidden`, não `outline-none`: no Tailwind 4 os dois
+                    // trocaram de significado, e o `outline-none` do v4 apaga o
+                    // contorno que o modo de alto contraste do sistema usa.
+                    "mt-1 w-full rounded-md border bg-surface p-2 outline-hidden",
+                    emailConvidadoInvalido
+                      ? "border-error focus:border-error"
+                      : "border-border focus:border-border-strong",
+                  )}
+                  placeholder={t("cliente@empresa.com")}
+                  aria-invalid={emailConvidadoInvalido || undefined}
+                  aria-describedby="ajuda-do-convidado"
+                />
+                <p id="ajuda-do-convidado" className="mt-1 text-xs text-text-muted">
+                  {emailConvidadoInvalido
+                    ? t("Endereço inválido — confira antes de marcar.")
+                    : t(
+                        "O cliente com e-mail na ficha já recebe o convite. Preencha só se quiser chamar mais alguém.",
+                      )}
+                </p>
+              </div>
+              {!remarcandoId ? (
+                <>
+                  <EnderecoDaMarcacao value={endereco} onChange={setEnderecoEditado} />
+                  <div>
+                    <label className="block" htmlFor="observacao-do-compromisso">
+                      {t("Observação")}{" "}
+                      <span className="font-normal opacity-70">({t("opcional")})</span>
+                    </label>
+                    <textarea
+                      id="observacao-do-compromisso"
+                      data-testid="observacao-do-compromisso"
+                      rows={1}
+                      value={observacao}
+                      onChange={(e) => setObservacao(e.target.value)}
+                      className="mt-1 w-full resize-none rounded-md border bg-surface p-2 outline-hidden"
+                      placeholder={t("O que a equipe precisa lembrar neste horário")}
+                      aria-describedby="ajuda-da-observacao"
+                    />
+                    <p id="ajuda-da-observacao" className="mt-1 text-xs text-text-muted">
+                      {t("Aparece na descrição do compromisso.")}
+                    </p>
+                  </div>
+                </>
+              ) : null}
             </div>
-            {!remarcandoId ? (
-              <>
-                <EnderecoDaMarcacao value={endereco} onChange={setEnderecoEditado} />
-                <div>
-                  <label className="block" htmlFor="observacao-do-compromisso">
-                    {t("Observação")}{" "}
-                    <span className="font-normal opacity-70">({t("opcional")})</span>
-                  </label>
-                  <textarea
-                    id="observacao-do-compromisso"
-                    data-testid="observacao-do-compromisso"
-                    rows={1}
-                    value={observacao}
-                    onChange={(e) => setObservacao(e.target.value)}
-                    className="mt-1 w-full resize-none rounded-md border bg-surface p-2 outline-hidden"
-                    placeholder={t("O que a equipe precisa lembrar neste horário")}
-                    aria-describedby="ajuda-da-observacao"
-                  />
-                  <p id="ajuda-da-observacao" className="mt-1 text-xs text-text-muted">
-                    {t("Aparece na descrição do compromisso.")}
-                  </p>
-                </div>
-              </>
-            ) : null}
           </div>
           {tipo && (
-            <div className="mt-4 shrink-0">
+            <div className="mt-2 shrink-0">
               <PainelDeMarcacao
                 // O mês que abre é o da organização, como a grade ao lado.
                 ancora={ancoraLocalDoDia(hojeNaOrganizacao)}
@@ -1028,6 +1026,11 @@ export function AgendaClient({
                 horariosPorDia={horariosPorDia}
                 publicouHorarios={horarios?.publicou_horarios ?? true}
                 erroAoCarregar={horariosFalharam}
+                motivoDaConsulta={
+                  erroDosHorarios instanceof ApiError && erroDosHorarios.status === 422
+                    ? erroDosHorarios.message
+                    : undefined
+                }
                 fusoSuposto={horarios?.fuso_suposto ?? false}
                 fontesDefasadas={horarios?.fontes_defasadas}
                 googleCoberturaParcial={horarios?.google_cobertura_parcial}
