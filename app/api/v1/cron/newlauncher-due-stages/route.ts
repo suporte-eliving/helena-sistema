@@ -18,6 +18,7 @@ import { autorizaCron } from "@/lib/auth/cron-auth";
 import type { Json } from "@/lib/database.types";
 import { logger } from "@/lib/logger";
 import { registrarAtividadeNewLauncher } from "@/lib/newlauncher/atividade";
+import { pilot } from "@/lib/newlauncher/commercial/contract";
 import { parseStoredNewLauncherConfig } from "@/lib/newlauncher/config";
 import { normalizeDateYmd, stageSlugPorVencimento } from "@/lib/newlauncher/protocol";
 import { ehOperante } from "@/lib/organizacao/operante";
@@ -103,7 +104,10 @@ async function handle(req: NextRequest): Promise<Response> {
   let tasksCreated = 0;
   const now = new Date();
 
+  // A busca pelo funil padrão de TV também encontra empresas sem o conector ativo.
+  const empresaPiloto = pilot(process.env.NEWLAUNCHER_SALES_PILOT)?.organization;
   for (const orgRow of orgMap.values()) {
+    if (orgRow.id === empresaPiloto) continue;
     if (!ehOperante(orgRow.status)) continue;
     const cfg = parseStoredNewLauncherConfig(orgRow.settings);
     if (!cfg.auto_move_stage) continue;

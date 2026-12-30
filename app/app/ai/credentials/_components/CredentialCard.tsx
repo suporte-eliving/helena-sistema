@@ -135,7 +135,7 @@ export function CredentialCard({ credential, canWrite, usageCount, usadaEm = [],
     <Card className="flex h-full flex-col gap-3 p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <h3 className="truncate font-medium" title={credential.label}>
+          <h3 className="wrap-anywhere font-medium" title={credential.label}>
             {credential.label}
           </h3>
           <p className="font-mono text-xs text-muted-foreground tabular-nums">

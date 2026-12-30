@@ -165,6 +165,7 @@ export function ModelosDeProposta() {
         <input
           ref={arquivo}
           type="file"
+          className="max-w-full"
           accept=".pdf,.md,.txt,application/pdf,text/plain,text/markdown"
           aria-label={t("Arquivo da proposta")}
           disabled={ocupado}

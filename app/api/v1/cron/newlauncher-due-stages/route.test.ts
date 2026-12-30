@@ -145,6 +145,33 @@ describe("cron /api/v1/cron/newlauncher-due-stages", () => {
     expect(res.status).toBe(403);
   });
 
+  it("mantém a empresa do piloto comercial fora da rotina de TV mesmo com o funil padrão", async () => {
+    const organization = "22222222-2222-4222-8222-222222222222";
+    const pipeline = "33333333-3333-4333-8333-333333333333";
+    const db = createFakeCronDb({
+      organizations: [{ id: organization, status: "active", settings: {} }],
+      crm_pipelines: [
+        { id: pipeline, organization_id: organization, slug: "assinaturas-topflix", is_archived: false },
+      ],
+    });
+    h.adminClient = db.client;
+    vi.stubEnv("SUPABASE_DB_URL", "postgresql://127.0.0.1:5432/test");
+    vi.stubEnv("NEWLAUNCHER_SALES_PILOT", JSON.stringify({
+      organization, pipeline, contact: "44444444-4444-4444-8444-444444444444",
+      reseller: "teste", slug: "teste", token: "nl2_" + "a".repeat(64),
+      secret: "x".repeat(32), origin: "http://127.0.0.1:8123", inbound: true, outbound: true,
+    }));
+    try {
+      const { GET } = await import("./route");
+      const res = await GET(new NextRequest("http://localhost/api/v1/cron/newlauncher-due-stages"));
+      expect(res.status).toBe(200);
+      expect((await res.json()).data).toEqual({ orgs_checked: 0, leads_moved: 0, tasks_created: 0 });
+      expect(db.tables.crm_stages).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each([false, true])("ignora organização suspensa, move para Vencido e evita tarefa duplicada (falha da timeline: %s)", async (falha) => {
     const leadId = "04836074-eca7-461c-bc76-129010aa5700";
     const comTarefa = "1db3a663-408d-4764-bb6b-cfabddee8500";

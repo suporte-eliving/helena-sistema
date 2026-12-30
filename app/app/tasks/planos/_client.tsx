@@ -229,7 +229,7 @@ export function PlanosDeTarefa() {
         <Card key={plano.id} className="space-y-2 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="truncate font-medium">{plano.nome}</h2>
+              <h2 className="wrap-anywhere font-medium">{plano.nome}</h2>
               {plano.descricao ? (
                 <p className="break-words text-sm text-muted-foreground">{plano.descricao}</p>
               ) : null}
@@ -250,7 +250,7 @@ export function PlanosDeTarefa() {
               </Button>
             </div>
           </div>
-          <ol className="space-y-1 text-sm text-muted-foreground">
+          <ol className="space-y-1 wrap-anywhere text-sm text-muted-foreground">
             {plano.passos.map((passo) => (
               <li key={passo.ordem}>
                 {passo.ordem}. {passo.titulo} — {t("Vence em (dias)")} {passo.vence_em_dias}

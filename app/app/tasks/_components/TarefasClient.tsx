@@ -113,8 +113,8 @@ export function TarefasClient({
         modo === "quadro" ? "max-w-[1440px]" : "max-w-6xl",
       )}
     >
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div className="min-w-0">
+      <div className="flex flex-col gap-4 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+        <div className="min-w-0 lg:flex-[1_1_14rem]">
           <h1 className="text-2xl font-semibold tracking-tight">{t("Tarefas")}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {t(
@@ -123,7 +123,7 @@ export function TarefasClient({
           </p>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="flex max-w-full flex-wrap items-center gap-2">
           {/* No QUADRO o filtro de situação não aparece: as colunas SÃO as
               situações, e filtrar por uma delas deixaria três colunas vazias
               ao lado da única escolhida. Os outros filtros continuam valendo. */}

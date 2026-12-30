@@ -11,7 +11,11 @@
  *  - Verificação HMAC fail-closed com `crypto.timingSafeEqual`.
  *  - NUNCA dispara sincronização de saída (anti-loop).
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
+import { env } from "@/lib/env";
+import { pilot } from "@/lib/newlauncher/commercial/contract";
+import { commercialWebhook } from "@/lib/newlauncher/commercial/http";
 import type { NextRequest } from "next/server";
 
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
@@ -43,7 +47,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const requestId = randomUUID();
   const { token } = await ctx.params;
 
-  const rl = await checkRateLimit(`webhook_newlauncher:${token}`, RATE_LIMIT_PER_MIN, 60);
+  const bucket = token.startsWith("nl2_") ? createHash("sha256").update(token).digest("hex") : token;
+  const rl = await checkRateLimit(`webhook_newlauncher:${bucket}`, RATE_LIMIT_PER_MIN, 60);
   if (!rl.allowed) {
     return fail("rate_limited", "Limite de requisições excedido para este webhook.", 429, {
       requestId,
@@ -53,6 +58,10 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
         "X-RateLimit-Remaining": "0",
       },
     });
+  }
+
+  if (token.startsWith("nl2_")) {
+    return commercialWebhook(req, token, pilot(env.NEWLAUNCHER_SALES_PILOT), getRequestPool, requestId);
   }
 
   const rawBody = await req.text();
@@ -112,6 +121,9 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     return fail("validation_failed", "Corpo JSON inválido.", 422, { requestId });
   }
 
+  if (parsedJson && typeof parsedJson === "object" && "version" in parsedJson && parsedJson.version === "v2") {
+    return fail("forbidden", "Use o canal comercial da revenda.", 403, { requestId });
+  }
   const parsedEvent = newLauncherWebhookEventSchema.safeParse(parsedJson);
   if (!parsedEvent.success) {
     return fail("validation_failed", "Payload do evento NewLauncher inválido.", 422, {

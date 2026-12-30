@@ -45,6 +45,8 @@ export type ApiResponse<T> = ApiSuccess<T> | ApiError;
 // -----------------------------------------------------------------------------
 
 type OkOptions = {
+  /** Envelope de confirmação exigido pelo canal de vendas v2. */
+  success?: true;
   status?: 200 | 201 | 202 | 204;
   meta?: ApiSuccess<unknown>["meta"];
   requestId?: string;
@@ -55,7 +57,7 @@ export function ok<T>(data: T, opts: OkOptions = {}): NextResponse<ApiSuccess<T>
   const { status = 200, meta, requestId, headers } = opts;
   const body: ApiSuccess<T> = meta ? { data, meta } : { data };
 
-  const res = NextResponse.json(body, { status, headers });
+  const res = NextResponse.json(opts.success ? { success: true, ...body } : body, { status, headers });
   res.headers.set("X-Request-Id", requestId ?? randomUUID());
   return res;
 }

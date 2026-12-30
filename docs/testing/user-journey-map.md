@@ -4349,3 +4349,23 @@ cópia com dados. Para considerar a jornada homologada, conferir a sessão,
 as permissões entre duas empresas e a interação pela interface e pela ferramenta
 com a mesma entrada. Os testes locais não demonstram envio a um cliente,
 cobrança, chamada a provedor de IA nem publicação externa.
+
+## Revisão de mídias, tarefas e formulários em telas estreitas
+
+Conferir com o menu aberto e recolhido. Testar a largura da área principal e
+dos controles, inclusive quando a página já limita a rolagem do documento.
+
+| Área | Ação | Resultado esperado |
+| --- | --- | --- |
+| Vídeos e imagens | Com 100 itens, buscar, selecionar, avançar, voltar e copiar uma legenda entre Instagram e TikTok. Repetir com 1024 e 1376 px. | A seleção fica visível. O título quebra linha e a busca permanece junto da fila de vídeos. O editor pode ficar abaixo do vídeo e o controle de rascunho continua acessível. |
+| Tarefas | Em 1024 px, abrir com dois funis. Alternar lista, calendário e quadro, abrir Nova tarefa e cancelar. | Os filtros cabem e o botão não sai da tela. A rolagem lateral do quadro é interna. |
+| Planos de tarefa | Em 390 px, editar um plano com nome longo e uma etapa com 110 letras sem espaços. Adicionar uma etapa e cancelar. | O nome e o passo quebram linha dentro do cartão. |
+| Modelos de proposta | Em 320 e 390 px, abrir o seletor de arquivo e cancelar. | O campo cabe no cartão e cancelar não envia o arquivo. |
+| Credenciais | Conferir um nome de exibição extenso em 768 px. | O nome quebra linha. A chave continua mascarada. |
+
+[Medidas locais](../../evidence/ajustes-visuais-helena/medidas.json) e capturas
+da [fila](../../evidence/ajustes-visuais-helena/fila-depois.png) e de
+[Tarefas](../../evidence/ajustes-visuais-helena/tarefas-depois.png) usam dados fictícios.
+O cartão de credencial foi conferido em uma amostra de componente. Ainda é
+preciso repetir as jornadas em instalação de teste autenticada com os perfis
+permitidos, múltiplas empresas e aparelhos físicos.

@@ -33,7 +33,11 @@ let upserts: Record<string, Array<Record<string, unknown>>> = {};
 let updates: Record<string, Array<Record<string, unknown>>> = {};
 let chamadasRpc: Array<{ fn: string; args: Record<string, unknown> }> = [];
 
-function montarSessao(moedaOrg = "USD", lancamentoAtual?: Record<string, unknown>) {
+function montarSessao(
+  moedaOrg = "USD",
+  lancamentoAtual?: Record<string, unknown>,
+  planoAtual?: Record<string, unknown>,
+) {
   upserts = {};
   updates = {};
   chamadasRpc = [];
@@ -84,6 +88,7 @@ function montarSessao(moedaOrg = "USD", lancamentoAtual?: Record<string, unknown
 
     cadeia.maybeSingle = async () => {
       if (tabela === "organizations") return { data: { currency: moedaOrg }, error: null };
+      if (tabela === "account_plans") return { data: planoAtual ?? null, error: null };
       if (tabela === "financial_entries") return { data: lancamentoAtual ?? null, error: null };
       return { data: null, error: null };
     };
@@ -162,15 +167,39 @@ describe("POST /api/v1/financeiro/orcamentos", () => {
 });
 
 describe("PATCH /api/v1/financeiro/lancamentos/[id]", () => {
+  const pago = {
+    id: LANCAMENTO,
+    updated_at: "2026-11-02T14:30:10.000Z",
+    status: "paid",
+    origin: "sale",
+    amount_cents: 90000,
+    direction: "in",
+  };
+  const plano = { id: PLANO, organization_id: ORG, direction: "in", is_active: true };
+
+  it.each([
+    ["de outra empresa", { ...plano, organization_id: ORG_INVASORA }],
+    ["inativo", { ...plano, is_active: false }],
+    ["de saída para uma entrada", { ...plano, direction: "out" }],
+    ["inexistente", undefined],
+  ] as const)("recusa plano %s sem alterar o lançamento pago", async (_, invalido) => {
+    montarSessao("BRL", pago, invalido);
+    const { PATCH } = await import("@/app/api/v1/financeiro/lancamentos/[id]/route");
+    const res = await PATCH(
+      new NextRequest(`http://localhost/api/v1/financeiro/lancamentos/${LANCAMENTO}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ account_plan_id: PLANO, competence_date: "2026-11-01" }),
+      }),
+      { params: Promise.resolve({ id: LANCAMENTO }) },
+    );
+    expect(res.status).toBe(422);
+    expect(updates.financial_entries).toBeUndefined();
+    expect(auditSpy).not.toHaveBeenCalled();
+  });
+
   it("permite classificar plano de contas e competência mesmo em lançamento já pago", async () => {
-    montarSessao("BRL", {
-      id: LANCAMENTO,
-      updated_at: "2026-11-02T14:30:10.000Z",
-      status: "paid",
-      origin: "sale",
-      amount_cents: 90000,
-      direction: "in",
-    });
+    montarSessao("BRL", pago, plano);
     const { PATCH } = await import("@/app/api/v1/financeiro/lancamentos/[id]/route");
 
     const res = await PATCH(

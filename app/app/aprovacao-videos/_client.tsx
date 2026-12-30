@@ -677,6 +677,8 @@ function buildCopy(emEspanhol: boolean) {
       bulkApproveGrid: (n: number) => `Aprobar ${n} en la parrilla`,
       bulkApproving: "Aprobando lote...",
       clearSelection: "Limpiar",
+      queueHeading: "Cola de revisión",
+      queueSearch: "Buscar en la cola…",
       queueEmptyTitle: "Ningún video en esta vista",
       queueEmptyDesc:
         "Sincroniza tu carpeta del Google Drive o cambia los filtros de personaje y estado.",
@@ -922,6 +924,8 @@ function buildCopy(emEspanhol: boolean) {
     bulkApproveGrid: (n: number) => `Aprovar ${n} selecionado${n === 1 ? "" : "s"} na grade`,
     bulkApproving: "Aprovando lote...",
     clearSelection: "Limpar",
+    queueHeading: "Fila de revisão",
+    queueSearch: "Buscar na fila…",
     queueEmptyTitle: "Nenhum vídeo nesta visão",
     queueEmptyDesc:
       "Sincronize sua pasta do Google Drive ou altere os filtros de personagem e status.",
@@ -1126,6 +1130,10 @@ function buildCopy(emEspanhol: boolean) {
 }
 
 type CopyDict = ReturnType<typeof buildCopy>;
+
+const reviewTabStyle =
+  "gap-1.5 rounded-none border-b-2 border-transparent px-2 py-2 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:text-primary data-[state=active]:shadow-none";
+const statusCountStyle = "rounded-md bg-muted px-1.5 text-xs text-muted-foreground tabular-nums";
 
 function videoStatusBadgeClass(status: VideoApprovalStatus): string {
   switch (status) {
@@ -1596,9 +1604,9 @@ function ReviewStation({
     video.status === "failed";
 
   return (
-    <Card className="flex flex-col gap-5 rounded-xl border border-border bg-surface p-4 shadow-xs sm:p-5">
+    <Card className="@container/revisao flex flex-col gap-4 rounded-xl border border-border bg-surface p-4 shadow-xs sm:px-5">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/80 pb-3.5">
-        <div className="min-w-0 flex-1 space-y-1.5">
+        <div className="min-w-0 flex-[1_1_14rem] space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline" className={characterBadgeClass(video.character_name)}>
               <span
@@ -1614,6 +1622,9 @@ function ReviewStation({
             <span className="text-xs text-muted-foreground tabular-nums">
               {formatBytesMb(video.size_bytes)}
             </span>
+            <span className="min-w-0 truncate text-xs text-muted-foreground" title={video.drive_file_name}>
+              {video.drive_file_name}
+            </span>
             {video.scheduled_for ? (
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
                 <CalendarClock className="size-3.5" aria-hidden="true" />
@@ -1627,8 +1638,7 @@ function ReviewStation({
               </span>
             ) : null}
           </div>
-          <h2 className="truncate text-base font-semibold text-foreground">{video.title}</h2>
-          <p className="truncate text-xs text-muted-foreground">{video.drive_file_name}</p>
+          <h2 className="wrap-anywhere text-lg font-semibold leading-snug tracking-tight text-foreground">{video.title}</h2>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
@@ -1665,7 +1675,7 @@ function ReviewStation({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[300px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 @min-[36rem]/revisao:grid-cols-[252px_minmax(0,1fr)] @min-[52rem]/revisao:grid-cols-[300px_minmax(0,1fr)]">
         <div className="flex flex-col items-center gap-3">
           <div className="relative aspect-[9/16] w-full max-w-[300px] overflow-hidden rounded-2xl border border-border-strong bg-neutral-950 shadow-md">
             {useDriveEmbed && deriveDrivePreviewUrl(video.drive_web_view_link) ? (
@@ -1794,9 +1804,9 @@ function ReviewStation({
           {preservarParcial && <p role="status" className="text-sm">{copy.checkDrivePartial}</p>}
           {!precisaConferir && video.last_error === REVISAR_ARQUIVO &&
             <p role="status" className="text-sm">{copy.checkDriveSuccess}</p>}
-          <fieldset disabled={busy} className="flex min-w-0 flex-col gap-5">
+          <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
           <div className="space-y-1.5">
-            <Label htmlFor={`video-title-${video.id}`}>{copy.videoTitleLabel}</Label>
+            <Label className="font-semibold" htmlFor={`video-title-${video.id}`}>{copy.videoTitleLabel}</Label>
             <Input
               id={`video-title-${video.id}`}
               value={title}
@@ -1808,8 +1818,8 @@ function ReviewStation({
 
           <div className="space-y-2 border-t border-border/70 pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <Label>{copy.captionsTitle}</Label>
-              <div className="flex items-center gap-2">
+              <Label className="font-semibold">{copy.captionsTitle}</Label>
+              <div className="flex flex-wrap items-center gap-2">
                 {captionTab === "instagram" ? (
                   <Button
                     type="button"
@@ -1862,9 +1872,9 @@ function ReviewStation({
                 if (value === "instagram" || value === "tiktok") setCaptionTab(value);
               }}
             >
-              <TabsList className="w-full justify-start sm:w-auto">
-                <TabsTrigger value="instagram">Instagram Reels</TabsTrigger>
-                <TabsTrigger value="tiktok">TikTok</TabsTrigger>
+              <TabsList className="h-auto w-full justify-start gap-3 rounded-none border-0 border-b border-border bg-transparent p-0">
+                <TabsTrigger value="instagram" className={reviewTabStyle}>Instagram Reels</TabsTrigger>
+                <TabsTrigger value="tiktok" className={reviewTabStyle}>TikTok</TabsTrigger>
               </TabsList>
               <TabsContent value="instagram" className="mt-2 space-y-1">
                 <Textarea
@@ -1876,7 +1886,7 @@ function ReviewStation({
                   onChange={(event) => setCaptionInstagram(event.target.value)}
                   placeholder={copy.captionPlaceholderIg}
                   disabled={busy}
-                  className="resize-y font-normal leading-relaxed"
+                  className="min-h-40 resize-y font-normal leading-relaxed"
                 />
                 <p className="text-right text-xs text-muted-foreground tabular-nums">
                   {captionInstagram.length} / 2200
@@ -1892,7 +1902,7 @@ function ReviewStation({
                   onChange={(event) => setCaptionTiktok(event.target.value)}
                   placeholder={copy.captionPlaceholderTt}
                   disabled={busy}
-                  className="resize-y font-normal leading-relaxed"
+                  className="min-h-40 resize-y font-normal leading-relaxed"
                 />
                 <p className="text-right text-xs text-muted-foreground tabular-nums">
                   {captionTiktok.length} / 2200
@@ -1904,7 +1914,7 @@ function ReviewStation({
           {trackingLinks.length > 0 ? (
             <div className="space-y-2 border-t border-border/70 pt-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <Label className="text-xs font-medium">{copy.trackingLinkLabel}</Label>
+                <Label className="text-sm font-semibold">{copy.trackingLinkLabel}</Label>
                 {trackingLinkId ? (
                   <Button
                     type="button"
@@ -1938,7 +1948,7 @@ function ReviewStation({
           ) : null}
 
           <div className="space-y-2 border-t border-border/70 pt-4">
-            <Label>{copy.targetsTitle}</Label>
+            <Label className="font-semibold">{copy.targetsTitle}</Label>
             <AccountSelectorGrid
               accounts={socialAccounts}
               selected={targetAccounts}
@@ -3410,7 +3420,7 @@ function FilaDeVideos({ userId, orgId, orgName, podeAlternar, podeVerImagens = f
     marcaDaFila !== "all" || marcas.opcoes.length + Number(marcas.semMarca) > 1
   );
   const buscaDaFila = (
-    <div className={mostrarMarca ? "relative min-w-0 flex-1" : "relative w-full sm:w-80 lg:w-96"}>
+    <div className={mostrarMarca ? "relative min-w-0 flex-1" : "relative w-full"}>
       <Search
         className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
         aria-hidden="true"
@@ -3421,7 +3431,8 @@ function FilaDeVideos({ userId, orgId, orgName, podeAlternar, podeVerImagens = f
         autoComplete="off"
         value={searchQuery}
         onChange={(event) => setSearchQuery(event.target.value)}
-        placeholder={mostrarMarca ? t("Buscar") : textoBusca}
+        placeholder={tipo === "images" ? (mostrarMarca ? t("Buscar") : textoBusca) : copy.queueSearch}
+        title={textoBusca}
         aria-label={textoBusca}
         className="h-9 pr-8 pl-8 [&::-webkit-search-cancel-button]:hidden"
       />
@@ -3440,25 +3451,25 @@ function FilaDeVideos({ userId, orgId, orgName, podeAlternar, podeVerImagens = f
 
   return (
     <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-3.5 pb-16">
-      <header className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border/80 pb-4">
-          <div className="min-w-0 space-y-1">
+      <header className="flex flex-wrap items-center gap-3">
+        <div className="flex w-full flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-[1_1_22rem] space-y-1">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs text-muted-foreground">
               <span>{copy.empresaAtiva}</span>
               <strong className="max-w-full break-words text-sm text-foreground">{orgName}</strong>
               <span>{podeAlternar ? copy.trocarEmpresa : copy.filaDaEmpresa}</span>
             </div>
-            <h1 className="text-2xl font-semibold tracking-tight text-text [text-wrap:balance]">
-              {podeVerImagens ? t("Aprovação de vídeos e imagens") : copy.title}
+            <h1 className="text-2xl font-semibold tracking-tight text-text [text-wrap:balance] sm:text-[26px]">
+              {podeVerImagens ? t("Vídeos e imagens") : copy.title}
             </h1>
-            <p className="max-w-[68ch] text-sm leading-relaxed text-muted-foreground">
+            <p className="max-w-[68ch] text-xs leading-relaxed text-muted-foreground">
               {podeVerImagens
                 ? t("Revise as postagens, os destinos e os horários de publicação desta empresa.")
                 : copy.subtitle}
             </p>
           </div>
 
-          <div className={tipo === "images" ? "hidden" : "flex flex-wrap items-center gap-2"}>
+          <div className={tipo === "images" ? "hidden" : "flex max-w-full flex-wrap items-center gap-2 xl:max-w-[56%] xl:justify-end"}>
             <Button type="button" size="sm" variant="outline" onClick={openConfigDialog}>
               <Settings2 className="size-4" aria-hidden="true" />
               {copy.configureDrive}
@@ -3513,7 +3524,7 @@ function FilaDeVideos({ userId, orgId, orgName, podeAlternar, podeVerImagens = f
         </div>
 
         {podeVerImagens && (
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className={tipo === "images" ? "flex w-full flex-wrap items-center justify-between gap-3" : "flex max-w-full flex-wrap items-center gap-3"}>
             <div role="group" aria-label={t("Tipo de mídia")}
               className="inline-flex gap-1 rounded-lg border bg-muted/40 p-1">
               {([
@@ -3568,77 +3579,77 @@ function FilaDeVideos({ userId, orgId, orgName, podeAlternar, podeVerImagens = f
             </div>
           </div>
         )}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="grid min-w-0 flex-[1_1_30rem] grid-cols-2 gap-2 sm:grid-cols-4">
           <button
             type="button"
             aria-pressed={statusTab === "pending_approval"}
             onClick={() => setStatusTab("pending_approval")}
-            className={`group flex items-center justify-between rounded-lg border px-4 py-2.5 text-left shadow-xs transition-[border-color,box-shadow,background-color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${statusTab === "pending_approval"
+            className={`group flex min-h-11 min-w-0 items-center justify-between gap-1 rounded-lg border px-2 py-1.5 text-left lg:min-h-9 transition-[border-color,box-shadow,background-color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${statusTab === "pending_approval"
                 ? "border-[color:var(--color-warning)]/55 bg-[color:var(--color-warning-bg)] shadow-sm"
                 : "border-border bg-surface hover:border-border-strong hover:shadow-sm"
               }`}
           >
-            <div>
-              <p className="text-xs font-medium text-text-muted">{copy.kpiPending}</p>
-              <p className="mt-0.5 text-xl font-semibold tracking-tight tabular-nums text-text">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-1">
+              <p className="wrap-anywhere text-xs font-medium text-text-muted">{copy.kpiPending}</p>
+              <p className="text-xs font-semibold tabular-nums text-text">
                 {pendingCount}
               </p>
             </div>
-            <Clock className="size-5 shrink-0 text-[color:var(--color-warning-fg)]" aria-hidden="true" />
+            <Clock className="size-4 shrink-0 text-[color:var(--color-warning-fg)]" aria-hidden="true" />
           </button>
 
           <button
             type="button"
             aria-pressed={statusTab === "scheduled_approved"}
             onClick={() => setStatusTab("scheduled_approved")}
-            className={`group flex items-center justify-between rounded-lg border px-4 py-2.5 text-left shadow-xs transition-[border-color,box-shadow,background-color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${statusTab === "scheduled_approved"
+            className={`group flex min-h-11 min-w-0 items-center justify-between gap-1 rounded-lg border px-2 py-1.5 text-left lg:min-h-9 transition-[border-color,box-shadow,background-color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${statusTab === "scheduled_approved"
                 ? "border-[color:var(--color-info)]/55 bg-[color:var(--color-info-bg)] shadow-sm"
                 : "border-border bg-surface hover:border-border-strong hover:shadow-sm"
               }`}
           >
-            <div>
-              <p className="text-xs font-medium text-text-muted">{copy.kpiScheduled}</p>
-              <p className="mt-0.5 text-xl font-semibold tracking-tight tabular-nums text-text">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-1">
+              <p className="wrap-anywhere text-xs font-medium text-text-muted">{copy.kpiScheduled}</p>
+              <p className="text-xs font-semibold tabular-nums text-text">
                 {scheduledCount}
               </p>
             </div>
-            <CalendarClock className="size-5 shrink-0 text-[color:var(--color-info-fg)]" aria-hidden="true" />
+            <CalendarClock className="size-4 shrink-0 text-[color:var(--color-info-fg)]" aria-hidden="true" />
           </button>
 
           <button
             type="button"
             aria-pressed={statusTab === "published"}
             onClick={() => setStatusTab("published")}
-            className={`group flex items-center justify-between rounded-lg border px-4 py-2.5 text-left shadow-xs transition-[border-color,box-shadow,background-color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${statusTab === "published"
+            className={`group flex min-h-11 min-w-0 items-center justify-between gap-1 rounded-lg border px-2 py-1.5 text-left lg:min-h-9 transition-[border-color,box-shadow,background-color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${statusTab === "published"
                 ? "border-[color:var(--color-success)]/55 bg-[color:var(--color-success-bg)] shadow-sm"
                 : "border-border bg-surface hover:border-border-strong hover:shadow-sm"
               }`}
           >
-            <div>
-              <p className="text-xs font-medium text-text-muted">{copy.kpiPublished}</p>
-              <p className="mt-0.5 text-xl font-semibold tracking-tight tabular-nums text-text">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-1">
+              <p className="wrap-anywhere text-xs font-medium text-text-muted">{copy.kpiPublished}</p>
+              <p className="text-xs font-semibold tabular-nums text-text">
                 {publishedCount}
               </p>
             </div>
-            <CheckCircle2 className="size-5 shrink-0 text-[color:var(--color-success-fg)]" aria-hidden="true" />
+            <CheckCircle2 className="size-4 shrink-0 text-[color:var(--color-success-fg)]" aria-hidden="true" />
           </button>
 
           <button
             type="button"
             aria-pressed={statusTab === "failed"}
             onClick={() => setStatusTab("failed")}
-            className={`group flex items-center justify-between rounded-lg border px-4 py-2.5 text-left shadow-xs transition-[border-color,box-shadow,background-color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${statusTab === "failed"
+            className={`group flex min-h-11 min-w-0 items-center justify-between gap-1 rounded-lg border px-2 py-1.5 text-left lg:min-h-9 transition-[border-color,box-shadow,background-color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${statusTab === "failed"
                 ? "border-[color:var(--color-error)]/55 bg-[color:var(--color-error-bg)] shadow-sm"
                 : "border-border bg-surface hover:border-border-strong hover:shadow-sm"
               }`}
           >
-            <div>
-              <p className="text-xs font-medium text-text-muted">{copy.kpiErrors}</p>
-              <p className="mt-0.5 text-xl font-semibold tracking-tight tabular-nums text-text">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-1">
+              <p className="wrap-anywhere text-xs font-medium text-text-muted">{copy.kpiErrors}</p>
+              <p className="text-xs font-semibold tabular-nums text-text">
                 {failedCount}
               </p>
             </div>
-            <AlertCircle className="size-5 shrink-0 text-[color:var(--color-error-fg)]" aria-hidden="true" />
+            <AlertCircle className="size-4 shrink-0 text-[color:var(--color-error-fg)]" aria-hidden="true" />
           </button>
         </div>
       </header>
@@ -4026,7 +4037,7 @@ function FilaDeVideos({ userId, orgId, orgName, podeAlternar, podeVerImagens = f
           </Button>
         </div>
       )}
-      <section className="flex flex-col gap-2 rounded-xl border border-border bg-surface p-2.5 shadow-xs">
+      <section className="flex flex-col gap-2">
         <div className={tipo === "images" ? "hidden" : "flex flex-wrap items-center justify-between gap-3"}>
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={copy.personagens}>
             <span className="text-xs font-medium text-muted-foreground">{copy.personagens}</span>
@@ -4077,8 +4088,6 @@ function FilaDeVideos({ userId, orgId, orgName, podeAlternar, podeVerImagens = f
               );
             })}
           </div>
-
-          {tipo !== "images" && buscaDaFila}
         </div>
 
         <Tabs
@@ -4087,56 +4096,60 @@ function FilaDeVideos({ userId, orgId, orgName, podeAlternar, podeVerImagens = f
             setStatusTab(value as StatusTab);
           }}
         >
-          <TabsList className="h-auto w-full flex-wrap justify-start">
-            <TabsTrigger value="pending_approval" className="gap-1.5">
+          <TabsList className="h-auto w-full flex-wrap justify-start gap-x-1 rounded-none border-0 border-b border-border bg-transparent p-0">
+            <TabsTrigger value="pending_approval" className={reviewTabStyle}>
               <span>{copy.tabPending}</span>
-              <span className="text-xs text-muted-foreground tabular-nums">{pendingCount}</span>
+              <span className={statusCountStyle}>{pendingCount}</span>
             </TabsTrigger>
-            <TabsTrigger value="scheduled_approved" className="gap-1.5">
+            <TabsTrigger value="scheduled_approved" className={reviewTabStyle}>
               <span>{copy.kpiScheduled}</span>
-              <span className="text-xs text-muted-foreground tabular-nums">{scheduledCount}</span>
+              <span className={statusCountStyle}>{scheduledCount}</span>
             </TabsTrigger>
-            <TabsTrigger value="published" className="gap-1.5">
+            <TabsTrigger value="published" className={reviewTabStyle}>
               <span>{copy.tabPublished}</span>
-              <span className="text-xs text-muted-foreground tabular-nums">{publishedCount}</span>
+              <span className={statusCountStyle}>{publishedCount}</span>
             </TabsTrigger>
-            <TabsTrigger value="rejected" className="gap-1.5">
+            <TabsTrigger value="rejected" className={reviewTabStyle}>
               <span>{imagensAtivas ? t("Ajustes e reprovações") : copy.tabRejected}</span>
-              <span className="text-xs text-muted-foreground tabular-nums">{rejectedCount}</span>
+              <span className={statusCountStyle}>{rejectedCount}</span>
             </TabsTrigger>
-            <TabsTrigger value="failed" className="gap-1.5">
+            <TabsTrigger value="failed" className={reviewTabStyle}>
               <span>{copy.tabFailed}</span>
-              <span className="text-xs text-muted-foreground tabular-nums">{failedCount}</span>
+              <span className={statusCountStyle}>{failedCount}</span>
             </TabsTrigger>
             {imagensAtivas && (
-              <TabsTrigger value="draft" className="gap-1.5">
+              <TabsTrigger value="draft" className={reviewTabStyle}>
                 <span>{t("Rascunhos")}</span>
-                <span className="text-xs text-muted-foreground tabular-nums">{draftCount}</span>
+                <span className={statusCountStyle}>{draftCount}</span>
               </TabsTrigger>
             )}
             {imagensAtivas && (cancelledCount > 0 || statusTab === "cancelled") && (
-              <TabsTrigger value="cancelled" className="gap-1.5">
+              <TabsTrigger value="cancelled" className={reviewTabStyle}>
                 <span>{t("Canceladas")}</span>
-                <span className="text-xs text-muted-foreground tabular-nums">{cancelledCount}</span>
+                <span className={statusCountStyle}>{cancelledCount}</span>
               </TabsTrigger>
             )}
             {(otherCount > 0 || statusTab === "other") && (
-              <TabsTrigger value="other" className="gap-1.5">
+              <TabsTrigger value="other" className={reviewTabStyle}>
                 <span>{t("Outros estados")}</span>
-                <span className="text-xs text-muted-foreground tabular-nums">{otherCount}</span>
+                <span className={statusCountStyle}>{otherCount}</span>
               </TabsTrigger>
             )}
-            <TabsTrigger value="all" className="gap-1.5">
+            <TabsTrigger value="all" className={reviewTabStyle}>
               <span>{copy.tabAll}</span>
-              <span className="text-xs text-muted-foreground tabular-nums">{totalCount}</span>
+              <span className={statusCountStyle}>{totalCount}</span>
             </TabsTrigger>
           </TabsList>
         </Tabs>
       </section>
 
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(285px,30%)_minmax(0,1fr)]">
-        <Card className="flex flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-xs">
-          <div className="flex items-center justify-between gap-2 border-b border-border/80 bg-surface-elevated/60 px-3 py-2.5">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(285px,27.25%)_minmax(0,1fr)]">
+        <Card className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-xs">
+          <div className="space-y-2.5 px-3.5 pt-3.5">
+            <h3 className="text-base font-semibold tracking-tight text-foreground">{copy.queueHeading}</h3>
+            {tipo !== "images" && buscaDaFila}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/80 px-3 py-2">
             {imagensAtivas && !visibleItems.length ? (
               <span className="flex h-7 items-center gap-2 px-1 text-sm font-semibold">
                 <Images className="size-4 text-primary" aria-hidden="true" />
@@ -4239,7 +4252,7 @@ function FilaDeVideos({ userId, orgId, orgName, podeAlternar, podeVerImagens = f
                 : copy.queueEmptyDesc}</p>
             </div>
           ) : (
-            <ScrollArea className="h-[clamp(225px,calc(100dvh-492px),680px)] [&_[data-radix-scroll-area-viewport]>div]:table-fixed [&_[data-radix-scroll-area-viewport]>div]:w-full">
+            <ScrollArea className="h-[clamp(225px,calc(100dvh-492px),680px)] lg:h-[clamp(370px,calc(100dvh-370px),720px)] [&_[data-radix-scroll-area-viewport]>div]:table-fixed [&_[data-radix-scroll-area-viewport]>div]:w-full">
               <div className="flex flex-col divide-y">
                 {fotosVisiveis.map((foto) => (
                   <LinhaImagem key={"foto-" + foto.id} post={foto} es={emEspanhol}
@@ -4260,9 +4273,9 @@ function FilaDeVideos({ userId, orgId, orgName, podeAlternar, podeVerImagens = f
                   return (
                     <div
                       key={item.id}
-                      className={`flex items-start gap-2.5 p-3 transition-colors ${isActive
-                          ? "bg-primary/8 ring-1 ring-inset ring-primary/30"
-                          : "hover:bg-muted/40"
+                      className={`flex items-center gap-2.5 border-l-[3px] py-3 pr-3 pl-2.5 transition-colors ${isActive
+                          ? "border-l-primary bg-primary/10"
+                          : "border-l-transparent hover:bg-muted/40"
                         }`}
                     >
                       <button
@@ -4305,7 +4318,7 @@ function FilaDeVideos({ userId, orgId, orgName, podeAlternar, podeVerImagens = f
                           </Badge>
                         </div>
 
-                        <p className="line-clamp-2 text-xs font-semibold leading-snug text-foreground">
+                        <p className="line-clamp-2 wrap-anywhere text-sm font-semibold leading-snug text-foreground">
                           {item.title}
                         </p>
 

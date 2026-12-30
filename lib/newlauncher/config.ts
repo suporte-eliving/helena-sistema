@@ -6,6 +6,7 @@
  * existentes em `organizations.settings`.
  */
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { pilot } from "./commercial/contract";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Json } from "@/lib/database.types";
@@ -179,7 +180,11 @@ export async function getNewLauncherConfig(
     .maybeSingle();
 
   if (error || !data) return null;
-  return parseStoredNewLauncherConfig((data as { settings?: unknown }).settings);
+  const cfg = parseStoredNewLauncherConfig((data as { settings?: unknown }).settings);
+  // Empresa exclusiva do piloto. Nunca exportar leads de venda no canal de TV.
+  if (pilot(process.env.NEWLAUNCHER_SALES_PILOT)?.organization === organizationId)
+    return { ...cfg, enabled: false, sync_outbound: false, sync_inbound: false };
+  return cfg;
 }
 
 export class NewLauncherConfigConflict extends Error {
@@ -337,6 +342,7 @@ export async function findOrgByNewLauncherWebhookToken(
     return null;
   }
 
+  if (pilot(process.env.NEWLAUNCHER_SALES_PILOT)?.organization === row.id) return null;
   return { organizationId: row.id, config };
 }
 

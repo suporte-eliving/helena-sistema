@@ -1,0 +1,612 @@
+{
+  "ambiente": "Bancada isolada com dados fictícios. Sem sessão autenticada, envio real ou publicação.",
+  "revisao": "2f38a531024f0a735536753c3b944816bdd72542",
+  "legendaEmPixels": [
+    {
+      "largura": 1376,
+      "modo": "",
+      "editorAntes": 380,
+      "editorDepois": 462,
+      "excessoAntes": 0,
+      "excessoDepois": 0
+    },
+    {
+      "largura": 320,
+      "modo": "",
+      "editorAntes": 254,
+      "editorDepois": 254,
+      "excessoAntes": 0,
+      "excessoDepois": 0
+    },
+    {
+      "largura": 360,
+      "modo": "",
+      "editorAntes": 294,
+      "editorDepois": 294,
+      "excessoAntes": 0,
+      "excessoDepois": 0
+    },
+    {
+      "largura": 390,
+      "modo": "",
+      "editorAntes": 324,
+      "editorDepois": 324,
+      "excessoAntes": 0,
+      "excessoDepois": 0
+    },
+    {
+      "largura": 768,
+      "modo": "",
+      "editorAntes": 438,
+      "editorDepois": 438,
+      "excessoAntes": 0,
+      "excessoDepois": 0
+    },
+    {
+      "largura": 1024,
+      "modo": "",
+      "editorAntes": 69,
+      "editorDepois": 393,
+      "excessoAntes": 166,
+      "excessoDepois": 0
+    },
+    {
+      "largura": 1180,
+      "modo": "",
+      "editorAntes": 225,
+      "editorDepois": 549,
+      "excessoAntes": 10,
+      "excessoDepois": 0
+    },
+    {
+      "largura": 1280,
+      "modo": "",
+      "editorAntes": 312,
+      "editorDepois": 377,
+      "excessoAntes": 0,
+      "excessoDepois": 0
+    },
+    {
+      "largura": 1440,
+      "modo": "?dark",
+      "editorAntes": 424,
+      "editorDepois": 508,
+      "excessoAntes": 0,
+      "excessoDepois": 0
+    },
+    {
+      "largura": 1280,
+      "modo": "?mini",
+      "editorAntes": 436,
+      "editorDepois": 520,
+      "excessoAntes": 0,
+      "excessoDepois": 0
+    },
+    {
+      "largura": 1080,
+      "modo": "?lang=es",
+      "editorAntes": 125,
+      "editorDepois": 449,
+      "excessoAntes": 101,
+      "excessoDepois": 0
+    },
+    {
+      "largura": 1920,
+      "modo": "",
+      "editorAntes": 626,
+      "editorDepois": 670,
+      "excessoAntes": 0,
+      "excessoDepois": 0
+    }
+  ],
+  "tarefasEModelosAntes": [
+    {
+      "route": "tarefas",
+      "w": 320,
+      "sobra": 0,
+      "h1": 288,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas",
+      "w": 390,
+      "sobra": 0,
+      "h1": 358,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas",
+      "w": 768,
+      "sobra": 0,
+      "h1": 480,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas",
+      "w": 1024,
+      "sobra": 44,
+      "h1": 0,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas",
+      "w": 1080,
+      "sobra": 0,
+      "h1": 0,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas",
+      "w": 1180,
+      "sobra": 0,
+      "h1": 88,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas",
+      "w": 1280,
+      "sobra": 0,
+      "h1": 188,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas",
+      "w": 1376,
+      "sobra": 0,
+      "h1": 284,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas",
+      "w": 1440,
+      "sobra": 0,
+      "h1": 348,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas-duas",
+      "w": 320,
+      "sobra": 0,
+      "h1": 288,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas-duas",
+      "w": 390,
+      "sobra": 0,
+      "h1": 358,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas-duas",
+      "w": 768,
+      "sobra": 0,
+      "h1": 480,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas-duas",
+      "w": 1024,
+      "sobra": 204,
+      "h1": 0,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas-duas",
+      "w": 1080,
+      "sobra": 148,
+      "h1": 0,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas-duas",
+      "w": 1180,
+      "sobra": 48,
+      "h1": 0,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas-duas",
+      "w": 1280,
+      "sobra": 0,
+      "h1": 28,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas-duas",
+      "w": 1376,
+      "sobra": 0,
+      "h1": 124,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas-duas",
+      "w": 1440,
+      "sobra": 0,
+      "h1": 188,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "modelos",
+      "w": 320,
+      "sobra": 82,
+      "h1": 256,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    },
+    {
+      "route": "modelos",
+      "w": 390,
+      "sobra": 12,
+      "h1": 326,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    },
+    {
+      "route": "modelos",
+      "w": 768,
+      "sobra": 0,
+      "h1": 432,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    },
+    {
+      "route": "modelos",
+      "w": 1024,
+      "sobra": 0,
+      "h1": 688,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    },
+    {
+      "route": "modelos",
+      "w": 1080,
+      "sobra": 0,
+      "h1": 720,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    },
+    {
+      "route": "modelos",
+      "w": 1180,
+      "sobra": 0,
+      "h1": 720,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    },
+    {
+      "route": "modelos",
+      "w": 1280,
+      "sobra": 0,
+      "h1": 720,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    },
+    {
+      "route": "modelos",
+      "w": 1376,
+      "sobra": 0,
+      "h1": 720,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    },
+    {
+      "route": "modelos",
+      "w": 1440,
+      "sobra": 0,
+      "h1": 720,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    }
+  ],
+  "tarefasEModelosDepois": [
+    {
+      "route": "tarefas",
+      "w": 320,
+      "sobra": 0,
+      "h1": 288,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas",
+      "w": 390,
+      "sobra": 0,
+      "h1": 358,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas",
+      "w": 768,
+      "sobra": 0,
+      "h1": 480,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas",
+      "w": 1024,
+      "sobra": 0,
+      "h1": 736,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas",
+      "w": 1080,
+      "sobra": 0,
+      "h1": 792,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas",
+      "w": 1180,
+      "sobra": 0,
+      "h1": 892,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas",
+      "w": 1280,
+      "sobra": 0,
+      "h1": 992,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas",
+      "w": 1376,
+      "sobra": 0,
+      "h1": 284,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas",
+      "w": 1440,
+      "sobra": 0,
+      "h1": 348,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas-duas",
+      "w": 320,
+      "sobra": 0,
+      "h1": 288,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas-duas",
+      "w": 390,
+      "sobra": 0,
+      "h1": 358,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas-duas",
+      "w": 768,
+      "sobra": 0,
+      "h1": 480,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas-duas",
+      "w": 1024,
+      "sobra": 0,
+      "h1": 736,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas-duas",
+      "w": 1080,
+      "sobra": 0,
+      "h1": 792,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas-duas",
+      "w": 1180,
+      "sobra": 0,
+      "h1": 892,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas-duas",
+      "w": 1280,
+      "sobra": 0,
+      "h1": 992,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas-duas",
+      "w": 1376,
+      "sobra": 0,
+      "h1": 1088,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "tarefas-duas",
+      "w": 1440,
+      "sobra": 0,
+      "h1": 1152,
+      "excessoTitulo": null,
+      "excessoPassos": 0
+    },
+    {
+      "route": "modelos",
+      "w": 320,
+      "sobra": 0,
+      "h1": 256,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    },
+    {
+      "route": "modelos",
+      "w": 390,
+      "sobra": 0,
+      "h1": 326,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    },
+    {
+      "route": "modelos",
+      "w": 768,
+      "sobra": 0,
+      "h1": 432,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    },
+    {
+      "route": "modelos",
+      "w": 1024,
+      "sobra": 0,
+      "h1": 688,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    },
+    {
+      "route": "modelos",
+      "w": 1080,
+      "sobra": 0,
+      "h1": 720,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    },
+    {
+      "route": "modelos",
+      "w": 1180,
+      "sobra": 0,
+      "h1": 720,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    },
+    {
+      "route": "modelos",
+      "w": 1280,
+      "sobra": 0,
+      "h1": 720,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    },
+    {
+      "route": "modelos",
+      "w": 1376,
+      "sobra": 0,
+      "h1": 720,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    },
+    {
+      "route": "modelos",
+      "w": 1440,
+      "sobra": 0,
+      "h1": 720,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    }
+  ],
+  "planosAntes": [
+    {
+      "route": "planos",
+      "w": 320,
+      "sobra": 688,
+      "excessoTitulo": 590,
+      "excessoPassos": 737
+    },
+    {
+      "route": "planos",
+      "w": 390,
+      "sobra": 618,
+      "excessoTitulo": 520,
+      "excessoPassos": 667
+    },
+    {
+      "route": "planos",
+      "w": 768,
+      "sobra": 496,
+      "excessoTitulo": 414,
+      "excessoPassos": 561
+    },
+    {
+      "route": "planos",
+      "w": 1024,
+      "sobra": 240,
+      "excessoTitulo": 158,
+      "excessoPassos": 305
+    },
+    {
+      "route": "planos",
+      "w": 1376,
+      "sobra": 48,
+      "excessoTitulo": 126,
+      "excessoPassos": 273
+    }
+  ],
+  "planosDepois": [
+    {
+      "route": "planos",
+      "w": 320,
+      "sobra": 0,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    },
+    {
+      "route": "planos",
+      "w": 390,
+      "sobra": 0,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    },
+    {
+      "route": "planos",
+      "w": 768,
+      "sobra": 0,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    },
+    {
+      "route": "planos",
+      "w": 1024,
+      "sobra": 0,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    },
+    {
+      "route": "planos",
+      "w": 1376,
+      "sobra": 0,
+      "excessoTitulo": 0,
+      "excessoPassos": 0
+    }
+  ]
+}

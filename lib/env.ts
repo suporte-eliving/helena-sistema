@@ -128,6 +128,7 @@ const schema = z.object({
   /** Optional dedicated secret for cron endpoints (S-06.07 onwards). */
   INTERNAL_CRON_SECRET: z.string().optional().default(""),
   // Sem escolha explícita, uma atualização não pode disparar publicações pendentes.
+  NEWLAUNCHER_SALES_PILOT: z.string().optional(),
   MARKETING_PUBLICATION_FLOW: z.enum(["editorial", "videos", "off"]).default("off").catch("off"),
   /**
    * Segredo do DONO DA INSTALAÇÃO para `POST /api/v1/tenants/provision` (um
