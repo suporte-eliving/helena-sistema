@@ -34,6 +34,8 @@ describe("Confirmação de lotes do NewLauncher em espanhol", () => {
     const erro = Object.assign(new Error("conflito"), { code: "newlauncher_config_conflict" });
     mocks.put.mockRejectedValueOnce(erro);
     abrir();
+    expect(document.getElementById("nl-webhook-url")).toBeInTheDocument();
+    expect(document.getElementById("nl-shared-secret")).toBeInTheDocument();
     const salvar = screen.getByRole("button", { name: traduzir("Salvar configurações", "es") });
     fireEvent.click(salvar);
     await waitFor(() => expect(mocks.error).toHaveBeenCalledWith(
@@ -48,6 +50,8 @@ describe("Confirmação de lotes do NewLauncher em espanhol", () => {
 
   it("mantém bloqueado o envio para quem não é administrador", () => {
     const botao = abrir(false);
+    expect(document.getElementById("nl-webhook-url")).toBeNull();
+    expect(document.getElementById("nl-shared-secret")).toBeNull();
     fireEvent.click(botao);
     expect(mocks.post).not.toHaveBeenCalled();
   });

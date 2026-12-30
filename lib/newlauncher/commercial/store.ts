@@ -168,9 +168,15 @@ export async function createOrder(pool: Pool, connection: Connection, input: unk
 // A aplicação não escreve no razão nem infere recebimento pelo estágio do CRM.
 async function reconcile(db: PoolClient, c: Connection, row: Row, refund: boolean) {
   const record = (
-    await db.query<{ payment: string; entry: string }>(
+    await db.query<{
+      payment: string;
+      entry: string;
+      lead_currency: string;
+      lead_amount: string;
+    }>(
       `
-    select r.id as payment,e.id as entry from public.payment_webhook_receipts r
+    select r.id as payment,e.id as entry,l.currency as lead_currency,l.value_cents::text as lead_amount
+    from public.payment_webhook_receipts r
     join public.financial_entries e on e.organization_id=r.organization_id and e.id=r.financial_entry_id
     join public.payment_webhook_endpoints g on g.organization_id=r.organization_id and g.id=r.endpoint_id
       and g.gateway_provider=r.gateway_provider and g.account_id=e.account_id
@@ -200,6 +206,10 @@ async function reconcile(db: PoolClient, c: Connection, row: Row, refund: boolea
   ).rows[0];
   check(
     record &&
+      // O lead pode mudar entre a criação, a conciliação e o envio. Um estorno
+      // integral ainda deve ser aceito após a edição do valor comercial.
+      (refund ||
+        (record.lead_currency === "BRL" && record.lead_amount === String(row.terms.amount_cents))) &&
       (!row.entry_id || row.entry_id === record.entry) &&
       (!row.payment_id || row.payment_id === record.payment),
   );

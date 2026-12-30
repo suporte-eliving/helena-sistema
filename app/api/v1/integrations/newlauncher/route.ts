@@ -12,6 +12,7 @@ import { env } from "@/lib/env";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import {
+  canManageNewLauncher,
   getNewLauncherConfig,
   NewLauncherConfigConflict,
   saveNewLauncherConfig,
@@ -49,7 +50,10 @@ export async function GET(): Promise<Response> {
     return fail("not_found", "Organização não encontrada.", 404, { requestId });
   }
 
-  const publicConfig = toPublicNewLauncherConfig(config);
+  const publicConfig = toPublicNewLauncherConfig(
+    config,
+    canManageNewLauncher(authz.org, authz.user),
+  );
   return ok(
     {
       config: publicConfig,
@@ -57,7 +61,7 @@ export async function GET(): Promise<Response> {
       webhook_url: buildWebhookUrl(publicConfig.webhook_path_token),
       organization_name: authz.org.name,
     },
-    { requestId },
+    { requestId, headers: { "Cache-Control": "private, no-store" } },
   );
 }
 
@@ -68,6 +72,13 @@ export async function PUT(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
   const authz = await requireRole("admin", { requestId, resource: "integrations" });
   if (!authz.ok) return authz.response;
+
+  const isAdmin = canManageNewLauncher(authz.org, authz.user);
+  if (!isAdmin) {
+    return fail("forbidden", "A configuração da TV está indisponível para este acesso.", 403, {
+      requestId,
+    });
+  }
 
   let body: unknown;
   try {
@@ -119,7 +130,7 @@ export async function PUT(req: NextRequest): Promise<Response> {
 
   try {
     const saved = await saveNewLauncherConfig(admin, authz.org.orgId, input);
-    const publicConfig = toPublicNewLauncherConfig(saved.config);
+    const publicConfig = toPublicNewLauncherConfig(saved.config, isAdmin);
 
     await audit({
       action: "newlauncher.config_updated",
@@ -147,7 +158,7 @@ export async function PUT(req: NextRequest): Promise<Response> {
         webhook_url: buildWebhookUrl(publicConfig.webhook_path_token),
         ...(saved.generated_secret ? { generated_secret: saved.generated_secret } : {}),
       },
-      { requestId },
+      { requestId, headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (err) {
     if (err instanceof NewLauncherConfigConflict) {

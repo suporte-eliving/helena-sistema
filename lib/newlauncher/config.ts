@@ -9,6 +9,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { pilot } from "./commercial/contract";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import type { ActiveOrg, AuthUser } from "@/lib/auth/types";
 import type { Json } from "@/lib/database.types";
 import { encryptNewLauncherSecret } from "@/lib/newlauncher/crypto";
 import type { NewLauncherConfigPatchInput } from "@/lib/newlauncher/protocol";
@@ -144,13 +145,28 @@ export function parseStoredNewLauncherConfig(rawSettings: unknown): NewLauncherS
   };
 }
 
-/** Remove `shared_secret_enc` antes de devolver para a API/UI. */
+function salesPilotActive(organizationId: string): boolean {
+  return pilot(process.env.NEWLAUNCHER_SALES_PILOT)?.organization === organizationId;
+}
+
+/** A sessão de suporte pode representar um admin, mas não recebe as credenciais da empresa. */
+export function canManageNewLauncher(
+  org: Pick<ActiveOrg, "orgId" | "role"> | null,
+  user: Pick<AuthUser, "support"> | null,
+): boolean {
+  return Boolean(
+    org?.role === "admin" && user && !user.support && !salesPilotActive(org.orgId),
+  );
+}
+
+/** Falha fechada para novos chamadores. Nunca serializar a cifra nem a chave completa. */
 export function toPublicNewLauncherConfig(
   stored: NewLauncherSyncConfigStored,
+  isAdmin = false,
 ): NewLauncherSyncConfigPublic {
   return {
     enabled: stored.enabled,
-    base_url: stored.base_url,
+    base_url: isAdmin ? stored.base_url : null,
     tenant_slug: stored.tenant_slug,
     pipeline_id: stored.pipeline_id,
     sync_inbound: stored.sync_inbound,
@@ -158,12 +174,12 @@ export function toPublicNewLauncherConfig(
     auto_move_stage: stored.auto_move_stage,
     complete_tasks_on_paid: stored.complete_tasks_on_paid,
     lock_tv_on_cancel: stored.lock_tv_on_cancel,
-    webhook_path_token: stored.webhook_path_token,
+    webhook_path_token: isAdmin ? stored.webhook_path_token : null,
     has_shared_secret: Boolean(stored.shared_secret_enc),
-    shared_secret_last4: stored.shared_secret_last4,
+    shared_secret_last4: isAdmin ? stored.shared_secret_last4 : null,
     last_sync_at: stored.last_sync_at,
     last_sync_status: stored.last_sync_status,
-    last_sync_error: stored.last_sync_error,
+    last_sync_error: isAdmin ? stored.last_sync_error : null,
     last_sync_direction: stored.last_sync_direction,
     updated_at: stored.updated_at,
   };
@@ -182,8 +198,10 @@ export async function getNewLauncherConfig(
   if (error || !data) return null;
   const cfg = parseStoredNewLauncherConfig((data as { settings?: unknown }).settings);
   // Empresa exclusiva do piloto. Nunca exportar leads de venda no canal de TV.
-  if (pilot(process.env.NEWLAUNCHER_SALES_PILOT)?.organization === organizationId)
-    return { ...cfg, enabled: false, sync_outbound: false, sync_inbound: false };
+  if (salesPilotActive(organizationId)) {
+    // O ping do conector v1 pode testar uma URL mesmo quando enabled=false.
+    return { ...DEFAULT_CONFIG, sync_outbound: false, sync_inbound: false, auto_move_stage: false };
+  }
   return cfg;
 }
 
@@ -207,6 +225,7 @@ export async function saveNewLauncherConfig(
   organizationId: string,
   patch: NewLauncherConfigPatchInput,
 ): Promise<SaveNewLauncherConfigResult> {
+  if (salesPilotActive(organizationId)) throw new NewLauncherConfigConflict();
   const { data: orgRow, error: selErr } = await admin
     .from("organizations")
     .select("id, settings, updated_at")
@@ -342,7 +361,7 @@ export async function findOrgByNewLauncherWebhookToken(
     return null;
   }
 
-  if (pilot(process.env.NEWLAUNCHER_SALES_PILOT)?.organization === row.id) return null;
+  if (salesPilotActive(row.id)) return null;
   return { organizationId: row.id, config };
 }
 

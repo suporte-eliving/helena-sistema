@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: mocks.acesso }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
+vi.mock("@/lib/newlauncher/crypto", () => ({ encryptNewLauncherSecret: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ audit: mocks.audit }));
 vi.mock("@/lib/newlauncher/sync-outbound", () => ({
   pushAllPipelineLeadsToNewLauncher: mocks.push,
@@ -25,7 +26,11 @@ function pedido(body?: string) {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.acesso.mockResolvedValue({ ok: true, user: { id: "operador" }, org: { orgId: "empresa" } });
+  mocks.acesso.mockResolvedValue({
+    ok: true,
+    user: { id: "operador" },
+    org: { orgId: "empresa", role: "admin" },
+  });
   mocks.push.mockResolvedValue({
     ok: false,
     selected: 2,

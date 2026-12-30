@@ -11,7 +11,7 @@ import { loadAuthUser, resolveActiveOrg } from "@/lib/auth/server";
 import { env } from "@/lib/env";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
-import { getNewLauncherConfig, toPublicNewLauncherConfig } from "@/lib/newlauncher/config";
+import { canManageNewLauncher, getNewLauncherConfig, toPublicNewLauncherConfig } from "@/lib/newlauncher/config";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ArrowBendUpLeft, PlugsConnected } from "@/lib/ui/icons";
 
@@ -28,8 +28,7 @@ export default async function NewLauncherIntegrationPage() {
   const t = (texto: string) => traduzir(texto, idioma);
   const activeOrg = user ? await resolveActiveOrg(user) : null;
 
-  const isAdmin =
-    activeOrg?.role === "admin" || (user?.is_platform_admin === true && !user.support);
+  const isAdmin = canManageNewLauncher(activeOrg, user);
 
   const admin = createAdminClient();
   const [storedConfig, pipelinesRes] = activeOrg
@@ -54,7 +53,7 @@ export default async function NewLauncherIntegrationPage() {
     );
   }
 
-  const publicConfig = toPublicNewLauncherConfig(storedConfig);
+  const publicConfig = toPublicNewLauncherConfig(storedConfig, isAdmin);
   const baseAppUrl = env.NEXT_PUBLIC_APP_URL.trim().replace(/\/+$/, "");
   const webhookUrl = publicConfig.webhook_path_token
     ? `${baseAppUrl}/api/v1/webhooks/newlauncher/${publicConfig.webhook_path_token}`
@@ -100,7 +99,7 @@ export default async function NewLauncherIntegrationPage() {
       </header>
 
       <NewLauncherConfigClient
-        key={activeOrg.orgId}
+        key={`${activeOrg.orgId}:${isAdmin ? "admin" : "leitura"}`}
         initialConfig={publicConfig}
         initialWebhookUrl={webhookUrl}
         pipelines={pipelines}

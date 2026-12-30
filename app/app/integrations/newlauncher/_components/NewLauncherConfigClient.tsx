@@ -409,117 +409,121 @@ export function NewLauncherConfigClient({
             </Select>
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="nl-webhook-url">
-              {t("URL de webhook deste CRM (colar no NewLauncher)")}
-            </Label>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Input
-                id="nl-webhook-url"
-                readOnly
-                value={webhookUrl ?? t("Salve as configurações uma primeira vez para gerar a URL.")}
-                className="font-mono text-xs"
-              />
-              <div className="flex shrink-0 gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() =>
-                    webhookUrl &&
-                    void copyText(
-                      webhookUrl,
-                      t("URL de webhook copiado para a área de transferência."),
-                    )
-                  }
-                  disabled={!webhookUrl}
-                >
-                  <Copy size={16} aria-hidden="true" />
-                  {t("Copiar")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="scroll-mb-24"
-                  onClick={() => void saveConfig({ regenerate_token: true })}
-                  disabled={!isAdmin || busy}
-                >
-                  <ArrowsClockwise size={16} aria-hidden="true" />
-                  {t("Regenerar")}
-                </Button>
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Label htmlFor="nl-shared-secret">{t("Segredo compartilhado HMAC-SHA256")}</Label>
-              {config.has_shared_secret ? (
-                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
-                  <ShieldCheck size={14} aria-hidden="true" />
-                  {t("Configurado (final ****{final})").replace(
-                    "{final}",
-                    () => config.shared_secret_last4 ?? "",
-                  )}
-                </span>
-              ) : (
-                <span className="text-xs text-muted-foreground">{t("Ainda não configurado")}</span>
-              )}
-            </div>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Input
-                id="nl-shared-secret"
-                type="password"
-                autoComplete="new-password"
-                placeholder={
-                  config.has_shared_secret
-                    ? t("Deixe em branco para manter o segredo atual")
-                    : t("Cole o segredo (mín. 16 caracteres) ou clique em Gerar")
-                }
-                value={sharedSecretInput}
-                onChange={(e) => setSharedSecretInput(e.target.value)}
-                disabled={!isAdmin || busy}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void saveConfig({ generate_secret: true })}
-                disabled={!isAdmin || busy}
-                className="shrink-0 scroll-mb-24"
-              >
-                <Key size={16} aria-hidden="true" />
-                {t("Gerar segredo forte")}
-              </Button>
-            </div>
-
-            {generatedSecretOnce ? (
-              <div className="space-y-2 rounded-md border border-border bg-surface-elevated p-3 text-xs">
-                <p className="font-medium text-text">
-                  {t(
-                    "Novo segredo gerado — copie agora e cole na configuração do NewLauncher (exibido uma única vez):",
-                  )}
-                </p>
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                  <code className="block flex-1 break-all rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-text">
-                    {generatedSecretOnce}
-                  </code>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      void copyText(
-                        generatedSecretOnce,
-                        t("Segredo HMAC copiado para a área de transferência."),
-                      )
-                    }
-                  >
-                    <Copy size={14} aria-hidden="true" />
-                    {t("Copiar segredo")}
-                  </Button>
+          {isAdmin && (
+            <>
+              <div className="space-y-1.5">
+                <Label htmlFor="nl-webhook-url">
+                  {t("URL de webhook deste CRM (colar no NewLauncher)")}
+                </Label>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Input
+                    id="nl-webhook-url"
+                    readOnly
+                    value={webhookUrl ?? t("Salve as configurações uma primeira vez para gerar a URL.")}
+                    className="font-mono text-xs"
+                  />
+                  <div className="flex shrink-0 gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() =>
+                        webhookUrl &&
+                        void copyText(
+                          webhookUrl,
+                          t("URL de webhook copiado para a área de transferência."),
+                        )
+                      }
+                      disabled={!webhookUrl}
+                    >
+                      <Copy size={16} aria-hidden="true" />
+                      {t("Copiar")}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="scroll-mb-24"
+                      onClick={() => void saveConfig({ regenerate_token: true })}
+                      disabled={!isAdmin || busy}
+                    >
+                      <ArrowsClockwise size={16} aria-hidden="true" />
+                      {t("Regenerar")}
+                    </Button>
+                  </div>
                 </div>
               </div>
-            ) : null}
-          </div>
+
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label htmlFor="nl-shared-secret">{t("Segredo compartilhado HMAC-SHA256")}</Label>
+                  {config.has_shared_secret ? (
+                    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
+                      <ShieldCheck size={14} aria-hidden="true" />
+                      {t("Configurado (final ****{final})").replace(
+                        "{final}",
+                        () => config.shared_secret_last4 ?? "",
+                      )}
+                    </span>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">{t("Ainda não configurado")}</span>
+                  )}
+                </div>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Input
+                    id="nl-shared-secret"
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder={
+                      config.has_shared_secret
+                        ? t("Deixe em branco para manter o segredo atual")
+                        : t("Cole o segredo (mín. 16 caracteres) ou clique em Gerar")
+                    }
+                    value={sharedSecretInput}
+                    onChange={(e) => setSharedSecretInput(e.target.value)}
+                    disabled={!isAdmin || busy}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void saveConfig({ generate_secret: true })}
+                    disabled={!isAdmin || busy}
+                    className="shrink-0 scroll-mb-24"
+                  >
+                    <Key size={16} aria-hidden="true" />
+                    {t("Gerar segredo forte")}
+                  </Button>
+                </div>
+
+                {generatedSecretOnce ? (
+                  <div className="space-y-2 rounded-md border border-border bg-surface-elevated p-3 text-xs">
+                    <p className="font-medium text-text">
+                      {t(
+                        "Novo segredo gerado — copie agora e cole na configuração do NewLauncher (exibido uma única vez):",
+                      )}
+                    </p>
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                      <code className="block flex-1 break-all rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-text">
+                        {generatedSecretOnce}
+                      </code>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          void copyText(
+                            generatedSecretOnce,
+                            t("Segredo HMAC copiado para a área de transferência."),
+                          )
+                        }
+                      >
+                        <Copy size={14} aria-hidden="true" />
+                        {t("Copiar segredo")}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            </>
+          )}
         </CardContent>
       </Card>
 

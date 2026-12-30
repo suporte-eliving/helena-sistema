@@ -11,6 +11,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { canManageNewLauncher } from "@/lib/newlauncher/config";
 import { newLauncherSyncPushSchema } from "@/lib/newlauncher/protocol";
 import {
   pushAllPipelineLeadsToNewLauncher,
@@ -26,6 +27,11 @@ export async function POST(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
   const authz = await requireRole("admin", { requestId, resource: "integrations" });
   if (!authz.ok) return authz.response;
+  if (!canManageNewLauncher(authz.org, authz.user)) {
+    return fail("forbidden", "A sincronização da TV está indisponível para este acesso.", 403, {
+      requestId,
+    });
+  }
 
   // Ausência de corpo usa o padrão. JSON truncado não deve disparar um lote.
   const texto = await req.text();
