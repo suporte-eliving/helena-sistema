@@ -121,6 +121,21 @@ describe("presença durante a troca de empresa", () => {
     conferir();
   });
 
+  it("respeita o minuto original após uma troca cancelada em dois segundos", () => {
+    render(<Tela />);
+    conferir(A);
+    fireEvent.click(screen.getByRole("button", { name: "Trocar" }));
+    avancar(2000);
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    conferir(A);
+    avancar(intervalo - 2001);
+    conferir(A);
+    avancar(1);
+    conferir(A, A);
+    avancar(intervalo);
+    conferir(A, A, A);
+  });
+
   it("pausa pelos provedores aninhados e retoma uma única vez ao cancelar", () => {
     render(<Tela />);
     conferir(A);

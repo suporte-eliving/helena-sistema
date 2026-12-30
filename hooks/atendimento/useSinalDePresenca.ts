@@ -27,7 +27,7 @@
  * sempre, exatamente como o carimbo de clique do defeito original.
  */
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 import { useOrganizacaoEmTransicao } from "@/components/shell/OrganizationTransitionProvider";
 import { deveEmitirSinal, INTERVALO_DO_SINAL_SEGUNDOS } from "@/lib/atendimento/presenca";
@@ -44,6 +44,7 @@ export const URL_DO_SINAL_DE_PRESENCA = "/api/v1/attendants/presence";
  */
 export function useSinalDePresenca(ativo: boolean): void {
   const emTransicao = useOrganizacaoEmTransicao();
+  const ultimo = useRef<{ orgId: string; quando: Date } | null>(null);
   useEffect(() => {
     if (!ativo || emTransicao) return;
     // RegistroDaAba já executou o efeito de layout. A instância de AppShell
@@ -51,15 +52,25 @@ export function useSinalDePresenca(ativo: boolean): void {
     const orgId = orgDaAba()?.orgId;
     if (!orgId) return;
 
-    let ultimoEnvioEm: Date | null = null;
+    const intervalo = INTERVALO_DO_SINAL_SEGUNDOS * 1000;
+    let proximo: number | undefined;
     let parado = false;
 
     const bater = () => {
+      if (parado || orgDaAba()?.orgId !== orgId) return;
+      window.clearTimeout(proximo);
       const agora = new Date();
-      if (parado || orgDaAba()?.orgId !== orgId || !deveEmitirSinal({ ultimoEnvioEm, now: agora })) return;
+      const ultimoEnvioEm = ultimo.current?.orgId === orgId ? ultimo.current.quando : null;
+      if (ultimoEnvioEm && !deveEmitirSinal({ ultimoEnvioEm, now: agora })) {
+        // Se a troca foi cancelada, conserve o prazo da batida anterior.
+        const decorrido = Math.max(0, agora.getTime() - ultimoEnvioEm.getTime());
+        proximo = window.setTimeout(bater, intervalo - decorrido);
+        return;
+      }
       // Marca ANTES de enviar: o espaçamento é o teto de custo, e uma resposta
       // lenta não pode virar duas escritas no mesmo minuto.
-      ultimoEnvioEm = agora;
+      ultimo.current = { orgId, quando: agora };
+      proximo = window.setTimeout(bater, intervalo);
       void fetch(URL_DO_SINAL_DE_PRESENCA, {
         method: "POST",
         credentials: "include",
@@ -76,7 +87,6 @@ export function useSinalDePresenca(ativo: boolean): void {
     // Primeira batida no MOUNT, não no primeiro tique: abrir a tela marca
     // presença em menos de um segundo, e não no fim do intervalo.
     bater();
-    const tique = window.setInterval(bater, INTERVALO_DO_SINAL_SEGUNDOS * 1000);
 
     // Voltar para a aba bate na hora. Navegador em segundo plano alinha timers a
     // 1/min (Chrome, depois de ~5 min) e alguns os suspendem: sem isto, quem
@@ -90,7 +100,7 @@ export function useSinalDePresenca(ativo: boolean): void {
 
     return () => {
       parado = true;
-      window.clearInterval(tique);
+      window.clearTimeout(proximo);
       document.removeEventListener("visibilitychange", aoVoltar);
     };
   }, [ativo, emTransicao]);
