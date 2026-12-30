@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { impedimentoDaPagina } from "./facebook-formatos";
+import { impedimentoDeVideosInstagram } from "./instagram-imagens";
 
 import {
   findCapabilityEntry,
@@ -342,6 +343,11 @@ export function validateDeliveryFormat(p: MarketingDraft): void {
         );
       }
       throw new Error(`Combinação de provedor e rede não suportada (${t.provider}/${t.platform}).`);
+    }
+
+    if (t.platform === "instagram" && t.provider === "zernio") {
+      const motivo = impedimentoDeVideosInstagram(effective);
+      if (motivo) throw new Error(motivo);
     }
 
     if (t.platform === "facebook" && t.provider === "zernio") {

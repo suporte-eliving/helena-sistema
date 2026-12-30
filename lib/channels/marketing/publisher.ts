@@ -271,6 +271,7 @@ interface HttpCallOptions {
   headers?: Record<string, string>;
   timeoutMs?: number;
   instagramImage?: boolean;
+  instagramVideo?: boolean;
   facebookPage?: boolean;
   instagramAnalytics?: boolean;
 }
@@ -335,7 +336,7 @@ async function request(
     }
   }
 
-  if (extra?.facebookPage && response.status === 202) {
+  if ((extra?.facebookPage || extra?.instagramVideo) && response.status === 202) {
     // A gravação pode estar em andamento. Um postId permite consultar, não confirmar.
     return { data: parsedBody, response };
   }
@@ -348,9 +349,9 @@ async function request(
     );
   }
   // O POST de foto v1 pode já existir ou estar em andamento. Nunca repetir às cegas.
-  if (extra?.instagramImage && [202, 408, 409].includes(response.status)) {
+  if ((extra?.instagramImage || extra?.instagramVideo) && [202, 408, 409].includes(response.status)) {
     throw new PublishError(
-      "Entrega da foto inconclusiva. Confira a conta do Instagram antes de repetir.",
+      "Entrega inconclusiva. Confira a conta do Instagram antes de repetir.",
       "unknown",
       { code: "instagram_unconfirmed", httpStatus: response.status },
     );
@@ -370,7 +371,7 @@ async function request(
   }
 
   if (response.status === 401 || response.status === 403) {
-    const detail = extra?.instagramImage || extra?.facebookPage ? null : extractErrorDetail(obj(parsedBody));
+    const detail = extra?.instagramImage || extra?.instagramVideo || extra?.facebookPage ? null : extractErrorDetail(obj(parsedBody));
     throw new PublishError(
       detail
         ? `Credencial ou permissão recusada pelo provedor social (HTTP ${response.status}): ${detail}`
@@ -403,7 +404,7 @@ async function request(
   }
 
   if (!response.ok) {
-    const detail = extra?.instagramImage || extra?.facebookPage ? null : extractErrorDetail(obj(parsedBody));
+    const detail = extra?.instagramImage || extra?.instagramVideo || extra?.facebookPage ? null : extractErrorDetail(obj(parsedBody));
     const isServerSide = response.status >= 500;
     throw new PublishError(
       detail
@@ -1038,7 +1039,7 @@ function pendingInstagramReceipt(d: Delivery, httpStatus: number): PublishResult
     status: "awaiting_reconciliation",
     remote_id: d.remote_id,
     permalink: null,
-    error: "Não foi possível confirmar a foto para esta conta do Instagram. Confira antes de reenviar.",
+    error: "Não foi possível confirmar a publicação nesta conta do Instagram. Confira antes de reenviar.",
     error_code: "instagram_unconfirmed",
     http_status: httpStatus,
   };
@@ -1056,8 +1057,11 @@ function normalizeInstagramImage(raw: unknown, d: Delivery, httpStatus: number):
   const platforms = Array.isArray(post.platforms) ? post.platforms.map(obj) : [];
   const target = platforms.length === 1 ? platforms[0] : undefined;
   if (!id || !/^[a-zA-Z0-9_-]+$/.test(id) || (d.remote_id && id !== d.remote_id) ||
-      (post.externalId != null && post.externalId !== d.id) ||
-      !target || target.platform !== "instagram" || extractTargetAccountId(target) !== d.destination_id) {
+      [root, post].some((v) => !identidadeDoCanal(v, d, false) ||
+        (v.externalId != null && v.externalId !== d.id) ||
+        (v.idempotencyKey != null && v.idempotencyKey !== (d.logical_dispatch_key?.trim() || d.id)) ||
+        v.isDraft === true || v.status === "draft") ||
+      !target || target.isDraft === true || !identidadeDoCanal(target, d, true) || extractTargetAccountId(target) !== d.destination_id) {
     return pendingInstagramReceipt(d, httpStatus);
   }
   // Nunca persistir URLs temporárias ou o texto livre de um erro devolvido pelo canal.
@@ -1108,20 +1112,64 @@ function paginaInconclusiva(d: Delivery, httpStatus: number, protocolo?: string)
   };
 }
 
-function contasDaPagina(item: Obj) {
+function contasDoRecibo(item: Obj) {
   return [
     typeof item.accountId === "object" ? obj(item.accountId)._id : item.accountId,
     item.account_id, obj(item.account)._id, obj(item.account).accountId,
   ].filter((id) => id != null);
 }
 
-function identidadeDaPagina(item: Obj, d: Delivery, obrigatoria: boolean) {
-  const contas = contasDaPagina(item);
+function identidadeDoCanal(item: Obj, d: Delivery, obrigatoria: boolean) {
+  const contas = contasDoRecibo(item);
   const redes = [item.platform, obj(item.accountId).platform, obj(item.account).platform]
     .filter((v) => v != null);
   return (!obrigatoria || (contas.length > 0 && redes.length > 0)) &&
     contas.every((id) => id === d.destination_id) &&
-    redes.every((r) => typeof r === "string" && normalizeMarketingNetwork(r) === "facebook");
+    redes.every((r) => typeof r === "string" && normalizeMarketingNetwork(r) === d.platform);
+}
+
+// Um vídeo antigo pode ter sido enviado para várias contas. O resultado geral
+// ou um recibo contraditório não comprova a entrega nesta conta do Instagram.
+function reciboDoDestino(raw: unknown, d: Delivery, httpStatus: number): PublishResult {
+  if (d.platform !== "instagram") {
+    return normalizeZernio(raw, d.destination_id, d.remote_id, httpStatus, d);
+  }
+  const root = obj(raw);
+  const post = obj(root.post ?? root);
+  const canais = post.platforms === undefined ? root.results : post.platforms;
+  const protocolo = str(post._id) ?? str(post.id) ?? str(root.postId) ?? d.remote_id;
+  const chave = d.logical_dispatch_key?.trim() || d.id;
+  if (!protocolo || !/^[a-zA-Z0-9_-]+$/.test(protocolo) ||
+      [post._id, post.id, root.postId, d.remote_id].some((v) => v != null && v !== protocolo) ||
+      [root, post].some((v) => !identidadeDoCanal(v, d, false) ||
+        (v.externalId != null && v.externalId !== d.id) ||
+        (v.idempotencyKey != null && v.idempotencyKey !== chave) ||
+        v.isDraft === true || v.status === "draft")) {
+    return pendingInstagramReceipt(d, httpStatus);
+  }
+  // O protocolo do POST permite consulta posterior, mesmo sem o resultado por conta.
+  if (canais == null || (Array.isArray(canais) && canais.length === 0)) {
+    return pendingInstagramReceipt({ ...d, remote_id: protocolo }, httpStatus);
+  }
+  const alvos = Array.isArray(canais)
+    ? canais.map(obj).filter((alvo) => contasDoRecibo(alvo).includes(d.destination_id))
+    : [];
+  const alvo = alvos[0];
+  if (alvos.length !== 1 || !alvo || !identidadeDoCanal(alvo, d, true) ||
+      extractTargetAccountId(alvo) !== d.destination_id || alvo.isDraft === true ||
+      (alvo.idempotencyKey != null && alvo.idempotencyKey !== chave)) {
+    return pendingInstagramReceipt(d, httpStatus);
+  }
+  if (httpStatus === 202) return pendingInstagramReceipt({ ...d, remote_id: protocolo }, httpStatus);
+  // Nunca persistir o texto livre do provedor ou usar o ID nativo como protocolo.
+  const resultado = normalizeZernio({
+    post: { _id: protocolo, platforms: [{ accountId: d.destination_id, status: alvo.status }] },
+  }, d.destination_id, null, httpStatus);
+  return {
+    ...resultado,
+    permalink: resultado.status === "published"
+      ? permalinkDaEntrega(d, alvo.platformPostUrl ?? alvo.permalink) : null,
+  };
 }
 
 // O ID nativo e o link global não são comprovantes do post Zernio desta Página.
@@ -1133,7 +1181,7 @@ function reciboDaPagina(raw: unknown, d: Delivery, httpStatus: number): PublishR
   const chave = d.logical_dispatch_key?.trim() || d.id;
   if (!id || !/^[a-zA-Z0-9_-]+$/.test(id) ||
       [post._id, post.id, root.postId, d.remote_id].some((v) => v != null && v !== id) ||
-      [post, root].some((v) => !identidadeDaPagina(v, d, false) ||
+      [post, root].some((v) => !identidadeDoCanal(v, d, false) ||
         (v.externalId != null && v.externalId !== d.id) ||
         (v.idempotencyKey != null && v.idempotencyKey !== chave))) {
     return paginaInconclusiva(d, httpStatus);
@@ -1148,9 +1196,9 @@ function reciboDaPagina(raw: unknown, d: Delivery, httpStatus: number): PublishR
       ((post.externalId != null || root.externalId != null) && canais.length !== 1)) {
     return paginaInconclusiva(d, httpStatus);
   }
-  const alvos = canais.map(obj).filter((p) => contasDaPagina(p).includes(d.destination_id));
+  const alvos = canais.map(obj).filter((p) => contasDoRecibo(p).includes(d.destination_id));
   const alvo = alvos[0];
-  if (alvos.length !== 1 || !alvo || !identidadeDaPagina(alvo, d, true) ||
+  if (alvos.length !== 1 || !alvo || !identidadeDoCanal(alvo, d, true) ||
       obj(obj(alvo.platformSpecificData).facebookSettings).draft === true ||
       obj(post.facebookSettings).draft === true || post.isDraft === true || post.status === "draft") {
     return paginaInconclusiva(d, httpStatus);
@@ -1227,6 +1275,10 @@ export async function pollDelivery(
     const photo = !!(draft && target && d.platform === "instagram" &&
       !somenteVideosInstagram(resolveEffectiveTargetPayload(draft, target)));
     const facebookPage = d.platform === "facebook";
+    if (d.platform === "instagram" && (!d.id.trim() || !d.destination_id.trim() ||
+        (draft && (!target || target.provider !== d.provider || target.platform !== d.platform)))) {
+      return pendingInstagramReceipt(d, 0);
+    }
     if (facebookPage && (!d.id.trim() || !d.destination_id.trim() ||
         (draft && (!target || target.provider !== d.provider || target.platform !== d.platform)))) {
       return paginaInconclusiva(d, 0);
@@ -1237,11 +1289,11 @@ export async function pollDelivery(
         key,
         undefined,
         {},
-        { instagramImage: photo, facebookPage },
+        { instagramImage: photo, instagramVideo: d.platform === "instagram" && !photo, facebookPage },
       );
       if (facebookPage) return reciboDaPagina(data, d, response.status);
       if (photo) return normalizeInstagramImage(data, d, response.status);
-      return normalizeZernio(data, d.destination_id, d.remote_id, response.status, d);
+      return reciboDoDestino(data, d, response.status);
     }
 
     if (facebookPage) return localizarPostDaPagina(key, d);
@@ -1266,7 +1318,7 @@ export async function pollDelivery(
     // consulta as postagens recentes da conta no provedor antes de decidir qualquer ação!
     const { data, response } = await request(
       `${zernioBaseUrl()}/v1/posts?accountId=${encodeURIComponent(d.destination_id)}&limit=10`,
-      key,
+      key, undefined, {}, { instagramVideo: d.platform === "instagram" },
     );
     const root = obj(data);
     const posts = Array.isArray(root.posts)
@@ -1285,7 +1337,7 @@ export async function pollDelivery(
     const match = matches.length === 1 ? matches[0] : undefined;
 
     if (match) {
-      return normalizeZernio({ post: match }, d.destination_id, null, response.status, d);
+      return reciboDoDestino({ post: match }, d, response.status);
     }
 
     return {
@@ -1458,10 +1510,10 @@ export async function dispatchDelivery(
       key,
       body,
       { "Idempotency-Key": idempotencyKey },
-      { facebookPage: d.platform === "facebook" },
+      { facebookPage: d.platform === "facebook", instagramVideo: d.platform === "instagram" },
     );
     if (d.platform === "facebook") return reciboDaPagina(data, d, response.status);
-    const normalized = normalizeZernio(data, d.destination_id, d.remote_id, response.status, d);
+    const normalized = reciboDoDestino(data, d, response.status);
     if (normalized.status === "unknown") {
       return {
         ...normalized,
@@ -1546,10 +1598,10 @@ export async function publishDestination(
       key,
       body,
       { "Idempotency-Key": idempotencyKey },
-      { facebookPage: d.platform === "facebook" },
+      { facebookPage: d.platform === "facebook", instagramVideo: d.platform === "instagram" },
     );
     if (d.platform === "facebook") return reciboDaPagina(data, d, response.status);
-    return normalizeZernio(data, d.destination_id, d.remote_id, response.status, d);
+    return reciboDoDestino(data, d, response.status);
   }
 
   return dispatchMaton(key, d, target, effective, media, options);

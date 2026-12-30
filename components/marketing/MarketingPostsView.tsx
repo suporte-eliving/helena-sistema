@@ -57,7 +57,7 @@ import type { MarketingDriveFile, MarketingDriveWorkspace } from "@/lib/marketin
 import { horarioEditorial } from "@/lib/marketing/horario-editorial";
 import { statusEditorialNoBanco, temInstante } from "@/lib/marketing/status-editorial";
 import { aceitaFormatoDePagina, impedimentoDaPagina } from "@/lib/channels/marketing/facebook-formatos";
-import { formatoDeFotosDoDestino } from "@/lib/channels/marketing/instagram-imagens";
+import { formatoDeFotosDoDestino, impedimentoDeVideosInstagram } from "@/lib/channels/marketing/instagram-imagens";
 import { resolveEffectiveTargetPayload, resolveTargetOverride } from "@/lib/channels/marketing/workflow-model";
 import {
   ArrowsClockwise,
@@ -698,8 +698,12 @@ export function MarketingPostsView({
         problemas.set(makeTargetKey(destino), motivoDaPagina);
         continue;
       }
-      if (!efetivo.mediaItems.some((item) => item.type === "image")) continue;
       const formato = formatoDeFotosDoDestino(destino);
+      if (!efetivo.mediaItems.some((item) => item.type === "image")) {
+        const motivo = formato && impedimentoDeVideosInstagram(efetivo, t);
+        if (motivo) problemas.set(makeTargetKey(destino), motivo);
+        continue;
+      }
       if (formato) {
         const motivo = formato.impedimento(efetivo, t) ?? formato.impedimentoDeLinks(efetivo, t);
         if (motivo) problemas.set(makeTargetKey(destino), motivo);

@@ -41,6 +41,17 @@ export function somenteVideosInstagram({ mediaItems }: EffectiveTargetPayload) {
   return mediaItems.length > 0 && mediaItems.every((item) => item.type === "video");
 }
 
+/** O feed aceita uma sequência de vídeos. Cada Story ou Reel é uma entrega individual. */
+export function impedimentoDeVideosInstagram(
+  destino: EffectiveTargetPayload,
+  t: (texto: string) => string = (texto) => texto,
+) {
+  if (!somenteVideosInstagram(destino) || destino.mediaItems.length === 1) return null;
+  if (destino.contentType === "reel") return t("Selecione um único vídeo para o Reel do Instagram.");
+  if (destino.contentType === "story") return t("Selecione um único vídeo para o Story do Instagram.");
+  return null;
+}
+
 /**
  * Fotos e carrosséis com foto. O resolvedor verifica empresa, bucket e endereços externos.
  * A fila antiga não repassa todas as medidas do arquivo. Não inferir pelo nome.
@@ -172,7 +183,7 @@ export function impedimentoDaEntregaInstagram(
   for (const arquivo of arquivos) {
     if (!arquivo?.url) return "O Instagram precisa de um endereço HTTPS público para cada mídia.";
   }
-  return impedimentoDosArquivosInstagram(destino, arquivos);
+  return impedimentoDeVideosInstagram(destino) ?? impedimentoDosArquivosInstagram(destino, arquivos);
 }
 
 export function formatarImagensInstagram(

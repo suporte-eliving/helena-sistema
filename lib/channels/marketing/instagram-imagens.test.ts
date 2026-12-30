@@ -343,7 +343,8 @@ describe("Da biblioteca ao recibo com serviços simulados", () => {
     };
     await expect(dispatchDelivery("simulado", entrega, video, [foto])).rejects.toMatchObject({ outcome: "failed" });
     expect(rede).not.toHaveBeenCalled();
-    await dispatchDelivery("simulado", entrega, video, [{ type: "video", assetId: asset, url: "https://arquivos.invalid/video.mp4" }]);
+    await expect(dispatchDelivery("simulado", entrega, video, [{ type: "video", assetId: asset, url: "https://arquivos.invalid/video.mp4" }]))
+      .resolves.toMatchObject({ status: "awaiting_reconciliation", remote_id: "video" });
     expect(JSON.parse(String(rede.mock.calls[0]![1]?.body))).toEqual({
       content: "", publishNow: true,
       mediaItems: [{ type: "video", url: "https://arquivos.invalid/video.mp4" }],
